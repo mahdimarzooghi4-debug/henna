@@ -825,7 +825,7 @@ jobs:
           disable-animations: true
           script: bash tests/mobile-android-figma-ci-selector.sh
       - name: Retain offline buyer Figma Android preview screenshots
-        if: always() && ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/buyer-android-figma-preview-catalog-20261114' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/buyer-android-figma-preview-catalog-20261114' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4
         with:
           name: hana-buyer-figma-native-screenshots
