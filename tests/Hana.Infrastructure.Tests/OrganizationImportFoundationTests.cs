@@ -63,7 +63,8 @@ public sealed class OrganizationImportFoundationTests
         Assert.Contains(badUtf8.Errors, e => e.Code == "CSV_ENCODING");
     }
 
-    private static byte[] Xlsx(string data, bool duplicateEntry = false)
+    private static byte[] Xlsx(string data, bool duplicateEntry = false,
+        string? relationships = null, int expandedPadding = 0)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
@@ -76,13 +77,15 @@ public sealed class OrganizationImportFoundationTests
             Write("xl/workbook.xml",
                 "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"People\" r:id=\"rId1\"/></sheets></workbook>");
             Write("xl/_rels/workbook.xml.rels",
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
+                relationships ?? "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
             var sheet = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>" +
                 "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>displayName</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>externalReference</t></is></c><c r=\"C1\" t=\"inlineStr\"><is><t>phone</t></is></c></row>" +
                 data + "</sheetData></worksheet>";
             Write("xl/worksheets/sheet1.xml", sheet);
             if (duplicateEntry)
                 Write("xl/worksheets/sheet1.xml", sheet);
+            if (expandedPadding > 0)
+                Write("padding.txt", new string('a', expandedPadding));
         }
         return buffer.ToArray();
     }
@@ -116,6 +119,47 @@ public sealed class OrganizationImportFoundationTests
         var result = await Parse(Xlsx(ValidRow, true), "people.xlsx");
         Assert.Empty(result.Rows);
         Assert.Contains(result.Errors, e => e.Code == "XLSX_STRUCTURE");
+    }
+
+    [Theory]
+    [InlineData("<row r=\"3\"><c r=\"A2\"/></row>", "XLSX_CELL_REFERENCE")]
+    [InlineData("<row r=\"3\"><c r=\"A3junk\"/></row>", "XLSX_CELL_REFERENCE")]
+    [InlineData("<row r=\"3\"><c r=\"A\"/></row>", "XLSX_CELL_REFERENCE")]
+    [InlineData("<row r=\"0\"><c r=\"A0\"/></row>", "XLSX_STRUCTURE")]
+    [InlineData("<row r=\"1048577\"><c r=\"A1048577\"/></row>", "XLSX_STRUCTURE")]
+    public async Task MalformedCoordinatesAreRejected(string row, string code)
+    {
+        var result = await Parse(Xlsx(ValidRow + row), "people.xlsx");
+        Assert.Empty(result.Rows);
+        Assert.Contains(result.Errors, e => e.Code == code);
+    }
+
+    [Theory]
+    [InlineData("worksheets/sheet1.xml", "External")]
+    [InlineData("../xl/worksheets/sheet1.xml", "Internal")]
+    [InlineData("https://example.invalid/file.xml", "Internal")]
+    [InlineData("worksheets/%2e%2e/sheet1.xml", "Internal")]
+    public async Task UnsafeWorksheetRelationshipsAreRejected(string target, string mode)
+    {
+        var relationships = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            $"<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"{target}\" TargetMode=\"{mode}\"/></Relationships>";
+        var result = await Parse(Xlsx(ValidRow, relationships: relationships), "people.xlsx");
+        Assert.Empty(result.Rows);
+        Assert.Contains(result.Errors, e => e.Code == "XLSX_SHEET");
+    }
+
+    [Fact]
+    public async Task ExpandedArchiveAndWorksheetRowLimitsRejectWholeFile()
+    {
+        var expanded = await Parse(Xlsx(ValidRow, expandedPadding: 8 * 1024 * 1024), "people.xlsx");
+        Assert.Empty(expanded.Rows);
+        Assert.Contains(expanded.Errors, e => e.Code == "XLSX_EXPANDED_SIZE");
+
+        var data = string.Concat(Enumerable.Range(2, 501).Select(i =>
+            $"<row r=\"{i}\"><c r=\"A{i}\" t=\"inlineStr\"><is><t>Person</t></is></c><c r=\"B{i}\" t=\"inlineStr\"><is><t>{i}</t></is></c></row>"));
+        var tooMany = await Parse(Xlsx(data), "people.xlsx");
+        Assert.Empty(tooMany.Rows);
+        Assert.Contains(tooMany.Errors, e => e.Code == "ROW_LIMIT");
     }
 
     [Fact]
