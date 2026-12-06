@@ -236,14 +236,32 @@ internal static class OrganizationRecipientImportParser
                     "XLSX_STRUCTURE",
                     "ساختار فایل XLSX معتبر نیست.");
 
-            long expanded = 0;
+            long declaredExpanded = 0;
             foreach (var entry in archive.Entries)
             {
-                if (entry.Length < 0 || entry.Length > MaxExpandedXlsxBytes - expanded)
-                    return FileError(
-                        "XLSX_EXPANDED_SIZE",
-                        "حجم بازشده فایل XLSX بیش از حد مجاز است.");
-                expanded += entry.Length;
+                if (entry.Length < 0 || entry.Length > MaxExpandedXlsxBytes - declaredExpanded)
+                    return FileError("XLSX_EXPANDED_SIZE", "حجم بازشده فایل XLSX بیش از حد مجاز است.");
+                declaredExpanded += entry.Length;
+            }
+            // Central-directory metadata is not proof of actual decompressed size.
+            long actualExpanded = 0;
+            var chunk = new byte[8192];
+            foreach (var entry in archive.Entries)
+            {
+                using var expandedStream = entry.Open();
+                long actualEntry = 0;
+                int read;
+                while ((read = expandedStream.Read(chunk, 0, chunk.Length)) != 0)
+                {
+                    actualEntry += read;
+                    actualExpanded += read;
+                    if (actualExpanded > MaxExpandedXlsxBytes)
+                        return FileError("XLSX_EXPANDED_SIZE", "حجم بازشده فایل XLSX بیش از حد مجاز است.");
+                    if (actualEntry > entry.Length)
+                        return FileError("XLSX_STRUCTURE", "اندازه محتوای فایل XLSX معتبر نیست.");
+                }
+                if (actualEntry != entry.Length)
+                    return FileError("XLSX_STRUCTURE", "اندازه محتوای فایل XLSX معتبر نیست.");
             }
             if (archive.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count() != archive.Entries.Count)
                 return FileError("XLSX_STRUCTURE", "مسیر تکراری در فایل XLSX مجاز نیست.");
@@ -275,14 +293,14 @@ internal static class OrganizationRecipientImportParser
                     "XLSX_SHEET",
                     "worksheet قابل خواندن در فایل پیدا نشد.");
 
-            var target = rels
-                .Descendants(packageRel + "Relationship")
-                .FirstOrDefault(x =>
-                    string.Equals(
-                        x.Attribute("Id")?.Value,
-                        relationId,
-                        StringComparison.Ordinal))
-                ?.Attribute("Target")?.Value;
+            var relationships = rels.Descendants(packageRel + "Relationship")
+                .Where(x => string.Equals(x.Attribute("Id")?.Value, relationId,
+                    StringComparison.Ordinal)).ToArray();
+            if (relationships.Length != 1 ||
+                relationships[0].Attribute("Type")?.Value != relDoc.NamespaceName + "/worksheet" ||
+                (relationships[0].Attribute("TargetMode")?.Value is string mode && mode != "Internal"))
+                return FileError("XLSX_SHEET", "ارتباط worksheet معتبر نیست.");
+            var target = relationships[0].Attribute("Target")?.Value;
             if (string.IsNullOrWhiteSpace(target))
                 return FileError(
                     "XLSX_SHEET",
@@ -307,17 +325,15 @@ internal static class OrganizationRecipientImportParser
 
             foreach (var rowElement in sheet.Descendants(main + "row"))
             {
-                var rowNumber = ParsePositiveInt(
-                    rowElement.Attribute("r")?.Value,
-                    rows.Count + 1);
-                if (!rowNumbers.Add(rowNumber))
+                if (!TryParseRowNumber(rowElement.Attribute("r")?.Value, out var rowNumber) ||
+                    !rowNumbers.Add(rowNumber))
                     return FileError("XLSX_STRUCTURE", "شماره ردیف تکراری مجاز نیست.");
                 var cells = new Dictionary<int, OrganizationRecipientImportCell>();
 
                 foreach (var cell in rowElement.Elements(main + "c"))
                 {
                     var reference = cell.Attribute("r")?.Value;
-                    var column = ColumnIndex(reference);
+                    var column = ColumnIndex(reference, rowNumber);
                     if (column < 0)
                         return FileError(
                             "XLSX_CELL_REFERENCE",
@@ -355,7 +371,14 @@ internal static class OrganizationRecipientImportParser
                             IsText: true,
                             HasFormula: false);
 
-                rows.Add(new TabularRow(rowNumber, values));
+                if (values.Any(cell => cell.HasFormula))
+                    return FileError("FORMULA_NOT_ALLOWED", "سلول فرمول‌دار در فایل ورودی مجاز نیست.");
+                if (values.Any(cell => !string.IsNullOrWhiteSpace(cell.Value)))
+                {
+                    if (rows.Count >= MaxRows + 1)
+                        return FileError("ROW_LIMIT", "حداکثر ۵۰۰ ردیف داده در هر فایل مجاز است.");
+                    rows.Add(new TabularRow(rowNumber, values));
+                }
             }
 
             return MapTabularRows(rows);
@@ -436,55 +459,44 @@ internal static class OrganizationRecipientImportParser
 
     private static string? NormalizeWorksheetPath(string target)
     {
-        var normalized = target.Replace('\\', '/').TrimStart('/');
-        if (normalized.StartsWith("../", StringComparison.Ordinal) ||
-            normalized.Contains("/../", StringComparison.Ordinal))
+        if (target.Contains('\\') || target.Contains(':') || target.Contains('%') ||
+            target.Contains('?') || target.Contains('#') || target.StartsWith("//", StringComparison.Ordinal))
             return null;
-        if (normalized.StartsWith("xl/", StringComparison.Ordinal))
-            return normalized;
-        return "xl/" + normalized;
+        var normalized = target.StartsWith("/", StringComparison.Ordinal)
+            ? target[1..] : "xl/" + target;
+        if (normalized.Split('/').Any(part => part is "" or "." or "..") ||
+            !normalized.StartsWith("xl/worksheets/", StringComparison.Ordinal) ||
+            !normalized.EndsWith(".xml", StringComparison.Ordinal))
+            return null;
+        return normalized;
     }
 
-    private static int ColumnIndex(string? reference)
+    private static int ColumnIndex(string? reference, int rowNumber)
     {
-        if (string.IsNullOrWhiteSpace(reference))
+        if (string.IsNullOrEmpty(reference))
             return -1;
-
-        var value = 0;
         var letters = 0;
-        foreach (var ch in reference)
+        var column = 0;
+        while (letters < reference.Length && reference[letters] is >= 'A' and <= 'Z')
         {
-            if (letters >= 3)
+            if (letters == 3)
                 return -1;
-
-            if (ch is >= 'A' and <= 'Z')
-            {
-                value = value * 26 + (ch - 'A' + 1);
-                letters++;
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                value = value * 26 + (ch - 'a' + 1);
-                letters++;
-            }
-            else
-            {
-                break;
-            }
+            column = column * 26 + reference[letters] - 'A' + 1;
+            letters++;
         }
-
-        return letters == 0 ? -1 : value - 1;
+        if (letters == 0 || !TryParseRowNumber(reference[letters..], out var cellRow) ||
+            cellRow != rowNumber)
+            return -1;
+        return column - 1;
     }
 
-    private static int ParsePositiveInt(string? value, int fallback) =>
-        int.TryParse(
-            value,
-            NumberStyles.None,
-            CultureInfo.InvariantCulture,
-            out var parsed) &&
-        parsed > 0
-            ? parsed
-            : fallback;
+    private static bool TryParseRowNumber(string? value, out int rowNumber)
+    {
+        rowNumber = 0;
+        return !string.IsNullOrEmpty(value) && value[0] is >= '1' and <= '9' &&
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out rowNumber) &&
+            rowNumber is >= 1 and <= 1048576;
+    }
 
     private sealed record TabularRow(
         int RowNumber,
