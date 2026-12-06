@@ -588,21 +588,6 @@ jobs:
       - name: Check Expo compatibility
         run: npx expo install --check
         working-directory: apps/mobile-consumer
-      # Temporary stabilization evidence: remove after committing the npm-generated lockfile.
-      - name: Capture npm-generated lockfile delta for stabilization
-        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.number == 255 && github.event.pull_request.head.ref == 'fix/stabilization-android-preview-artifact-condition' && github.event.pull_request.head.repo.full_name == github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git diff -- package-lock.json | sed 's/^/HANA_LOCK_DIFF: /'
-      - name: Retain npm-generated lockfile for stabilization
-        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.number == 255 && github.event.pull_request.head.ref == 'fix/stabilization-android-preview-artifact-condition' && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: hana-stabilization-npm-lockfile
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Typecheck consumer app
         run: npm run mobile:typecheck
       - name: Typecheck seller mobile application
