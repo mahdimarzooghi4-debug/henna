@@ -69,6 +69,16 @@ public sealed class CatalogImageDecodeValidatorTests
     }
 
     [Fact]
+    public void AnimatedWebpIsNotAcceptedAsOnlyItsFirstFrame()
+    {
+        // Independent Pillow-generated two-frame WebP fixture, no real data.
+        var bytes = Convert.FromBase64String(
+            "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABQAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAAJWUDhMDwAAAC8HQAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAUAAGQAAABWUDhMDwAAAC8HQAEABxDR//4HIqL/AQA=");
+        Assert.Throws<InvalidDataException>(() =>
+            CatalogImageDecodeValidator.Validate(bytes, Limits));
+    }
+
+    [Fact]
     public void ExactBudgetIsAccepted()
     {
         var decoded = CatalogImageDecodeValidator.Validate(
