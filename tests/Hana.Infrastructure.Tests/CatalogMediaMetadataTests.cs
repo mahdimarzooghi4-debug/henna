@@ -146,24 +146,46 @@ public sealed class CatalogMediaMetadataTests
         var reviewId = Guid.NewGuid();
         var reviewKey = Guid.NewGuid();
         // Direct SQL is a disposable DB fixture, not an operational review command.
+        await Reject($"""
+            UPDATE catalog.media_assets
+            SET review_status='APPROVED',revision=2,reviewed_by_account_id={reviewer},
+                reviewed_at_utc={now}
+            WHERE id={asset.Id}
+            """, "23514");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO catalog.media_reviews
+            (id,asset_id,expected_revision,decision,reviewed_by_account_id,idempotency_key,reviewed_at_utc)
+            VALUES ({reviewId},{asset.Id},1,'APPROVED',{reviewer},{reviewKey},{now})
+            """);
+        // History cannot commit without the exact corresponding state change.
+        await Reject($"SET CONSTRAINTS catalog.catalog_media_review_completion IMMEDIATE", "23514");
+        await Reject($"""
+            INSERT INTO catalog.media_reviews
+            (id,asset_id,expected_revision,decision,reviewed_by_account_id,idempotency_key,reviewed_at_utc)
+            VALUES ({Guid.NewGuid()},{asset.Id},1,'APPROVED',{reviewer},{Guid.NewGuid()},{now})
+            """, "23505");
+        await Reject($"""
+            UPDATE catalog.media_assets
+            SET review_status='APPROVED',revision=2,reviewed_by_account_id={Guid.NewGuid()},
+                reviewed_at_utc={now}
+            WHERE id={asset.Id}
+            """, "23514");
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE catalog.media_assets
             SET review_status='APPROVED',revision=2,reviewed_by_account_id={reviewer},
                 reviewed_at_utc={now}
             WHERE id={asset.Id}
             """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO catalog.media_reviews
-            (id,asset_id,expected_revision,decision,reviewed_by_account_id,idempotency_key,reviewed_at_utc)
-            VALUES ({reviewId},{asset.Id},1,'APPROVED',{reviewer},{reviewKey},{now})
-            """);
+        await db.Database.ExecuteSqlRawAsync(
+            "SET CONSTRAINTS catalog.catalog_media_review_completion IMMEDIATE");
         await Reject($"UPDATE catalog.media_reviews SET reason='rewritten' WHERE id={reviewId}", "23514");
         await Reject($"DELETE FROM catalog.media_reviews WHERE id={reviewId}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET revision=3 WHERE id={asset.Id}", "23514");
         await Reject($"""
             INSERT INTO catalog.media_reviews
             (id,asset_id,expected_revision,decision,reviewed_by_account_id,idempotency_key,reviewed_at_utc)
-            VALUES ({Guid.NewGuid()},{asset.Id},1,'APPROVED',{reviewer},{Guid.NewGuid()},{now})
-            """, "23505");
+            VALUES ({Guid.NewGuid()},{asset.Id},2,'APPROVED',{reviewer},{Guid.NewGuid()},{now})
+            """, "23514");
 
         Assert.Equal(1, await db.MediaReviews.AsNoTracking().CountAsync(x => x.AssetId == asset.Id));
         Assert.Equal(PublicationStates.Draft,
