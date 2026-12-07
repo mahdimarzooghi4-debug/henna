@@ -154,6 +154,37 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
                 .HasDatabaseName("ix_catalog_media_reviews_asset_reviewed");
         });
 
+        modelBuilder.Entity<CatalogMediaUploadIntentRecord>(entity =>
+        {
+            entity.ToTable("media_upload_intents", "catalog", table =>
+            {
+                table.HasCheckConstraint("ck_catalog_media_intent_ids",
+                    "uploader_id <> '00000000-0000-0000-0000-000000000000' AND upload_key <> '00000000-0000-0000-0000-000000000000' AND product_id <> '00000000-0000-0000-0000-000000000000'");
+                table.HasCheckConstraint("ck_catalog_media_intent_type",
+                    "content_type IN ('image/jpeg', 'image/png', 'image/webp')");
+                table.HasCheckConstraint("ck_catalog_media_intent_hash",
+                    "content_sha256 ~ '^[a-f0-9]{64}$'");
+                table.HasCheckConstraint("ck_catalog_media_intent_length",
+                    "length_bytes BETWEEN 1 AND 5242880");
+                table.HasCheckConstraint("ck_catalog_media_intent_dimensions",
+                    "width > 0 AND height > 0");
+            });
+            entity.HasKey(x => new { x.UploaderId, x.UploadKey });
+            entity.Property(x => x.UploaderId).HasColumnName("uploader_id").ValueGeneratedNever();
+            entity.Property(x => x.UploadKey).HasColumnName("upload_key").ValueGeneratedNever();
+            entity.Property(x => x.ProductId).HasColumnName("product_id");
+            entity.Property(x => x.ObjectKey).HasColumnName("object_key").HasMaxLength(300).IsRequired();
+            entity.Property(x => x.ContentType).HasColumnName("content_type").HasMaxLength(32).IsRequired();
+            entity.Property(x => x.ContentSha256).HasColumnName("content_sha256").HasMaxLength(64).IsRequired();
+            entity.Property(x => x.LengthBytes).HasColumnName("length_bytes");
+            entity.Property(x => x.Width).HasColumnName("width");
+            entity.Property(x => x.Height).HasColumnName("height");
+            entity.Property(x => x.ReservedAtUtc).HasColumnName("reserved_at_utc");
+            entity.HasOne<ProductRecord>().WithMany().HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_catalog_media_intents_products");
+            entity.HasIndex(x => x.ProductId).HasDatabaseName("ix_catalog_media_intents_product");
+        });
+
         modelBuilder.Entity<CatalogImportReceipt>(entity =>
         {
             entity.ToTable("import_receipts", "catalog", table =>
