@@ -1,6 +1,7 @@
 using Hana.Infrastructure.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using SkiaSharp;
 
 namespace Hana.Infrastructure.Tests;
 
@@ -33,17 +34,33 @@ public sealed class CatalogMediaMetadataTests
         };
         var actor = Guid.NewGuid();
         var key = Guid.NewGuid();
-        var metadata = CatalogMediaIntegrity.Inspect(Convert.FromHexString("89504E470D0A1A0A"));
+        using var surface = SKSurface.Create(new SKImageInfo(8, 6,
+            SKColorType.Rgba8888, SKAlphaType.Premul));
+        surface.Canvas.Clear(SKColors.Coral);
+        using var image = surface.Snapshot();
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 90);
+        var decoded = CatalogImageDecodeValidator.Validate(encoded.ToArray(), new(32, 32, 4096));
+        var metadata = decoded.Integrity;
         var asset = new CatalogMediaAssetRecord
         {
             Id = Guid.NewGuid(), ProductId = product.Id,
-            ObjectKey = "catalog/" + product.Id.ToString("N") + "/ci.png",
+            ObjectKey = CatalogMediaObjectKey.Create(product.Id, actor, key, metadata),
             ContentType = metadata.ContentType, ContentSha256 = metadata.ContentSha256,
             LengthBytes = metadata.LengthBytes, UploadedByAccountId = actor,
             UploadIdempotencyKey = key, UploadedAtUtc = now
         };
         db.Categories.Add(category);
         db.Products.Add(product);
+        await db.SaveChangesAsync();
+        // Direct SQL/EF fixtures exercise DB guards, not a storage receipt.
+        db.MediaUploadIntents.Add(new CatalogMediaUploadIntentRecord
+        {
+            UploaderId = actor, UploadKey = key, ProductId = product.Id,
+            ObjectKey = asset.ObjectKey, ContentType = metadata.ContentType,
+            ContentSha256 = metadata.ContentSha256, LengthBytes = metadata.LengthBytes,
+            Width = decoded.Width, Height = decoded.Height, ReservedAtUtc = now
+        });
+        await db.SaveChangesAsync();
         db.MediaAssets.Add(asset);
         await db.SaveChangesAsync();
 
@@ -65,14 +82,62 @@ public sealed class CatalogMediaMetadataTests
         await Reject($"UPDATE catalog.media_assets SET length_bytes=5242881 WHERE id={asset.Id}", "23514");
         await Reject($"UPDATE catalog.media_assets SET content_sha256='bad' WHERE id={asset.Id}", "23514");
         await Reject($"UPDATE catalog.media_assets SET review_status='APPROVED' WHERE id={asset.Id}", "23514");
-        await Reject($"UPDATE catalog.media_assets SET product_id={Guid.NewGuid()} WHERE id={asset.Id}", "23503");
+        await Reject($"UPDATE catalog.media_assets SET product_id={Guid.NewGuid()} WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET id={Guid.NewGuid()} WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET uploaded_by_account_id={Guid.NewGuid()} WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET upload_idempotency_key={Guid.NewGuid()} WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET object_key='changed' WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET content_type='image/jpeg' WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET content_sha256={new string('a',64)} WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET length_bytes=length_bytes+1 WHERE id={asset.Id}", "23514");
+        await Reject($"UPDATE catalog.media_assets SET uploaded_at_utc=uploaded_at_utc+interval '1 second' WHERE id={asset.Id}", "23514");
+        await Reject($"DELETE FROM catalog.media_assets WHERE id={asset.Id}", "23514");
+
+        // A missing reservation fails before a new asset is created.
+        await Reject($"""
+            INSERT INTO catalog.media_assets
+            (id,product_id,object_key,content_type,content_sha256,length_bytes,
+             uploaded_by_account_id,upload_idempotency_key,uploaded_at_utc)
+            VALUES ({Guid.NewGuid()},{product.Id},{asset.ObjectKey},{metadata.ContentType},
+                    {metadata.ContentSha256},{metadata.LengthBytes},{actor},{Guid.NewGuid()},{now})
+            """, "23514");
+
+        // A reservation with an unknown product is still rejected by the product FK.
+        await Reject($"""
+            INSERT INTO catalog.media_upload_intents
+            (uploader_id,upload_key,product_id,object_key,content_type,content_sha256,
+             length_bytes,width,height,reserved_at_utc)
+            VALUES ({actor},{Guid.NewGuid()},{Guid.NewGuid()},{asset.ObjectKey},
+                    {metadata.ContentType},{metadata.ContentSha256},{metadata.LengthBytes},
+                    {decoded.Width},{decoded.Height},{now})
+            """, "23503");
+
+        // An existing reservation cannot be used with changed content identity.
+        await Reject($"""
+            INSERT INTO catalog.media_assets
+            (id,product_id,object_key,content_type,content_sha256,length_bytes,
+             uploaded_by_account_id,upload_idempotency_key,uploaded_at_utc)
+            VALUES ({Guid.NewGuid()},{product.Id},{asset.ObjectKey},{metadata.ContentType},
+                    {new string('b',64)},{metadata.LengthBytes},{actor},{key},{now})
+            """, "23514");
+
+        // Even a matching reservation does not authorize an approved initial row.
+        await Reject($"""
+            INSERT INTO catalog.media_assets
+            (id,product_id,object_key,content_type,content_sha256,length_bytes,
+             uploaded_by_account_id,upload_idempotency_key,uploaded_at_utc,
+             review_status,revision,reviewed_by_account_id,reviewed_at_utc)
+            VALUES ({Guid.NewGuid()},{product.Id},{asset.ObjectKey},{metadata.ContentType},
+                    {metadata.ContentSha256},{metadata.LengthBytes},{actor},{key},{now},
+                    'APPROVED',2,{Guid.NewGuid()},{now})
+            """, "23514");
 
         // A second metadata row with the same actor/upload key is not a new upload.
         await Reject($"""
             INSERT INTO catalog.media_assets
             (id,product_id,object_key,content_type,content_sha256,length_bytes,
              uploaded_by_account_id,upload_idempotency_key,uploaded_at_utc)
-            VALUES ({Guid.NewGuid()},{product.Id},{"catalog/ci/duplicate.png"},
+            VALUES ({Guid.NewGuid()},{product.Id},{asset.ObjectKey},
                 {metadata.ContentType},{metadata.ContentSha256},{metadata.LengthBytes},
                 {actor},{key},{now})
             """, "23505");
