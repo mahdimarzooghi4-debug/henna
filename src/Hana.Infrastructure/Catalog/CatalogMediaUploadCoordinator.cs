@@ -33,10 +33,22 @@ public sealed class CatalogMediaUploadCoordinator(
 
         var existing = await FindAssetAsync(uploaderId, uploadKey, cancellationToken);
         if (existing is not null)
+        {
             EnsureMatches(existing, intent);
+            // Finalized replays are read-only: never recreate an absent object
+            // or reset a previous review decision.
+            var stored = await new CatalogMediaVerifiedReader(
+                new S3CompatibleCatalogMediaReader(client, options))
+                .ReadAsync(existing, cancellationToken);
+            if (stored is null || !stored.AsSpan().SequenceEqual(bytes))
+                throw new InvalidDataException("Finalized catalog media is missing or inconsistent.");
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(existing.Id, productId, uploaderId, uploadKey,
+                intent.Image, existing.UploadedAtUtc);
+        }
 
-        // Always verify storage again, including on a replay. A prior receipt
-        // or database row alone does not prove that the object is still intact.
+        // A pending reservation can be resumed with a conditional write and
+        // exact readback, including after a lost storage acknowledgement.
         using var uploadInput = new MemoryStream(bytes, writable: false);
         var receipt = await new S3CompatibleCatalogMediaUploader(client, options)
             .UploadAsync(productId, uploaderId, uploadKey, uploadInput, bytes.Length,
