@@ -35,13 +35,20 @@ public static class CatalogMediaObjectKey
 /// <summary>Adapter-owned response; disposing it releases the stream.
 /// An adapter must distinguish object absence from transport failures.</summary>
 public sealed class CatalogMediaObjectRead(Stream stream, long lengthBytes,
-    string contentType) : IAsyncDisposable
+    string contentType, IDisposable? responseOwner = null) : IAsyncDisposable
 {
     public Stream Stream { get; } = stream ?? throw new ArgumentNullException(nameof(stream));
     public long LengthBytes { get; } = lengthBytes;
     public string ContentType { get; } = contentType;
 
-    public ValueTask DisposeAsync() => Stream.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        // A provider response owns its stream; do not dispose both independently.
+        if (responseOwner is null)
+            return Stream.DisposeAsync();
+        responseOwner.Dispose();
+        return ValueTask.CompletedTask;
+    }
 }
 
 public interface ICatalogMediaObjectReader
