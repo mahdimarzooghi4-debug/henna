@@ -109,21 +109,27 @@ public sealed class CatalogMediaUploadIntentTests
         Assert.False(await db.MediaUploadIntents.AnyAsync(
             x => x.UploaderId == actor && x.UploadKey == invalidKey));
 
-        var legacyKey = Guid.NewGuid();
+        // New unreserved assets are now rejected at the DB boundary. Existing
+        // pre-migration legacy records are not backfilled by the migration.
+        var unreservedKey = Guid.NewGuid();
         var metadata = CatalogMediaIntegrity.Inspect(bytes);
-        db.MediaAssets.Add(new CatalogMediaAssetRecord
-        {
-            Id = Guid.NewGuid(), ProductId = first.Id, UploadedByAccountId = actor,
-            UploadIdempotencyKey = legacyKey, UploadedAtUtc = now,
-            ObjectKey = CatalogMediaObjectKey.Create(first.Id, actor, legacyKey, metadata),
-            ContentType = metadata.ContentType, ContentSha256 = metadata.ContentSha256,
-            LengthBytes = metadata.LengthBytes
-        });
-        await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<CatalogMediaUploadConflictException>(() =>
-            Reserve(first.Id, actor, legacyKey, bytes));
+        var unreservedObject = CatalogMediaObjectKey.Create(first.Id, actor,
+            unreservedKey, metadata);
+        var unreserved = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO catalog.media_assets
+                (id,product_id,object_key,content_type,content_sha256,length_bytes,
+                 uploaded_by_account_id,upload_idempotency_key,uploaded_at_utc)
+                VALUES ({Guid.NewGuid()},{first.Id},{unreservedObject},{metadata.ContentType},
+                    {metadata.ContentSha256},{metadata.LengthBytes},{actor},{unreservedKey},{now})
+                """));
+        Assert.Equal("23514", unreserved.SqlState);
+        Assert.False(await db.MediaAssets.AnyAsync(
+            x => x.UploadedByAccountId == actor && x.UploadIdempotencyKey == unreservedKey));
         Assert.False(await db.MediaUploadIntents.AnyAsync(
-            x => x.UploaderId == actor && x.UploadKey == legacyKey));
+            x => x.UploaderId == actor && x.UploadKey == unreservedKey));
+        var admitted = await Reserve(first.Id, actor, unreservedKey, bytes);
+        Assert.Equal(unreservedObject, admitted.ObjectKey);
 
         // Immutability is enforced by PostgreSQL even outside the service.
         var update = await Assert.ThrowsAsync<PostgresException>(() =>
