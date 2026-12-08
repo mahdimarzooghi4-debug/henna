@@ -71,6 +71,12 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
             entity.Property(x => x.UnitName).HasColumnName("unit_name")
                 .HasMaxLength(40);
             entity.Property(x => x.QuantityScale).HasColumnName("quantity_scale");
+            entity.Property(x => x.PrimaryMediaAssetId).HasColumnName("primary_media_asset_id");
+            entity.HasOne<CatalogMediaAssetRecord>().WithMany()
+                .HasForeignKey(x => x.PrimaryMediaAssetId).OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_catalog_products_primary_media_asset");
+            entity.HasIndex(x => x.PrimaryMediaAssetId)
+                .HasDatabaseName("ix_catalog_products_primary_media_asset");
             entity.HasOne(x => x.Category).WithMany()
                 .HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_catalog_products_categories");
