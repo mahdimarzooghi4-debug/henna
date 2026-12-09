@@ -473,6 +473,7 @@ app.MapAdminSellerActivation(hasIdentityDb);
 app.MapAdminSellerSuspensions(hasIdentityDb);
 app.MapAdminExternalIntegrations(hasIdentityDb);
 app.MapCatalogRead(hasIdentityDb);
+app.MapCatalogMediaAdmin(hasIdentityDb);
 app.MapGeographyRead(hasIdentityDb);
 
 // Operator-only provisioning for the reviewed seller business taxonomy.
