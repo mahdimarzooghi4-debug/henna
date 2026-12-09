@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CatalogProductImage } from "./catalog-product-image";
 import { BuyerProductPurchase } from "./buyer-product-purchase";
 import { BuyerServiceListings } from "./buyer-service-listings";
 import { useEffect, useState } from "react";
@@ -123,6 +124,7 @@ export function BuyerProductDetail({ id, backHref }: {
           <article className="buyer-detail-card">
             <p className="buyer-detail-card__eyebrow">محتوای منتشرشدهٔ کاتالوگ</p>
             <h2>{current.product.name}</h2>
+            {current.product.imageUrl && <div style={{ height: 240 }}><CatalogProductImage imageUrl={current.product.imageUrl} name={current.product.name}/></div>}
             <p className="buyer-detail-kind">نوع: {
               current.product.kind === "SERVICE" ? "خدمت" : "کالا"
             }</p>

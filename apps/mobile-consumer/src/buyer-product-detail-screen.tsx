@@ -10,6 +10,7 @@ import {
   MobileCatalogClient, type CatalogServiceListing,
 } from "./mobile-catalog.ts";
 import { colors } from "./theme";
+import { MobileCatalogImage } from "./mobile-catalog-image";
 
 const logo = require("../assets/hana-app-logo.png");
 const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
@@ -125,6 +126,7 @@ export function BuyerProductDetailScreen({
                 <Text style={styles.cardTitle} accessibilityRole="header">
                   {detail.product.name}
                 </Text>
+                {detail.product.imageUrl && <View style={{ height: 220, width: "100%" }}><MobileCatalogImage catalog={catalog} imageUrl={detail.product.imageUrl} name={detail.product.name}/></View>}
                 <Text style={styles.text}>
                   نوع: {detail.product.kind === "SERVICE" ? "خدمت" : "کالا"}
                 </Text>

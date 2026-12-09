@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { hanaAuthApiUrl, noStore } from "./server-auth";
+import { validCatalogImageUrl } from "./buyer-catalog";
 
 type JsonObject = Record<string, unknown>;
 export type PublicCategory = { id: string; name: string; slug: string };
 export type PublicProduct = {
   id: string; categoryId: string; name: string;
   kind: "GOOD" | "SERVICE"; description: string | null;
+  imageUrl?: string | null;
 };
 export type PublicProductPage = {
   items: PublicProduct[]; page: number; pageSize: number; total: number;
@@ -41,12 +43,14 @@ export function parseProduct(value: unknown): PublicProduct | null {
   if (!x || typeof x.id !== "string" || !validCatalogId(x.id) ||
     typeof x.categoryId !== "string" || !validCatalogId(x.categoryId) ||
     !text(x.name, 200) || (x.kind !== "GOOD" && x.kind !== "SERVICE") ||
+    (Object.hasOwn(x, "imageUrl") && x.imageUrl !== null && !validCatalogImageUrl(x.imageUrl)) ||
     (x.description !== null && x.description !== undefined &&
       (typeof x.description !== "string" || x.description.length > 2000)))
     return null;
   return {
     id: x.id, categoryId: x.categoryId, name: x.name,
     kind: x.kind, description: typeof x.description === "string" ? x.description : null,
+    ...(Object.hasOwn(x, "imageUrl") ? { imageUrl: typeof x.imageUrl === "string" ? x.imageUrl : null } : {}),
   };
 }
 
