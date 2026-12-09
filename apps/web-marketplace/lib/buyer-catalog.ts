@@ -3,6 +3,7 @@ export type BuyerCategory = { id: string; name: string; slug: string };
 export type BuyerProduct = {
   id: string; categoryId: string; name: string;
   kind: "GOOD" | "SERVICE"; description: string | null;
+  imageUrl?: string | null;
   unitName?: string | null; quantityScale?: number | null;
 };
 export type BuyerPage = {
@@ -33,6 +34,16 @@ const words = (x: unknown, max: number): x is string =>
 const id = (x: unknown): x is string =>
   typeof x === "string" && uuid.test(x) &&
   x !== "00000000-0000-0000-0000-000000000000";
+const mediaPrefix = "/api/v1/catalog/media/";
+/** Only canonical backend-issued relative paths; no external or query URLs. */
+export function validCatalogImageUrl(value: unknown): value is string {
+  return typeof value === "string" && value.startsWith(mediaPrefix) &&
+    id(value.slice(mediaPrefix.length));
+}
+export function catalogImageBrowserPath(value: unknown): string | null {
+  return validCatalogImageUrl(value)
+    ? "/api/catalog/media/" + value.slice(mediaPrefix.length) : null;
+}
 const integer = (x: unknown, min: number, max: number): x is number =>
   typeof x === "number" && Number.isSafeInteger(x) && x >= min && x <= max;
 
@@ -156,13 +167,15 @@ export function parseBuyerPage(raw: unknown, requestedPage: number): BuyerPage |
       (p.kind !== "GOOD" && p.kind !== "SERVICE") ||
       (p.description !== null && (typeof p.description !== "string" ||
         p.description.length > 2000)) ||
-      (Object.hasOwn(p, "unitName") && !(p.unitName === null || words(p.unitName, 40))) ||
+      (Object.hasOwn(p, "imageUrl") && p.imageUrl !== null && !validCatalogImageUrl(p.imageUrl)) ||
+    (Object.hasOwn(p, "unitName") && !(p.unitName === null || words(p.unitName, 40))) ||
       (Object.hasOwn(p, "quantityScale") && !(p.quantityScale === null || integer(p.quantityScale, 0, 6))) ||
       (Object.hasOwn(p, "unitName") !== Object.hasOwn(p, "quantityScale"))) return null;
     items.push({
       id: p.id, categoryId: p.categoryId, name: p.name,
       kind: p.kind, description: p.description,
-      ...(Object.hasOwn(p, "unitName") ? { unitName: typeof p.unitName === "string" ? p.unitName : null } : {}),
+      ...(Object.hasOwn(p, "imageUrl") ? { imageUrl: typeof p.imageUrl === "string" ? p.imageUrl : null } : {}),
+    ...(Object.hasOwn(p, "unitName") ? { unitName: typeof p.unitName === "string" ? p.unitName : null } : {}),
       ...(Object.hasOwn(p, "quantityScale") ? { quantityScale: typeof p.quantityScale === "number" ? p.quantityScale : null } : {}),
     });
   }
@@ -228,6 +241,7 @@ export function parseBuyerProduct(
     (x.kind !== "GOOD" && x.kind !== "SERVICE") ||
     (x.description !== null && x.description !== undefined &&
       (typeof x.description !== "string" || x.description.length > 2000)) ||
+    (Object.hasOwn(x, "imageUrl") && x.imageUrl !== null && !validCatalogImageUrl(x.imageUrl)) ||
     (Object.hasOwn(x, "unitName") && !(x.unitName === null || words(x.unitName, 40))) ||
     (Object.hasOwn(x, "quantityScale") && !(x.quantityScale === null || integer(x.quantityScale, 0, 6))) ||
     (Object.hasOwn(x, "unitName") !== Object.hasOwn(x, "quantityScale")))
@@ -236,6 +250,7 @@ export function parseBuyerProduct(
     id: x.id, categoryId: x.categoryId, name: x.name,
     kind: x.kind, description: typeof x.description === "string"
       ? x.description : null,
+    ...(Object.hasOwn(x, "imageUrl") ? { imageUrl: typeof x.imageUrl === "string" ? x.imageUrl : null } : {}),
     ...(Object.hasOwn(x, "unitName") ? { unitName: typeof x.unitName === "string" ? x.unitName : null } : {}),
     ...(Object.hasOwn(x, "quantityScale") ? { quantityScale: typeof x.quantityScale === "number" ? x.quantityScale : null } : {}),
   };
