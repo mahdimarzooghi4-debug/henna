@@ -16,7 +16,7 @@ export async function GET(
   request: Request, context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  if (!validCatalogId(id)) return status(404);
+  if (id.length !== 36 || !validCatalogId(id)) return status(404);
   if (new URL(request.url).search) return status(400);
   const target = hanaAuthApiUrl("/api/v1/catalog/media/" + id);
   if (!target) return status(503);
