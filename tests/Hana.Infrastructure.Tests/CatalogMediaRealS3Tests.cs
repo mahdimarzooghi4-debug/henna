@@ -1,6 +1,9 @@
 using Amazon.S3;
 using Amazon.S3.Model;
 using Hana.Infrastructure.Catalog;
+using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.Time;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using SkiaSharp;
@@ -74,7 +77,58 @@ public sealed class CatalogMediaRealS3Tests
         var bytes = Image(SKColors.Coral);
         var other = Image(SKColors.Blue);
         var limits = new CatalogImageDecodeLimits(32, 32, 4096);
-        var actor = Guid.NewGuid();
+        var identityOptions = new DbContextOptionsBuilder<HanaIdentityDbContext>()
+            .UseNpgsql(connection).Options;
+        await using var identity = new HanaIdentityDbContext(identityOptions);
+        var clock = new SystemClock();
+        var roles = new RoleAuthorizationService(identity, new AuthSessionService(identity, clock));
+        async Task<(Guid Id, string Token)> Session(string? role, bool expired = false,
+            bool revoked = false)
+        {
+            var id = Guid.NewGuid();
+            var token = SessionTokenCodec.Generate();
+            Assert.True(SessionTokenCodec.TryComputeDigest(token, out var digest));
+            identity.Accounts.Add(new AccountRecord
+            {
+                Id = id, NormalizedPhone = "09" +
+                    RandomNumberGenerator.GetInt32(1_000_000_000).ToString("D9"),
+                CreatedAtUtc = now
+            });
+            if (role is not null)
+                identity.RoleAssignments.Add(new RoleAssignmentRecord
+                {
+                    AccountId = id, Role = role, GrantedAtUtc = now
+                });
+            identity.AuthSessions.Add(new AuthSessionRecord
+            {
+                Id = Guid.NewGuid(), AccountId = id, TokenDigest = digest,
+                IssuedAtUtc = now.AddHours(-2),
+                ExpiresAtUtc = expired ? now.AddHours(-1) : now.AddHours(1),
+                RevokedAtUtc = revoked ? now.AddMinutes(-1) : null
+            });
+            await identity.SaveChangesAsync(ct);
+            return (id, token);
+        }
+        var admin = await Session(HanaRoles.Admin);
+        var secondAdmin = await Session(HanaRoles.Admin);
+        var seller = await Session(HanaRoles.Seller);
+        var ordinary = await Session(null);
+        var expiredAdmin = await Session(HanaRoles.Admin, expired: true);
+        var revokedAdmin = await Session(HanaRoles.Admin, revoked: true);
+        var actor = admin.Id;
+        var authorized = new CatalogMediaAdminService(db, roles, client, storage);
+        var deniedTokens = new string?[] { null, "invalid", SessionTokenCodec.Generate(),
+            seller.Token, ordinary.Token, expiredAdmin.Token, revokedAdmin.Token };
+        foreach (var token in deniedTokens)
+        {
+            using var input = new MemoryStream(bytes);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                authorized.UploadAsync(token, product.Id, Guid.NewGuid(), input,
+                    bytes.Length, limits, ct));
+            Assert.Equal(0, input.Position);
+        }
+        Assert.False(await db.MediaUploadIntents.AnyAsync(x => x.ProductId == product.Id, ct));
+        Assert.False(await db.MediaAssets.AnyAsync(x => x.ProductId == product.Id, ct));
         var key = Guid.NewGuid();
         var metadata = CatalogMediaIntegrity.Inspect(bytes);
         var objectKey = CatalogMediaObjectKey.Create(product.Id, actor, key, metadata);
@@ -84,8 +138,8 @@ public sealed class CatalogMediaRealS3Tests
         {
             await using var independent = new HanaCatalogDbContext(options);
             using var input = new MemoryStream(payload);
-            return await new CatalogMediaUploadCoordinator(independent, client, storage)
-                .UploadAsync(product.Id, actor, uploadKey, input, payload.Length, limits, ct);
+            return await new CatalogMediaAdminService(independent, roles, client, storage)
+                .UploadAsync(admin.Token, product.Id, uploadKey, input, payload.Length, limits, ct);
         }
 
         var finalized = await Upload(key, bytes);
@@ -131,19 +185,47 @@ public sealed class CatalogMediaRealS3Tests
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         }
 
-        var preview = new CatalogMediaReviewPreviewService(db, reader);
-        var shown = await preview.ReadAsync(asset.Id, 1, limits, ct);
+        var preview = authorized;
+        foreach (var token in deniedTokens)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                preview.PreviewAsync(token, asset.Id, 1, limits, ct));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                authorized.ReviewAsync(token, asset.Id, Guid.NewGuid(), 1,
+                    CatalogMediaReviewStates.Approved, null, ct));
+        }
+        Assert.Equal(0, await db.MediaReviews.CountAsync(x => x.AssetId == asset.Id, ct));
+        var shown = await preview.PreviewAsync(secondAdmin.Token, asset.Id, 1, limits, ct);
         Assert.Equal(bytes, shown.Bytes);
         Assert.Equal(metadata, shown.Image.Integrity);
-        var reviewer = Guid.NewGuid();
+        Assert.Equal(admin.Id, asset.UploadedByAccountId);
+        var reviewer = secondAdmin.Id;
         var reviewKey = Guid.NewGuid();
-        var reviews = new CatalogMediaReviewService(db);
-        var decision = await reviews.ReviewAsync(asset.Id, reviewer, reviewKey, 1,
+        var reviews = authorized;
+        var decision = await reviews.ReviewAsync(secondAdmin.Token, asset.Id, reviewKey, 1,
             CatalogMediaReviewStates.Approved, null, ct);
         Assert.Equal(2, decision.Revision);
+        Assert.Equal(reviewer, decision.ReviewerId);
         Assert.Equal(finalized, await Upload(key, bytes));
-        Assert.Equal(decision, await reviews.ReviewAsync(asset.Id, reviewer, reviewKey, 1,
+        Assert.Equal(decision, await reviews.ReviewAsync(secondAdmin.Token, asset.Id, reviewKey, 1,
             CatalogMediaReviewStates.Approved, null, ct));
+        await Assert.ThrowsAsync<CatalogMediaReviewConflictException>(() =>
+            reviews.ReviewAsync(admin.Token, asset.Id, reviewKey, 1,
+                CatalogMediaReviewStates.Approved, null, ct));
+
+        // A role removal and a session revocation in independent Identity
+        // contexts must take effect even for an exact previously valid retry.
+        await using (var independentIdentity = new HanaIdentityDbContext(identityOptions))
+        {
+            Assert.Equal(1, await independentIdentity.RoleAssignments
+                .Where(x => x.AccountId == secondAdmin.Id && x.Role == HanaRoles.Admin)
+                .ExecuteDeleteAsync(ct));
+            var sessions = new AuthSessionService(independentIdentity, clock);
+            Assert.True(await sessions.RevokeAsync(secondAdmin.Token, ct));
+        }
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            reviews.ReviewAsync(secondAdmin.Token, asset.Id, reviewKey, 1,
+                CatalogMediaReviewStates.Approved, null, ct));
         Assert.Equal(1, await db.MediaReviews.CountAsync(x => x.AssetId == asset.Id, ct));
         var approved = await db.MediaAssets.AsNoTracking().SingleAsync(x => x.Id == asset.Id, ct);
         Assert.Equal(CatalogMediaReviewStates.Approved, approved.ReviewStatus);
@@ -151,7 +233,7 @@ public sealed class CatalogMediaRealS3Tests
         Assert.Equal(asset.Id, current.PrimaryMediaAssetId);
         Assert.Equal(PublicationStates.Draft, current.State);
         await Assert.ThrowsAsync<CatalogMediaReviewConflictException>(() =>
-            preview.ReadAsync(asset.Id, 1, limits, ct));
+            preview.PreviewAsync(admin.Token, asset.Id, 1, limits, ct));
 
         // Simulate out-of-band corruption using the disposable test root ONLY.
         // Neither the runtime uploader nor the coordinator exposes overwrite/delete.
@@ -165,7 +247,7 @@ public sealed class CatalogMediaRealS3Tests
                 AutoCloseStream = false, ContentType = "image/png"
             }, ct);
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            preview.ReadAsync(pending.AssetId, 1, limits, ct));
+            preview.PreviewAsync(admin.Token, pending.AssetId, 1, limits, ct));
         await Assert.ThrowsAsync<InvalidDataException>(() => Upload(pending.UploadKey, bytes));
         Assert.Equal(0, await db.MediaReviews.CountAsync(x => x.AssetId == pending.AssetId, ct));
 
@@ -176,6 +258,21 @@ public sealed class CatalogMediaRealS3Tests
         Assert.Null(await reader.OpenReadAsync(pendingAsset.ObjectKey, ct));
         await Assert.ThrowsAsync<InvalidDataException>(() => Upload(pending.UploadKey, bytes));
         Assert.Null(await reader.OpenReadAsync(pendingAsset.ObjectKey, ct));
-        // Container and all synthetic objects are discarded at job end.
+        // A separate active admin's role removal denies all three operations
+        // without relying on revocation of the bearer itself.
+        await using (var independentIdentity = new HanaIdentityDbContext(identityOptions))
+        {
+            Assert.Equal(1, await independentIdentity.RoleAssignments
+                .Where(x => x.AccountId == admin.Id && x.Role == HanaRoles.Admin)
+                .ExecuteDeleteAsync(ct));
+        }
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Upload(key, bytes));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            authorized.PreviewAsync(admin.Token, pending.AssetId, 1, limits, ct));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            authorized.ReviewAsync(admin.Token, pending.AssetId, Guid.NewGuid(), 1,
+                CatalogMediaReviewStates.Approved, null, ct));
+        Assert.Equal(0, await db.MediaReviews.CountAsync(x => x.AssetId == pending.AssetId, ct));
+        // All synthetic objects and accounts are discarded at job end.
     }
 }
