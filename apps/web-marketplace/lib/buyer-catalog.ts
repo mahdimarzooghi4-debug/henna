@@ -38,7 +38,7 @@ const mediaPrefix = "/api/v1/catalog/media/";
 /** Only canonical backend-issued relative paths; no external or query URLs. */
 export function validCatalogImageUrl(value: unknown): value is string {
   return typeof value === "string" && value.startsWith(mediaPrefix) &&
-    id(value.slice(mediaPrefix.length));
+    value.length === mediaPrefix.length + 36 && id(value.slice(mediaPrefix.length));
 }
 export function catalogImageBrowserPath(value: unknown): string | null {
   return validCatalogImageUrl(value)
