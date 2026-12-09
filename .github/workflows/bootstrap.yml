@@ -79,16 +79,47 @@ jobs:
           HANA_CI_REAL_S3: '1'
         run: |
           set -euo pipefail
-          name=hana-ci-media-s3
-          # Fixed community release for compatibility testing only.
-          # Loopback HTTP and synthetic credentials are never deployment settings.
-          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-          docker run --detach --rm --name "$name" \
-            --publish 127.0.0.1:19000:9000 --tmpfs /data \
-            -e MINIO_ROOT_USER=hana-ci-root \
-            -e MINIO_ROOT_PASSWORD=hana-ci-only-s3-secret \
-            quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z \
-            server /data
+          # Archived upstream release for compatibility testing only.
+          # Official container distribution returned 401; obtain the same
+          # release from upstream's GitHub assets, never an untrusted mirror.
+          test "$(uname -m)" = x86_64
+          release=RELEASE.2025-09-07T16-13-09Z
+          asset="minio.linux-amd64.$release"
+          source="https://github.com/minio/minio/releases/download/$release"
+          work="$(mktemp -d)"
+          server_pid=
+          cleanup() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --proto '=https' --proto-redir '=https' \
+            "$source/$asset" -o "$work/minio"
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            --proto '=https' --proto-redir '=https' \
+            "$source/$asset.sha256sum" -o "$work/minio.sha256sum"
+          expected="$(awk 'NR==1 {print $1}' "$work/minio.sha256sum")"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual="$(sha256sum "$work/minio" | cut -d' ' -f1)"
+          test "$actual" = "$expected"
+          chmod 700 "$work/minio"
+          "$work/minio" --version | tee "$work/version"
+          grep -F "$release" "$work/version"
+          grep -F '07c3a429bfed433e49018cb0f78a52145d4bedeb' "$work/version"
+          mkdir "$work/data" "$work/home"
+          # Loopback HTTP and synthetic credentials only. No repository secrets,
+          # operational endpoint or real data are provided to this process.
+          env -i PATH="$PATH" HOME="$work/home" \
+            MINIO_ROOT_USER=hana-ci-root \
+            MINIO_ROOT_PASSWORD=hana-ci-only-s3-secret \
+            "$work/minio" server --address 127.0.0.1:19000 \
+            --console-address 127.0.0.1:19001 "$work/data" \
+            > "$work/server.log" 2>&1 &
+          server_pid=$!
           ready=0
           for attempt in {1..45}; do
             if curl --fail --silent --max-time 2 \
@@ -99,7 +130,7 @@ jobs:
             sleep 1
           done
           if [ "$ready" != 1 ]; then
-            docker logs "$name"
+            cat "$work/server.log"
             exit 1
           fi
           dotnet test tests/Hana.Infrastructure.Tests/Hana.Infrastructure.Tests.csproj \
