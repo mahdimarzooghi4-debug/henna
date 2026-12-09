@@ -320,6 +320,44 @@ public sealed class CatalogMediaRealS3Tests
         using var replayJson = JsonDocument.Parse(await replayResponse.Content.ReadAsStringAsync(ct));
         Assert.Equal(httpAsset, replayJson.RootElement.GetProperty("assetId").GetGuid());
         await Expect(HttpStatusCode.Conflict, http, uploadPath, admin.Token, httpKey, Form(other));
+        var previewPath = $"/api/v1/admin/catalog/media/{httpAsset:D}/preview";
+        var imagePath = $"/api/v1/catalog/media/{httpAsset:D}";
+        async Task<HttpResponseMessage> Get(string path, string? token = null,
+            HttpClient? target = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            if (token is not null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await (target ?? http).SendAsync(request, ct);
+        }
+
+        async Task ExpectGet(HttpStatusCode status, string path, string? token = null,
+            HttpClient? target = null)
+        {
+            using var response = await Get(path, token, target);
+            Assert.Equal(status, response.StatusCode);
+        }
+
+        async Task ExpectImage(string path, byte[] expected, string? token = null)
+        {
+            using var response = await Get(path, token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore == true);
+            Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal(expected, await response.Content.ReadAsByteArrayAsync(ct));
+        }
+
+        await ExpectGet(HttpStatusCode.Unauthorized, previewPath + "?revision=1");
+        await ExpectGet(HttpStatusCode.Unauthorized, previewPath + "?revision=1", revokedAdmin.Token);
+        await ExpectGet(HttpStatusCode.Forbidden, previewPath + "?revision=1", seller.Token);
+        await ExpectGet(HttpStatusCode.BadRequest, previewPath, admin.Token);
+        await ExpectGet(HttpStatusCode.BadRequest, previewPath + "?revision=1&revision=2", admin.Token);
+        await ExpectGet(HttpStatusCode.Conflict, previewPath + "?revision=2", admin.Token);
+        await ExpectGet(HttpStatusCode.ServiceUnavailable, previewPath + "?revision=1", admin.Token, unavailable);
+        await ExpectGet(HttpStatusCode.NotFound, imagePath);
+        await ExpectImage(previewPath + "?revision=1", bytes, admin.Token);
+        Assert.False(await db.MediaReviews.AnyAsync(x => x.AssetId == httpAsset, ct));
         var httpReviewPath = $"/api/v1/admin/catalog/media/{httpAsset:D}/review";
         var httpReviewKey = Guid.NewGuid();
         const string approveBody = """{"revision":1,"decision":"APPROVED"}""";
@@ -353,6 +391,56 @@ public sealed class CatalogMediaRealS3Tests
         Assert.Equal(PublicationStates.Draft, httpCurrent.State);
         using var publicImage = await http.GetAsync($"/api/v1/catalog/media/{httpAsset:D}", ct);
         Assert.Equal(HttpStatusCode.NotFound, publicImage.StatusCode);
+
+        await ExpectGet(HttpStatusCode.Conflict, previewPath + "?revision=1", admin.Token);
+
+        // Explicit synthetic operator publication fixtures. Media review itself
+        // does not change publication. Both product AND category must be public.
+        await db.Products.Where(x => x.Id == product.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.State, PublicationStates.Published), ct);
+        await ExpectGet(HttpStatusCode.NotFound, imagePath);
+        await db.Categories.Where(x => x.Id == category.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.State, PublicationStates.Published), ct);
+        await ExpectImage(imagePath, bytes);
+        await ExpectGet(HttpStatusCode.ServiceUnavailable, imagePath, target: unavailable);
+        await ExpectGet(HttpStatusCode.NotFound, $"/api/v1/catalog/media/{asset.Id:D}");
+
+        // A new pending or rejected image cannot be served even for a
+        // published product. Approving a new image changes only the primary.
+        var replacement = await Upload(Guid.NewGuid(), other);
+        var replacementPath = $"/api/v1/catalog/media/{replacement.AssetId:D}";
+        await ExpectGet(HttpStatusCode.NotFound, replacementPath);
+        var rejected = await Upload(Guid.NewGuid(), bytes);
+        await authorized.ReviewAsync(admin.Token, rejected.AssetId, Guid.NewGuid(), 1,
+            CatalogMediaReviewStates.Rejected, "synthetic rejection", ct);
+        await ExpectGet(HttpStatusCode.NotFound, $"/api/v1/catalog/media/{rejected.AssetId:D}");
+        await ExpectImage(imagePath, bytes);
+        await authorized.ReviewAsync(admin.Token, replacement.AssetId, Guid.NewGuid(), 1,
+            CatalogMediaReviewStates.Approved, null, ct);
+        await ExpectGet(HttpStatusCode.NotFound, imagePath);
+        await ExpectImage(replacementPath, other);
+
+        // Tampering with the selected public object must fail closed rather
+        // than leak altered bytes or silently select another image.
+        var replacementAsset = await db.MediaAssets.AsNoTracking()
+            .SingleAsync(x => x.Id == replacement.AssetId, ct);
+        using (var input = new MemoryStream(bytes))
+            await client.PutObjectAsync(new PutObjectRequest
+            {
+                BucketName = bucket, Key = replacementAsset.ObjectKey, InputStream = input,
+                AutoCloseStream = false, ContentType = "image/png"
+            }, ct);
+        await ExpectGet(HttpStatusCode.ServiceUnavailable, replacementPath);
+        await client.DeleteObjectAsync(new DeleteObjectRequest
+        {
+            BucketName = bucket, Key = replacementAsset.ObjectKey
+        }, ct);
+        await ExpectGet(HttpStatusCode.ServiceUnavailable, replacementPath);
+        await db.Products.Where(x => x.Id == product.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.State, PublicationStates.Draft), ct);
+        await ExpectGet(HttpStatusCode.NotFound, replacementPath);
+        await db.Categories.Where(x => x.Id == category.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.State, PublicationStates.Draft), ct);
 
         // Simulate out-of-band corruption using the disposable test root ONLY.
         // Neither the runtime uploader nor the coordinator exposes overwrite/delete.
@@ -395,6 +483,8 @@ public sealed class CatalogMediaRealS3Tests
         await Expect(HttpStatusCode.Forbidden, http, uploadPath, admin.Token, httpKey, Form(bytes));
         await Expect(HttpStatusCode.Forbidden, http, httpReviewPath, admin.Token,
             httpReviewKey, Json(approveBody));
+        await ExpectGet(HttpStatusCode.Forbidden,
+            $"/api/v1/admin/catalog/media/{pending.AssetId:D}/preview?revision=1", admin.Token);
         // All synthetic objects and accounts are discarded at job end.
     }
 }
