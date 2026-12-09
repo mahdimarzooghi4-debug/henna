@@ -43,7 +43,7 @@ const imagePrefix = "/api/v1/catalog/media/";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export function validMobileCatalogImagePath(raw: unknown): raw is string {
   return typeof raw === "string" && raw.startsWith(imagePrefix) &&
-    validId(raw.slice(imagePrefix.length));
+    raw.length === imagePrefix.length + 36 && validId(raw.slice(imagePrefix.length));
 }
 
 function category(raw: unknown): CatalogCategory | null {
