@@ -225,7 +225,7 @@ internal static class CatalogMediaAdminEndpoints
         return values.Count == 1 && Guid.TryParse(values[0], out key) && key != Guid.Empty;
     }
 
-    private sealed class BodyTooLargeException : Exception;
+    private sealed class BodyTooLargeException : Exception { }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpRequest request, int max,
         CancellationToken ct)
