@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace Hana.Api;
 
-/// <summary>Private Catalog 006 HTTP admission. No public image routes.</summary>
+/// <summary>Catalog 006 HTTP admission for private operations and controlled public reads.</summary>
 internal static class CatalogMediaAdminEndpoints
 {
     private const int MaxMultipartBytes = CatalogMediaIntegrity.MaxImageBytes + 64 * 1024;
@@ -25,6 +25,119 @@ internal static class CatalogMediaAdminEndpoints
                 ReviewAsync(assetId, context, hasDatabase, ct))
             .WithName("ReviewCatalogMedia").WithTags("Admin")
             .Accepts<ReviewInput>("application/json");
+        app.MapGet("/api/v1/admin/catalog/media/{assetId:guid}/preview",
+            (Guid assetId, HttpContext context, CancellationToken ct) =>
+                PreviewAsync(assetId, context, hasDatabase, ct))
+            .WithName("PreviewCatalogMedia").WithTags("Admin")
+            .Produces(StatusCodes.Status200OK, contentType: "image/png",
+                additionalContentTypes: ["image/jpeg", "image/webp"]);
+        app.MapGet("/api/v1/catalog/media/{assetId:guid}",
+            (Guid assetId, HttpContext context, CancellationToken ct) =>
+                PublicReadAsync(assetId, context, hasDatabase, ct))
+            .WithName("GetApprovedCatalogMedia").WithTags("Catalog")
+            .Produces(StatusCodes.Status200OK, contentType: "image/png",
+                additionalContentTypes: ["image/jpeg", "image/webp"]);
+    }
+
+    private static async Task<IResult> PreviewAsync(Guid assetId, HttpContext context,
+        bool hasDatabase, CancellationToken ct)
+    {
+        try
+        {
+            var admission = await AdmitAsync(context, hasDatabase, ct);
+            if (admission.Error is not null) return admission.Error;
+            if (assetId == Guid.Empty) return Results.NotFound();
+            var query = context.Request.Query;
+            if (query.Count != 1 || !query.TryGetValue("revision", out var revisions) ||
+                revisions.Count != 1 || !int.TryParse(revisions[0], out var revision) ||
+                revision < 1)
+                return Results.BadRequest();
+
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            var storage = LoadStorage(context, configuration);
+            var limits = LoadLimits(configuration);
+            if (storage is null || limits is null) return Unavailable();
+            var db = context.RequestServices.GetRequiredService<HanaCatalogDbContext>();
+            if (!await db.MediaAssets.AsNoTracking().AnyAsync(x => x.Id == assetId, ct))
+                return Results.NotFound();
+            using var client = storage.CreateClient();
+            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage);
+            var result = await service.PreviewAsync(admission.Token, assetId, revision, limits, ct);
+            return ImageResponse(context, result.Bytes, result.Image.Integrity.ContentType);
+        }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
+        catch (CatalogMediaReviewConflictException) { return Results.Conflict(); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return Unavailable(); }
+    }
+
+    private static IQueryable<CatalogMediaAssetRecord> VisibleAssets(HanaCatalogDbContext db) =>
+        db.MediaAssets.AsNoTracking().Where(a =>
+            a.ReviewStatus == CatalogMediaReviewStates.Approved &&
+            a.Product.PrimaryMediaAssetId == a.Id &&
+            a.Product.State == PublicationStates.Published &&
+            a.Product.Category.State == PublicationStates.Published &&
+            db.MediaReviews.Any(r => r.AssetId == a.Id &&
+                r.ExpectedRevision == a.Revision - 1 && r.Decision == a.ReviewStatus &&
+                r.ReviewedByAccountId == a.ReviewedByAccountId &&
+                r.ReviewedAtUtc == a.ReviewedAtUtc && r.Reason == a.ReviewReason));
+
+    private static async Task<IResult> PublicReadAsync(Guid assetId, HttpContext context,
+        bool hasDatabase, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        if (assetId == Guid.Empty) return Results.NotFound();
+        if (context.Request.Query.Count != 0) return Results.BadRequest();
+        if (!hasDatabase) return Unavailable();
+        try
+        {
+            var db = context.RequestServices.GetRequiredService<HanaCatalogDbContext>();
+            var asset = await VisibleAssets(db).SingleOrDefaultAsync(a => a.Id == assetId, ct);
+            if (asset is null) return Results.NotFound();
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            var storage = LoadStorage(context, configuration);
+            var limits = LoadLimits(configuration);
+            if (storage is null || limits is null) return Unavailable();
+            var intent = await db.MediaUploadIntents.AsNoTracking().SingleOrDefaultAsync(i =>
+                i.UploaderId == asset.UploadedByAccountId &&
+                i.UploadKey == asset.UploadIdempotencyKey, ct);
+            if (intent is null || intent.ProductId != asset.ProductId ||
+                intent.ObjectKey != asset.ObjectKey || intent.ContentType != asset.ContentType ||
+                intent.ContentSha256 != asset.ContentSha256 || intent.LengthBytes != asset.LengthBytes ||
+                intent.Width < 1 || intent.Height < 1 ||
+                intent.Width > limits.MaxWidth || intent.Height > limits.MaxHeight ||
+                (long)intent.Width * intent.Height > limits.MaxDecodedBytes / 4L)
+                return Unavailable();
+
+            using var client = storage.CreateClient();
+            var bytes = await new CatalogMediaVerifiedReader(
+                new S3CompatibleCatalogMediaReader(client, storage)).ReadAsync(asset, ct);
+            if (bytes is null) return Unavailable();
+            var image = CatalogImageDecodeValidator.Validate(bytes, limits);
+            if (image.Width != intent.Width || image.Height != intent.Height)
+                return Unavailable();
+
+            // Do not deliver a stale image after an observed publication or
+            // primary-selection change during storage I/O. This is a last
+            // observation, not a lock held until the response is delivered.
+            var stillVisible = await VisibleAssets(db).AnyAsync(a =>
+                a.Id == asset.Id && a.ProductId == asset.ProductId &&
+                a.Revision == asset.Revision && a.ObjectKey == asset.ObjectKey &&
+                a.ContentSha256 == asset.ContentSha256 && a.ContentType == asset.ContentType &&
+                a.LengthBytes == asset.LengthBytes && a.UploadedByAccountId == asset.UploadedByAccountId &&
+                a.UploadIdempotencyKey == asset.UploadIdempotencyKey, ct);
+            if (!stillVisible) return Results.NotFound();
+            ct.ThrowIfCancellationRequested();
+            return ImageResponse(context, bytes, image.Integrity.ContentType);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return Unavailable(); }
+    }
+
+    private static IResult ImageResponse(HttpContext context, byte[] bytes, string contentType)
+    {
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Results.File(bytes, contentType, enableRangeProcessing: false);
     }
 
     private static async Task<IResult> UploadAsync(Guid productId, HttpContext context,
