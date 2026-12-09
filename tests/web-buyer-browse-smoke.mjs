@@ -80,3 +80,13 @@ test("only an explicitly confirmed published list can retire a removed category"
     categoryId: CATEGORY, search: "چای & خرما", page: 2,
   }, "caller state is not mutated");
 });
+
+test("public catalog images accept only the canonical server media reference", () => {
+  const imageUrl = "/api/v1/catalog/media/" + CATEGORY;
+  assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl}]}, 1).items[0].imageUrl, imageUrl);
+  assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl: null}]}, 1).items[0].imageUrl, null);
+  for (const bad of ["https://other.test/x.png", "//other.test/x", "/api/catalog/media/"+CATEGORY,
+    imageUrl+"?token=x", imageUrl+"#x", imageUrl+"/x", imageUrl+"\n", imageUrl.replace(CATEGORY,"00000000-0000-0000-0000-000000000000")]) {
+    assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl: bad}]}, 1), null);
+  }
+});
