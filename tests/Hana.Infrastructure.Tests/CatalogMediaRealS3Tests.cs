@@ -392,6 +392,30 @@ public sealed class CatalogMediaRealS3Tests
         using var publicImage = await http.GetAsync($"/api/v1/catalog/media/{httpAsset:D}", ct);
         Assert.Equal(HttpStatusCode.NotFound, publicImage.StatusCode);
 
+        var catalogDetailPath = $"/api/v1/catalog/products/{product.Id:D}";
+        var catalogListPath = $"/api/v1/catalog/products?categoryId={category.Id:D}";
+        async Task ExpectCatalogImage(string? expected, HttpClient? target = null)
+        {
+            using var detail = await Get(catalogDetailPath, target: target);
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+            using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync(ct));
+            using var listing = await Get(catalogListPath, target: target);
+            Assert.Equal(HttpStatusCode.OK, listing.StatusCode);
+            using var listJson = JsonDocument.Parse(await listing.Content.ReadAsStringAsync(ct));
+            var items = listJson.RootElement.GetProperty("items").EnumerateArray();
+            var listed = Assert.Single(items, x => x.GetProperty("id").GetGuid() == product.Id);
+            foreach (var item in new[] { detailJson.RootElement, listed })
+            {
+                Assert.Equal(expected, item.GetProperty("imageUrl").GetString());
+                Assert.False(item.TryGetProperty("objectKey", out _));
+                Assert.False(item.TryGetProperty("primaryMediaAssetId", out _));
+                Assert.False(item.TryGetProperty("imageAssetId", out _));
+                Assert.False(item.TryGetProperty("contentSha256", out _));
+                Assert.False(item.TryGetProperty("uploaderId", out _));
+            }
+        }
+
+        await ExpectGet(HttpStatusCode.NotFound, catalogDetailPath);
         await ExpectGet(HttpStatusCode.Conflict, previewPath + "?revision=1", admin.Token);
 
         // Explicit synthetic operator publication fixtures. Media review itself
@@ -401,6 +425,9 @@ public sealed class CatalogMediaRealS3Tests
         await ExpectGet(HttpStatusCode.NotFound, imagePath);
         await db.Categories.Where(x => x.Id == category.Id).ExecuteUpdateAsync(
             s => s.SetProperty(x => x.State, PublicationStates.Published), ct);
+        await ExpectCatalogImage(imagePath);
+        // Catalog projection is database metadata, independent of storage readiness.
+        await ExpectCatalogImage(imagePath, unavailable);
         await ExpectImage(imagePath, bytes);
         await ExpectGet(HttpStatusCode.ServiceUnavailable, imagePath, target: unavailable);
         await ExpectGet(HttpStatusCode.NotFound, $"/api/v1/catalog/media/{asset.Id:D}");
@@ -415,10 +442,21 @@ public sealed class CatalogMediaRealS3Tests
             CatalogMediaReviewStates.Rejected, "synthetic rejection", ct);
         await ExpectGet(HttpStatusCode.NotFound, $"/api/v1/catalog/media/{rejected.AssetId:D}");
         await ExpectImage(imagePath, bytes);
+        await ExpectCatalogImage(imagePath);
         await authorized.ReviewAsync(admin.Token, replacement.AssetId, Guid.NewGuid(), 1,
             CatalogMediaReviewStates.Approved, null, ct);
         await ExpectGet(HttpStatusCode.NotFound, imagePath);
         await ExpectImage(replacementPath, other);
+
+        await ExpectCatalogImage(replacementPath);
+        // A published product without a selected image remains visible.
+        await db.Products.Where(x => x.Id == product.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.PrimaryMediaAssetId, (Guid?)null), ct);
+        await ExpectCatalogImage(null);
+        await ExpectGet(HttpStatusCode.NotFound, replacementPath);
+        await db.Products.Where(x => x.Id == product.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(x => x.PrimaryMediaAssetId, replacement.AssetId), ct);
+        await ExpectCatalogImage(replacementPath);
 
         // Tampering with the selected public object must fail closed rather
         // than leak altered bytes or silently select another image.
@@ -439,6 +477,14 @@ public sealed class CatalogMediaRealS3Tests
         await db.Products.Where(x => x.Id == product.Id).ExecuteUpdateAsync(
             s => s.SetProperty(x => x.State, PublicationStates.Draft), ct);
         await ExpectGet(HttpStatusCode.NotFound, replacementPath);
+        await ExpectGet(HttpStatusCode.NotFound, catalogDetailPath);
+        using (var listing = await Get(catalogListPath))
+        {
+            Assert.Equal(HttpStatusCode.OK, listing.StatusCode);
+            using var listJson = JsonDocument.Parse(await listing.Content.ReadAsStringAsync(ct));
+            Assert.DoesNotContain(listJson.RootElement.GetProperty("items").EnumerateArray(),
+                x => x.GetProperty("id").GetGuid() == product.Id);
+        }
         await db.Categories.Where(x => x.Id == category.Id).ExecuteUpdateAsync(
             s => s.SetProperty(x => x.State, PublicationStates.Draft), ct);
 
