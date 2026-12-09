@@ -70,7 +70,9 @@ internal static class CatalogMediaAdminEndpoints
         catch (Exception) when (!ct.IsCancellationRequested) { return Unavailable(); }
     }
 
-    private static IQueryable<CatalogMediaAssetRecord> VisibleAssets(HanaCatalogDbContext db) =>
+    // Shared database visibility predicate; neither this query nor an image URL
+    // is a guarantee of current storage availability or permission at delivery.
+    internal static IQueryable<CatalogMediaAssetRecord> VisibleAssets(HanaCatalogDbContext db) =>
         db.MediaAssets.AsNoTracking().Where(a =>
             a.ReviewStatus == CatalogMediaReviewStates.Approved &&
             a.Product.PrimaryMediaAssetId == a.Id &&
