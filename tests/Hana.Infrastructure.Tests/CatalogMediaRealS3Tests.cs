@@ -8,6 +8,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using SkiaSharp;
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Hana.Infrastructure.Tests;
 
@@ -235,6 +240,120 @@ public sealed class CatalogMediaRealS3Tests
         await Assert.ThrowsAsync<CatalogMediaReviewConflictException>(() =>
             preview.PreviewAsync(admin.Token, asset.Id, 1, limits, ct));
 
+        // Exercise the shipping HTTP routes against the same disposable real
+        // server, not a mocked storage adapter. No operational configuration.
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["CatalogMedia:Endpoint"] = "http://127.0.0.1:19000",
+                    ["CatalogMedia:Region"] = "us-east-1",
+                    ["CatalogMedia:Bucket"] = bucket,
+                    ["CatalogMedia:AccessKeyId"] = "hana-ci-root",
+                    ["CatalogMedia:SecretAccessKey"] = "hana-ci-only-s3-secret",
+                    ["CatalogMedia:MaxWidth"] = "32",
+                    ["CatalogMedia:MaxHeight"] = "32",
+                    ["CatalogMedia:MaxDecodedBytes"] = "4096"
+                }));
+        });
+        using var http = factory.CreateClient();
+        var uploadPath = $"/api/v1/admin/catalog/products/{product.Id:D}/media";
+        var httpKey = Guid.NewGuid();
+        async Task<HttpResponseMessage> Post(HttpClient target, string path,
+            string? token, Guid requestKey, HttpContent body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body };
+            if (token is not null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Add("Idempotency-Key", requestKey.ToString("D"));
+            return await target.SendAsync(request, ct);
+        }
+
+        MultipartFormDataContent Form(byte[] payload, bool extra = false)
+        {
+            var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(payload);
+            file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(file, "image", "synthetic.png");
+            if (extra) form.Add(new StringContent("unexpected"), "actor");
+            return form;
+        }
+        static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+        async Task Expect(HttpStatusCode status, HttpClient target, string path,
+            string? token, Guid requestKey, HttpContent body)
+        {
+            using var response = await Post(target, path, token, requestKey, body);
+            Assert.Equal(status, response.StatusCode);
+        }
+
+        await Expect(HttpStatusCode.Unauthorized, http, uploadPath, null, httpKey, Form(bytes));
+        await Expect(HttpStatusCode.Forbidden, http, uploadPath, seller.Token, httpKey, Form(bytes));
+        await Expect(HttpStatusCode.BadRequest, http, uploadPath, admin.Token, httpKey, Form(bytes, true));
+        await Expect(HttpStatusCode.BadRequest, http, uploadPath, admin.Token, httpKey, Form([1, 2, 3]));
+        await Expect(HttpStatusCode.RequestEntityTooLarge, http, uploadPath, admin.Token,
+            httpKey, Form(new byte[CatalogMediaIntegrity.MaxImageBytes + 1]));
+        Assert.False(await db.MediaUploadIntents.AnyAsync(x => x.UploaderId == admin.Id &&
+            x.UploadKey == httpKey, ct));
+
+        using var unconfigured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                { ["CatalogMedia:MaxWidth"] = "" })));
+        using var unavailable = unconfigured.CreateClient();
+        await Expect(HttpStatusCode.ServiceUnavailable, unavailable, uploadPath,
+            admin.Token, httpKey, Form(bytes));
+        using var uploadResponse = await Post(http, uploadPath, admin.Token, httpKey, Form(bytes));
+        Assert.Equal(HttpStatusCode.OK, uploadResponse.StatusCode);
+        Assert.True(uploadResponse.Headers.CacheControl?.NoStore == true);
+        using var uploadedJson = JsonDocument.Parse(await uploadResponse.Content.ReadAsStringAsync(ct));
+        var uploaded = uploadedJson.RootElement;
+        var httpAsset = uploaded.GetProperty("assetId").GetGuid();
+        Assert.Equal(product.Id, uploaded.GetProperty("productId").GetGuid());
+        Assert.Equal("PENDING_REVIEW", uploaded.GetProperty("reviewStatus").GetString());
+        Assert.Equal(1, uploaded.GetProperty("revision").GetInt32());
+        Assert.False(uploaded.TryGetProperty("objectKey", out _));
+        Assert.False(uploaded.TryGetProperty("uploaderId", out _));
+        using var replayResponse = await Post(http, uploadPath, admin.Token, httpKey, Form(bytes));
+        Assert.Equal(HttpStatusCode.OK, replayResponse.StatusCode);
+        using var replayJson = JsonDocument.Parse(await replayResponse.Content.ReadAsStringAsync(ct));
+        Assert.Equal(httpAsset, replayJson.RootElement.GetProperty("assetId").GetGuid());
+        await Expect(HttpStatusCode.Conflict, http, uploadPath, admin.Token, httpKey, Form(other));
+        var httpReviewPath = $"/api/v1/admin/catalog/media/{httpAsset:D}/review";
+        var httpReviewKey = Guid.NewGuid();
+        const string approveBody = """{"revision":1,"decision":"APPROVED"}""";
+        await Expect(HttpStatusCode.Unauthorized, http, httpReviewPath, revokedAdmin.Token,
+            httpReviewKey, Json(approveBody));
+        await Expect(HttpStatusCode.Forbidden, http, httpReviewPath, seller.Token,
+            httpReviewKey, Json(approveBody));
+        await Expect(HttpStatusCode.BadRequest, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json("""{"revision":1,"revision":2,"decision":"APPROVED"}"""));
+        await Expect(HttpStatusCode.BadRequest, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json("""{"revision":1,"decision":"APPROVED","reviewerId":"fake"}"""));
+        await Expect(HttpStatusCode.BadRequest, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json("""{"revision":1,"decision":"REJECTED"}"""));
+        await Expect(HttpStatusCode.RequestEntityTooLarge, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json(new string(' ', 4097)));
+        Assert.False(await db.MediaReviews.AnyAsync(x => x.AssetId == httpAsset, ct));
+        await Expect(HttpStatusCode.Conflict, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json("""{"revision":2,"decision":"APPROVED"}"""));
+        using var reviewed = await Post(http, httpReviewPath, admin.Token, httpReviewKey, Json(approveBody));
+        Assert.Equal(HttpStatusCode.OK, reviewed.StatusCode);
+        using var reviewJson = JsonDocument.Parse(await reviewed.Content.ReadAsStringAsync(ct));
+        Assert.Equal(2, reviewJson.RootElement.GetProperty("revision").GetInt32());
+        Assert.Equal("APPROVED", reviewJson.RootElement.GetProperty("reviewStatus").GetString());
+        Assert.False(reviewJson.RootElement.TryGetProperty("imageUrl", out _));
+        await Expect(HttpStatusCode.OK, http, httpReviewPath, admin.Token, httpReviewKey, Json(approveBody));
+        Assert.Equal(1, await db.MediaReviews.CountAsync(x => x.AssetId == httpAsset, ct));
+        Assert.Equal(admin.Id, (await db.MediaReviews.AsNoTracking()
+            .SingleAsync(x => x.AssetId == httpAsset, ct)).ReviewedByAccountId);
+        var httpCurrent = await db.Products.AsNoTracking().SingleAsync(x => x.Id == product.Id, ct);
+        Assert.Equal(httpAsset, httpCurrent.PrimaryMediaAssetId);
+        Assert.Equal(PublicationStates.Draft, httpCurrent.State);
+        using var publicImage = await http.GetAsync($"/api/v1/catalog/media/{httpAsset:D}", ct);
+        Assert.Equal(HttpStatusCode.NotFound, publicImage.StatusCode);
+
         // Simulate out-of-band corruption using the disposable test root ONLY.
         // Neither the runtime uploader nor the coordinator exposes overwrite/delete.
         var pending = await Upload(Guid.NewGuid(), bytes);
@@ -273,6 +392,9 @@ public sealed class CatalogMediaRealS3Tests
             authorized.ReviewAsync(admin.Token, pending.AssetId, Guid.NewGuid(), 1,
                 CatalogMediaReviewStates.Approved, null, ct));
         Assert.Equal(0, await db.MediaReviews.CountAsync(x => x.AssetId == pending.AssetId, ct));
+        await Expect(HttpStatusCode.Forbidden, http, uploadPath, admin.Token, httpKey, Form(bytes));
+        await Expect(HttpStatusCode.Forbidden, http, httpReviewPath, admin.Token,
+            httpReviewKey, Json(approveBody));
         // All synthetic objects and accounts are discarded at job end.
     }
 }
