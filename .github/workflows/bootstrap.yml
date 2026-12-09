@@ -72,6 +72,50 @@ jobs:
           dotnet run --project apps/api/Hana.Api/Hana.Api.csproj --configuration Release --no-build --no-launch-profile -- --apply-commerce-migrations
       - name: Test Identity, Seller, Catalog and Geography with real PostgreSQL
         run: dotnet test Hana.slnx --configuration Release --no-build
+      - name: Verify catalog media against real disposable S3 server
+        shell: bash
+        timeout-minutes: 8
+        env:
+          HANA_CI_REAL_S3: '1'
+        run: |
+          set -euo pipefail
+          name=hana-ci-media-s3
+          # Fixed community release for compatibility testing only.
+          # Loopback HTTP and synthetic credentials are never deployment settings.
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --detach --rm --name "$name" \
+            --publish 127.0.0.1:19000:9000 --tmpfs /data \
+            -e MINIO_ROOT_USER=hana-ci-root \
+            -e MINIO_ROOT_PASSWORD=hana-ci-only-s3-secret \
+            quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z \
+            server /data
+          ready=0
+          for attempt in {1..45}; do
+            if curl --fail --silent --max-time 2 \
+              http://127.0.0.1:19000/minio/health/ready >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            docker logs "$name"
+            exit 1
+          fi
+          dotnet test tests/Hana.Infrastructure.Tests/Hana.Infrastructure.Tests.csproj \
+            --configuration Release --no-build \
+            --filter FullyQualifiedName~CatalogMediaRealS3Tests \
+            --logger "trx;LogFileName=hana-real-s3.trx" \
+            --results-directory /tmp/hana-real-s3-results
+          # A typo in the test filter or a skipped test must not turn this green.
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/hana-real-s3-results/hana-real-s3.trx').getroot()
+          results = root.findall('.//{*}UnitTestResult')
+          assert len(results) == 1, 'Expected exactly one real-S3 integration result'
+          assert results[0].get('outcome') == 'Passed'
+          assert 'RealStorageAndPostgreSqlPreserveMediaIdentityAndReview' in results[0].get('testName', '')
+          PY
       - name: Verify catalog operator preview and apply CLI
         shell: bash
         run: |
