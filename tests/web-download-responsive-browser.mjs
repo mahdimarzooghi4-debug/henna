@@ -58,9 +58,21 @@ async function main(){
    "/products?collection=golden","/products?collection=kalabarg",
    "/products?collection=henna","/products",
   ],"current authoritative collection routes at "+width);
-  const signup=page.getByTestId("landing-header-top").getByRole("link",{name:"ثبت‌نام فروشگاه‌ها",exact:true});
-  assert.equal(await signup.count(),1,"one approved seller signup link in header");
-  assert.equal(await signup.getAttribute("href"),"/seller/register");
+  // The existing responsive chrome hides the header seller CTA at <=640px.
+  // Verify its DOM contract at every width, and the actual visible signup path.
+  const header=page.getByTestId("landing-header-top");
+  const signup=header.locator('a[href="/seller/register"]');
+  assert.equal(await signup.count(),1,"one seller signup destination in header at "+width);
+  assert.equal((await signup.textContent()).trim(),"ثبت‌نام فروشگاه‌ها","approved header signup label at "+width);
+  assert.equal(await signup.isVisible(),width>640,"existing header signup visibility at "+width);
+  if(width>640){
+   assert.equal(await header.getByRole("link",{name:"ثبت‌نام فروشگاه‌ها",exact:true}).count(),1);
+  }else{
+   const footerSignup=page.getByTestId("landing-footer-top").getByRole("link",{name:"ثبت فروشگاه جدید",exact:true});
+   assert.equal(await footerSignup.count(),1,"one accessible footer signup link at "+width);
+   assert.equal(await footerSignup.isVisible(),true,"mobile footer signup remains visible at "+width);
+   assert.equal(await footerSignup.getAttribute("href"),"/seller/register");
+  }
   for(const removed of ["نیازمندی‌های محلی","فروشندگان و ارائه‌دهندگان","کالاها و خدمات"]){
    assert.equal(await navigation.getByRole("link",{name:removed,exact:true}).count(),0);
   }
