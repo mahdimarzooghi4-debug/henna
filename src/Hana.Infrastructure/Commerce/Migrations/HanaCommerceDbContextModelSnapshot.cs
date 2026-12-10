@@ -65,10 +65,10 @@ public sealed class HanaCommerceDbContextModelSnapshot : ModelSnapshot
             e.HasIndex("MissionId").IsUnique();
             e.ToTable("mono_delivery_correlations", "commerce", t =>
             {
-                t.HasCheckConstraint("ck_mono_delivery_correlation_mission_state",
-                    "\"State\" <> 'MISSION_LINKED' OR \"MissionId\" IS NOT NULL");
-                t.HasCheckConstraint("ck_mono_delivery_correlation_request_state",
-                    "\"State\" = 'PREPARED' OR \"DeliveryRequestId\" IS NOT NULL");
+                t.HasCheckConstraint("ck_mono_delivery_correlation_state_shape",
+                    "(\"State\" = 'PREPARED' AND \"DeliveryRequestId\" IS NULL AND \"MissionId\" IS NULL) OR (\"State\" = 'REQUEST_RECEIVED' AND \"DeliveryRequestId\" IS NOT NULL AND \"MissionId\" IS NULL) OR (\"State\" = 'MISSION_LINKED' AND \"DeliveryRequestId\" IS NOT NULL AND \"MissionId\" IS NOT NULL)");
+                t.HasCheckConstraint("ck_mono_delivery_correlation_request_intent",
+                    "\"DeliveryRequestId\" IS NULL OR \"RequestFingerprint\" IS NOT NULL");
                 t.HasCheckConstraint("ck_mono_delivery_correlation_revision",
                     "\"Revision\" > 0");
                 t.HasCheckConstraint("ck_mono_delivery_request_fingerprint",
