@@ -33,7 +33,3 @@ public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid Acc
 public sealed record CommerceStaffPermission(Guid Id,Guid AccountId,string Permission,bool Active);
 public sealed record CommerceHouseholdLink(Guid Id,Guid AccountId,Guid HouseholdKey,string EvidenceReference);
 public sealed record CommerceEvidence(Guid Id,Guid AccountId,string ContentType,string ContentBase64,string Sha256,DateTimeOffset CreatedAtUtc);
-public sealed record MonoSellerProductPackagingProfile(Guid Id,Guid SellerId,Guid ProductId,
-    string ShipmentModel,int BagCount,string LoadClass,decimal? EstimatedWeightKg,bool? Fragile,
-    bool? Liquid,bool? KeepUpright,int? PackageCount,decimal? EstimatedVolumeM3,
-    string? TemperatureClass,int Version,DateTimeOffset UpdatedAtUtc);
