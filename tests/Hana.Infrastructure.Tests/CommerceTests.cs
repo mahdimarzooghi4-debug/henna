@@ -84,7 +84,7 @@ public sealed class CommerceTests
  var initialOfferKey=Guid.NewGuid();var initialOffer=new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0};
  var initialOfferResult=await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey);
  Assert.Equal(1,initialOfferResult.GetProperty("Version").GetInt32());
- Assert.Equal(initialOfferResult.GetRawText(),(await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)).GetRawText());
+ Assert.True(JsonElement.DeepEquals(initialOfferResult,await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)));
  Assert.Equal("IDEMPOTENCY_PAYLOAD_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
   new{offerId,productId=product,priceRial=1001,stock=5,expectedVersion=0},initialOfferKey))).Message);
  Assert.Equal("OFFER_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",initialOffer))).Message);
@@ -117,7 +117,7 @@ public sealed class CommerceTests
   new{listingId=serviceListingId,productId=otherService,priceRial=1,availabilityNote="CI collision",expectedVersion=0},serviceCollisionKey))).Message);
  Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
   new{offerId=serviceListingId,productId=otherGood,priceRial=1,stock=1,expectedVersion=0}))).Message);
- Assert.Equal(initialOfferResult.GetRawText(),(await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)).GetRawText());
+ Assert.True(JsonElement.DeepEquals(initialOfferResult,await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)));
  var storedGoods=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  var storedService=JsonSerializer.Deserialize<ServiceListing>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==serviceListingId)).Body)!;
  Assert.Equal(product,storedGoods.ProductId);Assert.Equal(1,storedGoods.Version);Assert.Equal(5,storedGoods.Stock);
