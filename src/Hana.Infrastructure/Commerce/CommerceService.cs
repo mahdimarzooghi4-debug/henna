@@ -177,7 +177,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   var profiles=await All<MonoSellerProductPackagingProfile>("MONO_PACKAGING_PROFILE",ct);
   var old=profiles.SingleOrDefault(item=>item.SellerId==actor&&item.ProductId==productId);
   var expected=Count(x,"expectedVersion",0,int.MaxValue);
-  if((old?.Version??0)!=expected)
+  if((old?.Version??0)!=expected || expected==int.MaxValue)
    throw new CommerceConflict("PACKAGING_PROFILE_VERSION_CHANGED");
 
   var shipmentModel=Text(x,"shipmentModel",32);
