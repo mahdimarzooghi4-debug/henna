@@ -10637,7 +10637,8 @@
           "Version": {
             "type": "integer",
             "format": "int32",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 2147483647
           },
           "UpdatedAtUtc": {
             "type": "string",
