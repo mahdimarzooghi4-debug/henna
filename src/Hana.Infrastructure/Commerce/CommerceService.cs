@@ -187,7 +187,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   var fragile=OptionalBoolean(x,"fragile");
   var liquid=OptionalBoolean(x,"liquid");
   var keepUpright=OptionalBoolean(x,"keepUpright");
-  var packageCount=x.TryGetProperty("packageCount",out var packageValue)
+  int? packageCount=x.TryGetProperty("packageCount",out var packageValue)
    &&packageValue.ValueKind!=JsonValueKind.Null
     ? Count(x,"packageCount",1,int.MaxValue) : null;
   var volume=OptionalDecimal(x,"estimatedVolumeM3");
