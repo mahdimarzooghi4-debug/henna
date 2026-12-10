@@ -80,7 +80,16 @@ public sealed class CommerceTests
  await sellers.SaveChangesAsync();
  var roles=new RoleAuthorizationService(identity,new AuthSessionService(identity,clock));var service=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider());
  Task<JsonElement> Command(Guid actor,string action,object input,Guid? key=null)=>service.ExecuteAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input));
- var offerId=Guid.NewGuid();await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0});
+ var offerId=Guid.NewGuid();
+ var initialOfferKey=Guid.NewGuid();var initialOffer=new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0};
+ var initialOfferResult=await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey);
+ Assert.Equal(1,initialOfferResult.GetProperty("Version").GetInt32());
+ Assert.Equal(initialOfferResult.GetRawText(),(await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)).GetRawText());
+ Assert.Equal("IDEMPOTENCY_PAYLOAD_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId,productId=product,priceRial=1001,stock=5,expectedVersion=0},initialOfferKey))).Message);
+ Assert.Equal("OFFER_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",initialOffer))).Message);
+ Assert.Single(await db.Receipts.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey).ToListAsync());
+ Assert.Single(await db.Journal.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey&&x.Event=="SAVE_OFFER").ToListAsync());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_OFFER",new{}));
  var serviceListingId=Guid.NewGuid();
  var serviceListing=await Command(seller,"SAVE_SERVICE_LISTING",new{
@@ -94,6 +103,36 @@ public sealed class CommerceTests
  Assert.Equal(2,updatedService.GetProperty("Version").GetInt32());
  Assert.Equal(2,(await Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey)).GetProperty("Version").GetInt32());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_SERVICE_LISTING",new{}));
+
+ // Legacy offer contracts require stable identity, version and current authorization.
+ // Exercise these on the authoritative Commerce store, not an obsolete second ledger.
+ var otherGood=Guid.NewGuid();var otherService=Guid.NewGuid();
+ catalog.Products.Add(new(){Id=otherGood,CategoryId=category,Name="CI second good",Kind=CatalogProductKinds.Good,State=PublicationStates.Published,CreatedAtUtc=clock.UtcNow});
+ catalog.Products.Add(new(){Id=otherService,CategoryId=category,Name="CI second service",Kind=CatalogProductKinds.Service,State=PublicationStates.Published,CreatedAtUtc=clock.UtcNow});
+ await catalog.SaveChangesAsync();
+ var goodsCollisionKey=Guid.NewGuid();var serviceCollisionKey=Guid.NewGuid();
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId,productId=otherGood,priceRial=1,stock=1,expectedVersion=0},goodsCollisionKey))).Message);
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_SERVICE_LISTING",
+  new{listingId=serviceListingId,productId=otherService,priceRial=1,availabilityNote="CI collision",expectedVersion=0},serviceCollisionKey))).Message);
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId=serviceListingId,productId=otherGood,priceRial=1,stock=1,expectedVersion=0}))).Message);
+ Assert.Equal(initialOfferResult.GetRawText(),(await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)).GetRawText());
+ var storedGoods=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ var storedService=JsonSerializer.Deserialize<ServiceListing>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==serviceListingId)).Body)!;
+ Assert.Equal(product,storedGoods.ProductId);Assert.Equal(1,storedGoods.Version);Assert.Equal(5,storedGoods.Stock);
+ Assert.Equal(serviceProduct,storedService.ProductId);Assert.Equal(2,storedService.Version);
+ Assert.False(await db.Receipts.AsNoTracking().AnyAsync(x=>x.CommandId==goodsCollisionKey||x.CommandId==serviceCollisionKey));
+ Assert.False(await db.Journal.AsNoTracking().AnyAsync(x=>x.CommandId==goodsCollisionKey||x.CommandId==serviceCollisionKey));
+ // A replay must not bypass the same current goods/service authorization as a new command.
+ // This isolated test changes the authoritative persisted offering type, not a new product workflow.
+ draft.OfferingType="SERVICE";await sellers.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey));
+ draft.OfferingType="GOOD";await sellers.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey));
+ draft.OfferingType="BOTH";await sellers.SaveChangesAsync();
+ Assert.Equal(2,(await Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey)).GetProperty("Version").GetInt32());
+
  var addressId=Guid.NewGuid();await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI only",latitude=35m,longitude=51m});await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);

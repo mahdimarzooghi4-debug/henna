@@ -26,7 +26,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(new[]{"SAVE_OFFER","SAVE_SERVICE_LISTING","SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  if(action=="SAVE_OFFER")await SellerOffering(actor,"GOOD",ct);
+  else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
   // Pilot correctness boundary: serialize commerce mutations across API processes. Never an in-memory lock.
   await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -35,7 +37,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(new[]{"SAVE_OFFER","SAVE_SERVICE_LISTING","SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  if(action=="SAVE_OFFER")await SellerOffering(actor,"GOOD",ct);
+  else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
@@ -142,7 +146,12 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<object> SaveOffer(Guid actor,JsonElement x,CancellationToken ct) {
   await SellerOffering(actor,"GOOD",ct);var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==Id(x,"productId")&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
   if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct))throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
-  var offerId=Id(x,"offerId");var old=(await All<Offer>("OFFER",ct)).SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
+  var offerId=Id(x,"offerId");var existing=await All<Offer>("OFFER",ct);
+  // An offer ID is bound to its seller and catalog product for its lifetime.
+  // Reusing the ID for a different product must not rewrite quotes/order lineage.
+  if(existing.Any(o=>o.Id==offerId&&(o.SellerId!=actor||o.ProductId!=product.Id)))
+   throw new CommerceConflict("RESOURCE_ID_COLLISION");
+  var old=existing.SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
   if(old!=null&&(old.Id!=offerId||old.Version!=Count(x,"expectedVersion",0,int.MaxValue)))throw new CommerceConflict("OFFER_VERSION_CHANGED");
   if(old==null&&Count(x,"expectedVersion",0,int.MaxValue)!=0)throw new CommerceConflict("OFFER_VERSION_CHANGED");
   var offer=new Offer(offerId,actor,product.Id,product.CategoryId,Money(x,"priceRial"),Count(x,"stock",0,1000000),checked((old?.Version??0)+1),true);
@@ -156,8 +165,10 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&
     c.State==PublicationStates.Published,ct))throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
   var listingId=Id(x,"listingId");
-  var old=(await All<ServiceListing>("SERVICE_LISTING",ct))
-   .SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
+  var existing=await All<ServiceListing>("SERVICE_LISTING",ct);
+  if(existing.Any(o=>o.Id==listingId&&(o.SellerId!=actor||o.ProductId!=product.Id)))
+   throw new CommerceConflict("RESOURCE_ID_COLLISION");
+  var old=existing.SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
   var expected=Count(x,"expectedVersion",0,int.MaxValue);
   if(old!=null&&(old.Id!=listingId||old.Version!=expected))
    throw new CommerceConflict("SERVICE_LISTING_VERSION_CHANGED");
