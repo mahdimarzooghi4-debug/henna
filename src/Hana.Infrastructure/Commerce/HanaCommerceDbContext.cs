@@ -85,7 +85,7 @@ public sealed class HanaCommerceDbContext(
                 t.HasCheckConstraint("ck_mono_delivery_correlation_mission_state",
                     "\"State\" <> 'MISSION_LINKED' OR \"MissionId\" IS NOT NULL");
                 t.HasCheckConstraint("ck_mono_delivery_request_fingerprint",
-                    "\"RequestFingerprint\" IS NULL OR \"RequestFingerprint\" ~ '^[0-9a-f]{64}$'");
+                    "\"RequestFingerprint\" IS NULL OR (length(\"RequestFingerprint\") = 64 AND \"RequestFingerprint\" !~ '[^0-9a-f]')");
             });
             e.HasKey(x => x.OrderId);
             e.Property(x => x.OrderId).ValueGeneratedNever();
@@ -108,7 +108,7 @@ public sealed class HanaCommerceDbContext(
                 t.HasCheckConstraint("ck_mono_seller_branch_mapping_revision",
                     "\"Revision\" > 0");
                 t.HasCheckConstraint("ck_mono_seller_branch_mapping_id",
-                    "\"MonoBranchId\" ~ '^br_[0-9a-f]{32}$'");
+                    "length(\"MonoBranchId\") = 35 AND left(\"MonoBranchId\", 3) = 'br_' AND substring(\"MonoBranchId\" from 4) !~ '[^0-9a-f]'");
             });
             e.HasKey(x => x.SellerId);
             e.Property(x => x.SellerId).ValueGeneratedNever();
