@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BuyerDetailController, type BuyerDetailState } from "./buyer-detail-controller.ts";
 import {
-  MobileCatalogClient, type CatalogServiceListing,
+  MobileCatalogClient, publishedCategoryName, type CatalogCategory, type CatalogServiceListing,
 } from "./mobile-catalog.ts";
 import { colors } from "./theme";
 import { MobileCatalogImage } from "./mobile-catalog-image";
@@ -17,8 +17,8 @@ const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
 
 /** Owner-approved Figma 480:3/480:5/480:7 — real public detail only. */
 export function BuyerProductDetailScreen({
-  id, catalog, onBack, onCart, active=true,
-}: { active?:boolean; id: string; catalog: MobileCatalogClient; onBack: () => void; onCart: (productId?:string)=>void }) {
+  id, catalog, publishedCategories, onBack, onCart, active=true,
+}: { active?:boolean; id: string; catalog: MobileCatalogClient; publishedCategories: readonly CatalogCategory[]; onBack: () => void; onCart: (productId?:string)=>void }) {
   const [state, setState] = useState<BuyerDetailState>({ status: "loading", id });
   const [serviceListings,setServiceListings] = useState<
     {status:"idle"|"loading"|"unavailable";items:CatalogServiceListing[]}
@@ -59,6 +59,8 @@ export function BuyerProductDetailScreen({
 
   const detail: BuyerDetailState = state.id === id
     ? state : { status: "loading", id };
+  const categoryName = detail.status === "ok"
+    ? publishedCategoryName(detail.product.categoryId, publishedCategories) : null;
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
@@ -130,8 +132,8 @@ export function BuyerProductDetailScreen({
                 <Text style={styles.text}>
                   نوع: {detail.product.kind === "SERVICE" ? "خدمت" : "کالا"}
                 </Text>
-                <Text style={styles.category} selectable>
-                  شناسهٔ دسته‌بندی: {detail.product.categoryId}
+                <Text style={styles.category}>
+                  {categoryName === null ? "نام دسته‌بندی در دسترس نیست" : "دسته‌بندی: " + categoryName}
                 </Text>
                 {detail.product.description !== null ? (
                   <Text style={styles.description}>

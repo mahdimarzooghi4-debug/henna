@@ -41,6 +41,112 @@ async function start() {
   }
   throw Error("Next unavailable: " + logs);
 }
+
+/** Legacy #158/#208/#195/#248: verify current main behavior, not obsolete
+ * preview data or APK pointers. No real commerce or publication is exercised.
+ */
+async function frontendReconciliation() {
+  const context = await browser.newContext({ locale: "fa-IR", viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    const mutations = [];
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("request", req => {
+      if (new URL(req.url()).origin === base && new URL(req.url()).pathname.startsWith("/api/") &&
+          !["GET", "HEAD", "OPTIONS"].includes(req.method())) mutations.push(req.method() + " " + req.url());
+    });
+    const categoryRoutes = ["bread-and-pastry", "canned-and-ready", "health-and-hygiene",
+      "fruit-and-vegetables", "oil-and-grocery", "drinks", "local-dairy"].map(slug => "/categories/" + slug);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(base + "/");
+      const categories = page.locator("#categories");
+      await categories.getByRole("heading", { name: "دسته‌بندی‌های محبوب" }).waitFor();
+      assert.equal(await categories.getByRole("link", { name: "مشاهده همه دسته‌ها", exact: true }).getAttribute("href"), "/products");
+      assert.deepEqual(await categories.locator('a[href^="/categories/"]').evaluateAll(nodes => nodes.map(n => n.getAttribute("href"))), categoryRoutes);
+      const offers = page.locator("#offers");
+      assert.equal(await offers.locator("article").count(), 5);
+      assert.equal(await offers.getByText("اطلاعات قیمت و کالا در این بخش نمونهٔ طراحی فیگماست؛ برای موجودی واقعی به کاتالوگ مراجعه کنید.", { exact: true }).isVisible(), true);
+      assert.equal(await offers.getByRole("link", { name: "مشاهده همه محصولات", exact: true }).getAttribute("href"), "/products");
+    }
+
+    // Download remains a public, independently pinned debug preview, not
+    // approved operational distribution or evidence of real payments.
+    await page.goto(base + "/download");
+    await page.getByTestId("download-app-page").waitFor();
+    assert.equal(await page.getByRole("note").getByText(/نه نسخه نهایی بازارگاه/).isVisible(), true);
+    assert.equal(await page.getByRole("note").getByText(/امکانات پرداخت یا فروش واقعی هنوز آماده نیستند/).isVisible(), true);
+
+    // Empty and malformed preview storage must never fabricate an order.
+    const tracking = base + "/buyer/tracking?mode=preview";
+    const key = "henna:figma-preview-order:v1";
+    await page.goto(tracking);
+    await page.getByTestId("preview-tracking-empty").waitFor();
+    assert.equal(await page.getByTestId("preview-tracking-total").count(), 0);
+    assert.equal(await page.getByTestId("preview-tracking-stage").count(), 0);
+    const order = { total: 89000, sellerName: "فروشگاه آزمون", address: "نشانی آزمون",
+      deliveryMethod: "pickup", deliveryFee: 0, legal: true, items: [{ productId: "oil", quantity: 1 }] };
+    async function setOrder(value) {
+      await page.evaluate(({ key, value }) => sessionStorage.setItem(key, JSON.stringify(value)), { key, value });
+      await page.reload();
+    }
+    for (const bad of [{ ...order, items: [{ productId: "unknown", quantity: 1 }] },
+      { ...order, items: [{ productId: "oil", quantity: 100 }] }, { ...order, total: -1 }]) {
+      await setOrder(bad);
+      await page.getByTestId("preview-tracking-empty").waitFor();
+      assert.equal(await page.getByTestId("preview-tracking-total").count(), 0);
+      assert.equal(await page.getByTestId("preview-tracking-stage").count(), 0);
+    }
+    await setOrder(order);
+    for (const width of [1440, 1024, 900, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.getByTestId("preview-tracking-layout").waitFor();
+      const core = page.getByTestId("preview-tracking-core");
+      const sidebar = page.getByTestId("preview-tracking-sidebar");
+      const stages = page.getByTestId("preview-tracking-stage");
+      assert.equal(await stages.count(), 5);
+      assert.deepEqual(await stages.locator("strong").allTextContents(),
+        ["ثبت سفارش", "تأیید فروشگاه", "آماده‌سازی", "آماده دریافت", "تحویل"]);
+      assert.equal(await page.locator('[data-testid="preview-tracking-stage"][aria-current="step"]').count(), 1);
+      assert.equal(await stages.first().getAttribute("aria-current"), "step");
+      assert.equal(await page.getByTestId("preview-tracking-legal").isVisible(), true);
+      assert.equal(await page.getByTestId("preview-tracking-delivery").textContent(), "تحویل حضوری از فروشگاه");
+      assert.equal(await page.getByTestId("preview-tracking-address").textContent(), order.address);
+      assert.equal(await page.getByTestId("preview-tracking-seller").getByText(order.sellerName, { exact: true }).isVisible(), true);
+      assert.equal(await page.getByRole("button", { name: "تماس با فروشگاه" }).isDisabled(), true);
+      assert.equal(await page.getByTestId("preview-tracking-item").count(), 1);
+      assert.match(await page.getByTestId("preview-tracking-item").textContent(), /روغن آفتابگردان خالص/);
+      assert.equal(await page.getByTestId("preview-tracking-total").textContent(),
+        new Intl.NumberFormat("fa-IR").format(order.total) + " تومان");
+      assert.equal(await core.getByRole("link", { name: "بازگشت به سفارش‌ها", exact: true }).getAttribute("href"), "/buyer/orders?mode=preview");
+      assert.equal(await core.getByText(/پرداخت، آماده‌سازی و تحویل واقعی انجام نشده‌اند/).isVisible(), true);
+      const c = await core.boundingBox(), s = await sidebar.boundingBox();
+      assert.ok(c && s);
+      if (width > 900) {
+        assert.ok(s.x < c.x, "RTL desktop sidebar stays to the left");
+        if (width === 1440) {
+          assert.ok(Math.abs(s.width - 400) <= 2, "desktop sidebar width");
+          assert.ok(Math.abs(c.x - s.x - s.width - 32) <= 2, "desktop column gap");
+        }
+      } else {
+        assert.ok(c.y < s.y, "mobile tracking core stacks before sidebar");
+      }
+      const stagePositions = await stages.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().left));
+      assert.ok(stagePositions.every((x, i) => i === 0 || x < stagePositions[i-1]), "timeline is RTL");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true,
+        "tracking horizontal overflow at " + width);
+    }
+    await setOrder({ ...order, legal: false, deliveryMethod: "courier" });
+    await page.getByTestId("preview-tracking-layout").waitFor();
+    assert.equal(await page.getByTestId("preview-tracking-legal").count(), 0);
+    assert.equal(await page.getByTestId("preview-tracking-stage").nth(3).locator("strong").textContent(), "ارسال");
+    assert.equal(await page.getByTestId("preview-tracking-delivery").textContent(), "ارسال با پیک");
+    assert.deepEqual(mutations, [], "preview must not mutate operational API");
+    assert.deepEqual(errors, [], "frontend regression runtime errors");
+  } finally { await context.close(); }
+}
+
 async function main() {
   await start();
   browser = await chromium.launch({ headless: true });
@@ -179,7 +285,8 @@ async function main() {
     document.documentElement.scrollWidth <= window.innerWidth), true);
   assert.deepEqual(errors, []);
   await context.close();
-  console.log("Buyer URL state real Chromium: deep links, filtered paging, detail/back, reload, history and invalid input OK");
+  await frontendReconciliation();
+  console.log("Buyer URL state and legacy frontend reconciliation real Chromium: OK");
 }
 try { await main(); }
 finally {

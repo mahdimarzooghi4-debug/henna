@@ -247,6 +247,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
 
   if (detailId !== null) return (
     <BuyerProductDetailScreen key={detailId} id={detailId} active={active} catalog={catalog} onCart={onCart}
+      publishedCategories={browse.categories.status === "ok" ? browse.categories.data : []}
       onBack={() => { setDetailId(null); void controller.refreshCategories(); }} />
   );
 
