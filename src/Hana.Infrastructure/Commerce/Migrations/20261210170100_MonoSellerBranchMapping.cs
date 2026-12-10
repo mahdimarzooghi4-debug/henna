@@ -17,7 +17,7 @@ public sealed class MonoSellerBranchMappingMigration : Migration
                 "UpdatedAtUtc" timestamp with time zone NOT NULL,
                 CONSTRAINT ck_mono_seller_branch_mapping_revision CHECK ("Revision" > 0),
                 CONSTRAINT ck_mono_seller_branch_mapping_id
-                    CHECK ("MonoBranchId" ~ '^br_[0-9a-f]{32}$')
+                    CHECK (length("MonoBranchId") = 35 AND left("MonoBranchId", 3) = 'br_' AND substring("MonoBranchId" from 4) !~ '[^0-9a-f]')
             );
             CREATE INDEX "IX_mono_seller_branch_mappings_MonoBranchId"
                 ON commerce.mono_seller_branch_mappings ("MonoBranchId");
