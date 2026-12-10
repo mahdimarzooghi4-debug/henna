@@ -51,6 +51,11 @@ builder.Services.AddSingleton<IExternalIbanOwnershipVerifier,
     UnconfiguredExternalIbanOwnershipVerifier>();
 builder.Services.AddSingleton<IExternalLogisticsProvider,
     UnconfiguredExternalLogisticsProvider>();
+// Mono's read/metadata client is configured independently. It does not replace
+// the unconfigured delivery provider or enable order dispatch.
+builder.Services.Configure<MonoLogisticsOptions>(
+    builder.Configuration.GetSection(MonoLogisticsOptions.SectionName));
+builder.Services.AddSingleton<IMonoLogisticsClient, MonoLogisticsClient>();
 var otpKeyConfigured = false;
 try
 {
@@ -149,6 +154,9 @@ if (hasCommerceDb)
     builder.Services.AddDbContext<HanaCommerceDbContext>(options => options.UseNpgsql(commerceConnectionString,
         pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "commerce")));
     builder.Services.AddScoped<CommerceService>();
+    builder.Services.AddScoped<IMonoDeliveryCorrelationStore, MonoDeliveryCorrelationStore>();
+    builder.Services.AddScoped<MonoSellerBranchMappingService>();
+    builder.Services.AddScoped<MonoDeliveryStatusReader>();
     if (Guid.TryParse(builder.Configuration["Commerce:AutomationAccountId"], out var automationAccount) && automationAccount != Guid.Empty)
         builder.Services.AddHostedService(services => new CommerceAutomation(
             services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<IClock>(),
@@ -471,7 +479,7 @@ app.MapCommerce(hasCommerceDb);
 app.MapAllocationLearningProposals(hasIdentityDb && hasLearningDb);
 app.MapAdminSellerActivation(hasIdentityDb);
 app.MapAdminSellerSuspensions(hasIdentityDb);
-app.MapAdminExternalIntegrations(hasIdentityDb);
+app.MapAdminExternalIntegrations(hasIdentityDb, hasCommerceDb);
 app.MapCatalogRead(hasIdentityDb);
 app.MapCatalogMediaAdmin(hasIdentityDb);
 app.MapGeographyRead(hasIdentityDb);
