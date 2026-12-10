@@ -35,6 +35,10 @@ public sealed class MonoDeliveryCorrelationStoreTests
         Assert.Equal(1, repeated.Revision);
 
         var request = Request(orderId);
+        var wrongBranch = request with { BranchId = "br_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" };
+        var mappingConflict = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(
+            () => store.RecordRequestIntentAsync(orderId, wrongBranch));
+        Assert.Equal("SELLER_BRANCH_MAPPING_CHANGED", mappingConflict.Code);
         var intent = await store.RecordRequestIntentAsync(orderId, request);
         var intentReplay = await store.RecordRequestIntentAsync(orderId, request);
         Assert.NotNull(intent.RequestFingerprint);
@@ -160,6 +164,15 @@ public sealed class MonoDeliveryCorrelationStoreTests
                     "test-only destination", 35.7m, 51.4m), [], 1000, 1000, 0,
                 null, "PAID", "NONE", 1, now, null, null))
         });
+        if (!await db.MonoSellerBranchMappings.AnyAsync(item => item.SellerId == sellerId))
+            db.MonoSellerBranchMappings.Add(new MonoSellerBranchMapping
+            {
+                SellerId = sellerId,
+                MonoBranchId = "br_0123456789abcdef0123456789abcdef",
+                Revision = 1,
+                UpdatedByAccountId = Guid.NewGuid(),
+                UpdatedAtUtc = now
+            });
         await db.SaveChangesAsync();
     }
 
