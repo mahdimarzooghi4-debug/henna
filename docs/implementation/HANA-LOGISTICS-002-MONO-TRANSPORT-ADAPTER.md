@@ -4,7 +4,7 @@
 
 The server-side Mono B2B client is configured independently through the MonoLogistics configuration section. It requires an HTTPS base URL and a non-empty credential, disables redirects and cookies, uses a bounded timeout/response size, validates JSON and provider identifiers, and never logs or returns credential values.
 
-The client supports the provider contract operations already modelled by the transport types. Runtime API routes in this package expose only administrator branch discovery and read-only delivery status reconciliation. No public checkout, seller action, background worker, or production workflow invokes delivery-request creation. The existing IExternalLogisticsProvider remains UnconfiguredExternalLogisticsProvider and isAvailable remains false.
+The client supports the provider contract operations already modelled by the transport types. Runtime DI exposes only IMonoLogisticsReadClient; the create-capable IMonoLogisticsClient is not registered. Runtime API routes in this package expose only administrator branch discovery and read-only delivery status reconciliation. No public checkout, seller action, background worker, or production workflow invokes delivery-request creation. The existing IExternalLogisticsProvider remains UnconfiguredExternalLogisticsProvider and isAvailable remains false.
 
 ## Failure behavior
 
