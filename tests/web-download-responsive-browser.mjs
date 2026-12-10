@@ -43,9 +43,39 @@ async function main(){
     "buyer download must be touchable within viewport at "+width);
   assert.equal(await page.getByRole("heading",{name:"دریافت اپلیکیشن حنا"}).isVisible(),true);
  }
- for(const width of [320,390,760]){
+ for(const width of [320,390,760,1440]){
   await page.setViewportSize({width,height:900});
   await page.goto(base+"/");
+  // Recover the owner-approved homepage-only navigation assertions from legacy #203.
+  // Destinations reflect the current collection contract, not obsolete landing anchors.
+  const navigation=page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true});
+  await navigation.waitFor();
+  const links=navigation.getByRole("link");
+  assert.deepEqual(await links.allTextContents(),[
+   "تخفیف‌های طلایی","کالابرگ الکترونیکی","طرح‌های ویژه حنا","همه دسته‌ها",
+  ],"approved homepage links at "+width);
+  assert.deepEqual(await links.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("href"))),[
+   "/products?collection=golden","/products?collection=kalabarg",
+   "/products?collection=henna","/products",
+  ],"current authoritative collection routes at "+width);
+  // The existing responsive chrome hides the header seller CTA at <=640px.
+  // Verify its DOM contract at every width, and the actual visible signup path.
+  const header=page.getByTestId("landing-header-top");
+  const signup=header.locator('a[href="/seller/register"]');
+  assert.equal(await signup.count(),1,"one seller signup destination in header at "+width);
+  assert.equal((await signup.textContent()).trim(),"ثبت‌نام فروشگاه‌ها","approved header signup label at "+width);
+  assert.equal(await signup.isVisible(),width>640,"existing header signup visibility at "+width);
+  if(width>640){
+   assert.equal(await header.getByRole("link",{name:"ثبت‌نام فروشگاه‌ها",exact:true}).count(),1);
+  }else{
+   const footerSignup=page.getByTestId("landing-footer-top").getByRole("link",{name:"ثبت فروشگاه جدید",exact:true});
+   assert.equal(await footerSignup.count(),1,"one accessible footer signup link at "+width);
+   assert.equal(await footerSignup.isVisible(),true,"mobile footer signup remains visible at "+width);
+   assert.equal(await footerSignup.getAttribute("href"),"/seller/register");
+  }
+  for(const removed of ["نیازمندی‌های محلی","فروشندگان و ارائه‌دهندگان","کالاها و خدمات"]){
+   assert.equal(await navigation.getByRole("link",{name:removed,exact:true}).count(),0);
+  }
   const cta=page.getByRole("heading",{name:"حنا؛ بازارگاه گرم و عادلانه محله شما"});
   await cta.waitFor();
   assert.equal(await cta.isVisible(),true,"mobile home CTA visible at "+width);
