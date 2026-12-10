@@ -27,7 +27,7 @@ public sealed class MonoDeliveryCorrelationMigration : Migration
                 CONSTRAINT ck_mono_delivery_correlation_mission_state
                     CHECK ("State" <> 'MISSION_LINKED' OR "MissionId" IS NOT NULL),
                 CONSTRAINT ck_mono_delivery_request_fingerprint
-                    CHECK ("RequestFingerprint" IS NULL OR "RequestFingerprint" ~ '^[0-9a-f]{64}$')
+                    CHECK ("RequestFingerprint" IS NULL OR (length("RequestFingerprint") = 64 AND "RequestFingerprint" !~ '[^0-9a-f]'))
             );
             CREATE UNIQUE INDEX "IX_mono_delivery_correlations_IdempotencyKey"
                 ON commerce.mono_delivery_correlations ("IdempotencyKey");
