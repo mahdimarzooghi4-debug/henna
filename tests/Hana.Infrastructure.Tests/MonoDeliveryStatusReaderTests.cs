@@ -120,6 +120,9 @@ public sealed class MonoDeliveryStatusReaderTests
         public int DetailReads { get; private set; }
         public bool IsAvailable => true;
 
+        public Task<MonoBranchList> ListBranchesAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<MonoDeliveryRequestDetail> GetDeliveryRequestAsync(
             string deliveryRequestId, CancellationToken cancellationToken)
         {
