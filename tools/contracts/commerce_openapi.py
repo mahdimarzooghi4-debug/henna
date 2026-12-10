@@ -39,15 +39,15 @@ S['PublicServiceListing']['properties']['storeName']=text(200)
 S['PublicServiceListing']['required'].append('storeName')
 S['MonoSellerProductPackagingProfile']=obj({
     'Id':uuid,'SellerId':uuid,'ProductId':uuid,'ShipmentModel':enum('BAG_BASED'),
-    'BagCount':integer(1),'LoadClass':enum('S','M','L'),
+    'BagCount':{'type':'integer','format':'int32','minimum':1},'LoadClass':enum('S','M','L'),
     'EstimatedWeightKg':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
     'Fragile':{'anyOf':[boolean,{'type':'null'}]},
     'Liquid':{'anyOf':[boolean,{'type':'null'}]},
     'KeepUpright':{'anyOf':[boolean,{'type':'null'}]},
-    'PackageCount':{'anyOf':[integer(1),{'type':'null'}]},
+    'PackageCount':{'anyOf':[{'type':'integer','format':'int32','minimum':1},{'type':'null'}]},
     'EstimatedVolumeM3':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
     'TemperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
-    'Version':integer(1,2147483647),'UpdatedAtUtc':utc
+    'Version':{'type':'integer','format':'int32','minimum':1,'maximum':2147483647},'UpdatedAtUtc':utc
 })
 comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer()})
 commands={}
