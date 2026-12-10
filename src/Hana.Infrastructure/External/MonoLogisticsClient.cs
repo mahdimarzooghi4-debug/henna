@@ -22,6 +22,16 @@ public sealed class MonoLogisticsOptions
         && ApiKey.All(character => character is >= '!' and <= '~');
 }
 
+// Read-only capability surface used by runtime Admin and mapping services.
+// The create-capable IMonoLogisticsClient is deliberately not registered in DI.
+public interface IMonoLogisticsReadClient
+{
+    bool IsAvailable { get; }
+    Task<MonoBranchList> ListBranchesAsync(CancellationToken cancellationToken);
+    Task<MonoDeliveryRequestDetail> GetDeliveryRequestAsync(
+        string deliveryRequestId, CancellationToken cancellationToken);
+}
+
 public interface IMonoLogisticsClient
 {
     bool IsAvailable { get; }
@@ -41,7 +51,7 @@ public interface IMonoLogisticsClient
 /// Idempotency-Key. This class does not imply a delivery is accepted: Mono's
 /// create response is only RECEIVED.
 /// </summary>
-public sealed class MonoLogisticsClient : IMonoLogisticsClient
+public sealed class MonoLogisticsClient : IMonoLogisticsClient, IMonoLogisticsReadClient
 {
     private const int MaxResponseBytes = 64 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
