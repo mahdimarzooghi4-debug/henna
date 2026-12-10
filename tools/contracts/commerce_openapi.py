@@ -175,7 +175,32 @@ spec={'openapi':'3.1.0','info':{'title':'Henna internal pilot commerce API','ver
 output=json.dumps(spec,ensure_ascii=False,indent=2)+'\n'
 target=ROOT/'docs/api/HANA-COMMERCE-OPENAPI.json'
 if '--check' in sys.argv:
-    assert json.loads(target.read_text())==spec, 'Commerce OpenAPI is stale; run tools/contracts/commerce_openapi.py'
+    actual=json.loads(target.read_text())
+    if actual != spec:
+        def differences(left, right, path='
+else:
+    target.write_text(output)
+):
+            if type(left) is not type(right):
+                yield (path, left, right)
+            elif isinstance(left, dict):
+                for key in sorted(set(left) | set(right)):
+                    if key not in left:
+                        yield (path+'.'+key, '<missing>', right[key])
+                    elif key not in right:
+                        yield (path+'.'+key, left[key], '<missing>')
+                    else:
+                        yield from differences(left[key], right[key], path+'.'+key)
+            elif isinstance(left, list):
+                if len(left) != len(right):
+                    yield (path+'.length', len(left), len(right))
+                for index, (a, b) in enumerate(zip(left, right)):
+                    yield from differences(a, b, f'{path}[{index}]')
+            elif left != right:
+                yield (path, left, right)
+        for mismatch in list(differences(actual, spec))[:30]:
+            print('OpenAPI mismatch:', mismatch)
+        raise AssertionError('Commerce OpenAPI is stale; run tools/contracts/commerce_openapi.py')
     print(f'Commerce contract matches {len(commands)} shipping commands and {len(paths)} routes.')
 else:
     target.write_text(output)
