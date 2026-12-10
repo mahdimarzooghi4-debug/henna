@@ -464,8 +464,48 @@ public sealed class CommerceTests
  Assert.DoesNotContain("private-registration-ref",organizationJson);
  Assert.DoesNotContain("private-funding-ref",organizationJson);
  Assert.DoesNotContain(buyer.ToString(),organizationJson,StringComparison.OrdinalIgnoreCase);
+ // A separate organization, manager and program are never exposed via the first tenant.
+ var foreignOrganizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI foreign organization",registrationReference="foreign-private-registration"});
+ Assert.Equal(HttpStatusCode.OK,foreignOrganizationResponse.StatusCode);
+ var foreignOrganizationId=(await foreignOrganizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=seller,role="MANAGER"})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY"})).StatusCode);
+ var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
+ Assert.Equal(HttpStatusCode.OK,foreignProgramResponse.StatusCode);
+ var foreignProgramId=(await foreignProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.Forbidden,(await operatorClient.GetAsync("/api/v1/organization/dashboard")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/organization/dashboard")).StatusCode);
+ async Task<JsonElement> Dashboard(HttpClient client) {
+  var response=await client.GetAsync("/api/v1/organization/dashboard");
+  Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+  Assert.Equal("no-store",response.Headers.CacheControl?.ToString());
+  return await response.Content.ReadFromJsonAsync<JsonElement>();
+ }
+ var local=await Dashboard(other);
+ Assert.Equal(organizationId,Assert.Single(local.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Single(local.GetProperty("programs").EnumerateArray());
+ Assert.DoesNotContain(foreignOrganizationId.ToString(),local.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ Assert.DoesNotContain(foreignProgramId.ToString(),local.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ var foreign=await Dashboard(storeClient);
+ Assert.Equal(foreignOrganizationId,Assert.Single(foreign.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(foreignProgramId,Assert.Single(foreign.GetProperty("programs").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.DoesNotContain(organizationId.ToString(),foreign.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ // Current multi-organization managers see both only after explicit membership.
+ var additionalManager=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=stranger,role="MANAGER"});
+ Assert.Equal(HttpStatusCode.OK,additionalManager.StatusCode);
+ var additionalMembershipId=(await additionalManager.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var combined=await Dashboard(other);
+ Assert.Equal(2,combined.GetProperty("organizations").GetArrayLength());
+ Assert.Equal(2,combined.GetProperty("programs").GetArrayLength());
+ Assert.All(combined.GetProperty("organizations").EnumerateArray(),o=>Assert.Equal(1,o.GetProperty("beneficiaryCount").GetInt32()));
+ Assert.DoesNotContain(buyer.ToString(),combined.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ Assert.DoesNotContain("private-funding",combined.GetRawText());
  var membershipId=(await managerResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId})).StatusCode);
+ var remainingOrganization=await Dashboard(other);
+ Assert.Equal(foreignOrganizationId,Assert.Single(remainingOrganization.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(foreignProgramId,Assert.Single(remainingOrganization.GetProperty("programs").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=additionalMembershipId})).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/organization/dashboard")).StatusCode);
 
  // Public offers must disappear when the seller loses activation; cached mutation replay must also fail.
