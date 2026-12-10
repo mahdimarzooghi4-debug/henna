@@ -115,18 +115,10 @@ public sealed class MonoDeliveryStatusReaderTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeMonoClient(MonoDeliveryRequestDetail? detail) : IMonoLogisticsClient
+    private sealed class FakeMonoClient(MonoDeliveryRequestDetail? detail) : IMonoLogisticsReadClient
     {
         public int DetailReads { get; private set; }
         public bool IsAvailable => true;
-
-        public Task<MonoBranchList> ListBranchesAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<MonoDeliveryRequestCreated> CreateDeliveryRequestAsync(
-            MonoDeliveryRequestInput request, string idempotencyKey,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
 
         public Task<MonoDeliveryRequestDetail> GetDeliveryRequestAsync(
             string deliveryRequestId, CancellationToken cancellationToken)
@@ -137,8 +129,5 @@ public sealed class MonoDeliveryStatusReaderTests
                 : Task.FromResult(detail);
         }
 
-        public Task<MonoCourierCurrentLocation?> GetCourierCurrentLocationAsync(
-            string missionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 }
