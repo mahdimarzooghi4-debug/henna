@@ -22,10 +22,12 @@ public sealed class MonoDeliveryCorrelationMigration : Migration
                 CONSTRAINT ck_mono_delivery_correlation_state
                     CHECK ("State" IN ('PREPARED','REQUEST_RECEIVED','MISSION_LINKED')),
                 CONSTRAINT ck_mono_delivery_correlation_revision CHECK ("Revision" > 0),
-                CONSTRAINT ck_mono_delivery_correlation_request_state
-                    CHECK ("State" = 'PREPARED' OR "DeliveryRequestId" IS NOT NULL),
-                CONSTRAINT ck_mono_delivery_correlation_mission_state
-                    CHECK ("State" <> 'MISSION_LINKED' OR "MissionId" IS NOT NULL),
+                CONSTRAINT ck_mono_delivery_correlation_state_shape
+                    CHECK (("State" = 'PREPARED' AND "DeliveryRequestId" IS NULL AND "MissionId" IS NULL)
+                        OR ("State" = 'REQUEST_RECEIVED' AND "DeliveryRequestId" IS NOT NULL AND "MissionId" IS NULL)
+                        OR ("State" = 'MISSION_LINKED' AND "DeliveryRequestId" IS NOT NULL AND "MissionId" IS NOT NULL)),
+                CONSTRAINT ck_mono_delivery_correlation_request_intent
+                    CHECK ("DeliveryRequestId" IS NULL OR "RequestFingerprint" IS NOT NULL),
                 CONSTRAINT ck_mono_delivery_request_fingerprint
                     CHECK ("RequestFingerprint" IS NULL OR (length("RequestFingerprint") = 64 AND "RequestFingerprint" !~ '[^0-9a-f]'))
             );
