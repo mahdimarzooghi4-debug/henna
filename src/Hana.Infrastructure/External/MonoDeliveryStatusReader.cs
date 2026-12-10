@@ -19,7 +19,7 @@ public sealed record MonoDeliveryStatusRead(
 /// </summary>
 public sealed class MonoDeliveryStatusReader(
     IMonoDeliveryCorrelationStore correlations,
-    IMonoLogisticsClient mono)
+    IMonoLogisticsReadClient mono)
 {
     public async Task<MonoDeliveryStatusRead> ReadAsync(
         Guid orderId, CancellationToken cancellationToken = default)
