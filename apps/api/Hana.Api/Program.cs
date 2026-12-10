@@ -55,7 +55,7 @@ builder.Services.AddSingleton<IExternalLogisticsProvider,
 // the unconfigured delivery provider or enable order dispatch.
 builder.Services.Configure<MonoLogisticsOptions>(
     builder.Configuration.GetSection(MonoLogisticsOptions.SectionName));
-builder.Services.AddSingleton<IMonoLogisticsClient, MonoLogisticsClient>();
+builder.Services.AddSingleton<IMonoLogisticsReadClient, MonoLogisticsClient>();
 var otpKeyConfigured = false;
 try
 {
