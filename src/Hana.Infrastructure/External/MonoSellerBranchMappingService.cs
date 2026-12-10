@@ -51,6 +51,10 @@ public sealed class MonoSellerBranchMappingService(
         await commerce.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
             cancellationToken);
+        // Recheck the seller's activation/suspension state after acquiring the
+        // per-seller lock so a concurrent suspension cannot race this mutation.
+        if (!await IsSellerActiveAsync(sellerId, cancellationToken))
+            throw new MonoSellerBranchMappingException("SELLER_NOT_ACTIVE");
 
         var current = await commerce.MonoSellerBranchMappings.SingleOrDefaultAsync(
             item => item.SellerId == sellerId, cancellationToken);
@@ -64,7 +68,7 @@ public sealed class MonoSellerBranchMappingService(
             return Snapshot(current);
         }
 
-        if ((current?.Revision ?? 0) != expectedRevision)
+        if ((current?.Revision ?? 0) != expectedRevision || expectedRevision == int.MaxValue)
             throw new MonoSellerBranchMappingException("MAPPING_REVISION_CONFLICT");
 
         var now = clock.UtcNow;
