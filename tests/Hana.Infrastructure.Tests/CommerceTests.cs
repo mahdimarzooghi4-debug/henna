@@ -90,6 +90,30 @@ public sealed class CommerceTests
  Assert.Equal("OFFER_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",initialOffer))).Message);
  Assert.Single(await db.Receipts.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey).ToListAsync());
  Assert.Single(await db.Journal.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey&&x.Event=="SAVE_OFFER").ToListAsync());
+
+ var packagingKey=Guid.NewGuid();
+ var packagingInput=new{productId=product,shipmentModel="BAG_BASED",bagCount=1,loadClass="S",
+  estimatedWeightKg=1.25m,packageCount=1,expectedVersion=0};
+ var packaging=await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingInput,packagingKey);
+ Assert.Equal(1,packaging.GetProperty("Version").GetInt32());
+ Assert.True(JsonElement.DeepEquals(packaging,
+  await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingInput,packagingKey)));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_MONO_PACKAGING_PROFILE",
+  new{productId=product,shipmentModel="BAG_BASED",bagCount=2,loadClass="M",
+   estimatedWeightKg=2.5m,packageCount=2,expectedVersion=0},packagingKey));
+ var packagingUpdate=new{productId=product,shipmentModel="BAG_BASED",bagCount=2,loadClass="M",
+  estimatedWeightKg=2.5m,packageCount=2,expectedVersion=1};
+ var updatedPackaging=await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingUpdate);
+ Assert.Equal(2,updatedPackaging.GetProperty("Version").GetInt32());
+ var packagingRead=JsonSerializer.SerializeToElement(
+  await service.ReadAsync(seller,"MONO_PACKAGING_PROFILE",null,1,view:"SELLER"));
+ Assert.Equal(product,packagingRead.GetProperty("items")[0].GetProperty("ProductId").GetGuid());
+ var stalePackaging=await Assert.ThrowsAsync<CommerceConflict>(()=>
+  Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingUpdate));
+ Assert.Equal("PACKAGING_PROFILE_VERSION_CHANGED",stalePackaging.Message);
+ await Assert.ThrowsAsync<ArgumentException>(()=>Command(seller,"SAVE_MONO_PACKAGING_PROFILE",
+  new{productId=product,shipmentModel="BAG_BASED",bagCount=1,loadClass="XL",expectedVersion=2}));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_MONO_PACKAGING_PROFILE",packagingInput));
  await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_OFFER",new{}));
  var serviceListingId=Guid.NewGuid();
  var serviceListing=await Command(seller,"SAVE_SERVICE_LISTING",new{
