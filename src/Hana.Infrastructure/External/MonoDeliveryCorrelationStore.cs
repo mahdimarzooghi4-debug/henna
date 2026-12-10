@@ -110,7 +110,13 @@ public sealed class MonoDeliveryCorrelationStore(
         var fingerprint = MonoDeliveryRequestFingerprint.Compute(request);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockOrderAsync(orderId, cancellationToken);
-        await RequireDeliverableOrderAsync(orderId, cancellationToken);
+        var order = await RequireDeliverableOrderAsync(orderId, cancellationToken);
+        var mapping = await db.MonoSellerBranchMappings.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.SellerId == order.SellerId, cancellationToken);
+        if (mapping is null)
+            throw new MonoDeliveryCorrelationException("SELLER_BRANCH_MAPPING_REQUIRED");
+        if (mapping.MonoBranchId != request.BranchId)
+            throw new MonoDeliveryCorrelationException("SELLER_BRANCH_MAPPING_CHANGED");
         var current = await RequireAsync(orderId, cancellationToken);
 
         if (current.RequestFingerprint is not null)
@@ -249,7 +255,7 @@ public sealed class MonoDeliveryCorrelationStore(
         return "henna-delivery-" + orderId.ToString("N");
     }
 
-    private async Task RequireDeliverableOrderAsync(
+    private async Task<Order> RequireDeliverableOrderAsync(
         Guid orderId, CancellationToken cancellationToken)
     {
         var document = await db.Documents.AsNoTracking().SingleOrDefaultAsync(
@@ -261,6 +267,7 @@ public sealed class MonoDeliveryCorrelationStore(
             || order.FulfillmentMode != "DELIVERY"
             || order.State is "CANCELLED" or "COLLECTED")
             throw new MonoDeliveryCorrelationException("ORDER_NOT_DELIVERABLE");
+        return order;
     }
 
     private async Task<MonoDeliveryCorrelation> RequireAsync(
