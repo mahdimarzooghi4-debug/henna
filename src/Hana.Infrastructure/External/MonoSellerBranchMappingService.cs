@@ -26,7 +26,7 @@ public sealed record MonoSellerBranchMappingSnapshot(
 public sealed class MonoSellerBranchMappingService(
     HanaCommerceDbContext commerce,
     HanaSellerDbContext sellers,
-    IMonoLogisticsClient mono,
+    IMonoLogisticsReadClient mono,
     IClock clock)
 {
     public async Task<MonoSellerBranchMappingSnapshot> SetAsync(
