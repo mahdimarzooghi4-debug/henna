@@ -1,0 +1,17 @@
+# Organization portal legacy reconciliation — Integration 144–163
+
+Baseline main `b682b3a8208325982fdaf8d7e02e5cca57b545d4`, CI 48585917522 SUCCESS. Refs #168 and #48–67. This is the first compatible implementation package after the 20-PR exact changed-path audit, not a claim that the entire historical portal is restored.
+
+Current authority is CommerceOrganization, OrganizationMembership, CreditProgram and the current MANAGER/BENEFICIARY permission model. Do not silently restore a competing finance ledger or map a non-financial DRAFT registration to CREATE_PROGRAM/ALLOCATE_CREDIT.
+
+| Legacy scope | Current recovery and remaining boundary |
+|---|---|
+| #48–50 | Existing dashboard, explicit current manager membership, no admin-alone or beneficiary-only access; recover snapshot-consistent SQL tenant scope, strict BFF rejection, tests for separate organizations and revocation. Full 15-screen shell, profile and historical role mapping remain unresolved. |
+| #51–56 | Current finance-owned funded program summary remains read-only in portal; preserve program identity and tenant scope, show owning organization, reject duplicate IDs and imprecise totals. Historical non-financial draft, edit and register lifecycle and its permission model must be reconciled separately; do not treat as funding. |
+| #57–62 | Existing independent HMAC and CSV/XLSX parsing foundation retained. Enrollment record, matching, manual and atomic bulk import persistence/UI remain absent. Membership count is not unique people or matching readiness. |
+| #63–64 | No inference of readiness from active membership or funded program; historical eligible program-recipient read contract remains separate. |
+| #65–67 | Funded/unallocated balances are not consumed/idle/active balances or external bank verification. No matching percentage or distribution trend invented. Explicit unavailable copy. Personal manager notifications/tickets are not tenant notification history. |
+
+Recovery details: dashboard obtains one PostgreSQL REPEATABLE READ snapshot; membership checked on every new request. Query only managed organizations' program and membership rows with JSON containment in SQL. Validate document ID/owner and role consistency, reject duplicate active membership, validate program balance boundaries. Deterministic ordering. Snapshot does not promise that a response already in flight is revoked mid-request. BFF/parser canonicalize UUID case, reject duplicate organizations/programs and unsafe integer aggregate totals, preserve allowlisted data and bounded responses. PostgreSQL tests exercise two tenants, explicit multi-org grants, beneficiary-only/admin denial, membership revocation, and no leakage of source/member IDs; HTTPS gateway tests malformed, cross-tenant, duplicate, overflow, oversized and authorization responses. No new mutation/API, schema migration, policy, allocation, external integration or stage/production release.
+
+Full exact-HEAD CI and technical review before authorized merge. Preserve all remaining obligations in tracker #168; do not close all 20 legacy PRs on the basis of this package alone.

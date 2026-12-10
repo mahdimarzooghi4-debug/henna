@@ -66,3 +66,28 @@ test("organization dashboard rejects cross-org and malformed values", () => {
     organizations: [],
   }), null);
 });
+
+
+test("organization dashboard normalizes identity, rejects duplicates and unsafe totals", () => {
+  const org = "aaaaaaaa-0000-4000-8000-000000000031";
+  const program = "bbbbbbbb-0000-4000-8000-000000000032";
+  const otherOrg = "cccccccc-0000-4000-8000-000000000031";
+  const otherProgram = "dddddddd-0000-4000-8000-000000000032";
+  const organization = { id: org, name: "CI", managerCount: 1, beneficiaryCount: 1, programCount: 1 };
+  const entry = { id: program, organizationId: org.toUpperCase(), name: "CI program",
+    fundedRial: 10, unallocatedRial: 5, expiresAtUtc: "2026-11-05T00:00:00Z", categoryCount: 1 };
+  const base = { organizations: [organization], programs: [entry], unreadNotifications: 0, openTickets: 0 };
+  assert.equal(parseOrganizationDashboard(base)?.programs[0].organizationId, org);
+  assert.equal(parseOrganizationDashboard({ ...base,
+    organizations: [organization, { ...organization, id: org.toUpperCase() }] }), null);
+  assert.equal(parseOrganizationDashboard({ ...base,
+    organizations: [{ ...organization, programCount: 2 }],
+    programs: [entry, { ...entry, id: program.toUpperCase() }] }), null);
+  const two = { ...base, organizations: [organization, { ...organization, id: otherOrg }],
+    programs: [entry, { ...entry, id: otherProgram, organizationId: otherOrg }] };
+  assert.equal(parseOrganizationDashboard(two)?.programs.length, 2);
+  assert.equal(parseOrganizationDashboard({ ...two, programs: [
+    { ...entry, fundedRial: Number.MAX_SAFE_INTEGER }, two.programs[1] ] }), null);
+  assert.equal(parseOrganizationDashboard({ ...two, organizations: [
+    { ...organization, beneficiaryCount: Number.MAX_SAFE_INTEGER }, two.organizations[1] ] }), null);
+});

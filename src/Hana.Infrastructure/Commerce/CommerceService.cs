@@ -386,25 +386,56 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    .Select(s=>s.ApplicationAccountId).ToArrayAsync(ct);
  }
  public async Task<object> OrganizationDashboardAsync(Guid actor,CancellationToken ct=default) {
+  // Read membership, programs and counts from one database snapshot. Each new
+  // request resolves membership again; no authorization or tenant data cache.
+  await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
   var ownMembershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==actor).ToListAsync(ct);
-  var managed=ownMembershipRows.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!)
+  static OrganizationMembership Membership(CommerceDocument row) {
+   var member=JsonSerializer.Deserialize<OrganizationMembership>(row.Body);
+   if(member==null||member.Id!=row.Id||member.AccountId!=row.OwnerId||
+      member.OrganizationId==Guid.Empty||member.Role is not("MANAGER" or "BENEFICIARY" or "REVOKED"))
+    throw new InvalidOperationException("Invalid organization membership.");
+   return member;
+  }
+  var managed=ownMembershipRows.Select(Membership)
    .Where(m=>m.Role=="MANAGER").Select(m=>m.OrganizationId).Distinct().ToArray();
   if(managed.Length==0)throw new CommerceForbidden();
   var organizationRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORGANIZATION"&&managed.Contains(d.Id)).ToListAsync(ct);
   if(organizationRows.Count!=managed.Length)throw new InvalidOperationException("Organization membership references missing organization.");
-  var organizations=organizationRows.Select(d=>JsonSerializer.Deserialize<CommerceOrganization>(d.Body)!).OrderBy(o=>o.Name,StringComparer.Ordinal).ToList();
-  var programRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PROGRAM").ToListAsync(ct);
-  var programs=programRows.Select(d=>JsonSerializer.Deserialize<CreditProgram>(d.Body)!)
-   .Where(p=>p.OrganizationId is Guid organizationId&&managed.Contains(organizationId))
-   .OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ToList();
-  var membershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP").ToListAsync(ct);
-  var memberships=membershipRows.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!)
-   .Where(m=>managed.Contains(m.OrganizationId)&&m.Role!="REVOKED").ToList();
+  var organizations=organizationRows.Select(d=>{
+   var organization=JsonSerializer.Deserialize<CommerceOrganization>(d.Body);
+   if(organization==null||organization.Id!=d.Id)throw new InvalidOperationException("Invalid organization identity.");
+   return organization;
+  }).OrderBy(o=>o.Name,StringComparer.Ordinal).ThenBy(o=>o.Id).ToList();
+  // Tenant filtering happens in PostgreSQL before materializing any program
+  // or membership documents. Never load other tenants' rows for this view.
+  var programs=new List<CreditProgram>();
+  var memberships=new List<OrganizationMembership>();
+  foreach(var organization in managed) {
+   var selector=JsonSerializer.Serialize(new{OrganizationId=organization});
+   var programRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PROGRAM"&&EF.Functions.JsonContains(d.Body,selector)).ToListAsync(ct);
+   foreach(var row in programRows) {
+    var program=JsonSerializer.Deserialize<CreditProgram>(row.Body);
+    if(program==null||program.Id!=row.Id||program.OrganizationId!=organization||
+       program.FundedRial<0||program.UnallocatedRial<0||program.UnallocatedRial>program.FundedRial)
+     throw new InvalidOperationException("Invalid organization program.");
+    programs.Add(program);
+   }
+   var membershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&EF.Functions.JsonContains(d.Body,selector)).ToListAsync(ct);
+   foreach(var row in membershipRows) {
+    var member=Membership(row);
+    if(member.OrganizationId!=organization)throw new InvalidOperationException("Invalid organization membership scope.");
+    if(member.Role!="REVOKED")memberships.Add(member);
+   }
+  }
+  if(memberships.GroupBy(m=>new{m.OrganizationId,m.AccountId,m.Role}).Any(group=>group.Count()>1))
+   throw new InvalidOperationException("Duplicate active organization membership.");
+  programs=programs.OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id).ToList();
   var notifications=await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==actor).ToListAsync(ct);
   var unreadNotifications=notifications.Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!).Count(n=>!n.Read);
   var tickets=await db.Documents.AsNoTracking().Where(d=>d.Kind=="TICKET"&&d.OwnerId==actor).ToListAsync(ct);
   var openTickets=tickets.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Count(t=>t.State=="OPEN");
-  return new {
+  var result=new {
    organizations=organizations.Select(o=>new {
     id=o.Id,name=o.Name,
     managerCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="MANAGER"),
@@ -418,6 +449,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    }),
    unreadNotifications,openTickets
   };
+  await tx.CommitAsync(ct);
+  return result;
  }
  public async Task<object> PublicOffers(Guid? productId,int page,CancellationToken ct) {
   if(page is <1 or >10000)throw new ArgumentException("Page.");var active=await ActiveSellers(ct);
