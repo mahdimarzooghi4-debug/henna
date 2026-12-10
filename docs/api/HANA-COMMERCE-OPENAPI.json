@@ -6855,7 +6855,7 @@
     },
     "/api/v1/commerce/commands/SAVE_MONO_PACKAGING_PROFILE": {
       "post": {
-        "description": "Active seller with own published good offer; persisted idempotency. Packaging metadata only; no delivery request is created.",
+        "description": "Active seller with own published good offer; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -6919,7 +6919,7 @@
     },
     "/api/v1/seller/mono-packaging-profiles": {
       "post": {
-        "description": "Active seller with own published good offer; alias of SAVE_MONO_PACKAGING_PROFILE. Packaging metadata only; no delivery request is created.",
+        "description": "Active seller with own published good offer; alias of SAVE_MONO_PACKAGING_PROFILE. A supplied body ID must match the route ID.",
         "security": [
           {
             "session": []
