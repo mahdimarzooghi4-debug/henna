@@ -5,6 +5,17 @@ import { safeApiBaseUrl } from "./api-base.ts";
  * stocked, deliverable or purchasable offer from an approved seller.
  */
 export type CatalogCategory = { id: string; name: string; slug: string };
+/** Only a uniquely matching published category can supply a user-facing label.
+ * Missing, ambiguous or non-human identifiers never become a fallback name.
+ */
+export function publishedCategoryName(
+  categoryId: string, categories: readonly CatalogCategory[],
+): string | null {
+  const matches = categories.filter(item => item.id.toLowerCase() === categoryId.toLowerCase());
+  if (matches.length !== 1) return null;
+  const name = matches[0].name.trim();
+  return name && !validMobileCatalogId(name) ? name : null;
+}
 export type CatalogProduct = {
   id: string; categoryId: string; name: string;
   kind: "GOOD" | "SERVICE"; description: string | null;
