@@ -147,7 +147,7 @@ public sealed class MonoSellerBranchMappingTests
     private static HanaIdentityDbContext IdentityContext(string connection) => new(
         new DbContextOptionsBuilder<HanaIdentityDbContext>().UseNpgsql(connection).Options);
 
-    private sealed class StubMonoClient(MonoBranchList branches) : IMonoLogisticsClient
+    private sealed class StubMonoClient(MonoBranchList branches) : IMonoLogisticsReadClient
     {
         public bool IsAvailable => true;
         public int ListCalls { get; private set; }
@@ -156,9 +156,6 @@ public sealed class MonoSellerBranchMappingTests
             ListCalls++;
             return Task.FromResult(branches);
         }
-        public Task<MonoDeliveryRequestCreated> CreateDeliveryRequestAsync(
-            MonoDeliveryRequestInput request, string idempotencyKey,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<MonoDeliveryRequestDetail> GetDeliveryRequestAsync(
             string deliveryRequestId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
