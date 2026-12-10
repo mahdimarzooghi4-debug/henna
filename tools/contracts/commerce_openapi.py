@@ -177,10 +177,7 @@ target=ROOT/'docs/api/HANA-COMMERCE-OPENAPI.json'
 if '--check' in sys.argv:
     actual=json.loads(target.read_text())
     if actual != spec:
-        def differences(left, right, path='
-else:
-    target.write_text(output)
-):
+        def differences(left, right, path='root'):
             if type(left) is not type(right):
                 yield (path, left, right)
             elif isinstance(left, dict):
@@ -194,8 +191,8 @@ else:
             elif isinstance(left, list):
                 if len(left) != len(right):
                     yield (path+'.length', len(left), len(right))
-                for index, (a, b) in enumerate(zip(left, right)):
-                    yield from differences(a, b, f'{path}[{index}]')
+                for index, (left_item, right_item) in enumerate(zip(left, right)):
+                    yield from differences(left_item, right_item, path+'['+str(index)+']')
             elif left != right:
                 yield (path, left, right)
         for mismatch in list(differences(actual, spec))[:30]:
