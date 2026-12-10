@@ -16,7 +16,7 @@
 
 ## رفتار retry
 
-PrepareAsync فقط سفارش موجود با FulfillmentMode=DELIVERY و غیرلغوشده/غیرتحویل‌شده را می‌پذیرد. کلید ثابت henna-delivery-{order-guid} را می‌سازد. RecordRequestIntentAsync فقط digest بدنه‌ای را ذخیره می‌کند که MonoDeliveryRequestFingerprint با همان serializer/بایت‌های مورد استفاده transport تولید کرده است. تکرار همان درخواست idempotent است؛ بدنه متفاوت با همان کلید به REQUEST_PAYLOAD_CONFLICT می‌رسد.
+PrepareAsync فقط سفارش موجود با FulfillmentMode=DELIVERY و غیرلغوشده/غیرتحویل‌شده را می‌پذیرد. کلید ثابت henna-delivery-{order-guid} را می‌سازد. RecordRequestIntentAsync ابتدا نگاشت فعال فروشنده به شعبه Mono را می‌خواند و BranchId درخواست را با آن تطبیق می‌دهد؛ سپس فقط digest بدنه‌ای را ذخیره می‌کند که MonoDeliveryRequestFingerprint با همان serializer/بایت‌های مورد استفاده transport تولید کرده است. تکرار همان درخواست idempotent است؛ بدنه متفاوت با همان کلید به REQUEST_PAYLOAD_CONFLICT می‌رسد.
 
 ثبت پاسخ فقط پس از status=RECEIVED مجاز است. این وضعیت پذیرش مأموریت نیست. لینک Mission فقط از پاسخ خواندنی‌ای انجام می‌شود که شناسه درخواست و external_reference دقیقاً به همان سفارش حنا تعلق داشته باشند.
 
