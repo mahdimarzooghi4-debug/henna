@@ -72,7 +72,7 @@ internal static class AdminExternalIntegrationEndpoints
                 hasIdentityDatabase, cancellationToken);
             if (admin.Error is not null) return admin.Error;
 
-            var mono = services.GetRequiredService<IMonoLogisticsClient>();
+            var mono = services.GetRequiredService<IMonoLogisticsReadClient>();
             if (!mono.IsAvailable)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             try
