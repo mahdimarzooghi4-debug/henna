@@ -1,6 +1,7 @@
 /** CI-only Chromium verification of approved admin content panel. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 const base="http://127.0.0.1:3056";
 const orderId="01234567-89ab-4cde-8fab-0123456789ab";
@@ -52,8 +53,11 @@ async function main(){
   await panel.getByText("فقط آماده‌سازی محلی",{exact:false}).waitFor();
   assert.equal(await panel.getByText("IN_TRANSIT",{exact:true}).count(),0);
   mode="ok";await submit.click();await panel.getByText("IN_TRANSIT",{exact:true}).waitFor();
+  mkdirSync("artifacts/mono-admin-status",{recursive:true});
+  await page.evaluate(()=>document.fonts.ready);
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:1000});
+    await panel.screenshot({path:"artifacts/mono-admin-status/"+width+".png",animations:"disabled"});
     assert.equal(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
     assert.equal(await panel.evaluate(n=>Array.from(n.querySelectorAll("dt,dd,input,button")).every(c=>c.getBoundingClientRect().right<=n.getBoundingClientRect().right+1&&c.getBoundingClientRect().left>=n.getBoundingClientRect().left-1)),true);
   }
