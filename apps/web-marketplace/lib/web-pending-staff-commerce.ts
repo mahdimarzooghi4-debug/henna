@@ -1,5 +1,6 @@
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 import type { StaffIntent } from "./staff-commerce";
+import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
 
 const storageKey = "hana.seller.commerce-operations.pending.v1";
 const changeEvent = "hana:seller-pending-commerce-changed";
@@ -32,9 +33,11 @@ function evidenceReference(value: unknown) {
   return boundedText(value, 240);
 }
 
-export type SellerPendingArea = "operations" | "business";
+export type SellerPendingArea = "operations" | "business" | "packaging";
 
 function pathArea(path: string): SellerPendingArea | null {
+  // Dedicated owner: existing business/operations retry buttons must not send packaging.
+  if (path === "mono-packaging-profiles") return "packaging";
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
       /^returns\/[0-9a-f-]+\/(contact|visit)$/i.test(path))
     return "operations";
@@ -64,6 +67,9 @@ function validIntent(path: string, body: unknown) {
   if (returned && commerceId(returned[1]))
     return exactKeys(value, ["evidenceReference"]) &&
       evidenceReference(value.evidenceReference);
+
+  if (path === "mono-packaging-profiles")
+    return parseMonoPackagingCommand(value) !== null;
 
   if (path === "offers")
     return exactKeys(value, [
