@@ -51,7 +51,7 @@ public interface IMonoLogisticsClient
 /// Idempotency-Key. This class does not imply a delivery is accepted: Mono's
 /// create response is only RECEIVED.
 /// </summary>
-public sealed class MonoLogisticsClient : IMonoLogisticsClient, IMonoLogisticsReadClient
+public sealed class MonoLogisticsClient : IMonoLogisticsClient, IMonoCourierLocationReadClient
 {
     private const int MaxResponseBytes = 64 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -175,7 +175,8 @@ public sealed class MonoLogisticsClient : IMonoLogisticsClient, IMonoLogisticsRe
                 "v1/missions/" + Uri.EscapeDataString(missionId) + "/courier-location");
             response = await SendAsync(message, cancellationToken);
         }
-        catch (MonoLogisticsException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        catch (MonoLogisticsException exception) when (exception.StatusCode == HttpStatusCode.NotFound
+            && exception.ProviderCode == "COURIER_LOCATION_UNAVAILABLE")
         {
             return null;
         }
@@ -315,7 +316,7 @@ public sealed record MonoCourierCurrentLocation(
         && double.IsFinite(Longitude) && Longitude is >= -180 and <= 180
         && (AccuracyMeters is null || double.IsFinite(AccuracyMeters.Value) && AccuracyMeters.Value >= 0)
         && ObservedAt != default && ObservedAt <= now
-        && now - ObservedAt <= TimeSpan.FromSeconds(60);
+        && now - ObservedAt < TimeSpan.FromSeconds(60);
 }
 
 public sealed record MonoDeliveryRequestInput(
