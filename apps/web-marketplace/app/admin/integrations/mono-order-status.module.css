@@ -1,0 +1,30 @@
+/* Owner-approved Figma 886:56, version 2431733066764564361.
+ * Use existing bundled HennaEstedad and shared spacing/surface tokens. */
+.panel {
+  --mono-ink:#1c3f3a; --mono-muted:#706963; --mono-outline:#eae6e1; --mono-bg:#f9f7f4;
+  display:flex; flex-direction:column; gap:20px; min-width:0; max-width:1080px;
+  margin:24px auto; padding:28px; border-radius:16px; background:var(--mono-bg);
+  color:var(--mono-ink); font-family:var(--hana-font-family,HennaEstedad,Tahoma,Arial,sans-serif);
+  text-align:right;
+}
+.panel h2,.panel h3,.panel p,.panel dl,.panel dd { margin:0; }
+.panel h2 { font-size:24px; font-weight:800; line-height:1.75; }
+.panel h3,.heading { font-size:16px; font-weight:700; color:var(--mono-ink); }
+.description,.hint { font-size:13px; line-height:1.9; color:var(--mono-muted); overflow-wrap:anywhere; }
+.card { display:flex; flex-direction:column; gap:12px; min-width:0; padding:var(--hana-space-6,24px); background:var(--hana-surface,#fff); border:1px solid var(--mono-outline); border-radius:16px; }
+.input { width:100%; min-width:0; min-height:52px; border:1px solid var(--mono-outline); border-radius:8px; padding:12px; background:var(--hana-surface,#fff); color:var(--mono-ink); font:inherit; font-size:14px; }
+.input::placeholder { direction:rtl; text-align:right; color:var(--mono-muted); }
+.action { align-self:flex-end; width:min(200px,100%); min-height:52px; padding:12px; border:0; border-radius:8px; background:var(--mono-ink); color:#fff; font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+.action:disabled { opacity:.6; cursor:wait; }
+.rows { display:grid; gap:12px; }
+.row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start; gap:16px; padding:8px; border:1px solid var(--mono-outline); border-radius:6px; min-width:0; }
+.row dt { color:var(--mono-muted); font-weight:700; font-size:13px; }
+.row dd { color:var(--mono-ink); font-size:14px; text-align:left; overflow-wrap:anywhere; min-width:0; }
+@media(max-width:600px){
+  .panel { padding:16px; gap:16px; }
+  .card { padding:16px; }
+  .panel h2 { font-size:21px; }
+  .row { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .row dd { text-align:right; }
+  .action { width:100%; }
+}

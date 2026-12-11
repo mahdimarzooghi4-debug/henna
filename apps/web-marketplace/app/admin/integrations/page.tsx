@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MonoOrderStatusPanel } from "./mono-order-status-panel";
 import { useCallback, useEffect, useState } from "react";
 import {
   parseExternalIntegrationStatus,
@@ -142,6 +143,7 @@ export default function AdminIntegrationsPage() {
               );
             })}
           </section>
+          <MonoOrderStatusPanel />
         </>
       )}
     </main>

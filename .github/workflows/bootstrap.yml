@@ -658,6 +658,15 @@ jobs:
         run: node tests/web-buyer-support-browser.mjs
       - name: Browser test seller and support commerce lifecycle
         run: node tests/web-staff-commerce-browser.mjs
+      - name: Browser test approved Mono admin order status panel
+        run: node tests/web-mono-admin-status-browser.mjs
+      - name: Retain synthetic Mono admin status visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-mono-admin-status-visual
+          path: artifacts/mono-admin-status/*.png
+          if-no-files-found: warn
       - name: Browser test admin seller review and activation
         run: node tests/web-admin-sellers-browser.mjs
       - name: Browser test internal admin operations console
