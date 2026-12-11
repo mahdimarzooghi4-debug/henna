@@ -117,7 +117,11 @@ public sealed class MonoSellerBranchMappingTests
             service.SetAsync(inactiveSeller, branch, adminId, 0));
         Assert.Equal("SELLER_NOT_ACTIVE", suspended.Code);
         Assert.Equal("SELLER_NOT_ACTIVE", unapproved.Code);
-        Assert.Empty(await commerce.MonoSellerBranchMappings.ToListAsync());
+        Assert.Empty(await commerce.MonoSellerBranchMappings.Where(mapping =>
+            mapping.SellerId == sellerId || mapping.SellerId == inactiveSeller).ToListAsync());
+        Assert.Empty(await commerce.Journal.Where(item =>
+            item.Event == "MONO_SELLER_BRANCH_MAPPED"
+            && (item.ResourceId == sellerId || item.ResourceId == inactiveSeller)).ToListAsync());
         Assert.Equal(0, client.ListCalls);
     }
 
