@@ -281,7 +281,7 @@ public sealed class MonoLogisticsClientTests
     {
         var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
         {
-            Content = new StringContent("{\\\"error\\\":{\\\"code\\\":\\\"COURIER_LOCATION_UNAVAILABLE\\\"}}", Encoding.UTF8, "application/json")
+            Content = new StringContent(JsonSerializer.Serialize(new { error = new { code = "COURIER_LOCATION_UNAVAILABLE", message = "No fresh courier location is available for this Mission." } }), Encoding.UTF8, "application/json")
         }));
         using var http = new HttpClient(handler);
         var client = new MonoLogisticsClient(http, Options.Create(Configured()));
