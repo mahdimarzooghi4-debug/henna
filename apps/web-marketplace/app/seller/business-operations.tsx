@@ -277,7 +277,7 @@ export function SellerBusinessOperations({
       const area = sellerCommerceIntentArea(restored);
       setNotice(area === "business"
         ? "یک درخواست قبلی در عملیات تکمیلی نتیجه قطعی ندارد. همان کلید و بدنه برای تکرار امن بازیابی شد."
-        : "یک درخواست نتیجه قطعی در سفارش یا مرجوعی وجود دارد؛ تا تعیین تکلیف آن، تغییرات عملیات تکمیلی قفل است.");
+        : "یک درخواست دیگر فروشنده نتیجه قطعی ندارد؛ تا تعیین تکلیف آن، تغییرات عملیات تکمیلی قفل است.");
       if (area === "business") setActivated(true);
     } catch {
       setStorageFailure(

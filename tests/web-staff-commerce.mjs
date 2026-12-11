@@ -460,3 +460,61 @@ test("Mono packaging preserves null and false; response is bound to product, ver
   assert.equal(parseStaffCommerce("seller","mono-packaging-profiles","GET",page([{...packagingRaw,Liquid:undefined}])),null);
   assert.equal(parseStaffCommerce("support","mono-packaging-profiles","GET",page([packagingRaw])),null);
 });
+
+import { prepareMonoPackagingIntent, restoreMonoPackagingIntent, readMonoPackagingIntent } from "../apps/web-marketplace/lib/web-pending-mono-packaging.ts";
+
+test("Mono packaging intent retains exact key/body through reload, shares seller lock and never sends implicitly",()=>{
+  const previousWindow=globalThis.window;
+  const previousFetch=globalThis.fetch;
+  const store=memorySessionStorage();
+  Object.defineProperty(globalThis,"window",{value:Object.assign({sessionStorage:store},store),configurable:true,writable:true});
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("unexpected send");};
+  try {
+    const first=prepareMonoPackagingIntent(packagingInput);
+    assert.equal(sellerCommerceIntentArea(first),"packaging");
+    assert.deepEqual(restoreSellerCommerceIntent(),first);
+    assert.deepEqual(restoreMonoPackagingIntent(),first);
+    assert.deepEqual(readMonoPackagingIntent(first),packagingInput);
+    assert.equal(prepareMonoPackagingIntent({...packagingInput}).key,first.key);
+    assert.equal(prepareMonoPackagingIntent(packagingInput).body,first.body);
+    assert.throws(()=>prepareMonoPackagingIntent({...packagingInput,liquid:true}),/must be resolved first/);
+    const order=staffIntent(null,"orders/"+ORDER+"/state",{expectedVersion:1,state:"PREPARING"});
+    const offer=staffIntent(null,"offers",{offerId:ID,productId:PRODUCT,priceRial:1900,stock:7,expectedVersion:1});
+    for(const other of [order,offer]){
+      assert.throws(()=>persistSellerCommerceIntent(other),/must be resolved first/);
+      assert.equal(clearSellerCommerceIntent(other.key),false);
+    }
+    assert.equal(clearSellerCommerceIntent(first.key),true);
+    persistSellerCommerceIntent(order);
+    assert.equal(restoreMonoPackagingIntent(),null);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput),/must be resolved first/);
+    assert.equal(calls,0);
+  } finally {
+    globalThis.fetch=previousFetch;
+    if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
+  }
+});
+
+test("Mono packaging rejects incomplete or corrupted pending records without replacing them",()=>{
+  const previousWindow=globalThis.window;
+  const store=memorySessionStorage();
+  Object.defineProperty(globalThis,"window",{value:Object.assign({sessionStorage:store},store),configurable:true,writable:true});
+  try {
+    const {fragile,...partial}=packagingInput;
+    assert.throws(()=>prepareMonoPackagingIntent(partial),/Invalid complete/);
+    assert.equal(restoreSellerCommerceIntent(),null);
+    const first=prepareMonoPackagingIntent(packagingInput);
+    const key=store.key(0);
+    const saved=JSON.parse(store.getItem(key));
+    saved.body=JSON.stringify(partial);
+    const corrupted=JSON.stringify(saved);
+    store.setItem(key,corrupted);
+    assert.throws(()=>restoreMonoPackagingIntent(),/invalid|not canonical/);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput),/invalid|not canonical/);
+    assert.equal(store.getItem(key),corrupted);
+    assert.equal(clearSellerCommerceIntent(first.key),false);
+  } finally {
+    if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
+  }
+});
