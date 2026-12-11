@@ -37,6 +37,18 @@ S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
 S['PublicServiceListing']['properties']['storeName']=text(200)
 S['PublicServiceListing']['required'].append('storeName')
+S['MonoSellerProductPackagingProfile']=obj({
+    'Id':uuid,'SellerId':uuid,'ProductId':uuid,'ShipmentModel':enum('BAG_BASED'),
+    'BagCount':{'type':'integer','format':'int32','minimum':1},'LoadClass':enum('S','M','L'),
+    'EstimatedWeightKg':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
+    'Fragile':{'anyOf':[boolean,{'type':'null'}]},
+    'Liquid':{'anyOf':[boolean,{'type':'null'}]},
+    'KeepUpright':{'anyOf':[boolean,{'type':'null'}]},
+    'PackageCount':{'anyOf':[{'type':'integer','format':'int32','minimum':1},{'type':'null'}]},
+    'EstimatedVolumeM3':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
+    'TemperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
+    'Version':{'type':'integer','format':'int32','minimum':1,'maximum':2147483647},'UpdatedAtUtc':utc
+})
 comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer()})
 commands={}
 def command(action,fields,response,optional=(),permission='Authenticated owner'):
@@ -44,6 +56,20 @@ def command(action,fields,response,optional=(),permission='Authenticated owner')
     commands[action]=(response,permission)
 command('SAVE_OFFER',{'offerId':uuid,'productId':uuid,'priceRial':integer(1),'stock':integer(0,1000000),'expectedVersion':integer(0,2147483647)},ref('Offer'),permission='Active SELLER')
 command('SAVE_SERVICE_LISTING',{'listingId':uuid,'productId':uuid,'priceRial':integer(1),'availabilityNote':text(500),'expectedVersion':integer(0,2147483647)},ref('ServiceListing'),permission='Active SERVICE/BOTH SELLER')
+command('SAVE_MONO_PACKAGING_PROFILE',{
+    'productId':uuid,'shipmentModel':enum('BAG_BASED'),'bagCount':integer(1),
+    'loadClass':enum('S','M','L'),
+    'estimatedWeightKg':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
+    'fragile':{'anyOf':[boolean,{'type':'null'}]},
+    'liquid':{'anyOf':[boolean,{'type':'null'}]},
+    'keepUpright':{'anyOf':[boolean,{'type':'null'}]},
+    'packageCount':{'anyOf':[integer(1),{'type':'null'}]},
+    'estimatedVolumeM3':{'anyOf':[{'type':'number','exclusiveMinimum':0},{'type':'null'}]},
+    'temperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
+    'expectedVersion':integer(0,2147483647)
+},ref('MonoSellerProductPackagingProfile'),
+('estimatedWeightKg','fragile','liquid','keepUpright','packageCount','estimatedVolumeM3','temperatureClass'),
+permission='Active seller with own published good offer')
 command('SET_CART_ITEM',{'productId':uuid,'quantity':integer(0,999),'expectedVersion':integer(0,2147483647)},ref('Cart'),('expectedVersion',))
 command('COMPARE_CART',{},arr(comparison))
 command('SAVE_ADDRESS',{'addressId':uuid,'cityId':uuid,'text':text(1000),'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180}},ref('BuyerAddress'))
@@ -105,7 +131,7 @@ for path,action,key in re.findall(r'\("(/[^"]+)","([A-Z_]+)"(?:,"([a-zA-Z]+)")?\
         params=[{'name':'id','in':'path','required':True,'schema':uuid}]
     response,permission=commands[action]
     paths.setdefault('/api/v1'+path,{})['post']=operation('post',response,permission+'; alias of '+action+'. A supplied body ID must match the route ID.',fields,params)
-resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink'}
+resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink'}
 page={'name':'page','in':'query','schema':integer(1,10000)}
 def envelope(model): return obj({'items':arr(ref(model)),'page':integer(1),'pageSize':{'const':20}})
 for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
@@ -145,11 +171,33 @@ S['OrganizationDashboard']=obj({
  'unreadNotifications':integer(),'openTickets':integer()
 })
 paths['/api/v1/commerce/resources/{kind}']={'get':operation('get',{'anyOf':[envelope(n) for n in resource_models.values()]+[ref('OperationalSummary'),ref('AuditPage'),ref('CommerceIntegrity')]},'Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.',parameters=[{'name':'kind','in':'path','required':True,'schema':enum(*resource_models,'AUDIT','SUMMARY','INTEGRITY')},{'name':'id','in':'query','schema':uuid},page])}
-spec={'openapi':'3.1.0','info':{'title':'Henna internal pilot commerce API','version':'2026-10-04','description':'Backend contract only; SMS, PSP and logistics excluded. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints.'},'paths':paths,'components':{'securitySchemes':{'session':{'type':'http','scheme':'bearer','description':'Current server-backed opaque session; not a user-provided account ID.'}},'schemas':S}}
+spec={'openapi':'3.1.0','info':{'title':'Henna internal pilot commerce API','version':'2026-10-04','description':'Backend contract only; SMS, PSP and external delivery dispatch are not configured. Seller Mono packaging profiles are metadata only and do not create delivery requests. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints.'},'paths':paths,'components':{'securitySchemes':{'session':{'type':'http','scheme':'bearer','description':'Current server-backed opaque session; not a user-provided account ID.'}},'schemas':S}}
 output=json.dumps(spec,ensure_ascii=False,indent=2)+'\n'
 target=ROOT/'docs/api/HANA-COMMERCE-OPENAPI.json'
 if '--check' in sys.argv:
-    assert json.loads(target.read_text())==spec, 'Commerce OpenAPI is stale; run tools/contracts/commerce_openapi.py'
+    actual=json.loads(target.read_text())
+    if actual != spec:
+        def differences(left, right, path='root'):
+            if type(left) is not type(right):
+                yield (path, left, right)
+            elif isinstance(left, dict):
+                for key in sorted(set(left) | set(right)):
+                    if key not in left:
+                        yield (path+'.'+key, '<missing>', right[key])
+                    elif key not in right:
+                        yield (path+'.'+key, left[key], '<missing>')
+                    else:
+                        yield from differences(left[key], right[key], path+'.'+key)
+            elif isinstance(left, list):
+                if len(left) != len(right):
+                    yield (path+'.length', len(left), len(right))
+                for index, (left_item, right_item) in enumerate(zip(left, right)):
+                    yield from differences(left_item, right_item, path+'['+str(index)+']')
+            elif left != right:
+                yield (path, left, right)
+        for mismatch in list(differences(actual, spec))[:30]:
+            print('OpenAPI mismatch:', mismatch)
+        raise AssertionError('Commerce OpenAPI is stale; run tools/contracts/commerce_openapi.py')
     print(f'Commerce contract matches {len(commands)} shipping commands and {len(paths)} routes.')
 else:
     target.write_text(output)
