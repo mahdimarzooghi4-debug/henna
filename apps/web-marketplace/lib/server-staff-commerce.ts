@@ -219,6 +219,10 @@ export async function forwardStaffCommerce(
   const token = request.cookies.get(sessionCookieName)?.value;
   if (!token || !accessTokenPattern.test(token)) return failure(401);
 
+  const packaging = scope === "seller" && route.parsePath === "mono-packaging-profiles";
+  const expectedAccount = request.headers.get("X-Hana-Expected-Account");
+  const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
+  if ((packaging || boundOfferRead) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
   let packagingCommand: MonoPackagingCommand | null = null;
@@ -251,6 +255,17 @@ export async function forwardStaffCommerce(
   if (!target) return failure(503);
 
   try {
+    if (packaging || boundOfferRead) {
+      const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");
+      if (!identityTarget) return failure(503);
+      // Same captured cookie/bearer is used for identity and the command. Do not trust caller identity.
+      const identity = await fetch(identityTarget, {cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000),headers:{Accept:"application/json",Authorization:`Bearer ${token}`}});
+      if (identity.status === 401) return failure(401);
+      if (identity.status !== 200 || !identity.headers.get("content-type")?.includes("application/json")) return failure(503);
+      const actor: unknown = JSON.parse(await boundedText(identity,4096));
+      if (!actor || typeof actor !== "object" || !("accountId" in actor) || !commerceId(actor.accountId)) return failure(503);
+      if (actor.accountId.toLowerCase() !== expectedAccount!.toLowerCase()) return failure(409,"PACKAGING_ACCOUNT_CHANGED");
+    }
     const upstream = await fetch(target, {
       method,
       body,
@@ -307,6 +322,10 @@ export async function forwardStaffCommerce(
         !upstream.headers.get("content-type")?.includes("application/json"))
       return failure(503);
     const parsed: unknown = JSON.parse(await boundedText(upstream, 512000));
+    if (packaging || boundOfferRead) {
+      const records = method === "POST" ? [parsed] : parsed && typeof parsed === "object" && "items" in parsed && Array.isArray(parsed.items) ? parsed.items : null;
+      if (!records || !records.every(entry=>entry && typeof entry==="object" && "SellerId" in entry && commerceId(entry.SellerId) && entry.SellerId.toLowerCase()===expectedAccount!.toLowerCase())) return failure(503);
+    }
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);

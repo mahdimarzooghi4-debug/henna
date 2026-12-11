@@ -111,10 +111,11 @@ function parse(raw: string | null): StaffIntent | null {
     throw Error("Pending seller commerce state is invalid.");
   }
   const value = row(parsed);
-  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key"]) ||
+  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...(value.path === "mono-packaging-profiles" ? ["accountId"] : [])]) ||
       value.version !== 1 || value.scope !== "seller-commerce" ||
       typeof value.path !== "string" || typeof value.body !== "string" ||
-      value.body.length > 8192 || !commerceId(value.key))
+      value.body.length > 8192 || !commerceId(value.key) ||
+      (value.path === "mono-packaging-profiles" && !commerceId(value.accountId)))
     throw Error("Pending seller commerce state is invalid.");
 
   let body: unknown;
@@ -128,6 +129,7 @@ function parse(raw: string | null): StaffIntent | null {
     path: value.path,
     body: value.body,
     key: value.key,
+    ...(value.path === "mono-packaging-profiles" ? {accountId: value.accountId as string} : {}),
   });
 }
 
@@ -146,7 +148,8 @@ export function restoreSellerCommerceIntent(): StaffIntent | null {
 }
 
 export function persistSellerCommerceIntent(intent: StaffIntent) {
-  if (!commerceId(intent.key) || intent.body.length > 8192)
+  if (!commerceId(intent.key) || intent.body.length > 8192 ||
+      (intent.path === "mono-packaging-profiles" ? !commerceId(intent.accountId) : intent.accountId !== undefined))
     throw Error("Pending seller commerce intent is invalid.");
 
   let body: unknown;
@@ -161,7 +164,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
   if (existing !== null) {
     const restored = parse(existing);
     if (!restored || restored.key !== intent.key ||
-        restored.path !== intent.path || restored.body !== intent.body)
+        restored.path !== intent.path || restored.body !== intent.body || restored.accountId !== intent.accountId)
       throw Error("Another pending seller commerce intent must be resolved first.");
     return;
   }
@@ -172,6 +175,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
     path: intent.path,
     body: intent.body,
     key: intent.key,
+    ...(intent.path === "mono-packaging-profiles" ? {accountId:intent.accountId} : {}),
   });
   if (record.length > maxStored)
     throw Error("Pending seller commerce state is too large.");

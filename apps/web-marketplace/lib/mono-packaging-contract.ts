@@ -70,3 +70,13 @@ export function matchesMonoPackagingCommand(profile: StaffMonoPackagingProfile, 
   return profile.productId===command.productId && profile.version===command.expectedVersion+1 &&
     fields.every(k=>profile[k]===command[k]);
 }
+
+/** Browser-facing, allowlisted BFF response; never rely on a cast. */
+export function parseMonoPackagingProjection(value: unknown): StaffMonoPackagingProfile | null {
+  try {
+    const x=row(value);
+    const updated=x.updatedAtUtc;
+    if(typeof updated!=="string"||updated.length>64||!Number.isFinite(Date.parse(updated))) return null;
+    return {id:id(x.id),productId:id(x.productId),version:integer(x.version,1),updatedAtUtc:updated,...parseFields(x)};
+  } catch {return null;}
+}
