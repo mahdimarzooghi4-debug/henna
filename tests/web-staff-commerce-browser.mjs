@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3017";
@@ -432,7 +433,13 @@ async function main() {
   await packaging.getByText("مشخصات بسته‌بندی ذخیره شد.",{exact:true}).waitFor();
   assert.equal(packagingAttempts,2);
   assert.equal(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").inputValue(),"3");
-  for(const width of [1440,390]){await page.setViewportSize({width,height:1000});assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);}
+  mkdirSync("artifacts/mono-seller-packaging",{recursive:true});
+  await page.evaluate(()=>document.fonts.ready);
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:1000});
+    assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+    await packaging.screenshot({path:"artifacts/mono-seller-packaging/"+width+".png",animations:"disabled"});
+  }
   await page.setViewportSize({width:1440,height:1000});
 
   await page.goto(base + "/support");

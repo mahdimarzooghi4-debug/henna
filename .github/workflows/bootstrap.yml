@@ -678,6 +678,13 @@ jobs:
         run: node tests/web-buyer-product-detail-browser-smoke.mjs
       - name: Browser test saved browse URLs and history across buyer detail
         run: node tests/web-buyer-navigation-browser-smoke.mjs
+      - name: Retain synthetic Mono seller packaging visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-mono-seller-packaging-visual
+          path: artifacts/mono-seller-packaging/*.png
+          if-no-files-found: warn
 
   mobile:
     # Keep Expo's Playwright 1.55 Chromium browser smoke on a supported host.

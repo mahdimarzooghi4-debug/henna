@@ -271,14 +271,14 @@ async function main() {
   assert.equal((await savedOffer.json()).version, 2);
 
   const beforePackaging=calls.length;
+  const accountHeader={"X-Hana-Expected-Account":ORDER};
   assert.equal((await supportGet("mono-packaging-profiles")).status,404);
   assert.equal((await post("support","mono-packaging-profiles",packagingInput)).status,404);
-  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,{Origin:"https://evil.test"})).status,403);
+  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,{...accountHeader,Origin:"https://evil.test"})).status,403);
   const {fragile,...partial}=packagingInput;
-  assert.equal((await post("seller","mono-packaging-profiles",partial)).status,400);
-  assert.equal((await post("seller","mono-packaging-profiles",{...packagingInput,sellerId:ORDER})).status,400);
+  assert.equal((await post("seller","mono-packaging-profiles",partial,accountHeader)).status,400);
+  assert.equal((await post("seller","mono-packaging-profiles",{...packagingInput,sellerId:ORDER},accountHeader)).status,400);
   assert.equal(calls.length,beforePackaging);
-  const accountHeader={"X-Hana-Expected-Account":ORDER};
   assert.equal((await post("seller","mono-packaging-profiles",packagingInput)).status,400);
   assert.equal(calls.length,beforePackaging);
   actorId=ITEM;
