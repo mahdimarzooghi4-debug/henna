@@ -13,6 +13,8 @@ import {
   type StaffScope,
 } from "./staff-commerce";
 
+import { parseMonoPackagingCommand, matchesMonoPackagingCommand, type MonoPackagingCommand, type StaffMonoPackagingProfile } from "./mono-packaging-contract";
+
 async function boundedText(response: Request | Response, max: number) {
   if (!response.body) throw Error();
   const reader = response.body.getReader();
@@ -106,6 +108,8 @@ function routeFor(
         parsePath: path,
         page: 1,
       };
+    if (scope === "seller" && path === "mono-packaging-profiles")
+      return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
     if (scope === "seller" && path === "report")
       return { upstream: "/seller/report", parsePath: path, page: 1 };
     if (scope === "support" && path === "incidents")
@@ -122,6 +126,8 @@ function routeFor(
     return null;
   }
 
+  if (scope === "seller" && path === "mono-packaging-profiles")
+    return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
   if (scope === "seller" && path === "offers")
     return { upstream: "/seller/offers", parsePath: path, page: 1 };
   if (scope === "seller" && path === "service-listings")
@@ -215,6 +221,7 @@ export async function forwardStaffCommerce(
 
   let body: string | undefined;
   let key: string | undefined;
+  let packagingCommand: MonoPackagingCommand | null = null;
   if (method === "POST") {
     key = request.headers.get("Idempotency-Key") ?? undefined;
     if (!commerceId(key) ||
@@ -225,6 +232,11 @@ export async function forwardStaffCommerce(
       const parsed: unknown = JSON.parse(body);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         return failure(400);
+      if (scope === "seller" && route.parsePath === "mono-packaging-profiles") {
+        packagingCommand = parseMonoPackagingCommand(parsed);
+        if (!packagingCommand) return failure(400);
+        // Forward the original validated bytes; do not reconstruct an idempotent command.
+      }
       if (scope === "support" && route.parsePath === "return-sla") {
         if (Object.keys(parsed as Record<string, unknown>).length !== 0)
           return failure(400);
@@ -298,6 +310,8 @@ export async function forwardStaffCommerce(
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);
+    if (packagingCommand && !matchesMonoPackagingCommand(result as StaffMonoPackagingProfile, packagingCommand))
+      return failure(503);
     return NextResponse.json(result, { headers: noStore });
   } catch {
     return failure(503);

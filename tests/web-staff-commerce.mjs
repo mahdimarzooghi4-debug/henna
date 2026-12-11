@@ -423,3 +423,40 @@ test("support SLA, unavailability and ticket reply share one durable lock", () =
     else globalThis.window = previousWindow;
   }
 });
+
+import { parseMonoPackagingCommand, matchesMonoPackagingCommand } from "../apps/web-marketplace/lib/mono-packaging-contract.ts";
+const packagingInput = {
+  productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
+  estimatedWeightKg: 1.25, fragile: null, liquid: false, keepUpright: true,
+  packageCount: null, estimatedVolumeM3: 0.02, temperatureClass: null,
+};
+const packagingRaw = {
+  Id: ID, SellerId: ORDER, ProductId: PRODUCT, Version: 2, ShipmentModel: "BAG_BASED",
+  BagCount: 2, LoadClass: "M", EstimatedWeightKg: 1.25, Fragile: null, Liquid: false,
+  KeepUpright: true, PackageCount: null, EstimatedVolumeM3: 0.02, TemperatureClass: null,
+  UpdatedAtUtc: "2026-12-11T12:00:00Z", PrivateData: "SECRET",
+};
+test("Mono packaging requires complete explicit replacement and rejects foreign keys",()=>{
+  assert.deepEqual(parseMonoPackagingCommand(packagingInput),packagingInput);
+  const { fragile, ...omitted }=packagingInput;
+  for(const bad of [omitted,{...packagingInput,sellerId:ORDER},{...packagingInput,bagCount:0},
+    {...packagingInput,fragile:0},{...packagingInput,estimatedWeightKg:0},
+    {...packagingInput,expectedVersion:2147483647},{...packagingInput,temperatureClass:"UNKNOWN"}])
+    assert.equal(parseMonoPackagingCommand(bad),null);
+});
+test("Mono packaging preserves null and false; response is bound to product, version and fields",()=>{
+  const result=parseStaffCommerce("seller","mono-packaging-profiles","POST",packagingRaw);
+  assert.equal(result.fragile,null);
+  assert.equal(result.liquid,false);
+  assert.equal(result.keepUpright,true);
+  assert.equal(result.estimatedWeightKg,1.25);
+  assert.equal(Object.hasOwn(result,"sellerId"),false);
+  assert.equal(JSON.stringify(result).includes("SECRET"),false);
+  assert.equal(matchesMonoPackagingCommand(result,packagingInput),true);
+  assert.equal(matchesMonoPackagingCommand({...result,productId:ITEM},packagingInput),false);
+  assert.equal(matchesMonoPackagingCommand({...result,version:3},packagingInput),false);
+  assert.equal(matchesMonoPackagingCommand({...result,fragile:false},packagingInput),false);
+  assert.equal(parseStaffCommerce("seller","mono-packaging-profiles","GET",page([packagingRaw,packagingRaw])),null);
+  assert.equal(parseStaffCommerce("seller","mono-packaging-profiles","GET",page([{...packagingRaw,Liquid:undefined}])),null);
+  assert.equal(parseStaffCommerce("support","mono-packaging-profiles","GET",page([packagingRaw])),null);
+});

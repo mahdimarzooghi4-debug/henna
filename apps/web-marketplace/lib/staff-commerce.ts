@@ -1,5 +1,7 @@
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 export { commerceId };
+import { parseMonoPackagingProfile } from "./mono-packaging-contract.ts";
+export type { StaffMonoPackagingProfile, MonoPackagingCommand } from "./mono-packaging-contract.ts";
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => {
@@ -335,6 +337,11 @@ export function parseStaffCommerce(
       return page(value, order, expectedPage);
     if (scope === "seller" && path === "returns" && method === "GET")
       return page(value, incident, expectedPage);
+    if (scope === "seller" && path === "mono-packaging-profiles" && method === "GET") {
+      const profiles = page(value, parseMonoPackagingProfile, expectedPage);
+      if (new Set(profiles.map(p=>p.productId)).size !== profiles.length) throw Error();
+      return profiles;
+    }
     if (scope === "seller" && path === "offers" && method === "GET")
       return page(value, offer, expectedPage);
     if (scope === "seller" && path === "service-listings" && method === "GET")
@@ -351,6 +358,8 @@ export function parseStaffCommerce(
       return page(value, incident, expectedPage);
     if (scope === "support" && path === "tickets" && method === "GET")
       return page(value, ticket, expectedPage);
+    if (scope === "seller" && path === "mono-packaging-profiles" && method === "POST")
+      return parseMonoPackagingProfile(value);
     if (scope === "seller" && path === "offers" && method === "POST")
       return offer(value);
     if (scope === "seller" && path === "service-listings" && method === "POST")
@@ -397,6 +406,8 @@ export function parseStaffCommerce(
 }
 
 export const staffMessages: Record<string, string> = {
+  PACKAGING_PROFILE_VERSION_CHANGED:
+    "نسخه مشخصات بسته‌بندی تغییر کرده است؛ اطلاعات تازه را دریافت کنید.",
   ORDER_VERSION_CHANGED:
     "نسخه سفارش تغییر کرده است؛ داده تازه را دریافت کنید.",
   SERVICE_LISTING_VERSION_CHANGED:
