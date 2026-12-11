@@ -169,7 +169,7 @@ export function SellerMonoPackaging(){
   const disabled=busy||!!pending||otherLock||storageFailure;
   const set=(key:keyof Draft,value:string)=>setDraft(old=>({...old,[key]:value}));
   function numeric(key:keyof Draft,label:string,required=false,integer=false){return <label className={styles.field}>{label}<input type="number" min={integer?1:undefined} step={integer?1:"any"} value={draft[key]} required={required} placeholder={required?"عدد صحیح مثبت":"ثبت نشده"} onChange={event=>set(key,event.target.value)}/></label>;}
-  function flag(key:"fragile"|"liquid"|"keepUpright",label:string){return <label className={styles.field}>{label}<select value={draft[key]} onChange={event=>set(key,event.target.value)}><option value="">نامشخص</option><option value="true">بله</option><option value="false">خیر</option></select></label>;}
+  function flag(key:"fragile"|"liquid"|"keepUpright",label:string){const id="mono-packaging-"+key;return <div className={styles.field}><label htmlFor={id}>{label}</label><select id={id} value={draft[key]} onChange={event=>set(key,event.target.value)}><option value="">نامشخص</option><option value="true">بله</option><option value="false">خیر</option></select></div>;}
   return <section className={styles.panel} dir="rtl" aria-labelledby="mono-packaging-heading" data-figma-node="886:2">
     <h2 id="mono-packaging-heading">مشخصات بسته‌بندی کالا</h2>
     <p className={styles.description}>فروشنده مشخصات هر کالای منتشرشده را اعلام می‌کند؛ ذخیره این اطلاعات درخواست ارسال ایجاد نمی‌کند.</p>
