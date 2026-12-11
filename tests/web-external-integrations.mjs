@@ -82,3 +82,15 @@ test("Mono status recognizes local preparation without invented provider status"
   const prepared = {...valid,correlationState:"PREPARED",deliveryRequestId:null,providerStatus:null,quote:null,promise:null};
   assert.deepEqual(parseMonoDeliveryStatusView(prepared),prepared);
 });
+
+import { parseMonoDeliveryStatusProjection } from "../apps/web-marketplace/lib/mono-delivery-status.ts";
+test("browser projection binds the requested order and never projects private fields",()=>{
+  const projected=parseMonoDeliveryStatusView(valid);
+  assert.deepEqual(parseMonoDeliveryStatusProjection(projected,orderId),projected);
+  assert.equal(parseMonoDeliveryStatusProjection(projected,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),null);
+  assert.equal(parseMonoDeliveryStatusProjection({...projected,quote:{...projected.quote,sellerShareToman:0}},orderId),null);
+  assert.equal(parseMonoDeliveryStatusProjection({...projected,missionStatus:"IN_TRANSIT"},orderId),null);
+  const clean=parseMonoDeliveryStatusProjection({...projected,courierLocation:{latitude:35,longitude:51},quote:{...projected.quote,phone:"secret"}},orderId);
+  assert.deepEqual(clean,projected);
+  assert.equal(JSON.stringify(clean).includes("secret"),false);
+});

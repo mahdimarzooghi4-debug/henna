@@ -658,6 +658,8 @@ jobs:
         run: node tests/web-buyer-support-browser.mjs
       - name: Browser test seller and support commerce lifecycle
         run: node tests/web-staff-commerce-browser.mjs
+      - name: Browser test approved Mono admin order status panel
+        run: node tests/web-mono-admin-status-browser.mjs
       - name: Browser test admin seller review and activation
         run: node tests/web-admin-sellers-browser.mjs
       - name: Browser test internal admin operations console

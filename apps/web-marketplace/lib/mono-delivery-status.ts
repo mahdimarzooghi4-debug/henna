@@ -85,3 +85,45 @@ export function parseMonoDeliveryStatusView(value: unknown): MonoDeliveryStatusV
     correlationUpdatedAtUtc: x.correlationUpdatedAtUtc, correlationRevision: x.correlationRevision,
     quote, promise };
 }
+
+/** Browser-facing BFF projection, not the upstream Mono wire DTO. */
+export function parseMonoDeliveryStatusProjection(value: unknown, expectedOrderId: string): MonoDeliveryStatusView | null {
+  const x = row(value);
+  if (!x || typeof x.orderId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x.orderId) ||
+      x.orderId.toLowerCase() !== expectedOrderId.toLowerCase() ||
+      (x.correlationState !== "PREPARED" && x.correlationState !== "REQUEST_RECEIVED" && x.correlationState !== "MISSION_LINKED") ||
+      !requestId(x.deliveryRequestId) || !missionId(x.missionId) ||
+      !status(x.providerStatus) || !status(x.missionStatus) ||
+      !nullableIso(x.committedDeliveryAt) || !iso(x.correlationUpdatedAtUtc) ||
+      !integer(x.correlationRevision, 1)) return null;
+  if (x.correlationState === "PREPARED" && (x.deliveryRequestId !== null ||
+      x.providerStatus !== null || x.missionId !== null || x.missionStatus !== null ||
+      x.committedDeliveryAt !== null || x.quote !== null || x.promise !== null)) return null;
+  if (x.correlationState !== "PREPARED" && (x.deliveryRequestId === null || x.providerStatus === null)) return null;
+  if (x.correlationState === "MISSION_LINKED" && x.missionId === null) return null;
+  if (x.correlationState === "REQUEST_RECEIVED" && x.missionId !== null) return null;
+  if (x.missionId === null && x.missionStatus !== null) return null;
+  let quote: MonoDeliveryStatusView["quote"] = null;
+  if (x.quote !== null) {
+    const q = row(x.quote);
+    if (!q || !bounded(q.quoteId,128) || !integer(q.version,1) || !iso(q.expiresAt) ||
+        typeof q.isExpired !== "boolean" || !integer(q.distanceMeters,1) ||
+        !integer(q.fareToman,1) || !integer(q.buyerShareToman) || !integer(q.sellerShareToman) ||
+        BigInt(q.buyerShareToman) + BigInt(q.sellerShareToman) !== BigInt(q.fareToman)) return null;
+    quote = { quoteId:q.quoteId,version:q.version,expiresAt:q.expiresAt,isExpired:q.isExpired,
+      distanceMeters:q.distanceMeters,fareToman:q.fareToman,buyerShareToman:q.buyerShareToman,
+      sellerShareToman:q.sellerShareToman };
+  }
+  let promise: MonoDeliveryStatusView["promise"] = null;
+  if (x.promise !== null) {
+    const p = row(x.promise);
+    if (!p || !bounded(p.promiseId,128) || !integer(p.version,1) ||
+        !iso(p.committedDeliveryAt) || !status(p.outcome) || p.outcome === null) return null;
+    promise = {promiseId:p.promiseId,version:p.version,committedDeliveryAt:p.committedDeliveryAt,outcome:p.outcome};
+  }
+  return {orderId:x.orderId.toLowerCase(),correlationState:x.correlationState,
+    deliveryRequestId:x.deliveryRequestId,providerStatus:x.providerStatus,missionId:x.missionId,
+    missionStatus:x.missionStatus,committedDeliveryAt:x.committedDeliveryAt,
+    correlationUpdatedAtUtc:x.correlationUpdatedAtUtc,correlationRevision:x.correlationRevision,quote,promise};
+}
