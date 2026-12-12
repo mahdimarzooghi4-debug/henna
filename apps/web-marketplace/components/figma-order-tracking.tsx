@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LANDING_PREVIEW_PRODUCTS, type LandingPreviewCartItem } from "../lib/landing-preview-products";
+import { LANDING_PREVIEW_PRODUCTS, landingPreviewAmount, type LandingPreviewCartItem } from "../lib/landing-preview-products";
 import styles from "./figma-order-tracking.module.css";
 
 type OrderSummary = {
@@ -115,7 +115,7 @@ export function FigmaOrderTracking() {
                 const product = LANDING_PREVIEW_PRODUCTS.find(entry => entry.id === item.productId);
                 return product ? <div className={styles.item} key={item.productId} data-testid="preview-tracking-item">
                   <span>{product.title} × {format(item.quantity)}</span>
-                  <b>{product.price} تومان</b>
+                  <b data-testid="preview-tracking-line-amount">{format(landingPreviewAmount(product.price) * item.quantity)} تومان</b>
                 </div> : null;
               })}
               <div className={styles.total}><span>مبلغ کل</span><strong data-testid="preview-tracking-total">{format(order.total)} تومان</strong></div>
