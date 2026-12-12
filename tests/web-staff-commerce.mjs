@@ -471,14 +471,17 @@ test("Mono packaging intent retains exact key/body through reload, shares seller
   let calls=0;
   globalThis.fetch=async()=>{calls++;throw Error("unexpected send");};
   try {
-    const first=prepareMonoPackagingIntent(packagingInput);
+    const first=prepareMonoPackagingIntent(packagingInput,ORDER);
     assert.equal(sellerCommerceIntentArea(first),"packaging");
     assert.deepEqual(restoreSellerCommerceIntent(),first);
-    assert.deepEqual(restoreMonoPackagingIntent(),first);
+    assert.deepEqual(restoreMonoPackagingIntent(ORDER),first);
     assert.deepEqual(readMonoPackagingIntent(first),packagingInput);
-    assert.equal(prepareMonoPackagingIntent({...packagingInput}).key,first.key);
-    assert.equal(prepareMonoPackagingIntent(packagingInput).body,first.body);
-    assert.throws(()=>prepareMonoPackagingIntent({...packagingInput,liquid:true}),/must be resolved first/);
+    assert.equal(first.accountId,ORDER);
+    assert.throws(()=>restoreMonoPackagingIntent(ITEM),/another account/);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ITEM),/another account/);
+    assert.equal(prepareMonoPackagingIntent({...packagingInput},ORDER).key,first.key);
+    assert.equal(prepareMonoPackagingIntent(packagingInput,ORDER).body,first.body);
+    assert.throws(()=>prepareMonoPackagingIntent({...packagingInput,liquid:true},ORDER),/must be resolved first/);
     const order=staffIntent(null,"orders/"+ORDER+"/state",{expectedVersion:1,state:"PREPARING"});
     const offer=staffIntent(null,"offers",{offerId:ID,productId:PRODUCT,priceRial:1900,stock:7,expectedVersion:1});
     for(const other of [order,offer]){
@@ -487,8 +490,8 @@ test("Mono packaging intent retains exact key/body through reload, shares seller
     }
     assert.equal(clearSellerCommerceIntent(first.key),true);
     persistSellerCommerceIntent(order);
-    assert.equal(restoreMonoPackagingIntent(),null);
-    assert.throws(()=>prepareMonoPackagingIntent(packagingInput),/must be resolved first/);
+    assert.equal(restoreMonoPackagingIntent(ORDER),null);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ORDER),/must be resolved first/);
     assert.equal(calls,0);
   } finally {
     globalThis.fetch=previousFetch;
@@ -502,16 +505,16 @@ test("Mono packaging rejects incomplete or corrupted pending records without rep
   Object.defineProperty(globalThis,"window",{value:Object.assign({sessionStorage:store},store),configurable:true,writable:true});
   try {
     const {fragile,...partial}=packagingInput;
-    assert.throws(()=>prepareMonoPackagingIntent(partial),/Invalid complete/);
+    assert.throws(()=>prepareMonoPackagingIntent(partial,ORDER),/Invalid complete/);
     assert.equal(restoreSellerCommerceIntent(),null);
-    const first=prepareMonoPackagingIntent(packagingInput);
+    const first=prepareMonoPackagingIntent(packagingInput,ORDER);
     const key=store.key(0);
     const saved=JSON.parse(store.getItem(key));
     saved.body=JSON.stringify(partial);
     const corrupted=JSON.stringify(saved);
     store.setItem(key,corrupted);
-    assert.throws(()=>restoreMonoPackagingIntent(),/invalid|not canonical/);
-    assert.throws(()=>prepareMonoPackagingIntent(packagingInput),/invalid|not canonical/);
+    assert.throws(()=>restoreMonoPackagingIntent(ORDER),/invalid|not canonical/);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ORDER),/invalid|not canonical/);
     assert.equal(store.getItem(key),corrupted);
     assert.equal(clearSellerCommerceIntent(first.key),false);
   } finally {

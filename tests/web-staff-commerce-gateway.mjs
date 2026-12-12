@@ -16,7 +16,7 @@ const token = "hn1_" + Buffer.alloc(32, 9).toString("base64url");
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
   "base64");
-let server, web, logs = "", calls = [], broken = false, packagingMode = "ok";
+let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", actorId=ORDER;
 const packagingInput = {
   productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
   estimatedWeightKg: 1.25, fragile: null, liquid: false, keepUpright: true,
@@ -109,11 +109,13 @@ async function main() {
       if (req.method === "GET" && req.url === "/api/v1/support/incidents?page=1")
         return res.end(JSON.stringify({ items: [rawIncident()],
           page: 1, pageSize: 20 }));
+      if (req.method === "GET" && req.url === "/api/v1/auth/session")
+        return res.end(JSON.stringify({accountId:actorId}));
       if (req.method === "GET" && req.url === "/api/v1/seller/mono-packaging-profiles?page=2")
         return res.end(JSON.stringify({items:[packagingRaw],page:2,pageSize:20}));
       if (req.method === "POST" && req.url === "/api/v1/seller/mono-packaging-profiles") {
         if(packagingMode==="stale"){res.statusCode=409;return res.end(JSON.stringify({error:"PACKAGING_PROFILE_VERSION_CHANGED",secret:"SECRET"}));}
-        return res.end(JSON.stringify(packagingMode==="mismatch"?{...packagingRaw,ProductId:ITEM}:packagingRaw));
+        return res.end(JSON.stringify(packagingMode==="mismatch"?{...packagingRaw,ProductId:ITEM}:packagingMode==="foreign"?{...packagingRaw,SellerId:ITEM}:packagingRaw));
       }
       if (req.method === "GET" && req.url === "/api/v1/seller/offers?page=1")
         return res.end(JSON.stringify({ items: [rawOffer()],
@@ -269,29 +271,40 @@ async function main() {
   assert.equal((await savedOffer.json()).version, 2);
 
   const beforePackaging=calls.length;
+  const accountHeader={"X-Hana-Expected-Account":ORDER};
   assert.equal((await supportGet("mono-packaging-profiles")).status,404);
   assert.equal((await post("support","mono-packaging-profiles",packagingInput)).status,404);
-  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,{Origin:"https://evil.test"})).status,403);
+  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,{...accountHeader,Origin:"https://evil.test"})).status,403);
   const {fragile,...partial}=packagingInput;
-  assert.equal((await post("seller","mono-packaging-profiles",partial)).status,400);
-  assert.equal((await post("seller","mono-packaging-profiles",{...packagingInput,sellerId:ORDER})).status,400);
+  assert.equal((await post("seller","mono-packaging-profiles",partial,accountHeader)).status,400);
+  assert.equal((await post("seller","mono-packaging-profiles",{...packagingInput,sellerId:ORDER},accountHeader)).status,400);
   assert.equal(calls.length,beforePackaging);
-  const packageList=await sellerGet("mono-packaging-profiles?page=2");
+  assert.equal((await post("seller","mono-packaging-profiles",packagingInput)).status,400);
+  assert.equal(calls.length,beforePackaging);
+  actorId=ITEM;
+  const wrong=await post("seller","mono-packaging-profiles",packagingInput,accountHeader);
+  assert.equal(wrong.status,409);
+  assert.equal((await wrong.json()).code,"PACKAGING_ACCOUNT_CHANGED");
+  assert.equal(calls.at(-1).url,"/api/v1/auth/session");
+  actorId=ORDER;
+  const packageList=await fetch(base+"/api/seller/commerce/mono-packaging-profiles?page=2",{headers:{...cookie,...accountHeader}});
   assert.equal(packageList.status,200);
   const profiles=await packageList.json();
   assert.equal(profiles[0].liquid,false);
   assert.equal(profiles[0].fragile,null);
   assert.equal(Object.hasOwn(profiles[0],"sellerId"),false);
   assert.equal(JSON.stringify(profiles).includes("SECRET"),false);
-  const savedPackage=await post("seller","mono-packaging-profiles",packagingInput);
+  const savedPackage=await post("seller","mono-packaging-profiles",packagingInput,accountHeader);
   assert.equal(savedPackage.status,200);
   assert.equal((await savedPackage.json()).version,2);
   assert.equal(calls.at(-1).key,ID);
   assert.deepEqual(JSON.parse(calls.at(-1).body),packagingInput);
   packagingMode="mismatch";
-  assert.equal((await post("seller","mono-packaging-profiles",packagingInput)).status,503);
+  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,accountHeader)).status,503);
+  packagingMode="foreign";
+  assert.equal((await post("seller","mono-packaging-profiles",packagingInput,accountHeader)).status,503);
   packagingMode="stale";
-  const stale=await post("seller","mono-packaging-profiles",packagingInput);
+  const stale=await post("seller","mono-packaging-profiles",packagingInput,accountHeader);
   assert.equal(stale.status,409);
   assert.equal((await stale.json()).code,"PACKAGING_PROFILE_VERSION_CHANGED");
   packagingMode="ok";
