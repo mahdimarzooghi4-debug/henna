@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import styles from "./figma-checkout-preview.module.css";
 import { readPreviewCompany, type PreviewCompany } from "../lib/preview-company";
 import { bnplCheckoutConnected, bnplProviderDirectory } from "../lib/bnpl-provider-directory";
-import { LANDING_PREVIEW_CART_EVENT, LANDING_PREVIEW_PRODUCTS, readLandingPreviewCart, saveLandingPreviewCart, type LandingPreviewCartItem } from "../lib/landing-preview-products";
+import { LANDING_PREVIEW_CART_EVENT, LANDING_PREVIEW_PRODUCTS, landingPreviewAmount, readLandingPreviewCart, saveLandingPreviewCart, type LandingPreviewCartItem } from "../lib/landing-preview-products";
 
 const selectedSellerKey = "henna:figma-preview-selected-seller:v1";
 const sellers: Record<string, string> = {
@@ -14,9 +14,6 @@ const sellers: Record<string, string> = {
   "store-1": "فروشگاه نمونه ۱ (محله رسالت)",
   "store-2": "فروشگاه نمونه ۲ (محله رسالت)",
 };
-function amount(value: string) {
-  return Number(value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٬,]/g, "")) || 0;
-}
 const format = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 
 export function FigmaCheckoutPreview() {
@@ -64,7 +61,7 @@ export function FigmaCheckoutPreview() {
   }, []);
   const subtotal = items.reduce((sum, item) => {
     const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
-    return sum + (product ? amount(product.price) * item.quantity : 0);
+    return sum + (product ? landingPreviewAmount(product.price) * item.quantity : 0);
   }, 0);
   const selectedSeller = sellers[sellerId] ?? sellers["store-1"];
 

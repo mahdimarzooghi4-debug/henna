@@ -85,8 +85,8 @@ async function frontendReconciliation() {
     await page.getByTestId("preview-tracking-empty").waitFor();
     assert.equal(await page.getByTestId("preview-tracking-total").count(), 0);
     assert.equal(await page.getByTestId("preview-tracking-stage").count(), 0);
-    const order = { total: 89000, sellerName: "فروشگاه آزمون", address: "نشانی آزمون",
-      deliveryMethod: "pickup", deliveryFee: 0, legal: true, items: [{ productId: "oil", quantity: 1 }] };
+    const order = { total: 178000, sellerName: "فروشگاه آزمون", address: "نشانی آزمون",
+      deliveryMethod: "pickup", deliveryFee: 0, legal: true, items: [{ productId: "oil", quantity: 2 }] };
     async function setOrder(value) {
       await page.evaluate(({ key, value }) => sessionStorage.setItem(key, JSON.stringify(value)), { key, value });
       await page.reload();
@@ -116,7 +116,9 @@ async function frontendReconciliation() {
       assert.equal(await page.getByTestId("preview-tracking-seller").getByText(order.sellerName, { exact: true }).isVisible(), true);
       assert.equal(await page.getByRole("button", { name: "تماس با فروشگاه" }).isDisabled(), true);
       assert.equal(await page.getByTestId("preview-tracking-item").count(), 1);
-      assert.match(await page.getByTestId("preview-tracking-item").textContent(), /روغن آفتابگردان خالص/);
+      assert.match(await page.getByTestId("preview-tracking-item").textContent(), /روغن آفتابگردان خالص × ۲/);
+      assert.equal(await page.getByTestId("preview-tracking-line-amount").textContent(),
+        new Intl.NumberFormat("fa-IR").format(178000) + " تومان");
       assert.equal(await page.getByTestId("preview-tracking-total").textContent(),
         new Intl.NumberFormat("fa-IR").format(order.total) + " تومان");
       assert.equal(await core.getByRole("link", { name: "بازگشت به سفارش‌ها", exact: true }).getAttribute("href"), "/buyer/orders?mode=preview");
