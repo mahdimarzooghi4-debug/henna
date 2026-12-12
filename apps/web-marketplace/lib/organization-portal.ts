@@ -132,3 +132,13 @@ export function organizationDate(value: string) {
   return new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" })
     .format(new Date(value));
 }
+
+/** Select from the same parsed, server-scoped snapshot; never query an
+ * additional program just because its ID appeared in a URL. */
+export function selectOrganizationProgram(data: OrganizationDashboardData, requestedId: string) {
+  if (!id(requestedId)) return null;
+  const program = data.programs.find(item => item.id === requestedId.toLowerCase());
+  if (!program) return null;
+  const organization = data.organizations.find(item => item.id === program.organizationId);
+  return organization ? { program, organization } : null;
+}

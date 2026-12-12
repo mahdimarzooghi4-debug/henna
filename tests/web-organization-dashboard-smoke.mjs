@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   parseOrganizationDashboard,
   organizationRial,
+  selectOrganizationProgram,
 } from "../apps/web-marketplace/lib/organization-portal.ts";
 
 const ORG = "60000000-0000-4000-8000-000000000031";
@@ -90,4 +91,22 @@ test("organization dashboard normalizes identity, rejects duplicates and unsafe 
     { ...entry, fundedRial: Number.MAX_SAFE_INTEGER }, two.programs[1] ] }), null);
   assert.equal(parseOrganizationDashboard({ ...two, organizations: [
     { ...organization, beneficiaryCount: Number.MAX_SAFE_INTEGER }, two.organizations[1] ] }), null);
+});
+
+test("organization detail selects only the exact program in the authorized snapshot", () => {
+  const other = "60000000-0000-4000-8000-000000000033";
+  const first = { id: PROGRAM, organizationId: ORG, name: "طرح اول",
+    fundedRial: 70, unallocatedRial: 30, expiresAtUtc: "2026-11-05T00:00:00Z", categoryCount: 1 };
+  const second = { ...first, id: other, name: "طرح دوم", fundedRial: 100 };
+  const data = parseOrganizationDashboard({
+    organizations: [{ id: ORG, name: "سازمان CI", managerCount: 1, beneficiaryCount: 0, programCount: 2 }],
+    programs: [first, second], unreadNotifications: 0, openTickets: 0,
+  });
+  assert.ok(data);
+  assert.deepEqual(selectOrganizationProgram(data, other)?.program, second);
+  assert.equal(selectOrganizationProgram(data, PROGRAM)?.organization.id, ORG);
+  for (const id of ["bad", "60000000-0000-4000-8000-000000000099"]) {
+    assert.equal(selectOrganizationProgram(data, id), null);
+  }
+  assert.equal(selectOrganizationProgram({ ...data, organizations: [] }, PROGRAM), null);
 });
