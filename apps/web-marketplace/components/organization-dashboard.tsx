@@ -134,7 +134,7 @@ export function OrganizationDashboard() {
           <strong>{new Intl.NumberFormat("fa-IR").format(data.organizations.length)}</strong>
         </article>
         <article>
-          <span>مشمول ثبت‌شده</span>
+          <span>عضویت مشمولان در سازمان‌ها</span>
           <strong>{new Intl.NumberFormat("fa-IR").format(beneficiaries)}</strong>
         </article>
         <article>
@@ -151,7 +151,7 @@ export function OrganizationDashboard() {
         <div className="seller-commerce__section-title">
           <div>
             <h2>سازمان‌ها</h2>
-            <p>عضویت مدیریتی فعال، بدون نمایش هویت مشمولان.</p>
+            <p>عضویت مدیریتی فعال، بدون نمایش هویت مشمولان. مجموع عضویت‌ها شمار افراد یکتا نیست.</p>
           </div>
         </div>
         <div className="organization-portal__org-grid">
@@ -190,6 +190,7 @@ export function OrganizationDashboard() {
               <article key={program.id} className="organization-portal__program">
                 <div>
                   <h3>{program.name}</h3>
+                  <p>سازمان: {data.organizations.find(item => item.id === program.organizationId)?.name}</p>
                   <p>انقضا: {organizationDate(program.expiresAtUtc)}</p>
                 </div>
                 <dl>
@@ -224,6 +225,8 @@ export function OrganizationDashboard() {
       </section>
 
       <p className="organization-portal__boundary">
+        اعتبار ثبت‌شده و باقی‌مانده تخصیص، گزارش مصرف یا تأیید واریز بانکی نیستند.
+        گزارش تطبیق مشمولان، مصرف اعتبار و روند توزیع در این نما در دسترس نیستند.
         همگام‌سازی افراد/API بیرونی سازمان و ایجاد منبع مالی واقعی هنوز نیازمند
         اتصال و دادهٔ مورد تأیید است؛ این صفحه هیچ «همگام‌سازی موفق» یا تخصیص
         ساختگی نمایش نمی‌دهد.

@@ -17,6 +17,8 @@ public sealed class ProductRecord
     public string? UnitName { get; set; }
     /// <summary>Maximum fractional digits accepted for quantities.</summary>
     public short? QuantityScale { get; set; }
+    /// <summary>Approved catalog image attached by a new human review.</summary>
+    public Guid? PrimaryMediaAssetId { get; set; }
 }
 
 public static class PublicationStates

@@ -72,6 +72,81 @@ jobs:
           dotnet run --project apps/api/Hana.Api/Hana.Api.csproj --configuration Release --no-build --no-launch-profile -- --apply-commerce-migrations
       - name: Test Identity, Seller, Catalog and Geography with real PostgreSQL
         run: dotnet test Hana.slnx --configuration Release --no-build
+      - name: Verify catalog media against real disposable S3 server
+        shell: bash
+        timeout-minutes: 8
+        env:
+          HANA_CI_REAL_S3: '1'
+        run: |
+          set -euo pipefail
+          # Archived upstream release for compatibility testing only.
+          # Official container distribution returned 401; obtain the same
+          # release from upstream's GitHub assets, never an untrusted mirror.
+          test "$(uname -m)" = x86_64
+          release=RELEASE.2025-09-07T16-13-09Z
+          asset="minio.linux-amd64.$release"
+          source="https://github.com/minio/minio/releases/download/$release"
+          work="$(mktemp -d)"
+          server_pid=
+          cleanup() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --proto '=https' --proto-redir '=https' \
+            "$source/$asset" -o "$work/minio"
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            --proto '=https' --proto-redir '=https' \
+            "$source/$asset.sha256sum" -o "$work/minio.sha256sum"
+          expected="$(awk 'NR==1 {print $1}' "$work/minio.sha256sum")"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual="$(sha256sum "$work/minio" | cut -d' ' -f1)"
+          test "$actual" = "$expected"
+          chmod 700 "$work/minio"
+          "$work/minio" --version | tee "$work/version"
+          grep -F "$release" "$work/version"
+          grep -F '07c3a429bfed433e49018cb0f78a52145d4bedeb' "$work/version"
+          mkdir "$work/data" "$work/home"
+          # Loopback HTTP and synthetic credentials only. No repository secrets,
+          # operational endpoint or real data are provided to this process.
+          env -i PATH="$PATH" HOME="$work/home" \
+            MINIO_ROOT_USER=hana-ci-root \
+            MINIO_ROOT_PASSWORD=hana-ci-only-s3-secret \
+            "$work/minio" server --address 127.0.0.1:19000 \
+            --console-address 127.0.0.1:19001 "$work/data" \
+            > "$work/server.log" 2>&1 &
+          server_pid=$!
+          ready=0
+          for attempt in {1..45}; do
+            if curl --fail --silent --max-time 2 \
+              http://127.0.0.1:19000/minio/health/ready >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            cat "$work/server.log"
+            exit 1
+          fi
+          dotnet test tests/Hana.Infrastructure.Tests/Hana.Infrastructure.Tests.csproj \
+            --configuration Release --no-build \
+            --filter FullyQualifiedName~CatalogMediaRealS3Tests \
+            --logger "trx;LogFileName=hana-real-s3.trx" \
+            --results-directory /tmp/hana-real-s3-results
+          # A typo in the test filter or a skipped test must not turn this green.
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/hana-real-s3-results/hana-real-s3.trx').getroot()
+          results = root.findall('.//{*}UnitTestResult')
+          assert len(results) == 1, 'Expected exactly one real-S3 integration result'
+          assert results[0].get('outcome') == 'Passed'
+          assert 'RealStorageAndPostgreSqlPreserveMediaIdentityAndReview' in results[0].get('testName', '')
+          PY
       - name: Verify catalog operator preview and apply CLI
         shell: bash
         run: |
@@ -298,13 +373,45 @@ jobs:
             --dbname="$restore_db" --no-owner --no-privileges --exit-on-error \
             /backup/hana-ci.backup
 
-          # Compare deterministic logical data, including sequence values.
-          pg17 pg_dump --host=127.0.0.1 --port=5432 --username=hana_ci \
-            --dbname="$source_db" --data-only --inserts --no-owner --no-privileges \
-            | grep -vE '^\\(un)?restrict ' > "$source_data"
-          pg17 pg_dump --host=127.0.0.1 --port=5432 --username=hana_ci \
-            --dbname="$restore_db" --data-only --inserts --no-owner --no-privileges \
-            | grep -vE '^\\(un)?restrict ' > "$restored_data"
+          # Compare logical contents independently of physical row order and
+          # circular-FK dump order. Preserve duplicate rows, empty table identity,
+          # column values (including NULL), and sequence state; do not disable
+          # constraints or ignore a table when a dependency cycle is present.
+          cat > /tmp/hana-ci-canonical-data.sql <<'SQL'
+          SET TIME ZONE 'UTC';
+          SET DateStyle TO 'ISO, YMD';
+          SET IntervalStyle TO 'iso_8601';
+          SET bytea_output TO 'hex';
+          SET extra_float_digits TO 3;
+          SELECT format(
+            'SELECT json_build_array(''table'', %L, %L)::text; SELECT json_build_array(''row'', %L, %L, row_to_json(t)::text)::text FROM ONLY %I.%I AS t ORDER BY row_to_json(t)::text COLLATE "C";',
+            n.nspname, c.relname, n.nspname, c.relname, n.nspname, c.relname)
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r','p')
+            AND n.nspname <> 'information_schema'
+            AND n.nspname !~ '^pg_'
+          ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"
+          \gexec
+          SELECT format(
+            'SELECT json_build_array(''sequence'', %L, %L, last_value, is_called)::text FROM %I.%I;',
+            n.nspname, c.relname, n.nspname, c.relname)
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind = 'S'
+            AND n.nspname <> 'information_schema'
+            AND n.nspname !~ '^pg_'
+          ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"
+          \gexec
+          SQL
+          pg17 psql --host=127.0.0.1 --port=5432 --username=hana_ci \
+            --dbname="$source_db" -X -qAt -v ON_ERROR_STOP=1 \
+            --file=/backup/hana-ci-canonical-data.sql > "$source_data"
+          pg17 psql --host=127.0.0.1 --port=5432 --username=hana_ci \
+            --dbname="$restore_db" -X -qAt -v ON_ERROR_STOP=1 \
+            --file=/backup/hana-ci-canonical-data.sql > "$restored_data"
+          test -s "$source_data"
+          test -s "$restored_data"
           cmp "$source_data" "$restored_data"
 
           restored='Host=127.0.0.1;Port=5432;Database=hana_ci_restore;Username=hana_ci;Password=hana_ci_only'
@@ -551,6 +658,15 @@ jobs:
         run: node tests/web-buyer-support-browser.mjs
       - name: Browser test seller and support commerce lifecycle
         run: node tests/web-staff-commerce-browser.mjs
+      - name: Browser test approved Mono admin order status panel
+        run: node tests/web-mono-admin-status-browser.mjs
+      - name: Retain synthetic Mono admin status visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-mono-admin-status-visual
+          path: artifacts/mono-admin-status/*.png
+          if-no-files-found: warn
       - name: Browser test admin seller review and activation
         run: node tests/web-admin-sellers-browser.mjs
       - name: Browser test internal admin operations console
@@ -571,6 +687,13 @@ jobs:
         run: node tests/web-buyer-product-detail-browser-smoke.mjs
       - name: Browser test saved browse URLs and history across buyer detail
         run: node tests/web-buyer-navigation-browser-smoke.mjs
+      - name: Retain synthetic Mono seller packaging visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-mono-seller-packaging-visual
+          path: artifacts/mono-seller-packaging/*.png
+          if-no-files-found: warn
 
   mobile:
     # Keep Expo's Playwright 1.55 Chromium browser smoke on a supported host.

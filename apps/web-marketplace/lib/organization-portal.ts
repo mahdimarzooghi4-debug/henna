@@ -60,14 +60,19 @@ export function parseOrganizationDashboard(
 
   const organizations: OrganizationSummaryItem[] = [];
   const allowed = new Set<string>();
+  let totalBeneficiaryMemberships = 0;
   for (const value of data.organizations) {
     const item = row(value);
     if (!item || !id(item.id) || !textValue(item.name, 200) ||
         !integer(item.managerCount) || !integer(item.beneficiaryCount) ||
         !integer(item.programCount)) return null;
-    allowed.add(item.id);
+    const organizationId = item.id.toLowerCase();
+    if (allowed.has(organizationId)) return null;
+    allowed.add(organizationId);
+    totalBeneficiaryMemberships += item.beneficiaryCount;
+    if (!Number.isSafeInteger(totalBeneficiaryMemberships)) return null;
     organizations.push({
-      id: item.id,
+      id: organizationId,
       name: item.name.trim(),
       managerCount: item.managerCount,
       beneficiaryCount: item.beneficiaryCount,
@@ -77,17 +82,26 @@ export function parseOrganizationDashboard(
   if (organizations.length === 0) return null;
 
   const programs: OrganizationProgramItem[] = [];
+  const programIds = new Set<string>();
+  let totalFunded = 0, totalUnallocated = 0;
   for (const value of data.programs) {
     const item = row(value);
     if (!item || !id(item.id) || !id(item.organizationId) ||
-        !allowed.has(item.organizationId) || !textValue(item.name, 120) ||
+        !allowed.has(item.organizationId.toLowerCase()) || !textValue(item.name, 120) ||
         !integer(item.fundedRial) || !integer(item.unallocatedRial) ||
         item.unallocatedRial > item.fundedRial ||
         !utc(item.expiresAtUtc) || !integer(item.categoryCount, 1, 100))
       return null;
+    const programId = item.id.toLowerCase();
+    if (programIds.has(programId)) return null;
+    programIds.add(programId);
+    totalFunded += item.fundedRial;
+    totalUnallocated += item.unallocatedRial;
+    if (!Number.isSafeInteger(totalFunded) || !Number.isSafeInteger(totalUnallocated))
+      return null;
     programs.push({
-      id: item.id,
-      organizationId: item.organizationId,
+      id: programId,
+      organizationId: item.organizationId.toLowerCase(),
       name: item.name.trim(),
       fundedRial: item.fundedRial,
       unallocatedRial: item.unallocatedRial,

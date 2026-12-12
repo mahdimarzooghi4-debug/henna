@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { CatalogProductImage } from "./catalog-product-image";
 import { LANDING_PREVIEW_PRODUCTS } from "../lib/landing-preview-products";
 import { LandingAddButton } from "./landing-add-button";
 import styles from "./buyer-marketplace.module.css";
@@ -567,7 +568,7 @@ export function BuyerBrowse({
                   {[...new Map(multiProducts.data.flatMap(result => result.items)
                     .map(item => [item.id,item] as const)).values()].map(item => (
                     <li className="buyer-product" key={item.id}>
-                      <div className={styles.productVisual} aria-hidden="true" />
+                      <div className={styles.productVisual}><CatalogProductImage imageUrl={item.imageUrl} name={item.name}/></div>
                       <h3><Link className="buyer-product__link" href={buyerDetailHref(item.id, locationState) ?? "/"}>{item.name}</Link></h3>
                       <p className="buyer-product__kind">کالا</p>
                       {item.description && <p>{item.description}</p>}
@@ -607,7 +608,7 @@ export function BuyerBrowse({
               <ul className="buyer-products" aria-label="فهرست کالاهای منتشرشده">
                 {current.data.items.map((item) => (
                   <li className="buyer-product" key={item.id}>
-                    <div className={styles.productVisual} aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M10 18h28l-2 22H12l-2-22Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/><path d="M17 19v-4a7 7 0 0 1 14 0v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><path d="M20 27h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg></div>
+                    <div className={styles.productVisual}><CatalogProductImage imageUrl={item.imageUrl} name={item.name}/></div>
                     <h3><Link className="buyer-product__link" href={buyerDetailHref(item.id, locationState) ?? "/"}>{item.name}</Link></h3>
                     <p className="buyer-product__kind">کالا</p>
                     {item.description && <p>{item.description}</p>}

@@ -15,6 +15,8 @@ const cert = join(dir, "mock-local.crt");
 const key = join(dir, "mock-local.key");
 const challengeId = "6b2bc828-cf5d-4af7-a026-a653739d8509";
 const accountId = "fbf47579-71b4-4b85-996c-842ac497fb12";
+const imageUrl = "/api/v1/catalog/media/" + accountId;
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=", "base64");
 const businessCategoryId = "7f4b4df8-69c1-4c11-8eef-0d8e2ae6a851";
 const activityProvinceId = "11111111-2222-4333-8444-555555555555";
 const activityCityId = "66666666-7777-4888-8999-aaaaaaaaaaaa";
@@ -49,7 +51,20 @@ async function main() {
           "catalog gateway must not send browser session cookies upstream");
         assert.equal(request.headers.authorization, undefined,
           "public catalog must not expose or forward buyer session bearer");
-        if (url === "/api/v1/catalog/categories") {
+        if (url === imageUrl) {
+          response.setHeader("Content-Type","image/png");
+          response.setHeader("Content-Length",png.length);
+          response.end(png);
+        } else if (url === "/api/v1/catalog/media/" + businessCategoryId) {
+          response.setHeader("Content-Type","image/svg+xml");
+          response.end("<svg/>");
+        } else if (url === "/api/v1/catalog/media/" + activityProvinceId) {
+          response.setHeader("Content-Type","image/png");
+          response.end("invalid");
+        } else if (url === "/api/v1/catalog/media/" + activityCityId) {
+          response.writeHead(302,{Location:imageUrl});
+          response.end();
+        } else if (url === "/api/v1/catalog/categories") {
           response.writeHead(200);
           response.end(JSON.stringify({ items: [
             { id: challengeId, name: "گروه تست", slug: "ci-group",
@@ -70,7 +85,7 @@ async function main() {
             response.writeHead(200);
             response.end(JSON.stringify({ items: [{
               id: accountId, categoryId: challengeId, name: "کالای نمونه آزمون",
-              kind: "GOOD", description: null, price: 42000,
+              kind: "GOOD", description: null, imageUrl, price: 42000,
               sellerId: challengeId, state: "PUBLISHED",
             }], page: 1, pageSize: 20, total: 1 }));
           }
@@ -78,7 +93,7 @@ async function main() {
           response.writeHead(200);
           response.end(JSON.stringify({
             id: accountId, categoryId: challengeId, name: "کالای نمونه آزمون",
-            kind: "GOOD", description: null, price: 42000,
+            kind: "GOOD", description: null, imageUrl, price: 42000,
             privateModerationReason: "never leak",
           }));
         } else {
@@ -1086,7 +1101,7 @@ async function main() {
   assert.equal(listingResponse.headers.get("cache-control"), "no-store");
   assert.deepEqual(await listingResponse.json(), {
     items: [{ id: accountId, categoryId: challengeId,
-      name: "کالای نمونه آزمون", kind: "GOOD", description: null }],
+      name: "کالای نمونه آزمون", kind: "GOOD", description: null, imageUrl }],
     page: 1, pageSize: 20, total: 1,
   });
 
@@ -1095,8 +1110,22 @@ async function main() {
   assert.equal(detailResponse.status, 200);
   assert.deepEqual(await detailResponse.json(), {
     id: accountId, categoryId: challengeId,
-    name: "کالای نمونه آزمون", kind: "GOOD", description: null,
+    name: "کالای نمونه آزمون", kind: "GOOD", description: null, imageUrl,
   });
+  const mediaPath = "/api/catalog/media/";
+  const image = await fetch(base + mediaPath + accountId, {
+    headers:{Cookie:sessionCookie,Authorization:"Bearer not-forwarded"},
+  });
+  assert.equal(image.status,200);
+  assert.equal(image.headers.get("cache-control"),"no-store");
+  assert.equal(image.headers.get("x-content-type-options"),"nosniff");
+  assert.equal(image.headers.get("content-type"),"image/png");
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),png);
+  for (const [suffix, expected] of [[challengeId,404],["invalid",404],
+    [businessCategoryId,503],[activityProvinceId,503],[activityCityId,503],
+    [accountId+"?x=1",400]]) {
+    assert.equal((await fetch(base+mediaPath+suffix)).status,expected,suffix);
+  }
   const hidden = await fetch(base + "/api/catalog/products/" + challengeId);
   assert.equal(hidden.status, 404);
   for (const path of [

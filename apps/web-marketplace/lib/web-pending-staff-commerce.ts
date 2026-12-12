@@ -1,5 +1,6 @@
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 import type { StaffIntent } from "./staff-commerce";
+import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
 
 const storageKey = "hana.seller.commerce-operations.pending.v1";
 const changeEvent = "hana:seller-pending-commerce-changed";
@@ -32,9 +33,11 @@ function evidenceReference(value: unknown) {
   return boundedText(value, 240);
 }
 
-export type SellerPendingArea = "operations" | "business";
+export type SellerPendingArea = "operations" | "business" | "packaging";
 
 function pathArea(path: string): SellerPendingArea | null {
+  // Dedicated owner: existing business/operations retry buttons must not send packaging.
+  if (path === "mono-packaging-profiles") return "packaging";
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
       /^returns\/[0-9a-f-]+\/(contact|visit)$/i.test(path))
     return "operations";
@@ -64,6 +67,9 @@ function validIntent(path: string, body: unknown) {
   if (returned && commerceId(returned[1]))
     return exactKeys(value, ["evidenceReference"]) &&
       evidenceReference(value.evidenceReference);
+
+  if (path === "mono-packaging-profiles")
+    return parseMonoPackagingCommand(value) !== null;
 
   if (path === "offers")
     return exactKeys(value, [
@@ -105,10 +111,11 @@ function parse(raw: string | null): StaffIntent | null {
     throw Error("Pending seller commerce state is invalid.");
   }
   const value = row(parsed);
-  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key"]) ||
+  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...(value.path === "mono-packaging-profiles" ? ["accountId"] : [])]) ||
       value.version !== 1 || value.scope !== "seller-commerce" ||
       typeof value.path !== "string" || typeof value.body !== "string" ||
-      value.body.length > 8192 || !commerceId(value.key))
+      value.body.length > 8192 || !commerceId(value.key) ||
+      (value.path === "mono-packaging-profiles" && !commerceId(value.accountId)))
     throw Error("Pending seller commerce state is invalid.");
 
   let body: unknown;
@@ -122,6 +129,7 @@ function parse(raw: string | null): StaffIntent | null {
     path: value.path,
     body: value.body,
     key: value.key,
+    ...(value.path === "mono-packaging-profiles" ? {accountId: value.accountId as string} : {}),
   });
 }
 
@@ -140,7 +148,8 @@ export function restoreSellerCommerceIntent(): StaffIntent | null {
 }
 
 export function persistSellerCommerceIntent(intent: StaffIntent) {
-  if (!commerceId(intent.key) || intent.body.length > 8192)
+  if (!commerceId(intent.key) || intent.body.length > 8192 ||
+      (intent.path === "mono-packaging-profiles" ? !commerceId(intent.accountId) : intent.accountId !== undefined))
     throw Error("Pending seller commerce intent is invalid.");
 
   let body: unknown;
@@ -155,7 +164,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
   if (existing !== null) {
     const restored = parse(existing);
     if (!restored || restored.key !== intent.key ||
-        restored.path !== intent.path || restored.body !== intent.body)
+        restored.path !== intent.path || restored.body !== intent.body || restored.accountId !== intent.accountId)
       throw Error("Another pending seller commerce intent must be resolved first.");
     return;
   }
@@ -166,6 +175,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
     path: intent.path,
     body: intent.body,
     key: intent.key,
+    ...(intent.path === "mono-packaging-profiles" ? {accountId:intent.accountId} : {}),
   });
   if (record.length > maxStored)
     throw Error("Pending seller commerce state is too large.");

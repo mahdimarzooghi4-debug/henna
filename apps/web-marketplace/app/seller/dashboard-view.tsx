@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { sellerPanelRedirectForStatus } from "../../lib/seller-panel-access-redirect";
 import { SellerCommerceOperations } from "./commerce-operations";
 import { SellerBusinessOperations } from "./business-operations";
+import { SellerMonoPackaging } from "./mono-packaging-operations";
 
 type SellerAccess = {
   sellerAccess: true;
@@ -229,6 +230,8 @@ export function SellerDashboardView() {
             reportsEnabled={seller.capabilities.reports}
           />
         )}
+
+        {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && <SellerMonoPackaging />}
 
         <section className="seller-panel__capabilities"
           aria-labelledby="seller-capabilities-heading">

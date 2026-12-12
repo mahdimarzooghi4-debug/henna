@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BuyerDetailController } from "../apps/mobile-consumer/src/buyer-detail-controller.ts";
-import { MobileCatalogClient } from "../apps/mobile-consumer/src/mobile-catalog.ts";
+import { MobileCatalogClient, publishedCategoryName } from "../apps/mobile-consumer/src/mobile-catalog.ts";
 
 const A = "2fd59aad-5834-4717-9462-c5e520dd7a31";
 const ID = "60000000-0000-4000-8000-000000000001";
@@ -122,4 +122,15 @@ test("opening another id aborts in-flight detail and ignores even late success",
   const n = calls.length;
   await c.refresh();
   assert.equal(calls.length, n);
+});
+
+test("public detail label resolves only a unique published category, never its raw identifier", () => {
+  const category = { id: A, name: "لبنیات منتشرشده", slug: "dairy" };
+  assert.equal(publishedCategoryName(A, [category]), category.name);
+  assert.equal(publishedCategoryName(A.toUpperCase(), [category]), category.name);
+  assert.equal(publishedCategoryName(A, []), null);
+  assert.equal(publishedCategoryName(A, [{ ...category, id: OTHER }]), null);
+  assert.equal(publishedCategoryName(A, [category, { ...category, name: "نام متعارض" }]), null);
+  assert.equal(publishedCategoryName(A, [{ ...category, name: A }]), null);
+  assert.equal(publishedCategoryName(A, [{ ...category, name: " " }]), null);
 });

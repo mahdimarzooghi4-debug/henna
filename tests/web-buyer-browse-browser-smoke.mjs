@@ -21,6 +21,11 @@ const goods = Array.from({ length: 21 }, (_, n) => ({
   kind: "GOOD",
   description: n === 0 ? "توضیح تأییدشدهٔ API" : null,
 }));
+const imageId = "7f4b4df8-69c1-4c11-8eef-0d8e2ae6a851";
+const failedImageId = "6b2bc828-cf5d-4af7-a026-a653739d8509";
+goods[0].imageUrl = "/api/v1/catalog/media/" + imageId;
+goods[1].imageUrl = "/api/v1/catalog/media/" + failedImageId;
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=", "base64");
 let mode = "empty";
 let publishedCategories = categories;
 let visibleGoods = goods;
@@ -36,6 +41,11 @@ async function fakePublicCatalog(route) {
   const request = route.request();
   const url = new URL(request.url());
   assert.equal(request.method(), "GET");
+  if (url.pathname === "/api/catalog/media/" + imageId)
+    return route.fulfill({status:200,contentType:"image/png",body:png,headers:{"Cache-Control":"no-store"}});
+  if (url.pathname === "/api/catalog/media/" + failedImageId)
+    return route.fulfill({status:404,body:"",headers:{"Cache-Control":"no-store"}});
+
   assert.equal(request.headers().authorization, undefined);
   assert.equal(request.headers().cookie, undefined);
   assert.equal(request.headers()["cache-control"], "no-store");
@@ -113,6 +123,11 @@ async function main() {
   await page.getByRole("checkbox", { name: "دستهٔ منتشرشدهٔ یک" }).waitFor();
   await page.getByRole("heading", { name: "عنوان واقعی API در تست 1", exact: true }).waitFor();
   assert.equal(await page.locator(".buyer-product").count(), 20);
+  await page.waitForFunction(path => {
+    const image=document.querySelector('img[src="'+path+'"]');
+    return image?.complete && image.naturalWidth > 0;
+  }, "/api/catalog/media/" + imageId);
+  await page.getByText("تصویر در دسترس نیست",{exact:true}).waitFor();
   assert.equal(await page.getByText("SECRET").count(), 0);
   assert.equal(await page.getByText("1234").count(), 0);
   assert.equal(await page.getByRole("button", { name: /خرید|سبد/ }).count(), 0);

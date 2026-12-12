@@ -9,6 +9,7 @@ using Hana.Infrastructure.CreditLearning;
 using Hana.Infrastructure.Geography;
 using Hana.Infrastructure.Identity;
 using Hana.Infrastructure.Seller;
+using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
 namespace Hana.Infrastructure.Commerce;
 public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
@@ -26,7 +27,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(new[]{"SAVE_OFFER","SAVE_SERVICE_LISTING","SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE")await SellerOffering(actor,"GOOD",ct);
+  else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
   // Pilot correctness boundary: serialize commerce mutations across API processes. Never an in-memory lock.
   await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -35,14 +38,16 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(new[]{"SAVE_OFFER","SAVE_SERVICE_LISTING","SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE")await SellerOffering(actor,"GOOD",ct);
+  else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
   if(await db.Receipts.CountAsync(r=>r.ActorId==actor&&r.CreatedAtUtc>clock.UtcNow.AddMinutes(-1),ct)>=120)
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   object result=action switch {
-   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,ct),
+   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,ct),
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
@@ -84,6 +89,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private static string Text(JsonElement x,string key,int max=240) { if(!x.TryGetProperty(key,out var p)||p.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(p.GetString())||p.GetString()!.Length>max) throw new ArgumentException(key);return p.GetString()!.Trim(); }
  private static long Money(JsonElement x,string key,bool zero=false) { if(!x.TryGetProperty(key,out var p)||!p.TryGetInt64(out var n)||n<(zero?0:1)) throw new ArgumentException(key);return n; }
  private static int Count(JsonElement x,string key,int min=1,int max=999) { if(!x.TryGetProperty(key,out var p)||!p.TryGetInt32(out var n)||n<min||n>max) throw new ArgumentException(key);return n; }
+ private static decimal? OptionalDecimal(JsonElement x,string key) { if(!x.TryGetProperty(key,out var p)||p.ValueKind==JsonValueKind.Null)return null;if(!p.TryGetDecimal(out var n))throw new ArgumentException(key);return n; }
+ private static bool? OptionalBoolean(JsonElement x,string key) { if(!x.TryGetProperty(key,out var p)||p.ValueKind==JsonValueKind.Null)return null;if(p.ValueKind is not(JsonValueKind.True or JsonValueKind.False))throw new ArgumentException(key);return p.GetBoolean(); }
+ private static string? OptionalText(JsonElement x,string key,int max=32) { if(!x.TryGetProperty(key,out var p)||p.ValueKind==JsonValueKind.Null)return null;if(p.ValueKind!=JsonValueKind.String||p.GetString()!.Length>max)throw new ArgumentException(key);return p.GetString(); }
  private static DateTimeOffset Utc(JsonElement x,string key) { if(!x.TryGetProperty(key,out var p)||!p.TryGetDateTimeOffset(out var n)||n.Offset!=TimeSpan.Zero) throw new ArgumentException(key);return n; }
  private async Task Admin(Guid actor,CancellationToken ct) { if(!await roles.HasRoleAsync(actor,HanaRoles.Admin,ct)) throw new CommerceForbidden(); }
  private async Task<object> SaveEvidence(Guid actor,JsonElement x,CancellationToken ct) {
@@ -142,11 +150,58 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<object> SaveOffer(Guid actor,JsonElement x,CancellationToken ct) {
   await SellerOffering(actor,"GOOD",ct);var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==Id(x,"productId")&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
   if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct))throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
-  var offerId=Id(x,"offerId");var old=(await All<Offer>("OFFER",ct)).SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
+  var offerId=Id(x,"offerId");var existing=await All<Offer>("OFFER",ct);
+  // An offer ID is bound to its seller and catalog product for its lifetime.
+  // Reusing the ID for a different product must not rewrite quotes/order lineage.
+  if(existing.Any(o=>o.Id==offerId&&(o.SellerId!=actor||o.ProductId!=product.Id)))
+   throw new CommerceConflict("RESOURCE_ID_COLLISION");
+  var old=existing.SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
   if(old!=null&&(old.Id!=offerId||old.Version!=Count(x,"expectedVersion",0,int.MaxValue)))throw new CommerceConflict("OFFER_VERSION_CHANGED");
   if(old==null&&Count(x,"expectedVersion",0,int.MaxValue)!=0)throw new CommerceConflict("OFFER_VERSION_CHANGED");
   var offer=new Offer(offerId,actor,product.Id,product.CategoryId,Money(x,"priceRial"),Count(x,"stock",0,1000000),checked((old?.Version??0)+1),true);
   await Put(offer.Id,actor,"OFFER",offer,ct);return offer;
+ }
+ private async Task<object> SaveMonoPackagingProfile(Guid actor,JsonElement x,CancellationToken ct) {
+  await SellerOffering(actor,"GOOD",ct);
+  var productId=Id(x,"productId");
+  var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>
+   p.Id==productId&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)
+   ??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
+  if(!await catalog.Categories.AsNoTracking().AnyAsync(c=>
+   c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct))
+   throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
+  var offer=(await All<Offer>("OFFER",ct)).SingleOrDefault(item=>
+   item.SellerId==actor&&item.ProductId==productId&&item.Published);
+  if(offer is null)throw new CommerceMissing();
+
+  var profiles=await All<MonoSellerProductPackagingProfile>("MONO_PACKAGING_PROFILE",ct);
+  var old=profiles.SingleOrDefault(item=>item.SellerId==actor&&item.ProductId==productId);
+  var expected=Count(x,"expectedVersion",0,int.MaxValue);
+  if((old?.Version??0)!=expected || expected==int.MaxValue)
+   throw new CommerceConflict("PACKAGING_PROFILE_VERSION_CHANGED");
+
+  var shipmentModel=Text(x,"shipmentModel",32);
+  var bagCount=Count(x,"bagCount",1,int.MaxValue);
+  var loadClass=Text(x,"loadClass",1);
+  var weight=OptionalDecimal(x,"estimatedWeightKg");
+  var fragile=OptionalBoolean(x,"fragile");
+  var liquid=OptionalBoolean(x,"liquid");
+  var keepUpright=OptionalBoolean(x,"keepUpright");
+  int? packageCount=x.TryGetProperty("packageCount",out var packageValue)
+   &&packageValue.ValueKind!=JsonValueKind.Null
+    ? Count(x,"packageCount",1,int.MaxValue) : null;
+  var volume=OptionalDecimal(x,"estimatedVolumeM3");
+  var temperature=OptionalText(x,"temperatureClass");
+  var profile=new MonoSellerProductPackagingProfile(
+   old?.Id??Guid.NewGuid(),actor,productId,shipmentModel,bagCount,loadClass,
+   weight,fragile,liquid,keepUpright,packageCount,volume,temperature,
+   checked(expected+1),clock.UtcNow);
+  if(!new MonoShipment(profile.ShipmentModel,profile.BagCount,profile.LoadClass,
+   profile.EstimatedWeightKg,profile.Fragile,profile.Liquid,profile.KeepUpright,
+   profile.PackageCount,profile.EstimatedVolumeM3,profile.TemperatureClass).IsValid())
+   throw new ArgumentException("Packaging profile is incomplete or invalid.");
+  await Put(profile.Id,actor,"MONO_PACKAGING_PROFILE",profile,ct);
+  return profile;
  }
  private async Task<object> SaveServiceListing(Guid actor,JsonElement x,CancellationToken ct) {
   await SellerOffering(actor,"SERVICE",ct);
@@ -156,8 +211,10 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&
     c.State==PublicationStates.Published,ct))throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
   var listingId=Id(x,"listingId");
-  var old=(await All<ServiceListing>("SERVICE_LISTING",ct))
-   .SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
+  var existing=await All<ServiceListing>("SERVICE_LISTING",ct);
+  if(existing.Any(o=>o.Id==listingId&&(o.SellerId!=actor||o.ProductId!=product.Id)))
+   throw new CommerceConflict("RESOURCE_ID_COLLISION");
+  var old=existing.SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
   var expected=Count(x,"expectedVersion",0,int.MaxValue);
   if(old!=null&&(old.Id!=listingId||old.Version!=expected))
    throw new CommerceConflict("SERVICE_LISTING_VERSION_CHANGED");
@@ -375,25 +432,56 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    .Select(s=>s.ApplicationAccountId).ToArrayAsync(ct);
  }
  public async Task<object> OrganizationDashboardAsync(Guid actor,CancellationToken ct=default) {
+  // Read membership, programs and counts from one database snapshot. Each new
+  // request resolves membership again; no authorization or tenant data cache.
+  await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
   var ownMembershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==actor).ToListAsync(ct);
-  var managed=ownMembershipRows.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!)
+  static OrganizationMembership Membership(CommerceDocument row) {
+   var member=JsonSerializer.Deserialize<OrganizationMembership>(row.Body);
+   if(member==null||member.Id!=row.Id||member.AccountId!=row.OwnerId||
+      member.OrganizationId==Guid.Empty||member.Role is not("MANAGER" or "BENEFICIARY" or "REVOKED"))
+    throw new InvalidOperationException("Invalid organization membership.");
+   return member;
+  }
+  var managed=ownMembershipRows.Select(Membership)
    .Where(m=>m.Role=="MANAGER").Select(m=>m.OrganizationId).Distinct().ToArray();
   if(managed.Length==0)throw new CommerceForbidden();
   var organizationRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORGANIZATION"&&managed.Contains(d.Id)).ToListAsync(ct);
   if(organizationRows.Count!=managed.Length)throw new InvalidOperationException("Organization membership references missing organization.");
-  var organizations=organizationRows.Select(d=>JsonSerializer.Deserialize<CommerceOrganization>(d.Body)!).OrderBy(o=>o.Name,StringComparer.Ordinal).ToList();
-  var programRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PROGRAM").ToListAsync(ct);
-  var programs=programRows.Select(d=>JsonSerializer.Deserialize<CreditProgram>(d.Body)!)
-   .Where(p=>p.OrganizationId is Guid organizationId&&managed.Contains(organizationId))
-   .OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ToList();
-  var membershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP").ToListAsync(ct);
-  var memberships=membershipRows.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!)
-   .Where(m=>managed.Contains(m.OrganizationId)&&m.Role!="REVOKED").ToList();
+  var organizations=organizationRows.Select(d=>{
+   var organization=JsonSerializer.Deserialize<CommerceOrganization>(d.Body);
+   if(organization==null||organization.Id!=d.Id)throw new InvalidOperationException("Invalid organization identity.");
+   return organization;
+  }).OrderBy(o=>o.Name,StringComparer.Ordinal).ThenBy(o=>o.Id).ToList();
+  // Tenant filtering happens in PostgreSQL before materializing any program
+  // or membership documents. Never load other tenants' rows for this view.
+  var programs=new List<CreditProgram>();
+  var memberships=new List<OrganizationMembership>();
+  foreach(var organization in managed) {
+   var selector=JsonSerializer.Serialize(new{OrganizationId=organization});
+   var programRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PROGRAM"&&EF.Functions.JsonContains(d.Body,selector)).ToListAsync(ct);
+   foreach(var row in programRows) {
+    var program=JsonSerializer.Deserialize<CreditProgram>(row.Body);
+    if(program==null||program.Id!=row.Id||program.OrganizationId!=organization||
+       program.FundedRial<0||program.UnallocatedRial<0||program.UnallocatedRial>program.FundedRial)
+     throw new InvalidOperationException("Invalid organization program.");
+    programs.Add(program);
+   }
+   var membershipRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&EF.Functions.JsonContains(d.Body,selector)).ToListAsync(ct);
+   foreach(var row in membershipRows) {
+    var member=Membership(row);
+    if(member.OrganizationId!=organization)throw new InvalidOperationException("Invalid organization membership scope.");
+    if(member.Role!="REVOKED")memberships.Add(member);
+   }
+  }
+  if(memberships.GroupBy(m=>new{m.OrganizationId,m.AccountId,m.Role}).Any(group=>group.Count()>1))
+   throw new InvalidOperationException("Duplicate active organization membership.");
+  programs=programs.OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id).ToList();
   var notifications=await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==actor).ToListAsync(ct);
   var unreadNotifications=notifications.Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!).Count(n=>!n.Read);
   var tickets=await db.Documents.AsNoTracking().Where(d=>d.Kind=="TICKET"&&d.OwnerId==actor).ToListAsync(ct);
   var openTickets=tickets.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Count(t=>t.State=="OPEN");
-  return new {
+  var result=new {
    organizations=organizations.Select(o=>new {
     id=o.Id,name=o.Name,
     managerCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="MANAGER"),
@@ -407,6 +495,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    }),
    unreadNotifications,openTickets
   };
+  await tx.CommitAsync(ct);
+  return result;
  }
  public async Task<object> PublicOffers(Guid? productId,int page,CancellationToken ct) {
   if(page is <1 or >10000)throw new ArgumentException("Page.");var active=await ActiveSellers(ct);
@@ -635,7 +725,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    return new{orders=orders.Count,cancelled=orders.Count(o=>o.State=="CANCELLED"),collected=orders.Count(o=>o.State=="COLLECTED"),openIncidents=cases.Count(i=>i.State is "UNDER_REVIEW" or "AWAITING_RETURN"),preparedSettlements=settlements.Count,grossRial=orders.Where(o=>o.State!="CANCELLED").Aggregate(0L,(n,o)=>checked(n+o.TotalRial))};
   }
   if(kind=="INTEGRITY")return await IntegrityAsync(actor,ct);
-  var allowed=new[]{"OFFER","SERVICE_LISTING","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
+  var allowed=new[]{"OFFER","SERVICE_LISTING","MONO_PACKAGING_PROFILE","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
   if(view=="SUPPORT")await Permission(actor,"SUPPORT",ct);
   var admin=await roles.HasRoleAsync(actor,HanaRoles.Admin,ct);
   var supportAccess=new[]{"ORDER","INCIDENT","TICKET"}.Contains(kind)&&await HasPermission(actor,"SUPPORT",ct);

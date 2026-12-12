@@ -423,3 +423,101 @@ test("support SLA, unavailability and ticket reply share one durable lock", () =
     else globalThis.window = previousWindow;
   }
 });
+
+import { parseMonoPackagingCommand, matchesMonoPackagingCommand } from "../apps/web-marketplace/lib/mono-packaging-contract.ts";
+const packagingInput = {
+  productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
+  estimatedWeightKg: 1.25, fragile: null, liquid: false, keepUpright: true,
+  packageCount: null, estimatedVolumeM3: 0.02, temperatureClass: null,
+};
+const packagingRaw = {
+  Id: ID, SellerId: ORDER, ProductId: PRODUCT, Version: 2, ShipmentModel: "BAG_BASED",
+  BagCount: 2, LoadClass: "M", EstimatedWeightKg: 1.25, Fragile: null, Liquid: false,
+  KeepUpright: true, PackageCount: null, EstimatedVolumeM3: 0.02, TemperatureClass: null,
+  UpdatedAtUtc: "2026-12-11T12:00:00Z", PrivateData: "SECRET",
+};
+test("Mono packaging requires complete explicit replacement and rejects foreign keys",()=>{
+  assert.deepEqual(parseMonoPackagingCommand(packagingInput),packagingInput);
+  const { fragile, ...omitted }=packagingInput;
+  for(const bad of [omitted,{...packagingInput,sellerId:ORDER},{...packagingInput,bagCount:0},
+    {...packagingInput,fragile:0},{...packagingInput,estimatedWeightKg:0},
+    {...packagingInput,expectedVersion:2147483647},{...packagingInput,temperatureClass:"UNKNOWN"}])
+    assert.equal(parseMonoPackagingCommand(bad),null);
+});
+test("Mono packaging preserves null and false; response is bound to product, version and fields",()=>{
+  const result=parseStaffCommerce("seller","mono-packaging-profiles","POST",packagingRaw);
+  assert.equal(result.fragile,null);
+  assert.equal(result.liquid,false);
+  assert.equal(result.keepUpright,true);
+  assert.equal(result.estimatedWeightKg,1.25);
+  assert.equal(Object.hasOwn(result,"sellerId"),false);
+  assert.equal(JSON.stringify(result).includes("SECRET"),false);
+  assert.equal(matchesMonoPackagingCommand(result,packagingInput),true);
+  assert.equal(matchesMonoPackagingCommand({...result,productId:ITEM},packagingInput),false);
+  assert.equal(matchesMonoPackagingCommand({...result,version:3},packagingInput),false);
+  assert.equal(matchesMonoPackagingCommand({...result,fragile:false},packagingInput),false);
+  assert.equal(parseStaffCommerce("seller","mono-packaging-profiles","GET",page([packagingRaw,packagingRaw])),null);
+  assert.equal(parseStaffCommerce("seller","mono-packaging-profiles","GET",page([{...packagingRaw,Liquid:undefined}])),null);
+  assert.equal(parseStaffCommerce("support","mono-packaging-profiles","GET",page([packagingRaw])),null);
+});
+
+import { prepareMonoPackagingIntent, restoreMonoPackagingIntent, readMonoPackagingIntent } from "../apps/web-marketplace/lib/web-pending-mono-packaging.ts";
+
+test("Mono packaging intent retains exact key/body through reload, shares seller lock and never sends implicitly",()=>{
+  const previousWindow=globalThis.window;
+  const previousFetch=globalThis.fetch;
+  const store=memorySessionStorage();
+  Object.defineProperty(globalThis,"window",{value:Object.assign({sessionStorage:store},store),configurable:true,writable:true});
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("unexpected send");};
+  try {
+    const first=prepareMonoPackagingIntent(packagingInput,ORDER);
+    assert.equal(sellerCommerceIntentArea(first),"packaging");
+    assert.deepEqual(restoreSellerCommerceIntent(),first);
+    assert.deepEqual(restoreMonoPackagingIntent(ORDER),first);
+    assert.deepEqual(readMonoPackagingIntent(first),packagingInput);
+    assert.equal(first.accountId,ORDER);
+    assert.throws(()=>restoreMonoPackagingIntent(ITEM),/another account/);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ITEM),/another account/);
+    assert.equal(prepareMonoPackagingIntent({...packagingInput},ORDER).key,first.key);
+    assert.equal(prepareMonoPackagingIntent(packagingInput,ORDER).body,first.body);
+    assert.throws(()=>prepareMonoPackagingIntent({...packagingInput,liquid:true},ORDER),/must be resolved first/);
+    const order=staffIntent(null,"orders/"+ORDER+"/state",{expectedVersion:1,state:"PREPARING"});
+    const offer=staffIntent(null,"offers",{offerId:ID,productId:PRODUCT,priceRial:1900,stock:7,expectedVersion:1});
+    for(const other of [order,offer]){
+      assert.throws(()=>persistSellerCommerceIntent(other),/must be resolved first/);
+      assert.equal(clearSellerCommerceIntent(other.key),false);
+    }
+    assert.equal(clearSellerCommerceIntent(first.key),true);
+    persistSellerCommerceIntent(order);
+    assert.equal(restoreMonoPackagingIntent(ORDER),null);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ORDER),/must be resolved first/);
+    assert.equal(calls,0);
+  } finally {
+    globalThis.fetch=previousFetch;
+    if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
+  }
+});
+
+test("Mono packaging rejects incomplete or corrupted pending records without replacing them",()=>{
+  const previousWindow=globalThis.window;
+  const store=memorySessionStorage();
+  Object.defineProperty(globalThis,"window",{value:Object.assign({sessionStorage:store},store),configurable:true,writable:true});
+  try {
+    const {fragile,...partial}=packagingInput;
+    assert.throws(()=>prepareMonoPackagingIntent(partial,ORDER),/Invalid complete/);
+    assert.equal(restoreSellerCommerceIntent(),null);
+    const first=prepareMonoPackagingIntent(packagingInput,ORDER);
+    const key=store.key(0);
+    const saved=JSON.parse(store.getItem(key));
+    saved.body=JSON.stringify(partial);
+    const corrupted=JSON.stringify(saved);
+    store.setItem(key,corrupted);
+    assert.throws(()=>restoreMonoPackagingIntent(ORDER),/invalid|not canonical/);
+    assert.throws(()=>prepareMonoPackagingIntent(packagingInput,ORDER),/invalid|not canonical/);
+    assert.equal(store.getItem(key),corrupted);
+    assert.equal(clearSellerCommerceIntent(first.key),false);
+  } finally {
+    if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
+  }
+});

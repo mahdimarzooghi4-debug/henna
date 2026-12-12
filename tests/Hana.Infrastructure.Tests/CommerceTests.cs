@@ -80,7 +80,40 @@ public sealed class CommerceTests
  await sellers.SaveChangesAsync();
  var roles=new RoleAuthorizationService(identity,new AuthSessionService(identity,clock));var service=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider());
  Task<JsonElement> Command(Guid actor,string action,object input,Guid? key=null)=>service.ExecuteAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input));
- var offerId=Guid.NewGuid();await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0});
+ var offerId=Guid.NewGuid();
+ var initialOfferKey=Guid.NewGuid();var initialOffer=new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0};
+ var initialOfferResult=await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey);
+ Assert.Equal(1,initialOfferResult.GetProperty("Version").GetInt32());
+ Assert.True(JsonElement.DeepEquals(initialOfferResult,await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)));
+ Assert.Equal("IDEMPOTENCY_PAYLOAD_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId,productId=product,priceRial=1001,stock=5,expectedVersion=0},initialOfferKey))).Message);
+ Assert.Equal("OFFER_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",initialOffer))).Message);
+ Assert.Single(await db.Receipts.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey).ToListAsync());
+ Assert.Single(await db.Journal.AsNoTracking().Where(x=>x.ActorId==seller&&x.CommandId==initialOfferKey&&x.Event=="SAVE_OFFER").ToListAsync());
+
+ var packagingKey=Guid.NewGuid();
+ var packagingInput=new{productId=product,shipmentModel="BAG_BASED",bagCount=1,loadClass="S",
+  estimatedWeightKg=1.25m,packageCount=1,expectedVersion=0};
+ var packaging=await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingInput,packagingKey);
+ Assert.Equal(1,packaging.GetProperty("Version").GetInt32());
+ Assert.True(JsonElement.DeepEquals(packaging,
+  await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingInput,packagingKey)));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_MONO_PACKAGING_PROFILE",
+  new{productId=product,shipmentModel="BAG_BASED",bagCount=2,loadClass="M",
+   estimatedWeightKg=2.5m,packageCount=2,expectedVersion=0},packagingKey));
+ var packagingUpdate=new{productId=product,shipmentModel="BAG_BASED",bagCount=2,loadClass="M",
+  estimatedWeightKg=2.5m,packageCount=2,expectedVersion=1};
+ var updatedPackaging=await Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingUpdate);
+ Assert.Equal(2,updatedPackaging.GetProperty("Version").GetInt32());
+ var packagingRead=JsonSerializer.SerializeToElement(
+  await service.ReadAsync(seller,"MONO_PACKAGING_PROFILE",null,1,view:"SELLER"));
+ Assert.Equal(product,packagingRead.GetProperty("items")[0].GetProperty("ProductId").GetGuid());
+ var stalePackaging=await Assert.ThrowsAsync<CommerceConflict>(()=>
+  Command(seller,"SAVE_MONO_PACKAGING_PROFILE",packagingUpdate));
+ Assert.Equal("PACKAGING_PROFILE_VERSION_CHANGED",stalePackaging.Message);
+ await Assert.ThrowsAsync<ArgumentException>(()=>Command(seller,"SAVE_MONO_PACKAGING_PROFILE",
+  new{productId=product,shipmentModel="BAG_BASED",bagCount=1,loadClass="XL",expectedVersion=2}));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_MONO_PACKAGING_PROFILE",packagingInput));
  await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_OFFER",new{}));
  var serviceListingId=Guid.NewGuid();
  var serviceListing=await Command(seller,"SAVE_SERVICE_LISTING",new{
@@ -94,6 +127,36 @@ public sealed class CommerceTests
  Assert.Equal(2,updatedService.GetProperty("Version").GetInt32());
  Assert.Equal(2,(await Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey)).GetProperty("Version").GetInt32());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_SERVICE_LISTING",new{}));
+
+ // Legacy offer contracts require stable identity, version and current authorization.
+ // Exercise these on the authoritative Commerce store, not an obsolete second ledger.
+ var otherGood=Guid.NewGuid();var otherService=Guid.NewGuid();
+ catalog.Products.Add(new(){Id=otherGood,CategoryId=category,Name="CI second good",Kind=CatalogProductKinds.Good,State=PublicationStates.Published,CreatedAtUtc=clock.UtcNow});
+ catalog.Products.Add(new(){Id=otherService,CategoryId=category,Name="CI second service",Kind=CatalogProductKinds.Service,State=PublicationStates.Published,CreatedAtUtc=clock.UtcNow});
+ await catalog.SaveChangesAsync();
+ var goodsCollisionKey=Guid.NewGuid();var serviceCollisionKey=Guid.NewGuid();
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId,productId=otherGood,priceRial=1,stock=1,expectedVersion=0},goodsCollisionKey))).Message);
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_SERVICE_LISTING",
+  new{listingId=serviceListingId,productId=otherService,priceRial=1,availabilityNote="CI collision",expectedVersion=0},serviceCollisionKey))).Message);
+ Assert.Equal("RESOURCE_ID_COLLISION",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SAVE_OFFER",
+  new{offerId=serviceListingId,productId=otherGood,priceRial=1,stock=1,expectedVersion=0}))).Message);
+ Assert.True(JsonElement.DeepEquals(initialOfferResult,await Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey)));
+ var storedGoods=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ var storedService=JsonSerializer.Deserialize<ServiceListing>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==serviceListingId)).Body)!;
+ Assert.Equal(product,storedGoods.ProductId);Assert.Equal(1,storedGoods.Version);Assert.Equal(5,storedGoods.Stock);
+ Assert.Equal(serviceProduct,storedService.ProductId);Assert.Equal(2,storedService.Version);
+ Assert.False(await db.Receipts.AsNoTracking().AnyAsync(x=>x.CommandId==goodsCollisionKey||x.CommandId==serviceCollisionKey));
+ Assert.False(await db.Journal.AsNoTracking().AnyAsync(x=>x.CommandId==goodsCollisionKey||x.CommandId==serviceCollisionKey));
+ // A replay must not bypass the same current goods/service authorization as a new command.
+ // This isolated test changes the authoritative persisted offering type, not a new product workflow.
+ draft.OfferingType="SERVICE";await sellers.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(seller,"SAVE_OFFER",initialOffer,initialOfferKey));
+ draft.OfferingType="GOOD";await sellers.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey));
+ draft.OfferingType="BOTH";await sellers.SaveChangesAsync();
+ Assert.Equal(2,(await Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey)).GetProperty("Version").GetInt32());
+
  var addressId=Guid.NewGuid();await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI only",latitude=35m,longitude=51m});await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);
@@ -425,8 +488,48 @@ public sealed class CommerceTests
  Assert.DoesNotContain("private-registration-ref",organizationJson);
  Assert.DoesNotContain("private-funding-ref",organizationJson);
  Assert.DoesNotContain(buyer.ToString(),organizationJson,StringComparison.OrdinalIgnoreCase);
+ // A separate organization, manager and program are never exposed via the first tenant.
+ var foreignOrganizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI foreign organization",registrationReference="foreign-private-registration"});
+ Assert.Equal(HttpStatusCode.OK,foreignOrganizationResponse.StatusCode);
+ var foreignOrganizationId=(await foreignOrganizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=seller,role="MANAGER"})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY"})).StatusCode);
+ var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
+ Assert.Equal(HttpStatusCode.OK,foreignProgramResponse.StatusCode);
+ var foreignProgramId=(await foreignProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.Forbidden,(await operatorClient.GetAsync("/api/v1/organization/dashboard")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/organization/dashboard")).StatusCode);
+ async Task<JsonElement> Dashboard(HttpClient client) {
+  var response=await client.GetAsync("/api/v1/organization/dashboard");
+  Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+  Assert.Equal("no-store",response.Headers.CacheControl?.ToString());
+  return await response.Content.ReadFromJsonAsync<JsonElement>();
+ }
+ var local=await Dashboard(other);
+ Assert.Equal(organizationId,Assert.Single(local.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Single(local.GetProperty("programs").EnumerateArray());
+ Assert.DoesNotContain(foreignOrganizationId.ToString(),local.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ Assert.DoesNotContain(foreignProgramId.ToString(),local.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ var foreign=await Dashboard(storeClient);
+ Assert.Equal(foreignOrganizationId,Assert.Single(foreign.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(foreignProgramId,Assert.Single(foreign.GetProperty("programs").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.DoesNotContain(organizationId.ToString(),foreign.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ // Current multi-organization managers see both only after explicit membership.
+ var additionalManager=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=stranger,role="MANAGER"});
+ Assert.Equal(HttpStatusCode.OK,additionalManager.StatusCode);
+ var additionalMembershipId=(await additionalManager.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var combined=await Dashboard(other);
+ Assert.Equal(2,combined.GetProperty("organizations").GetArrayLength());
+ Assert.Equal(2,combined.GetProperty("programs").GetArrayLength());
+ Assert.All(combined.GetProperty("organizations").EnumerateArray(),o=>Assert.Equal(1,o.GetProperty("beneficiaryCount").GetInt32()));
+ Assert.DoesNotContain(buyer.ToString(),combined.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ Assert.DoesNotContain("private-funding",combined.GetRawText());
  var membershipId=(await managerResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId})).StatusCode);
+ var remainingOrganization=await Dashboard(other);
+ Assert.Equal(foreignOrganizationId,Assert.Single(remainingOrganization.GetProperty("organizations").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(foreignProgramId,Assert.Single(remainingOrganization.GetProperty("programs").EnumerateArray()).GetProperty("id").GetGuid());
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=additionalMembershipId})).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/organization/dashboard")).StatusCode);
 
  // Public offers must disappear when the seller loses activation; cached mutation replay must also fail.

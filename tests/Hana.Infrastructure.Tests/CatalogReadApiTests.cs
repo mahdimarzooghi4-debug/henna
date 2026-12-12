@@ -103,6 +103,9 @@ public sealed class CatalogReadApiTests
             Assert.False(x.TryGetProperty("sellerId", out _));
             Assert.False(x.TryGetProperty("stock", out _));
             Assert.False(x.TryGetProperty("state", out _));
+            Assert.Equal(JsonValueKind.Null, x.GetProperty("imageUrl").ValueKind);
+            Assert.False(x.TryGetProperty("primaryMediaAssetId", out _));
+            Assert.False(x.TryGetProperty("imageAssetId", out _));
         });
 
         var exact = await client.GetFromJsonAsync<JsonElement>(
@@ -110,6 +113,7 @@ public sealed class CatalogReadApiTests
         Assert.Equal(liveProduct, exact.GetProperty("id").GetGuid());
         Assert.Equal("GOOD", exact.GetProperty("kind").GetString());
         Assert.False(exact.TryGetProperty("price", out _));
+        Assert.Equal(JsonValueKind.Null, exact.GetProperty("imageUrl").ValueKind);
 
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.GetAsync(productsUrl + "/" + hiddenProduct)).StatusCode);

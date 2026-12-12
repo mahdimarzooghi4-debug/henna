@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3017";
@@ -22,6 +23,8 @@ let firstUnavailability = null, unavailabilityAttempts = 0;
 let firstTicketReply = null, ticketReplyAttempts = 0;
 let firstSellerState = null, sellerStateAttempts = 0;
 let firstOfferMutation = null, offerMutationAttempts = 0;
+let packagingAttempts=0, packagingRequest=null, packagingVersion=1, actorId=ORDER;
+const profile=()=>({id:EVIDENCE,productId:PRODUCT,version:packagingVersion,updatedAtUtc:"2026-12-11T12:00:00Z",shipmentModel:"BAG_BASED",bagCount:packagingVersion===1?2:3,loadClass:"M",estimatedWeightKg:1.25,estimatedVolumeM3:0.02,packageCount:null,fragile:null,liquid:false,keepUpright:true,temperatureClass:null});
 
 function json(data, status = 200) {
   return { status, contentType: "application/json; charset=utf-8",
@@ -106,6 +109,16 @@ async function main() {
     const url = new URL(request.url());
     const path = url.pathname;
 
+    if(path==="/api/auth/session"&&request.method()==="GET")return route.fulfill(json({authenticated:true,accountId:actorId}));
+    if(path==="/api/seller/commerce/mono-packaging-profiles"){
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
+      if(request.method()==="GET")return route.fulfill(json([profile()]));
+      packagingAttempts++;
+      const current={key:request.headers()["idempotency-key"],body:request.postData()};
+      assert.deepEqual(request.postDataJSON(),{productId:PRODUCT,expectedVersion:1,shipmentModel:"BAG_BASED",bagCount:3,loadClass:"M",estimatedWeightKg:1.25,fragile:null,liquid:false,keepUpright:true,packageCount:null,estimatedVolumeM3:0.02,temperatureClass:null});
+      if(packagingAttempts===1){packagingRequest=current;return route.fulfill(json({message:"unknown"},503));}
+      assert.deepEqual(current,packagingRequest);packagingVersion=2;return route.fulfill(json(profile()));
+    }
     if (path === "/api/seller/access" && request.method() === "GET")
       return route.fulfill(json({
         sellerAccess: true, sellerPanelEnabled: true,
@@ -399,6 +412,35 @@ async function main() {
   await page.getByLabel("متن درخواست").fill("متن تیکت مرورگر");
   await page.getByRole("button", { name: "ثبت تیکت" }).click();
   await page.getByText("تیکت پشتیبانی ثبت شد.", { exact: true }).waitFor();
+
+  const packaging=page.getByRole("region",{name:"مشخصات بسته‌بندی کالا"});
+  await packaging.getByRole("button",{name:"بارگیری کالاهای بسته‌بندی"}).click();
+  await packaging.getByLabel("شناسه کالا از فهرست کالاهای منتشرشده").selectOption(PRODUCT);
+  await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").waitFor();
+  assert.equal(await packaging.getByLabel("وزن تقریبی (کیلوگرم)").inputValue(),"1.25");
+  assert.equal(await packaging.getByLabel("مایع",{exact:true}).inputValue(),"false");
+  assert.equal(await packaging.getByLabel("شکستنی",{exact:true}).inputValue(),"");
+  await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").fill("3");
+  await packaging.getByRole("button",{name:"ذخیره مشخصات"}).click();
+  await packaging.getByRole("button",{name:"تکرار امن درخواست بسته‌بندی"}).waitFor();
+  assert.equal(packagingAttempts,1);
+  actorId=ITEM;await page.reload();
+  await packaging.getByRole("alert").waitFor();
+  assert.equal(await packaging.getByRole("button",{name:"تکرار امن درخواست بسته‌بندی"}).count(),0);
+  assert.equal(packagingAttempts,1);
+  actorId=ORDER;await page.reload();
+  await packaging.getByRole("button",{name:"تکرار امن درخواست بسته‌بندی"}).click();
+  await packaging.getByText("مشخصات بسته‌بندی ذخیره شد.",{exact:true}).waitFor();
+  assert.equal(packagingAttempts,2);
+  assert.equal(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").inputValue(),"3");
+  mkdirSync("artifacts/mono-seller-packaging",{recursive:true});
+  await page.evaluate(()=>document.fonts.ready);
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:1000});
+    assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+    await packaging.screenshot({path:"artifacts/mono-seller-packaging/"+width+".png",animations:"disabled"});
+  }
+  await page.setViewportSize({width:1440,height:1000});
 
   await page.goto(base + "/support");
   await page.getByRole("heading", {
