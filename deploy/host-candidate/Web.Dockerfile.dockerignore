@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/web-marketplace/
+!apps/web-marketplace/**
+!apps/mobile-consumer/
+!apps/mobile-consumer/package.json
+!apps/mobile-seller/
+!apps/mobile-seller/package.json
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+**/*.key
+**/*.pfx
