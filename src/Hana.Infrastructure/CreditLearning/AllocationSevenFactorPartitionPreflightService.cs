@@ -43,10 +43,12 @@ public sealed class AllocationSevenFactorPartitionPreflightService(
         ArgumentNullException.ThrowIfNull(validationIds);
         ArgumentNullException.ThrowIfNull(evaluationIds);
         var splits = new[] { trainingIds, validationIds, evaluationIds };
+        // Apply the bound before copying IDs. The nonempty partition rule
+        // is structural, not a sufficiency claim.
+        if (splits.Any(x => x.Count == 0) || splits.Sum(x => (long)x.Count) > 500)
+            throw new ArgumentException("Select distinct, nonempty review ID partitions (maximum 500 total).");
         var ids = splits.SelectMany(x => x).ToArray();
-        // The nonempty partition rule is structural, not a sufficiency claim.
-        if (splits.Any(x => x.Count == 0) || ids.Length > 500 ||
-            ids.Any(x => x == Guid.Empty) ||
+        if (ids.Length > 500 || ids.Any(x => x == Guid.Empty) ||
             ids.Distinct().Count() != ids.Length)
             throw new ArgumentException("Select distinct, nonempty review ID partitions (maximum 500 total).");
         if (cutoffUtc.Offset != TimeSpan.Zero || cutoffUtc > clock.UtcNow)

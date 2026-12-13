@@ -126,6 +126,9 @@ public sealed class AllocationSevenFactorPartitionPreflightTests
                 new[] { humanIds[0] }, new[] { humanIds[1] },
                 new[] { humanIds[2] }, cutoff));
         await Assert.ThrowsAsync<ArgumentException>(() =>
+            preview.PreviewAsync(actor, new OversizedPartition(),
+                new[] { humanIds[1] }, new[] { humanIds[2] }, cutoff));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             preview.PreviewAsync(actor, new[] { humanIds[0] },
                 new[] { humanIds[0] }, new[] { humanIds[2] }, cutoff));
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -178,5 +181,13 @@ public sealed class AllocationSevenFactorPartitionPreflightTests
             .AnyAsync(x => ids.Contains(x.SnapshotId)));
         Assert.False(await db.TrainingRuns.AsNoTracking()
             .AnyAsync(x => x.RequestedByAccountId == actor));
+    }
+
+    private sealed class OversizedPartition : IReadOnlyList<Guid>
+    {
+        public int Count => 501;
+        public Guid this[int index] => throw new InvalidOperationException("Oversized input was accessed.");
+        public IEnumerator<Guid> GetEnumerator() => throw new InvalidOperationException("Oversized input was enumerated.");
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }
