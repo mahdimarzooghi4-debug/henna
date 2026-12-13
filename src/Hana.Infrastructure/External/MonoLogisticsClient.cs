@@ -427,6 +427,10 @@ public sealed record MonoDeliveryQuote(
     [property: JsonPropertyName("recorded_at")] DateTimeOffset RecordedAt)
 {
     // Henna's distance condition only. Do not infer a delivery decision from a quote.
+    [JsonPropertyName("hana_distance_meters_exact")]
+    public string HanaDistanceMetersExact =>
+        DistanceMeters.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     [JsonPropertyName("hana_distance_eligible")]
     public bool HanaDistanceEligible => DistanceMeters is > 0m and < 5000m;
 

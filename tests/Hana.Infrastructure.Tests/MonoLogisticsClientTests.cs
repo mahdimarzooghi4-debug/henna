@@ -246,6 +246,7 @@ public sealed class MonoLogisticsClientTests
         Assert.Equal(eligible, quote.HanaDistanceEligible);
         Assert.Equal(kilometers, quote.HanaDisplayWholeKilometers);
         Assert.Equal(distance, quote.DistanceMeters);
+        Assert.Equal(meters, quote.HanaDistanceMetersExact);
         Assert.True(quote.IsValidFor("test"));
     }
 

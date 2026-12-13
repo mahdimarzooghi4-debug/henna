@@ -18,7 +18,7 @@ const valid = {
   quote: { quote_id: "qte_test", delivery_request_id: requestId, version: 1,
     issued_at: "2026-12-11T12:00:00Z", expires_at: "2026-12-11T12:15:00Z",
     recorded_at: "2026-12-11T12:00:00Z", is_expired: false, distance_meters: 4999.999,
-    hana_distance_eligible: true, hana_display_whole_kilometers: 4,
+    hana_distance_meters_exact: "4999.999", hana_distance_eligible: true, hana_display_whole_kilometers: 4,
     fare_toman: 35000, buyer_share_toman: 17500, seller_share_toman: 17500 },
   promise: { promise_id: "prm_test", delivery_request_id: requestId, version: 1,
     committed_delivery_at: "2026-12-11T15:00:00Z", outcome: "ACCEPTED" },
@@ -110,6 +110,7 @@ async function main(){
   assert.equal(projection.orderId,orderId);
   assert.equal(projection.quote.fareToman,35000);
   assert.equal(projection.quote.distanceMeters,4999.999);
+  assert.equal(projection.quote.hanaDistanceMetersExact,"4999.999");
   assert.equal(projection.quote.hanaDistanceEligible,true);
   assert.equal(projection.quote.hanaDisplayWholeKilometers,4);
   assert.equal(Object.hasOwn(projection,"courierLocation"),false);

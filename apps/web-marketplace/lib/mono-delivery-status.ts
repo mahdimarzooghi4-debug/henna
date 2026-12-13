@@ -10,7 +10,7 @@ export type MonoDeliveryStatusView = {
   correlationUpdatedAtUtc: string;
   correlationRevision: number;
   quote: null | { quoteId: string; version: number; expiresAt: string; isExpired: boolean;
-    distanceMeters: number; hanaDistanceEligible: boolean;
+    distanceMeters: number; hanaDistanceMetersExact: string; hanaDistanceEligible: boolean;
     hanaDisplayWholeKilometers: number | null; fareToman: number; buyerShareToman: number; sellerShareToman: number };
   promise: null | { promiseId: string; version: number; committedDeliveryAt: string; outcome: string };
 };
@@ -37,13 +37,18 @@ function distance(v: unknown): v is number {
 function wholeKilometers(v: unknown): v is number | null {
   return v === null || integer(v) && v <= 4;
 }
-// Eligibility is calculated on the server's decimal distance, not the
-// JavaScript/JSON approximation or the display value.
-function matchesHanaDistance(meters: number, eligible: boolean, display: number | null) {
-  return eligible
-    ? display !== null && meters > 0 && meters <= 5000
-        && meters >= display * 1000 && meters <= (display + 1) * 1000
-    : display === null && (meters === 0 || meters >= 5000);
+// Compare the numeric field to the same decimal's JSON projection, then
+// check the threshold using exact integer/fraction characters (not a double).
+function exactDistance(v: unknown, meters: number): v is string {
+  return typeof v === "string" && v.length <= 31 &&
+    /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(v) && Number(v) === meters;
+}
+function matchesHanaDistance(exact: string, eligible: boolean, display: number | null) {
+  const [whole, fraction = ""] = exact.split(".");
+  const integerPart = BigInt(whole);
+  const expected = integerPart < BigInt(5000) && (integerPart > BigInt(0) || /[1-9]/.test(fraction));
+  return eligible === expected &&
+    display === (expected ? Number(integerPart / BigInt(1000)) : null);
 }
 function requestId(v: unknown): v is string | null {
   return v === null || typeof v === "string" && /^drq_[0-9a-f]{32}$/.test(v);
@@ -79,14 +84,16 @@ export function parseMonoDeliveryStatusView(value: unknown): MonoDeliveryStatusV
         !bounded(q.quote_id, 128) || !integer(q.version, 1) ||
         !iso(q.issued_at) || !iso(q.expires_at) || Date.parse(q.expires_at) <= Date.parse(q.issued_at) ||
         !iso(q.recorded_at) || typeof q.is_expired !== "boolean" ||
-        !distance(q.distance_meters) || typeof q.hana_distance_eligible !== "boolean" ||
+        !distance(q.distance_meters) || !exactDistance(q.hana_distance_meters_exact, q.distance_meters) ||
+        typeof q.hana_distance_eligible !== "boolean" ||
         !wholeKilometers(q.hana_display_whole_kilometers) ||
-        !matchesHanaDistance(q.distance_meters, q.hana_distance_eligible, q.hana_display_whole_kilometers) ||
+        !matchesHanaDistance(q.hana_distance_meters_exact, q.hana_distance_eligible, q.hana_display_whole_kilometers) ||
         !integer(q.fare_toman, 1) ||
         !integer(q.buyer_share_toman) || !integer(q.seller_share_toman) ||
         BigInt(q.buyer_share_toman) + BigInt(q.seller_share_toman) !== BigInt(q.fare_toman)) return null;
     quote = { quoteId: q.quote_id, version: q.version, expiresAt: q.expires_at, isExpired: q.is_expired,
-      distanceMeters: q.distance_meters, hanaDistanceEligible: q.hana_distance_eligible,
+      distanceMeters: q.distance_meters, hanaDistanceMetersExact: q.hana_distance_meters_exact,
+      hanaDistanceEligible: q.hana_distance_eligible,
       hanaDisplayWholeKilometers: q.hana_display_whole_kilometers, fareToman: q.fare_toman,
       buyerShareToman: q.buyer_share_toman, sellerShareToman: q.seller_share_toman };
   }
@@ -128,12 +135,13 @@ export function parseMonoDeliveryStatusProjection(value: unknown, expectedOrderI
     const q = row(x.quote);
     if (!q || !bounded(q.quoteId,128) || !integer(q.version,1) || !iso(q.expiresAt) ||
         typeof q.isExpired !== "boolean" || !distance(q.distanceMeters) ||
+        !exactDistance(q.hanaDistanceMetersExact, q.distanceMeters) ||
         typeof q.hanaDistanceEligible !== "boolean" || !wholeKilometers(q.hanaDisplayWholeKilometers) ||
-        !matchesHanaDistance(q.distanceMeters, q.hanaDistanceEligible, q.hanaDisplayWholeKilometers) ||
+        !matchesHanaDistance(q.hanaDistanceMetersExact, q.hanaDistanceEligible, q.hanaDisplayWholeKilometers) ||
         !integer(q.fareToman,1) || !integer(q.buyerShareToman) || !integer(q.sellerShareToman) ||
         BigInt(q.buyerShareToman) + BigInt(q.sellerShareToman) !== BigInt(q.fareToman)) return null;
     quote = { quoteId:q.quoteId,version:q.version,expiresAt:q.expiresAt,isExpired:q.isExpired,
-      distanceMeters:q.distanceMeters,hanaDistanceEligible:q.hanaDistanceEligible,
+      distanceMeters:q.distanceMeters,hanaDistanceMetersExact:q.hanaDistanceMetersExact,hanaDistanceEligible:q.hanaDistanceEligible,
       hanaDisplayWholeKilometers:q.hanaDisplayWholeKilometers,fareToman:q.fareToman,buyerShareToman:q.buyerShareToman,
       sellerShareToman:q.sellerShareToman };
   }

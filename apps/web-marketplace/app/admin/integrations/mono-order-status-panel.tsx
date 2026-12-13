@@ -7,7 +7,7 @@ import styles from "./mono-order-status.module.css";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const unavailable="ثبت نشده";
 const number=new Intl.NumberFormat("fa-IR");
-const meters=new Intl.NumberFormat("fa-IR",{maximumFractionDigits:20});
+const exactPersianMeters=(value:string)=>value.replace(/[0-9]/g, digit=>"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(".","٫");
 const time=(v:string|null)=>v===null?unavailable:new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
 type State={kind:"idle"}|{kind:"loading"}|{kind:"ready";value:MonoDeliveryStatusView}|{kind:"error";message:string};
 const errors:Record<number,string>={
@@ -99,7 +99,7 @@ export function MonoOrderStatusPanel(){
             :unavailable}</StatusRow>
           <StatusRow label="مسافت اعلام‌شدهٔ مونو">{value.quote
             ?value.quote.hanaDisplayWholeKilometers === null
-              ?meters.format(value.quote.distanceMeters)+" متر"
+              ?exactPersianMeters(value.quote.hanaDistanceMetersExact)+" متر"
               :value.quote.hanaDisplayWholeKilometers === 0
                 ?"کمتر از ۱ کیلومتر"
                 :number.format(value.quote.hanaDisplayWholeKilometers)+" کیلومتر"
