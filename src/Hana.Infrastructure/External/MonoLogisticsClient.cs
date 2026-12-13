@@ -420,17 +420,30 @@ public sealed record MonoDeliveryQuote(
     [property: JsonPropertyName("issued_at")] DateTimeOffset IssuedAt,
     [property: JsonPropertyName("expires_at")] DateTimeOffset ExpiresAt,
     [property: JsonPropertyName("is_expired"), JsonRequired] bool IsExpired,
-    [property: JsonPropertyName("distance_meters")] int DistanceMeters,
+    [property: JsonPropertyName("distance_meters"), JsonRequired] decimal DistanceMeters,
     [property: JsonPropertyName("fare_toman"), JsonRequired] long FareToman,
     [property: JsonPropertyName("buyer_share_toman"), JsonRequired] long BuyerShareToman,
     [property: JsonPropertyName("seller_share_toman"), JsonRequired] long SellerShareToman,
     [property: JsonPropertyName("recorded_at")] DateTimeOffset RecordedAt)
 {
+    // Henna's distance condition only. Do not infer a delivery decision from a quote.
+    [JsonPropertyName("hana_distance_meters_exact")]
+    public string HanaDistanceMetersExact =>
+        DistanceMeters.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    [JsonPropertyName("hana_distance_eligible")]
+    public bool HanaDistanceEligible => DistanceMeters is > 0m and < 5000m;
+
+    [JsonPropertyName("hana_display_whole_kilometers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? HanaDisplayWholeKilometers =>
+        HanaDistanceEligible ? (int)decimal.Floor(DistanceMeters / 1000m) : null;
+
     public bool IsValidFor(string requestId) =>
         !string.IsNullOrWhiteSpace(QuoteId) && QuoteId.Length <= 128
         && DeliveryRequestId == requestId && Version > 0
         && IssuedAt != default && ExpiresAt > IssuedAt && RecordedAt != default
-        && DistanceMeters > 0 && FareToman > 0
+        && DistanceMeters >= 0m && FareToman > 0
         && BuyerShareToman >= 0 && SellerShareToman >= 0
         && (decimal)BuyerShareToman + SellerShareToman == FareToman;
 }
