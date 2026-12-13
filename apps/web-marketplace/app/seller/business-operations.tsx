@@ -35,7 +35,112 @@ type Load<T> =
   | { kind: "ready"; items: T[] }
   | { kind: "error"; message: string };
 
-type OfferDraft = { price: string; stock: string };
+type OfferDraft = { price: string; stock: string; version: number };
+type ServiceDraft = { price: string; availability: string; version: number };
+
+function withoutDraft<T>(drafts: Record<string, T>, id: string) {
+  const next = { ...drafts };
+  delete next[id];
+  return next;
+}
+
+function sellerInteger(value: string) {
+  const digits = value.trim().replace(/[۰-۹٠-٩]/g, digit => String(
+    digit.charCodeAt(0) - (digit >= "۰" ? 0x06f0 : 0x0660),
+  ));
+  if (!/^\d+$/.test(digits) && !/^\d{1,3}(?:[٬,]\d{3})+$/.test(digits))
+    return null;
+  const result = Number(digits.replace(/[٬,]/g, ""));
+  return Number.isSafeInteger(result) ? result : null;
+}
+
+function PublishedSellerCatalog({
+  kind, disabled, selected, onSelect,
+}: {
+  kind: BuyerProduct["kind"]; disabled: boolean; selected: string | null;
+  onSelect: (product: BuyerProduct | null) => void;
+}) {
+  const name = kind === "GOOD" ? "کالا" : "خدمت";
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<{
+    term: string; page: number; hasNext: boolean; items: BuyerProduct[];
+  } | null>(null);
+
+  async function search(term: string, page: number) {
+    if (disabled || loading || !term || term.length > 80 || page < 1 || page > 10000)
+      return;
+    setLoading(true);
+    setFailed(false);
+    onSelect(null);
+    try {
+      const response = await fetch(
+        "/api/catalog/products?page=" + page + "&pageSize=20&search=" +
+          encodeURIComponent(term),
+        { cache: "no-store", credentials: "omit", redirect: "error",
+          headers: { Accept: "application/json" } },
+      );
+      const data = response.ok ? parseBuyerPage(await response.json(), page) : null;
+      if (!data) throw Error();
+      setResult({
+        term, page,
+        hasNext: page < 10000 && page * data.pageSize < data.total,
+        items: data.items.filter(item => item.kind === kind),
+      });
+    } catch {
+      setResult(null);
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return <>
+    <form className="seller-offer-search" onSubmit={event => {
+      event.preventDefault();
+      void search(query.trim(), 1);
+    }}>
+      <label className="field">
+        <span className="field__label">جست‌وجوی {name}ی منتشرشده</span>
+        <input className="field__input" maxLength={80}
+          value={query} disabled={disabled || loading}
+          onChange={event => {
+            setQuery(event.target.value);
+            setResult(null);
+            setFailed(false);
+            onSelect(null);
+          }} placeholder={"نام " + name} />
+      </label>
+      <button type="submit" className="seller-commerce__refresh"
+        disabled={disabled || loading || !query.trim()}>جست‌وجو</button>
+    </form>
+    {loading && <p className="form-status" role="status">در حال جست‌وجوی کاتالوگ…</p>}
+    {failed && <p className="form-status form-status--error" role="status">
+      نتیجه کاتالوگ تأیید نشد.
+    </p>}
+    {!loading && result && <>
+      {result.items.length ? <div className="seller-offer-results">
+        {result.items.map(product => <button key={product.id} type="button"
+          className={selected === product.id
+            ? "seller-offer-result seller-offer-result--selected"
+            : "seller-offer-result"}
+          aria-pressed={selected === product.id}
+          disabled={disabled}
+          onClick={() => onSelect(product)}>
+          <strong>{product.name}</strong><small>{name}</small>
+        </button>)}
+      </div> : <p className="form-status" role="status">در این صفحه نتیجه‌ای برای {name} نیست.</p>}
+      <nav className="seller-commerce__pager" aria-label={"صفحه‌بندی کاتالوگ " + name}>
+        <button type="button" disabled={disabled || result.page <= 1}
+          onClick={() => void search(result.term, result.page - 1)}>صفحه قبل کاتالوگ</button>
+        <span>صفحه {new Intl.NumberFormat("fa-IR").format(result.page)}</span>
+        <button type="button" disabled={disabled || !result.hasNext}
+          onClick={() => void search(result.term, result.page + 1)}>صفحه بعد کاتالوگ</button>
+      </nav>
+    </>}
+  </>;
+}
 
 function failure(error: unknown) {
   return error instanceof Error
@@ -109,17 +214,7 @@ export function SellerBusinessOperations({
   const [tickets, setTickets] = useState<Load<StaffTicket>>({ kind: "idle" });
   const [productNames, setProductNames] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, OfferDraft>>({});
-  const [serviceDrafts, setServiceDrafts] = useState<Record<string, {
-    price: string; availability: string;
-  }>>({});
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [catalogResults, setCatalogResults] = useState<BuyerProduct[]>([]);
-  const [serviceSearch, setServiceSearch] = useState("");
-  const [serviceResults, setServiceResults] = useState<BuyerProduct[]>([]);
-  const [catalogStatus, setCatalogStatus] =
-    useState<"idle" | "loading" | "error">("idle");
-  const [serviceStatus, setServiceStatus] =
-    useState<"idle" | "loading" | "error">("idle");
+  const [serviceDrafts, setServiceDrafts] = useState<Record<string, ServiceDraft>>({});
   const [selectedProduct, setSelectedProduct] = useState<BuyerProduct | null>(null);
   const [selectedService, setSelectedService] = useState<BuyerProduct | null>(null);
   const [newPrice, setNewPrice] = useState("");
@@ -152,16 +247,6 @@ export function SellerBusinessOperations({
       const items = await staffGet<StaffOffer[]>(
         "seller", "offers?page=" + page, signal);
       setOffers({ kind: "ready", items });
-      setDrafts(current => {
-        const next = { ...current };
-        for (const item of items) {
-          if (!next[item.id]) next[item.id] = {
-            price: String(item.priceRial),
-            stock: String(item.stock),
-          };
-        }
-        return next;
-      });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
       if (missing.length) {
@@ -194,16 +279,6 @@ export function SellerBusinessOperations({
       const items = await staffGet<StaffServiceListing[]>(
         "seller", "service-listings?page=" + page, signal);
       setServiceListings({ kind: "ready", items });
-      setServiceDrafts(current => {
-        const next = { ...current };
-        for (const item of items) {
-          if (!next[item.id]) next[item.id] = {
-            price: String(item.priceRial),
-            availability: item.availabilityNote,
-          };
-        }
-        return next;
-      });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
       if (missing.length) {
@@ -407,43 +482,13 @@ export function SellerBusinessOperations({
     );
   }, [pendingIntent, refreshBusinessPath, sendIntent]);
 
-  async function searchCatalog(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const term = catalogSearch.trim();
-    if (!term || term.length > 80) {
-      setCatalogStatus("error");
-      return;
-    }
-    setCatalogStatus("loading");
-    try {
-      const response = await fetch(
-        "/api/catalog/products?page=1&pageSize=20&search=" +
-          encodeURIComponent(term),
-        {
-          cache: "no-store",
-          credentials: "omit",
-          redirect: "error",
-          headers: { Accept: "application/json" },
-        },
-      );
-      const parsed = response.ok
-        ? parseBuyerPage(await response.json(), 1)
-        : null;
-      if (!parsed) throw Error();
-      setCatalogResults(parsed.items.filter(item => item.kind === "GOOD"));
-      setCatalogStatus("idle");
-    } catch {
-      setCatalogResults([]);
-      setCatalogStatus("error");
-    }
-  }
-
   async function saveExisting(offer: StaffOffer) {
     const draft = drafts[offer.id];
-    const priceRial = Number(draft?.price);
-    const stock = Number(draft?.stock);
-    if (!Number.isSafeInteger(priceRial) || priceRial < 1 ||
-        !Number.isSafeInteger(stock) || stock < 0 || stock > 1000000) {
+    if (!draft || draft.version !== offer.version) return;
+    const priceRial = sellerInteger(draft.price);
+    const stock = sellerInteger(draft.stock);
+    if (priceRial === null || priceRial < 1 ||
+        stock === null || stock > 1000000) {
       setNotice("قیمت یا موجودی معتبر نیست.");
       return;
     }
@@ -452,19 +497,20 @@ export function SellerBusinessOperations({
       productId: offer.productId,
       priceRial,
       stock,
-      expectedVersion: offer.version,
+      expectedVersion: draft.version,
     };
     await mutate<StaffOffer>("offers", payload, async () => {
+      setDrafts(current => withoutDraft(current, offer.id));
       await loadOffers(offersPage);
     }, "قیمت و موجودی پیشنهاد از سرور به‌روزرسانی شد.");
   }
 
   async function createOffer() {
     if (!selectedProduct || selectedProduct.kind !== "GOOD") return;
-    const priceRial = Number(newPrice);
-    const stock = Number(newStock);
-    if (!Number.isSafeInteger(priceRial) || priceRial < 1 ||
-        !Number.isSafeInteger(stock) || stock < 0 || stock > 1000000) {
+    const priceRial = sellerInteger(newPrice);
+    const stock = sellerInteger(newStock);
+    if (priceRial === null || priceRial < 1 ||
+        stock === null || stock > 1000000) {
       setNotice("قیمت یا موجودی پیشنهاد معتبر نیست.");
       return;
     }
@@ -483,43 +529,12 @@ export function SellerBusinessOperations({
     }, "پیشنهاد کالا با قیمت و موجودی واقعی ثبت شد.");
   }
 
-  async function searchServices(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const term = serviceSearch.trim();
-    if (!term || term.length > 80) {
-      setServiceStatus("error");
-      return;
-    }
-    setServiceStatus("loading");
-    try {
-      const response = await fetch(
-        "/api/catalog/products?page=1&pageSize=20&search=" +
-          encodeURIComponent(term),
-        {
-          cache: "no-store",
-          credentials: "omit",
-          redirect: "error",
-          headers: { Accept: "application/json" },
-        },
-      );
-      const parsed = response.ok
-        ? parseBuyerPage(await response.json(), 1)
-        : null;
-      if (!parsed) throw Error();
-      setServiceResults(parsed.items.filter(item => item.kind === "SERVICE"));
-      setServiceStatus("idle");
-    } catch {
-      setServiceResults([]);
-      setServiceStatus("error");
-    }
-  }
-
   async function saveExistingService(item: StaffServiceListing) {
     const draft = serviceDrafts[item.id];
-    const priceRial = Number(draft?.price ?? item.priceRial);
-    const availabilityNote =
-      (draft?.availability ?? item.availabilityNote).trim();
-    if (!Number.isSafeInteger(priceRial) || priceRial < 1 ||
+    if (!draft || draft.version !== item.version) return;
+    const priceRial = sellerInteger(draft.price);
+    const availabilityNote = draft.availability.trim();
+    if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
       setNotice("قیمت یا توضیح دسترس‌پذیری خدمت معتبر نیست.");
       return;
@@ -529,18 +544,19 @@ export function SellerBusinessOperations({
       productId: item.productId,
       priceRial,
       availabilityNote,
-      expectedVersion: item.version,
+      expectedVersion: draft.version,
     };
     await mutate<StaffServiceListing>("service-listings", payload, async () => {
+      setServiceDrafts(current => withoutDraft(current, item.id));
       await loadServiceListings(serviceListingsPage);
     }, "قیمت و دسترس‌پذیری خدمت از سرور به‌روزرسانی شد.");
   }
 
   async function createServiceListing() {
     if (!selectedService || selectedService.kind !== "SERVICE") return;
-    const priceRial = Number(servicePrice);
+    const priceRial = sellerInteger(servicePrice);
     const availabilityNote = serviceAvailability.trim();
-    if (!Number.isSafeInteger(priceRial) || priceRial < 1 ||
+    if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
       setNotice("قیمت یا توضیح دسترس‌پذیری خدمت معتبر نیست.");
       return;
@@ -693,43 +709,15 @@ export function SellerBusinessOperations({
             </span>
           </div>
 
-          <form className="seller-offer-search" onSubmit={searchServices}>
-            <label className="field">
-              <span className="field__label">جست‌وجوی خدمت منتشرشده</span>
-              <input className="field__input" maxLength={80}
-                value={serviceSearch}
-                disabled={serviceFrozen || busyPath !== null}
-                onChange={event => setServiceSearch(event.target.value)}
-                placeholder="نام خدمت" />
-            </label>
-            <button type="submit" className="seller-commerce__refresh"
-              disabled={serviceFrozen || busyPath !== null ||
-                !serviceSearch.trim()}>
-              جست‌وجو
-            </button>
-          </form>
-
-          {serviceStatus === "loading" &&
-            <p className="form-status">در حال جست‌وجوی کاتالوگ…</p>}
-          {serviceStatus === "error" &&
-            <p className="form-status form-status--error">
-              نتیجه کاتالوگ خدمت تأیید نشد.
-            </p>}
-          {serviceResults.length > 0 && (
-            <div className="seller-offer-results">
-              {serviceResults.map(product => (
-                <button key={product.id} type="button"
-                  className={selectedService?.id === product.id
-                    ? "seller-offer-result seller-offer-result--selected"
-                    : "seller-offer-result"}
-                  disabled={serviceFrozen || busyPath !== null}
-                  onClick={() => setSelectedService(product)}>
-                  <strong>{product.name}</strong>
-                  <small>خدمت</small>
-                </button>
-              ))}
-            </div>
-          )}
+          <PublishedSellerCatalog kind="SERVICE"
+            disabled={serviceFrozen || busyPath !== null} selected={selectedService?.id ?? null}
+            onSelect={product => {
+              if (product?.id !== selectedService?.id) {
+                setServicePrice("");
+                setServiceAvailability("");
+              }
+              setSelectedService(product);
+            }} />
 
           {selectedService && (
             <div className="seller-offer-new">
@@ -776,8 +764,9 @@ export function SellerBusinessOperations({
             serviceListings.items.map(item => {
               const draft = serviceDrafts[item.id] ?? {
                 price: String(item.priceRial),
-                availability: item.availabilityNote,
+                availability: item.availabilityNote, version: item.version,
               };
+              const changed = draft.version !== item.version;
               return (
                 <article className="seller-offer-card" key={item.id}>
                   <div>
@@ -795,7 +784,7 @@ export function SellerBusinessOperations({
                     <span className="field__label">قیمت پایه، ریال</span>
                     <input className="field__input" inputMode="numeric"
                       value={draft.price}
-                      disabled={serviceFrozen || busyPath !== null}
+                      disabled={serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -809,7 +798,7 @@ export function SellerBusinessOperations({
                     <textarea className="field__input support-incident__reason"
                       maxLength={500}
                       value={draft.availability}
-                      disabled={serviceFrozen || busyPath !== null}
+                      disabled={serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -819,12 +808,17 @@ export function SellerBusinessOperations({
                       }))} />
                   </label>
                   <button type="button" className="seller-commerce__refresh"
-                    disabled={busyPath !== null || serviceFrozen}
+                    disabled={busyPath !== null || serviceFrozen || changed || !serviceDrafts[item.id]}
                     onClick={() => void saveExistingService(item)}>
                     {busyPath === "service-listings"
                       ? "در حال ثبت…"
                       : "ذخیره"}
                   </button>
+                  {changed && <button type="button" className="seller-commerce__refresh"
+                    disabled={serviceFrozen || busyPath !== null}
+                    onClick={() => setServiceDrafts(current => withoutDraft(current, item.id))}>
+                    نسخهٔ تازهٔ سرور را جایگزین کن
+                  </button>}
                 </article>
               );
             })}
@@ -853,49 +847,26 @@ export function SellerBusinessOperations({
             <div>
               <h3>قیمت و موجودی کالاها</h3>
               <p>
-                فقط کالاهای GOOD منتشرشده در کاتالوگ قابل ثبت هستند.
+                فقط کالاهای منتشرشدهٔ کاتالوگ قابل ثبت‌اند. ثبت پیشنهاد، آن را منتشر می‌کند.
               </p>
             </div>
-            <span>صفحه {new Intl.NumberFormat("fa-IR").format(offersPage)}</span>
+            <div>
+              <span>صفحه {new Intl.NumberFormat("fa-IR").format(offersPage)}</span>
+              <button type="button" className="seller-commerce__refresh"
+                disabled={offerFrozen || busyPath !== null || offers.kind === "loading"}
+                onClick={() => void loadOffers(offersPage)}>تازه‌سازی پیشنهادها</button>
+            </div>
           </div>
 
-          <form className="seller-offer-search" onSubmit={searchCatalog}>
-            <label className="field">
-              <span className="field__label">جست‌وجوی کالای منتشرشده</span>
-              <input className="field__input" maxLength={80}
-                value={catalogSearch}
-                disabled={offerFrozen || busyPath !== null}
-                onChange={event => setCatalogSearch(event.target.value)}
-                placeholder="نام کالا" />
-            </label>
-            <button type="submit" className="seller-commerce__refresh"
-              disabled={offerFrozen || busyPath !== null ||
-                !catalogSearch.trim()}>
-              جست‌وجو
-            </button>
-          </form>
-
-          {catalogStatus === "loading" &&
-            <p className="form-status">در حال جست‌وجوی کاتالوگ…</p>}
-          {catalogStatus === "error" &&
-            <p className="form-status form-status--error">
-              نتیجه کاتالوگ تأیید نشد.
-            </p>}
-          {catalogResults.length > 0 && (
-            <div className="seller-offer-results">
-              {catalogResults.map(product => (
-                <button key={product.id} type="button"
-                  className={selectedProduct?.id === product.id
-                    ? "seller-offer-result seller-offer-result--selected"
-                    : "seller-offer-result"}
-                  disabled={offerFrozen || busyPath !== null}
-                  onClick={() => setSelectedProduct(product)}>
-                  <strong>{product.name}</strong>
-                  <small>کالا</small>
-                </button>
-              ))}
-            </div>
-          )}
+          <PublishedSellerCatalog kind="GOOD"
+            disabled={offerFrozen || busyPath !== null} selected={selectedProduct?.id ?? null}
+            onSelect={product => {
+              if (product?.id !== selectedProduct?.id) {
+                setNewPrice("");
+                setNewStock("");
+              }
+              setSelectedProduct(product);
+            }} />
 
           {selectedProduct && (
             <div className="seller-offer-new">
@@ -937,7 +908,9 @@ export function SellerBusinessOperations({
           {offers.kind === "ready" && offers.items.map(offer => {
             const draft = drafts[offer.id] ?? {
               price: String(offer.priceRial), stock: String(offer.stock),
+              version: offer.version,
             };
+            const changed = draft.version !== offer.version;
             return (
               <article className="seller-offer-card" key={offer.id}>
                 <div>
@@ -952,7 +925,7 @@ export function SellerBusinessOperations({
                   <span className="field__label">قیمت، ریال</span>
                   <input className="field__input" inputMode="numeric"
                     value={draft.price}
-                    disabled={offerFrozen || busyPath !== null}
+                    disabled={offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, price: event.target.value },
@@ -962,17 +935,22 @@ export function SellerBusinessOperations({
                   <span className="field__label">موجودی</span>
                   <input className="field__input" inputMode="numeric"
                     value={draft.stock}
-                    disabled={offerFrozen || busyPath !== null}
+                    disabled={offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, stock: event.target.value },
                     }))} />
                 </label>
                 <button type="button" className="seller-commerce__refresh"
-                  disabled={busyPath !== null || offerFrozen}
+                  disabled={busyPath !== null || offerFrozen || changed || !drafts[offer.id]}
                   onClick={() => void saveExisting(offer)}>
                   {busyPath === "offers" ? "در حال ثبت…" : "ذخیره"}
                 </button>
+                {changed && <button type="button" className="seller-commerce__refresh"
+                  disabled={offerFrozen || busyPath !== null}
+                  onClick={() => setDrafts(current => withoutDraft(current, offer.id))}>
+                  نسخهٔ تازهٔ سرور را جایگزین کن
+                </button>}
               </article>
             );
           })}
