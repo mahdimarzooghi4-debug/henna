@@ -70,13 +70,32 @@ try {
   await page.getByRole("heading",{name:"سازمان پایدار",exact:true}).waitFor();
   assert.equal(await page.getByRole("heading",{name:"سازمان دوم",exact:true}).count(),0);
   await page.getByText("طرح منقضی",{exact:true}).waitFor();
+  await page.goto(base+"/organization/reports");
+  await page.getByRole("heading",{name:"گزارش‌های سازمانی"}).waitFor();
+  await page.getByRole("heading",{name:"سازمان پایدار",exact:true}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"سازمان دوم",exact:true}).count(),0);
+  await page.getByLabel("سازمان گزارش",{exact:true}).selectOption(OTHER);
+  await page.getByRole("heading",{name:"سازمان دوم",exact:true}).waitFor();
+  const report = page.getByRole("region",{name:"گزارش ثبت‌شدهٔ سازمان"});
+  await report.getByText("عضویت مشمولان",{exact:true}).waitFor();
+  const capabilities = page.getByRole("region",{name:"قابلیت‌های تأییدنشده"});
+  await capabilities.getByText("تطبیق مشمولان",{exact:true}).waitFor();
+  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),4);
+  await page.getByRole("link",{name:"مصرف و وضعیت اعتبار",exact:true}).click();
+  await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).waitFor();
+  await capabilities.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
+  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),6);
+  assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
+  assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   forbidden = true;
   await page.getByRole("button",{name:"تازه‌سازی"}).click();
   await page.getByRole("alert").waitFor();
-  assert.equal(await page.getByRole("heading",{name:"سازمان پایدار",exact:true}).count(),0);
-  assert.ok(calls >= 6);
+  assert.equal(await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).count(),0);
+  assert.equal(await capabilities.count(),0);
+  assert.ok(calls >= 8);
   assert.deepEqual(errors,[]);
-  console.log("Organization directory and status browser journeys: OK (synthetic scoped snapshot).");
+  console.log("Organization directory, reports, and usage browser journeys: OK (synthetic scoped snapshot).");
 } finally {
   if (browser) await browser.close();
   if (web?.pid) { try { process.kill(-web.pid, "SIGTERM"); } catch {} }

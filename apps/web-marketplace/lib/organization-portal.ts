@@ -166,3 +166,23 @@ export function filterOrganizationPrograms(
     (filters.expiry === "all" || organizationProgramExpiry(program, atMs) === filters.expiry) &&
     (!search || clean(program.name).includes(search)));
 }
+
+/** A snapshot summary, not an eligibility, usage, financial or person-level report. */
+export function organizationReportSummary(
+  data: OrganizationDashboardData,
+  organizationId: string,
+  atMs: number,
+) {
+  const org = data.organizations.find(item => item.id === organizationId);
+  if (!org) return null;
+  const plans = data.programs.filter(program => program.organizationId === organizationId);
+  const expiredPlanCount = plans.filter(program => organizationProgramExpiry(program, atMs) === "expired").length;
+  return {
+    organizationName: org.name,
+    managerMembershipCount: org.managerCount,
+    beneficiaryMembershipCount: org.beneficiaryCount,
+    recordedPlanCount: plans.length,
+    expiredPlanCount,
+    unexpiredPlanCount: plans.length - expiredPlanCount,
+  };
+}
