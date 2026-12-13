@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chromium } from "playwright";
+
+const base = "http://127.0.0.1:3032";
+const ids = Array.from({length: 5}, (_, i) => "60000000-0000-4000-8000-00000000003" + (i+1));
+const [ORG, OTHER, PROGRAM, SECOND, FOREIGN] = ids;
+const organizations = [
+  {id:ORG, name:"سازمان پایدار", managerCount:1, beneficiaryCount:7, programCount:1},
+  {id:OTHER, name:"سازمان دوم", managerCount:2, beneficiaryCount:0, programCount:1},
+];
+const programs = [
+  {id:PROGRAM, organizationId:ORG, name:"طرح قدیمی", fundedRial:5000, unallocatedRial:2000,
+    expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1},
+  {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
+    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2},
+];
+let web, browser, logs = "", forbidden = false, calls = 0;
+try {
+  web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
+    detached:true, stdio:["ignore","pipe","pipe"], env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
+  });
+  web.stdout.on("data", b => logs += b);
+  web.stderr.on("data", b => logs += b);
+  let ready = false;
+  for (let i=0; i<45; i++) {
+    if (web.exitCode !== null) throw Error(logs);
+    try { if ((await fetch(base+"/organization",{signal:AbortSignal.timeout(1000)})).ok) {ready = true; break;} } catch {}
+    await new Promise(resolve => setTimeout(resolve, 700));
+  }
+  assert.ok(ready, logs);
+  browser = await chromium.launch({headless:true});
+  const page = await browser.newPage({locale:"fa-IR", viewport:{width:390,height:844}});
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  // Browser renders real Next routes and consumes a synthetic bounded dashboard; the isolated HTTPS
+  // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
+  await page.route("**/api/organization/**", async route => {
+    const url = new URL(route.request().url());
+    assert.equal(url.pathname, "/api/organization/dashboard");
+    assert.equal(url.search, "");
+    assert.equal(route.request().method(), "GET");
+    calls++;
+    return route.fulfill({status:forbidden?403:200, contentType:"application/json", body:JSON.stringify(forbidden
+      ? {message:"عضویت مدیر سازمان برای این حساب فعال نیست."}
+      : {organizations,programs,unreadNotifications:0,openTickets:0})});
+  });
+  await page.goto(base+"/organization");
+  await page.getByRole("link",{name:"فهرست طرح‌ها",exact:true}).click();
+  await page.getByRole("heading",{name:"فهرست طرح‌های سازمانی"}).waitFor();
+  await page.getByRole("link",{name:"طرح قدیمی",exact:true}).waitFor();
+  await page.getByRole("link",{name:"طرح آینده",exact:true}).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByLabel("تاریخ انقضا",{exact:true}).selectOption("not-expired");
+  assert.equal(await page.getByRole("link",{name:"طرح قدیمی",exact:true}).count(),0);
+  await page.getByLabel("نام طرح",{exact:true}).fill("نام پیدا نمی‌شود");
+  await page.getByText("طرحی با این فیلترها پیدا نشد.").waitFor();
+  await page.getByLabel("نام طرح",{exact:true}).fill("آینده");
+  await page.getByLabel("سازمان",{exact:true}).selectOption(OTHER);
+  await page.getByRole("link",{name:"طرح آینده",exact:true}).click();
+  await page.getByRole("heading",{name:"طرح آینده",exact:true}).waitFor();
+  await page.getByText("هنوز منقضی نشده",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"طرح قدیمی",exact:true}).count(),0);
+  await page.goto(base+"/organization/programs/"+FOREIGN);
+  await page.getByText("این طرح در دسترس نیست.",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"بازگشت به فهرست طرح‌ها",exact:true}).click();
+  await page.getByRole("link",{name:"وضعیت سازمان‌ها",exact:true}).click();
+  await page.getByRole("heading",{name:"وضعیت سازمان‌های تحت مدیریت"}).waitFor();
+  await page.getByLabel("سازمان",{exact:true}).selectOption(ORG);
+  await page.getByRole("heading",{name:"سازمان پایدار",exact:true}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"سازمان دوم",exact:true}).count(),0);
+  await page.getByText("طرح منقضی",{exact:true}).waitFor();
+  forbidden = true;
+  await page.getByRole("button",{name:"تازه‌سازی"}).click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.getByRole("heading",{name:"سازمان پایدار",exact:true}).count(),0);
+  assert.ok(calls >= 6);
+  assert.deepEqual(errors,[]);
+  console.log("Organization directory and status browser journeys: OK (synthetic scoped snapshot).");
+} finally {
+  if (browser) await browser.close();
+  if (web?.pid) { try { process.kill(-web.pid, "SIGTERM"); } catch {} }
+}

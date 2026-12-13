@@ -1,8 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import directoryStyles from "./organization-directory.module.css";
 import {
+  filterOrganizationPrograms,
   organizationDate,
+  organizationProgramExpiry,
+  organizationProgramExpiryLabel,
+  type ProgramExpiry,
   organizationRial,
   parseOrganizationDashboard,
   selectOrganizationProgram,
@@ -11,11 +16,11 @@ import {
 
 type State =
   | { kind: "loading" }
-  | { kind: "ready"; value: OrganizationDashboardData }
+  | { kind: "ready"; value: OrganizationDashboardData; fetchedAt: number }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
-export function OrganizationDashboard({ programId }: { programId?: string } = {}) {
+export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" } = {}) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -42,7 +47,7 @@ export function OrganizationDashboard({ programId }: { programId?: string } = {}
       }
       const parsed = parseOrganizationDashboard(raw);
       setState(parsed
-        ? { kind: "ready", value: parsed }
+        ? { kind: "ready", value: parsed, fetchedAt: Date.now() }
         : { kind: "error", message: "پاسخ سازمانی قابل اعتماد نیست." });
     } catch {
       if (!signal?.aborted)
@@ -99,11 +104,14 @@ export function OrganizationDashboard({ programId }: { programId?: string } = {}
   }
 
   const data = state.value;
+  if (view === "programs" || view === "status") {
+    return <OrganizationDirectory data={data} asOf={state.fetchedAt} view={view} refresh={() => void load()} />;
+  }
   if (programId !== undefined) {
     const selection = selectOrganizationProgram(data, programId);
     return (
       <main className="organization-portal" dir="rtl">
-        <a className="auth-card__secondary" href="/organization">بازگشت به پرتال سازمانی</a>
+        <a className="auth-card__secondary" href="/organization/programs">بازگشت به فهرست طرح‌ها</a>
         <section className="organization-portal__panel">
           {!selection ? (
             <p role="status">این طرح در دسترس نیست.</p>
@@ -113,6 +121,7 @@ export function OrganizationDashboard({ programId }: { programId?: string } = {}
               <p>سازمان: {selection.organization.name}</p>
               <dl className="seller-commerce__facts">
                 <div><dt>انقضا</dt><dd>{organizationDate(selection.program.expiresAtUtc)}</dd></div>
+                <div><dt>وضعیت تاریخ انقضا</dt><dd>{organizationProgramExpiryLabel(organizationProgramExpiry(selection.program, state.fetchedAt))}</dd></div>
                 <div><dt>اعتبار ثبت‌شده</dt><dd>{organizationRial(selection.program.fundedRial)}</dd></div>
                 <div><dt>باقی‌مانده تخصیص</dt><dd>{organizationRial(selection.program.unallocatedRial)}</dd></div>
                 <div><dt>دستهٔ مجاز</dt><dd>{new Intl.NumberFormat("fa-IR").format(selection.program.categoryCount)}</dd></div>
@@ -145,6 +154,8 @@ export function OrganizationDashboard({ programId }: { programId?: string } = {}
           </p>
         </div>
         <div className="organization-portal__header-actions">
+          <a className="auth-card__secondary" href="/organization/programs">فهرست طرح‌ها</a>
+          <a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a>
           <a className="auth-card__secondary" href="/account">
             اعلان‌ها و پشتیبانی
           </a>
@@ -263,6 +274,115 @@ export function OrganizationDashboard({ programId }: { programId?: string } = {}
         اتصال و دادهٔ مورد تأیید است؛ این صفحه هیچ «همگام‌سازی موفق» یا تخصیص
         ساختگی نمایش نمی‌دهد.
       </p>
+    </main>
+  );
+}
+
+function OrganizationDirectory({ data, asOf, view, refresh }: {
+  data: OrganizationDashboardData;
+  asOf: number;
+  view: "programs" | "status";
+  refresh: () => void;
+}) {
+  const [organizationId, setOrganizationId] = useState("all");
+  const [expiry, setExpiry] = useState<"all" | ProgramExpiry>("all");
+  const [query, setQuery] = useState("");
+  const programs = filterOrganizationPrograms(data, {
+    organizationId,
+    expiry: view === "programs" ? expiry : "all",
+    query: view === "programs" ? query : "",
+  }, asOf);
+  const scope = data.organizations.filter(org => organizationId === "all" || org.id === organizationId);
+  const sortByExpiry = [...programs].sort((a, b) =>
+    Date.parse(a.expiresAtUtc) - Date.parse(b.expiresAtUtc) || a.id.localeCompare(b.id));
+  const fa = new Intl.NumberFormat("fa-IR");
+  return (
+    <main className="organization-portal" dir="rtl">
+      <header className="organization-portal__header">
+        <div>
+          <p className="seller-panel__eyebrow">پرتال سازمانی</p>
+          <h1>{view === "programs" ? "فهرست طرح‌های سازمانی" : "وضعیت سازمان‌های تحت مدیریت"}</h1>
+          <p>وضعیت انقضا فقط بر اساس زمان دریافت اطلاعات و تاریخ ثبت‌شدهٔ طرح است.</p>
+        </div>
+        <div className="organization-portal__header-actions">
+          <a className="auth-card__secondary" href="/organization">داشبورد سازمانی</a>
+          {view === "programs"
+            ? <a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a>
+            : <a className="auth-card__secondary" href="/organization/programs">فهرست طرح‌ها</a>}
+          <button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button>
+        </div>
+      </header>
+      <section className="organization-portal__panel" aria-label="فیلترهای سازمان">
+        <div className={directoryStyles.filters}>
+          <div className={directoryStyles.control}>
+            <label htmlFor="organization-directory-scope">سازمان</label>
+            <select id="organization-directory-scope" value={organizationId}
+              onChange={event => setOrganizationId(event.target.value)}>
+              <option value="all">همهٔ سازمان‌های تحت مدیریت</option>
+              {data.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </select>
+          </div>
+          {view === "programs" && <>
+            <div className={directoryStyles.control}>
+              <label htmlFor="organization-directory-expiry">تاریخ انقضا</label>
+              <select id="organization-directory-expiry" value={expiry} onChange={event => {
+                const value = event.target.value;
+                if (value === "all" || value === "expired" || value === "not-expired") setExpiry(value);
+              }}>
+                <option value="all">همهٔ طرح‌ها</option>
+                <option value="not-expired">هنوز منقضی نشده</option>
+                <option value="expired">منقضی</option>
+              </select>
+            </div>
+            <div className={directoryStyles.control}>
+              <label htmlFor="organization-directory-query">نام طرح</label>
+              <input id="organization-directory-query" value={query} type="search" maxLength={120}
+                onChange={event => setQuery(event.target.value)} />
+            </div>
+          </>}
+        </div>
+      </section>
+      {view === "programs" ? (
+        <section className="organization-portal__panel" aria-label="نتایج طرح‌ها">
+          <p role="status">{fa.format(programs.length)} طرح</p>
+          {programs.length === 0 ? <p>طرحی با این فیلترها پیدا نشد.</p> : (
+            <div className="organization-portal__programs">
+              {sortByExpiry.map(program => (
+                <article key={program.id} className="organization-portal__program">
+                  <div>
+                    <h2><a href={"/organization/programs/" + encodeURIComponent(program.id)}>{program.name}</a></h2>
+                    <p>{scope.find(org => org.id === program.organizationId)?.name}</p>
+                  </div>
+                  <dl className="seller-commerce__facts">
+                    <div><dt>انقضا</dt><dd>{organizationDate(program.expiresAtUtc)}</dd></div>
+                    <div><dt>وضعیت تاریخ انقضا</dt><dd>{organizationProgramExpiryLabel(organizationProgramExpiry(program, asOf))}</dd></div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="organization-portal__panel" aria-label="خلاصهٔ سازمان‌ها">
+          <div className="organization-portal__org-grid">
+            {scope.map(org => {
+              const owned = programs.filter(program => program.organizationId === org.id);
+              const expired = owned.filter(program => organizationProgramExpiry(program, asOf) === "expired").length;
+              return <article key={org.id} className="organization-portal__org-card">
+                <h2>{org.name}</h2>
+                <dl className="seller-commerce__facts">
+                  <div><dt>عضویت مدیریتی فعال</dt><dd>{fa.format(org.managerCount)}</dd></div>
+                  <div><dt>عضویت مشمولان</dt><dd>{fa.format(org.beneficiaryCount)}</dd></div>
+                  <div><dt>کل طرح‌ها</dt><dd>{fa.format(owned.length)}</dd></div>
+                  <div><dt>طرح منقضی</dt><dd>{fa.format(expired)}</dd></div>
+                  <div><dt>طرح هنوز منقضی‌نشده</dt><dd>{fa.format(owned.length - expired)}</dd></div>
+                </dl>
+              </article>;
+            })}
+          </div>
+        </section>
+      )}
+      <p className="organization-portal__boundary">وضعیت تاریخ انقضا تأیید آمادگی تخصیص، گزارش مصرف یا تأیید پرداخت نیست. شمار عضویت مشمولان تعداد افراد یکتا نیست.</p>
     </main>
   );
 }

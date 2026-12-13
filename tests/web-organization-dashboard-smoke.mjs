@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  filterOrganizationPrograms,
+  organizationProgramExpiry,
   parseOrganizationDashboard,
   organizationRial,
   selectOrganizationProgram,
@@ -109,4 +111,29 @@ test("organization detail selects only the exact program in the authorized snaps
     assert.equal(selectOrganizationProgram(data, id), null);
   }
   assert.equal(selectOrganizationProgram({ ...data, organizations: [] }, PROGRAM), null);
+});
+
+test("program directory filters only the authorized snapshot, with an inclusive expiry boundary", () => {
+  const expiry = "2026-11-05T00:00:00Z";
+  const otherOrg = "60000000-0000-4000-8000-000000000033";
+  const data = parseOrganizationDashboard({
+    organizations: [
+      {id: ORG, name:"سازمان اول", managerCount:1, beneficiaryCount:1, programCount:1},
+      {id: otherOrg, name:"سازمان دوم", managerCount:1, beneficiaryCount:0, programCount:1},
+    ],
+    programs: [
+      {id: PROGRAM, organizationId:ORG, name:"طرح یک", fundedRial:11, unallocatedRial:0, expiresAtUtc:expiry, categoryCount:1},
+      {id:"60000000-0000-4000-8000-000000000034", organizationId:otherOrg, name:"طرح دو", fundedRial:11, unallocatedRial:0, expiresAtUtc:"2027-01-01T00:00:00Z", categoryCount:1},
+    ],
+    unreadNotifications:0, openTickets:0,
+  });
+  assert.ok(data);
+  const atMs = Date.parse(expiry);
+  assert.equal(organizationProgramExpiry(data.programs[0], atMs - 1), "not-expired");
+  assert.equal(organizationProgramExpiry(data.programs[0], atMs), "expired");
+  const filters = {organizationId:"all", expiry:"all", query:""};
+  assert.deepEqual(filterOrganizationPrograms(data, {...filters, expiry:"expired"}, atMs), [data.programs[0]]);
+  assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:otherOrg, expiry:"expired"}, atMs), []);
+  assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:ORG, query:"  يك "}, atMs), [data.programs[0]]);
+  assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:PROGRAM}, atMs), []);
 });

@@ -142,3 +142,27 @@ export function selectOrganizationProgram(data: OrganizationDashboardData, reque
   const organization = data.organizations.find(item => item.id === program.organizationId);
   return organization ? { program, organization } : null;
 }
+
+export type ProgramExpiry = "not-expired" | "expired";
+
+export function organizationProgramExpiry(program: OrganizationProgramItem, atMs: number): ProgramExpiry {
+  return Date.parse(program.expiresAtUtc) <= atMs ? "expired" : "not-expired";
+}
+
+export function organizationProgramExpiryLabel(expiry: ProgramExpiry) {
+  return expiry === "expired" ? "منقضی" : "هنوز منقضی نشده";
+}
+
+export function filterOrganizationPrograms(
+  data: OrganizationDashboardData,
+  filters: { organizationId: string; expiry: "all" | ProgramExpiry; query: string },
+  atMs: number,
+) {
+  const clean = (value: string) => value.normalize("NFKC").replace(/ي/g, "ی")
+    .replace(/ك/g, "ک").trim().toLocaleLowerCase("fa-IR");
+  const search = clean(filters.query).slice(0, 120);
+  return data.programs.filter(program =>
+    (filters.organizationId === "all" || program.organizationId === filters.organizationId) &&
+    (filters.expiry === "all" || organizationProgramExpiry(program, atMs) === filters.expiry) &&
+    (!search || clean(program.name).includes(search)));
+}
