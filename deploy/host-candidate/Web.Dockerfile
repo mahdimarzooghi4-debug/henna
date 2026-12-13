@@ -8,6 +8,7 @@ COPY apps/mobile-consumer/package.json ./apps/mobile-consumer/package.json
 COPY apps/mobile-seller/package.json ./apps/mobile-seller/package.json
 RUN npm ci --workspace @hana/web-marketplace --include-workspace-root --no-audit --no-fund
 COPY apps/web-marketplace/ ./apps/web-marketplace/
+COPY packages/buyer-commerce/ ./packages/buyer-commerce/
 RUN npm run web:build
 
 FROM node:22-bookworm-slim AS candidate
