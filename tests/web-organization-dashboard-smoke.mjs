@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   filterOrganizationPrograms,
   organizationProgramExpiry,
+  organizationReportSummary,
   parseOrganizationDashboard,
   organizationRial,
   selectOrganizationProgram,
@@ -136,4 +137,21 @@ test("program directory filters only the authorized snapshot, with an inclusive 
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:otherOrg, expiry:"expired"}, atMs), []);
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:ORG, query:"  يك "}, atMs), [data.programs[0]]);
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:PROGRAM}, atMs), []);
+});
+
+test("report summaries expose counts only and reject a foreign organization selector", () => {
+  const expiry = "2026-11-05T00:00:00Z";
+  const data = parseOrganizationDashboard({
+    organizations:[{id:ORG,name:"سازمان یک",managerCount:1,beneficiaryCount:2,programCount:1}],
+    programs:[{id:PROGRAM,organizationId:ORG,name:"طرح یک",fundedRial:11,unallocatedRial:3,expiresAtUtc:expiry,categoryCount:1}],
+    unreadNotifications:0,openTickets:0,
+  });
+  assert.ok(data);
+  assert.equal(organizationReportSummary(data, PROGRAM, Date.parse(expiry)), null);
+  const summary=organizationReportSummary(data, ORG, Date.parse(expiry));
+  assert.deepEqual(summary, {
+    organizationName:"سازمان یک",managerMembershipCount:1,beneficiaryMembershipCount:2,recordedPlanCount:1,
+    expiredPlanCount:1,unexpiredPlanCount:0,
+  });
+  assert.equal(organizationReportSummary(data, ORG, Date.parse(expiry)-1)?.expiredPlanCount,0);
 });
