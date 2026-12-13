@@ -160,6 +160,19 @@ async function main() {
       return route.fulfill(json([notification()]));
     if (path === "/api/seller/commerce/tickets" && request.method() === "GET")
       return route.fulfill(json([ticket()]));
+    if (path === "/api/catalog/products" && url.searchParams.get("search") === "نمونه CI" &&
+        request.method() === "GET") {
+      const currentPage = Number(url.searchParams.get("page"));
+      assert.equal(url.searchParams.get("pageSize"), "20");
+      const descriptor = { id: PRODUCT, categoryId: ITEM, description: "شرح CI" };
+      return route.fulfill(json({
+        page: currentPage, pageSize: 20, total: 21,
+        items: currentPage === 1 ? Array.from({ length: 20 }, (_, i) => ({
+          ...descriptor, id: `00000000-0000-4000-8000-${String(i + 100).padStart(12, "0")}`,
+          name: `خدمت ${i + 1}`, kind: "SERVICE",
+        })) : [{ ...descriptor, name: "کالای صفحه دوم", kind: "GOOD" }],
+      }));
+    }
     if (path === "/api/catalog/products/" + PRODUCT && request.method() === "GET")
       return route.fulfill(json({
         id: PRODUCT, categoryId: ITEM, name: "کالای مرورگر",
@@ -385,9 +398,37 @@ async function main() {
   await page.getByText("این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.", {
     exact: true,
   }).waitFor();
-  const offerCard = page.locator(".seller-offer-card").first();
-  await offerCard.getByLabel("قیمت، ریال").fill("1900");
-  await offerCard.getByLabel("موجودی").fill("7");
+  const goods = page.locator("#seller-offers");
+  const picker = goods.getByLabel("جست‌وجوی کالای منتشرشده");
+  await picker.fill("نمونه CI");
+  await goods.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+  await goods.getByText("در این صفحه نتیجه‌ای برای کالا نیست.", { exact: true }).waitFor();
+  await goods.getByRole("button", { name: "صفحه بعد کاتالوگ" }).click();
+  await goods.getByRole("button", { name: /کالای صفحه دوم/ }).click();
+  await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).waitFor();
+  await picker.fill("جست‌وجوی تازه");
+  assert.equal(await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).count(), 0);
+
+  const offerCard = goods.locator(".seller-offer-card").first();
+  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("موجودی").fill("");
+  await offerCard.getByRole("button", { name: "ذخیره" }).click();
+  await page.getByText("قیمت یا موجودی معتبر نیست.", { exact: true }).waitFor();
+  assert.equal(offerMutationAttempts, 0, "blank stock must not submit a zero-stock update");
+
+  offerVersion++;
+  await goods.getByRole("button", { name: "تازه‌سازی پیشنهادها" }).click();
+  const useServer = offerCard.getByRole("button", {
+    name: "نسخهٔ تازهٔ سرور را جایگزین کن",
+  });
+  await useServer.waitFor();
+  assert.equal(await offerCard.getByRole("button", { name: "ذخیره" }).isDisabled(), true);
+  assert.equal(offerMutationAttempts, 0, "new server version must not silently promote an old draft");
+  await useServer.click();
+  assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "5");
+
+  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("موجودی").fill("۷");
   await offerCard.getByRole("button", { name: "ذخیره" }).click();
   await page.getByText("نتیجه درخواست هنوز قطعی نیست.", {
     exact: false,
