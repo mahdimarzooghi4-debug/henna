@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -50,6 +51,11 @@ public sealed class AllocationSevenFactorReviewInventoryService(
             throw new ArgumentException("A bounded list of distinct review IDs is required.");
         if (cutoffUtc.Offset != TimeSpan.Zero || cutoffUtc > clock.UtcNow)
             throw new ArgumentException("A non-future UTC cutoff is required.");
+
+        // Keep the selected review, assessment, and lineage reads on one
+        // database snapshot before attesting their combined content.
+        await using var readSnapshot = await db.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead, ct);
 
         // Resolve in canonical identity order so request permutation does not
         // alter the attested exact-selection digest.
