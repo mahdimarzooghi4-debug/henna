@@ -1,0 +1,50 @@
+name: Disposable Henna host candidate
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/host-candidate.yml'
+      - 'deploy/host-candidate/**'
+      - 'apps/api/**'
+      - 'apps/web-marketplace/**'
+      - 'apps/mobile-consumer/package.json'
+      - 'apps/mobile-seller/package.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disposable-henna-host-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  api-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntax check fixture scripts
+        run: |
+          bash -n deploy/host-candidate/smoke.sh
+          python3 -c "import ast, pathlib; ast.parse(pathlib.Path('deploy/host-candidate/verify.py').read_text())"
+      - name: Run actual containerized API and Postgres migrations
+        run: bash deploy/host-candidate/smoke.sh
+
+  web-api-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntax check web fixture script
+        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('deploy/host-candidate/verify_web.py').read_text())"
+      - name: Run real Next BFF against TLS API and disposable Postgres
+        run: bash deploy/host-candidate/smoke.sh --web
