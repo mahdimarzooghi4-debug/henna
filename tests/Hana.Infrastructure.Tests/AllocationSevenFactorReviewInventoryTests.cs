@@ -1,9 +1,12 @@
+using System.Data;
+using System.Data.Common;
 using System.Security.Cryptography;
 using Hana.Domain.Credit;
 using Hana.Infrastructure.CreditLearning;
 using Hana.Infrastructure.Identity;
 using Hana.Infrastructure.Time;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace Hana.Infrastructure.Tests;
@@ -17,10 +20,12 @@ public sealed class AllocationSevenFactorReviewInventoryTests
         if (string.IsNullOrWhiteSpace(conn)) return;
         await using var identity = new HanaIdentityDbContext(
             new DbContextOptionsBuilder<HanaIdentityDbContext>().UseNpgsql(conn).Options);
+        var transactionObserver = new InventoryTransactionObserver();
         await using var db = new HanaAllocationLearningDbContext(
             new DbContextOptionsBuilder<HanaAllocationLearningDbContext>()
                 .UseNpgsql(conn, o => o.MigrationsHistoryTable(
-                    "__EFMigrationsHistory", "allocation_learning")).Options);
+                    "__EFMigrationsHistory", "allocation_learning"))
+                .AddInterceptors(transactionObserver).Options);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
 
         var clock = new SystemClock();
@@ -74,7 +79,10 @@ public sealed class AllocationSevenFactorReviewInventoryTests
         var ids = reviews.Select(x => x.ReviewId).ToArray();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             reader.PreviewAsync(Guid.NewGuid(), ids, cutoff));
+        transactionObserver.Started.Clear();
         var a = await reader.PreviewAsync(admin, ids, cutoff);
+        Assert.Equal(IsolationLevel.RepeatableRead, Assert.Single(transactionObserver.Started));
+        Assert.Null(db.Database.CurrentTransaction);
         var b = await reader.PreviewAsync(admin, ids.Reverse().ToArray(), cutoff);
         Assert.Equal(a.Sha256, b.Sha256);
         Assert.Equal(64, a.Sha256.Length);
@@ -116,5 +124,18 @@ public sealed class AllocationSevenFactorReviewInventoryTests
                 .AnyAsync(x => x.SnapshotId == snapshot));
         Assert.False(await db.TrainingRuns.AsNoTracking().AnyAsync(
             x => x.RequestedByAccountId == admin));
+    }
+
+    private sealed class InventoryTransactionObserver : DbTransactionInterceptor
+    {
+        public List<IsolationLevel> Started { get; } = [];
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result,
+            CancellationToken cancellationToken = default)
+        {
+            Started.Add(result.IsolationLevel);
+            return ValueTask.FromResult(result);
+        }
     }
 }
