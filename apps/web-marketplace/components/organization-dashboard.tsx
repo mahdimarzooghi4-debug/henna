@@ -314,15 +314,18 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
       </header>
       <section className="organization-portal__panel" aria-label="فیلترهای سازمان">
         <div className={directoryStyles.filters}>
-          <label>سازمان{" "}
-            <select value={organizationId} onChange={event => setOrganizationId(event.target.value)}>
+          <div className={directoryStyles.control}>
+            <label htmlFor="organization-directory-scope">سازمان</label>
+            <select id="organization-directory-scope" value={organizationId}
+              onChange={event => setOrganizationId(event.target.value)}>
               <option value="all">همهٔ سازمان‌های تحت مدیریت</option>
               {data.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
             </select>
-          </label>
+          </div>
           {view === "programs" && <>
-            <label>تاریخ انقضا{" "}
-              <select value={expiry} onChange={event => {
+            <div className={directoryStyles.control}>
+              <label htmlFor="organization-directory-expiry">تاریخ انقضا</label>
+              <select id="organization-directory-expiry" value={expiry} onChange={event => {
                 const value = event.target.value;
                 if (value === "all" || value === "expired" || value === "not-expired") setExpiry(value);
               }}>
@@ -330,10 +333,12 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
                 <option value="not-expired">هنوز منقضی نشده</option>
                 <option value="expired">منقضی</option>
               </select>
-            </label>
-            <label>نام طرح{" "}
-              <input value={query} type="search" maxLength={120} onChange={event => setQuery(event.target.value)} />
-            </label>
+            </div>
+            <div className={directoryStyles.control}>
+              <label htmlFor="organization-directory-query">نام طرح</label>
+              <input id="organization-directory-query" value={query} type="search" maxLength={120}
+                onChange={event => setQuery(event.target.value)} />
+            </div>
           </>}
         </div>
       </section>

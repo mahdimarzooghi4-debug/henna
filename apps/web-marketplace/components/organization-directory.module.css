@@ -3,7 +3,7 @@
   gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
-.filters label {
+.control {
   display: grid;
   min-width: 0;
   gap: .35rem;
