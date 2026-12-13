@@ -7,6 +7,7 @@ import {
   organizationDate,
   organizationProgramExpiry,
   organizationProgramExpiryLabel,
+  organizationReportSummary,
   type ProgramExpiry,
   organizationRial,
   parseOrganizationDashboard,
@@ -20,7 +21,7 @@ type State =
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
-export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" } = {}) {
+export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" | "usage" | "reports" } = {}) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -104,6 +105,9 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
   }
 
   const data = state.value;
+  if (view === "usage" || view === "reports") {
+    return <OrganizationReportPage data={data} asOf={state.fetchedAt} view={view} refresh={() => void load()} />;
+  }
   if (view === "programs" || view === "status") {
     return <OrganizationDirectory data={data} asOf={state.fetchedAt} view={view} refresh={() => void load()} />;
   }
@@ -156,6 +160,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
         <div className="organization-portal__header-actions">
           <a className="auth-card__secondary" href="/organization/programs">فهرست طرح‌ها</a>
           <a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a>
+          <a className="auth-card__secondary" href="/organization/reports">گزارش‌ها</a>
           <a className="auth-card__secondary" href="/account">
             اعلان‌ها و پشتیبانی
           </a>
@@ -383,6 +388,70 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
         </section>
       )}
       <p className="organization-portal__boundary">وضعیت تاریخ انقضا تأیید آمادگی تخصیص، گزارش مصرف یا تأیید پرداخت نیست. شمار عضویت مشمولان تعداد افراد یکتا نیست.</p>
+    </main>
+  );
+}
+
+function OrganizationReportPage({ data, asOf, view, refresh }: {
+  data: OrganizationDashboardData;
+  asOf: number;
+  view: "usage" | "reports";
+  refresh: () => void;
+}) {
+  const reports = view === "reports";
+  const [selected, setSelected] = useState(data.organizations[0]?.id ?? "");
+  const summary = organizationReportSummary(data, selected, asOf);
+  const fa = new Intl.NumberFormat("fa-IR");
+  const unavailable = "در دسترس نیست";
+  return (
+    <main className="organization-portal" dir="rtl">
+      <header className="organization-portal__header">
+        <div>
+          <p className="seller-panel__eyebrow">پرتال سازمانی</p>
+          <h1>{reports ? "گزارش‌های سازمانی" : "مصرف و وضعیت اعتبار"}</h1>
+          <p>اطلاعات فقط برای سازمان‌های تحت مدیریت این حساب نمایش داده می‌شود.</p>
+        </div>
+        <div className="organization-portal__header-actions">
+          <a className="auth-card__secondary" href="/organization">داشبورد سازمانی</a>
+          <a className="auth-card__secondary" href={reports ? "/organization/usage" : "/organization/reports"}>
+            {reports ? "مصرف و وضعیت اعتبار" : "گزارش‌های سازمانی"}
+          </a>
+          <button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button>
+        </div>
+      </header>
+      <section className="organization-portal__panel" aria-label="انتخاب سازمان گزارش">
+        <div className={directoryStyles.filters}>
+          <div className={directoryStyles.control}>
+            <label htmlFor="organization-report-scope">سازمان گزارش</label>
+            <select id="organization-report-scope" value={selected} onChange={event => setSelected(event.target.value)}>
+              {data.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </select>
+          </div>
+        </div>
+      </section>
+      {summary && reports && (
+        <section className="organization-portal__panel" aria-label="گزارش ثبت‌شدهٔ سازمان">
+          <h2>{summary.organizationName}</h2>
+          <dl className="seller-commerce__facts">
+            <div><dt>عضویت مدیریتی فعال</dt><dd>{fa.format(summary.managerMembershipCount)}</dd></div>
+            <div><dt>عضویت مشمولان</dt><dd>{fa.format(summary.beneficiaryMembershipCount)}</dd></div>
+            <div><dt>طرح ثبت‌شده</dt><dd>{fa.format(summary.recordedPlanCount)}</dd></div>
+            <div><dt>طرح منقضی</dt><dd>{fa.format(summary.expiredPlanCount)}</dd></div>
+            <div><dt>طرح هنوز منقضی‌نشده</dt><dd>{fa.format(summary.unexpiredPlanCount)}</dd></div>
+          </dl>
+          <p>شمار عضویت‌ها تعداد افراد یکتا یا مشمولان تطبیق‌یافته نیست.</p>
+        </section>
+      )}
+      {summary && <section className="organization-portal__panel" aria-label="قابلیت‌های تأییدنشده">
+        <h2>وضعیت داده‌های گزارش</h2>
+        <p>«در دسترس نیست» یعنی دادهٔ قابل تأیید نداریم؛ به معنی صفر نیست.</p>
+        <dl className="seller-commerce__facts">
+          {(reports
+            ? ["تطبیق مشمولان", "مصرف بودجه", "روند توزیع اعتبار", "آخرین همگام‌سازی"]
+            : ["کل اعتبار تخصیص‌یافته", "اعتبار در حال استفاده", "اعتبار مصرف‌شده", "اعتبار استفاده‌نشده", "مصرف هر مشمول", "آخرین همگام‌سازی"]
+          ).map(label => <div key={label}><dt>{label}</dt><dd>{unavailable}</dd></div>)}
+        </dl>
+      </section>}
     </main>
   );
 }
