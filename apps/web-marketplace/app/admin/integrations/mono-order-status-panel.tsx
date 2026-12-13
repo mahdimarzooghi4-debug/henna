@@ -7,6 +7,7 @@ import styles from "./mono-order-status.module.css";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const unavailable="ثبت نشده";
 const number=new Intl.NumberFormat("fa-IR");
+const exactPersianMeters=(value:string)=>value.replace(/[0-9]/g, digit=>"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]).replace(".","٫");
 const time=(v:string|null)=>v===null?unavailable:new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
 type State={kind:"idle"}|{kind:"loading"}|{kind:"ready";value:MonoDeliveryStatusView}|{kind:"error";message:string};
 const errors:Record<number,string>={
@@ -95,6 +96,18 @@ export function MonoOrderStatusPanel(){
         <dl className={styles.rows}>
           <StatusRow label="کل هزینه حمل / سهم خریدار / سهم فروشنده">{value.quote
             ?[value.quote.fareToman,value.quote.buyerShareToman,value.quote.sellerShareToman].map(n=>number.format(n)).join(" / ")+" تومان"
+            :unavailable}</StatusRow>
+          <StatusRow label="مسافت اعلام‌شدهٔ مونو">{value.quote
+            ?value.quote.hanaDisplayWholeKilometers === null
+              ?exactPersianMeters(value.quote.hanaDistanceMetersExact)+" متر"
+              :value.quote.hanaDisplayWholeKilometers === 0
+                ?"کمتر از ۱ کیلومتر"
+                :number.format(value.quote.hanaDisplayWholeKilometers)+" کیلومتر"
+            :unavailable}</StatusRow>
+          <StatusRow label="شرط مسافت حنا">{value.quote
+            ?value.quote.hanaDistanceEligible
+              ?"شرط مسافت حنا برقرار است؛ این به معنی تأیید ارسال نیست."
+              :"شرط مسافت حنا برقرار نیست."
             :unavailable}</StatusRow>
           <StatusRow label="نسخه و اعتبار پیشنهاد">{value.quote
             ?<>نسخه {number.format(value.quote.version)} • {value.quote.isExpired?"منقضی در زمان دریافت":"منقضی نشده در زمان دریافت"} • {time(value.quote.expiresAt)}</>
