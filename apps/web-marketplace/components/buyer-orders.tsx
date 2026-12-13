@@ -8,12 +8,40 @@ import {
   persistWebCommerceIntent,
   restoreWebCommerceIntent,
 } from "../lib/web-pending-commerce";
+function exactOrder(order: BuyerOrder, id: string): BuyerOrder {
+  if (!order || typeof order.id !== "string" ||
+      order.id.toLowerCase() !== id.toLowerCase())
+    throw new BuyerCommerceError(503);
+  return order;
+}
+
 const stateText: Record<BuyerOrder["state"], string> = { PAID: "ثبت شده و پرداخت شده", PREPARING: "در حال آماده‌سازی", READY_FOR_PICKUP: "آماده دریافت حضوری", COLLECTED: "دریافت شده", CANCELLED: "لغو شده" };
 export function BuyerOrders({ id }: { id?: string }) {
   const [orders, setOrders] = useState<BuyerOrder[] | null>(null), [error, setError] = useState<Error | null>(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [page, setPage] = useState(1);
   const [received, setReceived] = useState(false); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
-  const load = useCallback(async () => { setOrders(null); setError(null); setReceived(false); if (id && !commerceId(id)) { setError(new BuyerCommerceError(404)); return; } try { setOrders(id ? [await buyerGet<BuyerOrder>("orders/" + id)] : await buyerGet<BuyerOrder[]>("orders?page=" + page)); } catch (e) { setError(e instanceof Error ? e : new BuyerCommerceError(503)); } }, [id, page]);
+  const reading = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    setOrders(null);
+    setError(null);
+    setReceived(false);
+    if (id && !commerceId(id)) {
+      setError(new BuyerCommerceError(404));
+      return;
+    }
+    try {
+      const shown = id
+        ? [exactOrder(await buyerGet<BuyerOrder>("orders/" + id, controller.signal), id)]
+        : await buyerGet<BuyerOrder[]>("orders?page=" + page, controller.signal);
+      if (!controller.signal.aborted) setOrders(shown);
+    } catch (e) {
+      if (!controller.signal.aborted)
+        setError(e instanceof Error ? e : new BuyerCommerceError(503));
+    }
+  }, [id, page]);
   useEffect(() => {
     if(id){
       try{
@@ -28,6 +56,7 @@ export function BuyerOrders({ id }: { id?: string }) {
       }
     }
     void load();
+    return () => reading.current?.abort();
   }, [id,load]);
   async function change(action?: "cancel" | "pickup-confirmation") {
     if (lock.current || !id || !orders?.[0]) return; lock.current = true; setBusy(true); setMessage("");
@@ -37,7 +66,7 @@ export function BuyerOrders({ id }: { id?: string }) {
       });
     try {
       persistWebCommerceIntent("orders",intent.current);
-      const result = await buyerPost<BuyerOrder>(intent.current);
+      const result = exactOrder(await buyerPost<BuyerOrder>(intent.current), id);
       clearWebCommerceIntent(intent.current.key);
       intent.current = null;
       setOrders([result]);
