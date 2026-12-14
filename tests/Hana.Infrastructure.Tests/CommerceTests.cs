@@ -463,6 +463,87 @@ public sealed class CommerceTests
  Assert.Single(await db.Receipts.AsNoTracking()
   .Where(r=>r.ActorId==buyer&&r.CommandId==burstKey).ToListAsync());
 
+
+ // Follow the same persisted order through buyer and seller HTTP routes. The
+ // source purchase above was backed by only the isolated fixture's wallet.
+ var fulfilledId=burstOrderIds[0];
+ var fulfillmentOrderPath="/api/v1/orders/"+fulfilledId;
+ var fulfillmentStatePath="/api/v1/seller/orders/"+fulfilledId+"/state";
+ var fulfillmentPickupPath=fulfillmentOrderPath+"/pickup-confirmation";
+ async Task CheckFulfillmentState(string state,int version) {
+  using var buyerRead=await customer.GetAsync(fulfillmentOrderPath);
+  Assert.Equal(HttpStatusCode.OK,buyerRead.StatusCode);
+  var buyerBody=await buyerRead.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal(fulfilledId,buyerBody.GetProperty("Id").GetGuid());
+  Assert.Equal(state,buyerBody.GetProperty("State").GetString());
+  Assert.Equal(version,buyerBody.GetProperty("Version").GetInt32());
+
+  using var sellerRead=await storeClient.GetAsync("/api/v1/seller/orders");
+  Assert.Equal(HttpStatusCode.OK,sellerRead.StatusCode);
+  var sellerBody=(await sellerRead.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")
+   .EnumerateArray().Single(o=>o.GetProperty("Id").GetGuid()==fulfilledId);
+  Assert.Equal(state,sellerBody.GetProperty("State").GetString());
+  Assert.Equal(version,sellerBody.GetProperty("Version").GetInt32());
+
+  var storedOrder=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking()
+   .SingleAsync(d=>d.Id==fulfilledId&&d.OwnerId==buyer&&d.Kind=="ORDER")).Body)!;
+  Assert.Equal(seller,storedOrder.SellerId);
+  Assert.Equal("PICKUP",storedOrder.FulfillmentMode);
+  Assert.Equal(state,storedOrder.State);
+  Assert.Equal(version,storedOrder.Version);
+  if(state=="COLLECTED")Assert.NotNull(storedOrder.ReceivedAtUtc);
+  else Assert.Null(storedOrder.ReceivedAtUtc);
+ }
+ await CheckFulfillmentState("PAID",1);
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(fulfillmentOrderPath)).StatusCode);
+ var fulfillmentOtherOrders=await other.GetAsync("/api/v1/orders");
+ Assert.Equal(HttpStatusCode.OK,fulfillmentOtherOrders.StatusCode);
+ Assert.DoesNotContain((await fulfillmentOtherOrders.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")
+  .EnumerateArray(),o=>o.GetProperty("Id").GetGuid()==fulfilledId);
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,fulfillmentStatePath,
+  new{expectedVersion=1,state="PREPARING"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(storeClient,fulfillmentStatePath,
+  new{expectedVersion=1,state="READY_FOR_PICKUP"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,fulfillmentPickupPath,
+  new{expectedVersion=1})).StatusCode);
+ await CheckFulfillmentState("PAID",1);
+
+ var fulfillmentPrepKey=Guid.NewGuid();
+ var fulfillmentPrepBody=new{expectedVersion=1,state="PREPARING"};
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(storeClient,fulfillmentStatePath,
+  fulfillmentPrepBody,fulfillmentPrepKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(storeClient,fulfillmentStatePath,
+  fulfillmentPrepBody,fulfillmentPrepKey)).StatusCode);
+ await CheckFulfillmentState("PREPARING",2);
+ using var fulfillmentStale=await PostPath(storeClient,fulfillmentStatePath,
+  new{expectedVersion=1,state="READY_FOR_PICKUP"});
+ Assert.Equal(HttpStatusCode.Conflict,fulfillmentStale.StatusCode);
+ Assert.Equal("ORDER_VERSION_CHANGED",
+  (await fulfillmentStale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(storeClient,fulfillmentStatePath,
+  new{expectedVersion=2,state="READY_FOR_PICKUP"})).StatusCode);
+ await CheckFulfillmentState("READY_FOR_PICKUP",3);
+
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(storeClient,fulfillmentPickupPath,
+  new{expectedVersion=3})).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(other,fulfillmentPickupPath,
+  new{expectedVersion=3})).StatusCode);
+ var fulfillmentPickupKey=Guid.NewGuid();var fulfillmentPickupBody=new{expectedVersion=3};
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,fulfillmentPickupPath,
+  fulfillmentPickupBody,fulfillmentPickupKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,fulfillmentPickupPath,
+  fulfillmentPickupBody,fulfillmentPickupKey)).StatusCode);
+ await CheckFulfillmentState("COLLECTED",4);
+
+ // Persisted in-app notifications are role-scoped and replay does not
+ // duplicate them. This is not an SMS, courier or paid-provider assertion.
+ var fulfillmentNotifications=await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&
+  EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{ResourceId=fulfilledId}))).ToListAsync();
+ var fulfillmentEvents=fulfillmentNotifications.Select(n=>JsonSerializer.Deserialize<CommerceNotification>(n.Body)!).ToArray();
+ Assert.Equal(2,fulfillmentEvents.Count(n=>n.Code=="SELLER_ORDER_STATE"&&n.AccountId==buyer));
+ Assert.Single(fulfillmentEvents,n=>n.Code=="CONFIRM_PICKUP"&&n.AccountId==seller);
+ Assert.Equal(4,fulfillmentEvents.Length); // one original placement, two seller states and one confirmation
+
  var tinyProgram=await Command(admin,"CREATE_PROGRAM",new{name="Rounding CI",fundingReference="rounding-approved",fundedRial=1,expiresAtUtc=clock.UtcNow.AddDays(1),categoryIds=new[]{category}});
  var tinyAllocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=tinyProgram.GetProperty("Id").GetGuid(),poolRial=1,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=0,hardship=0,age=0,size=0,care=0,education=0}}}});var tinyCredit=tinyAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
  currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
