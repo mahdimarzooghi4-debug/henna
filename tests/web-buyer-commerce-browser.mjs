@@ -42,7 +42,7 @@ async function main(){
    orderAttempts++;const attempt={key:r.headers()["idempotency-key"],body:r.postData()};
    assert.deepEqual(body,{quoteId:QUOTE,creditGrantId:GRANT,unavailableDisposition:"KEEP",confirmUnavailable:true});
    if(!firstAttempt){firstAttempt=attempt;order={id:ORDER,sellerId:SELLER,state:"PAID",refundState:"NONE",version:1,totalRial:2000,cashPaidRial:0,creditPaidRial:2000,createdAtUtc:new Date().toISOString(),items:[{productId:A,productName:product.name,quantity:2,unitPriceRial:1000}]};cart.items=cart.items.filter(i=>i.productId!==A);cart.version++;return route.fulfill(json({message:"ambiguous response"},503));}
-   assert.deepEqual(attempt,firstAttempt,"retry must retain the original command even after quote expiry");return route.fulfill(json(order));
+   assert.deepEqual(attempt,firstAttempt,"retry must retain the original command even after quote expiry");if(orderAttempts===2)return route.fulfill(json({message:"temporary rate limit"},429));return route.fulfill(json(order));
   }
   if(path==="orders/"+ORDER+"/cancel"){
    const received={key:r.headers()["idempotency-key"],body:r.postData()};
@@ -84,7 +84,11 @@ async function main(){
  await page.getByRole("heading",{name:"بازبینی و ثبت سفارش"}).waitFor();
  assert.equal(quoteAttempts,2);
  await page.getByLabel("اعتبار حمایتی",{exact:true}).selectOption(GRANT);const submit=page.getByRole("button",{name:"ثبت سفارش و کسر مبلغ"});assert.equal(await submit.isDisabled(),true);await page.getByLabel("در سبد بمانند").check();await page.getByLabel("خرید فقط اقلام موجود را تأیید می‌کنم").check();assert.equal(await submit.isEnabled(),true);await submit.click();const retry=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});await retry.waitFor();assert.equal(orderAttempts,1);assert.equal(await page.getByLabel("اعتبار حمایتی",{exact:true}).isDisabled(),true);
- await page.clock.install();await page.clock.fastForward(610000);await page.getByText("پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید.").waitFor();assert.equal(await retry.isEnabled(),true);await retry.click();await page.waitForURL(base+"/orders/"+ORDER);await page.getByRole("heading",{name:"ثبت شده و پرداخت شده"}).waitFor();assert.equal(orderAttempts,2);
+ await page.clock.install();await page.clock.fastForward(610000);await page.getByText("پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید.").waitFor();assert.equal(await retry.isEnabled(),true);await retry.click();
+ await page.getByText("درخواست‌ها موقتاً محدود شده‌اند.",{exact:false}).waitFor();assert.equal(orderAttempts,2);
+ assert.equal(await submit.isDisabled(),true);
+ await page.reload();await retry.waitFor();assert.equal(orderAttempts,2);
+ await retry.click();await page.waitForURL(base+"/orders/"+ORDER);await page.getByRole("heading",{name:"ثبت شده و پرداخت شده"}).waitFor();assert.equal(orderAttempts,3);
  await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).click();
  const retryOrder=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});
  await retryOrder.waitFor();

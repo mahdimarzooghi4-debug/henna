@@ -7,13 +7,43 @@ let now=Date.parse("2026-10-04T19:00:00Z");
 const quote={id:ID,sellerId:ID,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[{productId:ID,quantity:2,unitPriceRial:1000}],itemsTotalRial:2000,unavailable:[{productId:OTHER,quantity:1}],expiresAtUtc:"2026-10-04T19:05:00Z",used:false};
 const catalog={detail:async id=>({status:"ok",data:{id,name:"کالای آزمون",categoryId:ID}})};
 const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,1));}throw Error("state not settled");};
-function fixture(post,overrides={}){let state;const data={comparison:[{sellerId:ID,storeName:"فروشگاه آزمون",available:quote.items,unavailable:quote.unavailable,itemsTotalRial:2000}],addresses:[{id:ID,text:"نشانی آزمون"}],credits:[{id:ID,availableRial:2000,categoryIds:[ID],expiresAtUtc:"2026-10-05T19:00:00Z"}],wallet:{balanceRial:0},...overrides};
- const api={cart:async()=>({id:ID,version:1,items:[{productId:ID,quantity:2},{productId:OTHER,quantity:1}]}),read:async path=>data[path],post,order:async()=>({id:ID,state:"PAID"})};const c=new NativeCheckoutController(api,catalog,()=>ID,s=>state=s,()=>now);c.start();return{c,api,state:()=>state};}
+function fixture(post,overrides={},pending){let state;const data={comparison:[{sellerId:ID,storeName:"فروشگاه آزمون",available:quote.items,unavailable:quote.unavailable,itemsTotalRial:2000}],addresses:[{id:ID,text:"نشانی آزمون"}],credits:[{id:ID,availableRial:2000,categoryIds:[ID],expiresAtUtc:"2026-10-05T19:00:00Z"}],wallet:{balanceRial:0},...overrides};
+ const api={cart:async()=>({id:ID,version:1,items:[{productId:ID,quantity:2},{productId:OTHER,quantity:1}]}),read:async path=>data[path],post,order:async()=>({id:ID,state:"PAID"})};const c=new NativeCheckoutController(api,catalog,()=>ID,s=>state=s,()=>now,pending);c.start();return{c,api,state:()=>state};}
 test("partial cart requires explicit choice and consent; ambiguous order retries original key after expiry",async()=>{
  now=Date.parse("2026-10-04T19:00:00Z");let attempts=[];const f=fixture(async intent=>{if(intent.path==="quotes")return quote;attempts.push(intent);if(attempts.length===1)throw new BuyerCommerceError(503);return {id:ID,state:"PAID"};});await wait(()=>f.state()?.data&&!f.state().busy);
  f.c.choose({sellerId:ID,addressId:ID});await f.c.quote();f.c.review({creditId:ID});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,false);await f.c.place();assert.equal(attempts.length,0);
  f.c.review({disposition:"KEEP",confirmed:true});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,true);await f.c.place();assert.ok(f.state().intent);f.c.review({disposition:"REMOVE"});assert.equal(f.state().disposition,"KEEP");
  now+=600000;await f.c.place();assert.equal(attempts.length,1);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.deepEqual(JSON.parse(attempts[1].body),{quoteId:ID,creditGrantId:ID,unavailableDisposition:"KEEP",confirmUnavailable:true});assert.equal(f.state().order.id,ID);assert.equal(f.state().intent,null);f.c.stop();
+});
+test("rate limited recovery keeps a previously ambiguous order even across app restart",async()=>{
+ now=Date.parse("2026-10-04T19:00:00Z");
+ let saved=null,saves=0,clears=0;
+ const pending={
+  restore:async()=>saved?{intent:JSON.parse(saved)}:null,
+  save:async(_scope,intent)=>{saved=JSON.stringify(intent);saves++;},
+  clear:async key=>{assert.equal(JSON.parse(saved).key,key);saved=null;clears++;}
+ };
+ const attempts=[];
+ const post=async intent=>{
+  if(intent.path==="quotes")return quote;
+  attempts.push(structuredClone(intent));
+  if(attempts.length<3)throw new BuyerCommerceError(attempts.length===1?503:429);
+  return {id:ID,state:"PAID"};
+ };
+ const f=fixture(post,{},pending);await wait(()=>f.state()?.data&&!f.state().busy);
+ f.c.choose({sellerId:ID,addressId:ID});await f.c.quote();f.c.review({creditId:ID,disposition:"KEEP",confirmed:true});
+ await f.c.place();assert.equal(attempts.length,1);assert.ok(saved);
+ now+=600000;await f.c.retry();assert.equal(attempts.length,2);
+ assert.deepEqual(f.state().intent,attempts[0]);assert.deepEqual(JSON.parse(saved),attempts[0]);
+ assert.match(f.state().message,/موقتاً محدود/);assert.equal(clears,1);assert.equal(f.state().order,null);
+ f.c.stop();
+ const restarted=fixture(post,{},pending);await wait(()=>restarted.state()?.data&&!restarted.state().busy);
+ assert.deepEqual(restarted.state().intent,attempts[0]);assert.equal(nativeCheckoutAmounts(restarted.state(),now).canPlace,false);
+ await restarted.c.place();assert.equal(attempts.length,2);
+ await restarted.c.retry();
+ assert.deepEqual(attempts,[attempts[0],attempts[0],attempts[0]]);
+ assert.equal(restarted.state().order.id,ID);assert.equal(restarted.state().intent,null);
+ assert.equal(saved,null);assert.equal(clears,2);assert.equal(saves,4);restarted.c.stop();
 });
 test("legal purchase clears support credit, insufficient cash and expired quotes block new orders",async()=>{
  now=Date.parse("2026-10-04T19:00:00Z");let orders=0;const f=fixture(async i=>{if(i.path==="orders")orders++;return {...quote,purchaseType:JSON.parse(i.body).purchaseType};});await wait(()=>f.state()?.data&&!f.state().busy);f.c.choose({sellerId:ID,addressId:ID});await f.c.quote();f.c.review({creditId:ID,disposition:"KEEP",confirmed:true});

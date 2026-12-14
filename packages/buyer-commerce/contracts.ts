@@ -125,3 +125,6 @@ export const commerceMessages: Record<string, string> = {
   COMMAND_RATE_LIMITED: "تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
 };
 export class BuyerCommerceError extends Error { status: number; code: string; constructor(status: number, code = "") { super((Object.prototype.hasOwnProperty.call(commerceMessages, code) ? commerceMessages[code] : undefined) ?? (status === 401 ? "برای ادامه وارد حساب خود شوید." : status === 403 ? "اجازه این عملیات را ندارید." : status === 404 ? "اطلاعات موردنظر پیدا نشد." : status === 400 ? "اطلاعات واردشده معتبر نیست." : "پاسخ سرور تأیید نشد؛ دوباره تلاش کنید.")); this.status = status; this.code = code; } }
+// Rate limiting does not resolve an earlier ambiguous checkout command.
+export const checkoutRetryableStatus = (status: number) => status === 503 || status === 429;
+export const checkoutThrottleMessage = "درخواست‌ها موقتاً محدود شده‌اند. کمی صبر کنید و نتیجه همان درخواست را بررسی کنید.";
