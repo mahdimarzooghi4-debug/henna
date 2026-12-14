@@ -75,6 +75,14 @@ if [[ -n "$cert_dir" ]]; then
   "${compose[@]}" up -d --no-deps web
   "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
 
+  # The same API remains healthy and trusted by the probe. Only the BFF loses
+  # its private trust anchor; it must not cache or fall back to plaintext.
+  untrusted=("${compose[@]}" --file "$root/deploy/host-candidate/compose.web-untrusted.yaml")
+  "${untrusted[@]}" up -d --force-recreate --no-deps --no-build web
+  "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py tls-untrusted
+  "${compose[@]}" up -d --force-recreate --no-deps --no-build web
+  "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
+
   # No host/database arguments: this destructive rehearsal only sees the unique
   # project, internal network and fixture account created above.
   fixture_psql=("${compose[@]}" exec -T postgres psql --no-psqlrc --no-password -X

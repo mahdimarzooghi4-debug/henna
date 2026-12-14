@@ -51,7 +51,7 @@ def catalog(origin, path):
 
 def main():
     phase = sys.argv[1]
-    if phase not in {"ready", "db-down"}:
+    if phase not in {"ready", "tls-untrusted", "db-down"}:
         raise ValueError("unknown web fixture phase")
     wait_auth()
     direct_status, upstream_headers, direct_payload = catalog(api, "/api/v1/catalog/categories")
@@ -64,11 +64,18 @@ def main():
         if json.loads(direct_payload) != {"items": []} or json.loads(payload) != {"items": []}:
             raise RuntimeError("unexpected data in the unseeded fixture")
     else:
-        if direct_status != 503 or public_status != 503:
+        if phase == "tls-untrusted":
+            if direct_status != 200 or json.loads(direct_payload) != {"items": []}:
+                raise RuntimeError("trusted probe could not independently verify the healthy API")
+            if public_status != 503:
+                raise RuntimeError("Next BFF did not reject an untrusted upstream certificate")
+        elif direct_status != 503 or public_status != 503:
             raise RuntimeError("Next BFF did not fail closed when PostgreSQL stopped")
-        error_body = json.loads(payload)
-        if set(error_body) != {"message"} or not isinstance(error_body.get("message"), str):
-            raise RuntimeError("expected a safe, generic BFF error")
+        expected_error = {
+            "message": "دریافت اطلاعات کاتالوگ از سرور حنا تأیید نشد؛ دوباره تلاش کنید."
+        }
+        if json.loads(payload) != expected_error:
+            raise RuntimeError("expected the generic BFF message without internal details")
     if public_headers.get("Cache-Control") != "no-store":
         raise RuntimeError("catalog BFF did not retain no-store")
     print(f"Host web candidate checks passed: {phase}")
