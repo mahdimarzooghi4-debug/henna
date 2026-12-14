@@ -1,4 +1,4 @@
-import { BuyerCommerceError, commerceId, type BuyerCart, type BuyerComparison, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId, type BuyerCart, type BuyerComparison, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
 import { mobileCommerceIntent, type MobileCommerceClient, type MobileCommerceIntent } from "./mobile-commerce.ts";
 import type { MobileCatalogClient, CatalogProduct } from "./mobile-catalog.ts";
 import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
@@ -51,8 +51,9 @@ export class NativeCheckoutController {
    else{const address=result as BuyerAddress;this.emit({data:this.state.data?{...this.state.data,addresses:[address,...this.state.data.addresses.filter(a=>a.id!==address.id)]}:null,addressId:address.id,intent:null,quote:null,message:"نشانی ذخیره شد."});}
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
-   if(error.status!==503)try{await this.pending?.clear(intent.key);}catch{}
-   if(this.active&&epoch===this.epoch)this.emit({message:error.message,...(error.status!==503?{intent:null}:{}),...(error.status===401?{error,data:null,order:null}: {})});
+   const pendingResult=checkoutRetryableStatus(error.status);
+   if(!pendingResult)try{await this.pending?.clear(intent.key);}catch{}
+   if(this.active&&epoch===this.epoch)this.emit({message:error.status===429?checkoutThrottleMessage:error.message,...(!pendingResult?{intent:null}:{}),...(error.status===401?{error,data:null,order:null}: {})});
   }
   finally{this.locked=false;if(this.active&&epoch===this.epoch)this.emit({busy:false});}}
 }

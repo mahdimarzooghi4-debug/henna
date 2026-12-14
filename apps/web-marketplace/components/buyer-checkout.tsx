@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, rial, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceIntent, rial, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type CommerceIntent } from "../lib/buyer-commerce";
 import { parseBuyerProduct, type BuyerProduct } from "../lib/buyer-catalog";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import { CoordinateMapPicker } from "./coordinate-map-picker";
@@ -68,14 +68,14 @@ export function BuyerCheckout() {
       onSuccess(result);
     }
     catch (e) {
-      if (e instanceof BuyerCommerceError && e.status !== 503) {
+      if (e instanceof BuyerCommerceError && !checkoutRetryableStatus(e.status)) {
         if(intent.current)clearWebCommerceIntent(intent.current.key);
         intent.current = null;
       } else if (!(e instanceof BuyerCommerceError)) {
         setError(new BuyerCommerceError(503));
       }
-      setMessage(e instanceof Error ? e.message :
-        "ثبت درخواست تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
+      setMessage(e instanceof BuyerCommerceError && e.status === 429 ? checkoutThrottleMessage :
+        e instanceof Error ? e.message : "ثبت درخواست تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
       if (e instanceof BuyerCommerceError && e.status === 401) setError(e);
     } finally { lock.current = false; setBusy(false); }
   }
