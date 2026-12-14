@@ -1,0 +1,52 @@
+name: Offline Henna Mono read contract
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mono-read-contract.yml'
+      - 'tests/Henna.Mono.Contract.Tests/**'
+      - 'src/Hana.Infrastructure/External/MonoLogisticsClient.cs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-mono-read-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mono-read-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mahdimarzooghi4-debug/mono-logistic
+          ref: 75029806adff2d6e9f3e20610b50056f1e777328
+          path: .mono-contract
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify the pinned Mono source and run the local read fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .mono-contract rev-parse HEAD)" = 75029806adff2d6e9f3e20610b50056f1e777328
+          export MONO_ACCEPTANCE_CHECKOUT="$GITHUB_WORKSPACE/.mono-contract"
+          export ASPNETCORE_TEST_CONTENTROOT_MONO_API="$MONO_ACCEPTANCE_CHECKOUT/src/Mono.Api"
+          db="henna-mono-contract-${GITHUB_RUN_ID}"
+          trap 'docker rm -f -v "$db" >/dev/null 2>&1 || true' EXIT
+          docker run --detach --rm --name "$db" --publish 127.0.0.1:55432:5432 \
+            -e POSTGRES_DB=mono_contract -e POSTGRES_USER=mono_setup_fixture \
+            -e POSTGRES_PASSWORD=fixture_setup_only postgres:17 >/dev/null
+          for i in {1..40}; do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U mono_setup_fixture -d mono_contract; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -h 127.0.0.1 -U mono_setup_fixture -d mono_contract
+          dotnet test tests/Henna.Mono.Contract.Tests/Henna.Mono.Contract.Tests.csproj \
+            --configuration Release /p:MonoCheckoutRoot="$MONO_ACCEPTANCE_CHECKOUT"
