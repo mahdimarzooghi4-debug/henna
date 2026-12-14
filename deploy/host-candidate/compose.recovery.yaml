@@ -1,0 +1,25 @@
+# Fixture-only recovery destination: independent PostgreSQL process and volume.
+# Apply only after dumping the source. Never use as deployment configuration.
+services:
+  postgres-recovery:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: henna_restore_operator
+      POSTGRES_PASSWORD: henna_disposable_operator_only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "henna_restore_operator", "-d", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - fixture-recovery-db:/var/lib/postgresql/data
+    networks: [fixture]
+
+  api:
+    environment:
+      ConnectionStrings__IdentityDb: Host=postgres-recovery;Database=henna_candidate;Username=henna_candidate;Password=henna_disposable_recovery_only;Timeout=3;Command Timeout=5
+      ConnectionStrings__CommerceDb: Host=postgres-recovery;Database=henna_candidate;Username=henna_candidate;Password=henna_disposable_recovery_only;Timeout=3;Command Timeout=5
+
+volumes:
+  fixture-recovery-db:
