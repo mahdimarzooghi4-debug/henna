@@ -9,10 +9,12 @@ compose=(docker compose --ansi never --env-file /dev/null
   --project-name "$name" --file "$root/deploy/host-candidate/compose.yaml")
 
 cert_dir=""
+recovery=()
 if [[ "${1:-}" == "--web" && "$#" == 1 ]]; then
   cert_dir="$(mktemp -d)"
   export HANA_FIXTURE_CERT_DIR="$cert_dir"
   compose+=(--file "$root/deploy/host-candidate/compose.web.yaml")
+  recovery=("${compose[@]}" --file "$root/deploy/host-candidate/compose.recovery.yaml")
 elif (( $# != 0 )); then
   printf '%s\n' 'usage: smoke.sh [--web]' >&2
   exit 2
@@ -21,12 +23,16 @@ fi
 cleanup() {
   local result=$?
   trap - EXIT
-  if (( result != 0 )); then
-    local logs_services=(api postgres)
-    if [[ -n "$cert_dir" ]]; then logs_services+=(web); fi
-    "${compose[@]}" logs --no-color --tail=80 "${logs_services[@]}" >&2 || true
+  local cleanup_compose=("${compose[@]}")
+  local logs_services=(api postgres)
+  if [[ -n "$cert_dir" ]]; then
+    cleanup_compose=("${recovery[@]}")
+    logs_services+=(web postgres-recovery)
   fi
-  "${compose[@]}" down --volumes --remove-orphans >&2 || true
+  if (( result != 0 )); then
+    "${cleanup_compose[@]}" logs --no-color --tail=80 "${logs_services[@]}" >&2 || true
+  fi
+  "${cleanup_compose[@]}" down --volumes --remove-orphans >&2 || true
   if [[ -n "$cert_dir" ]]; then rm -rf -- "$cert_dir"; fi
   exit "$result"
 }
@@ -101,29 +107,55 @@ SQL
   test -s "$archive"
   "${fixture_psql[@]}" -d henna_candidate \
     -c "UPDATE smoke_restore.marker SET value = 'changed-after-backup' WHERE id = 1"
-  "${fixture_psql[@]}" -d postgres -c 'CREATE DATABASE henna_candidate_restored TEMPLATE template0'
-  "${compose[@]}" exec -T postgres pg_restore --no-password -U henna_candidate \
-    --dbname=henna_candidate_restored --single-transaction --exit-on-error --no-owner --no-privileges \
-    < "$archive"
   marker_query='SELECT value FROM smoke_restore.marker WHERE id = 1'
   test "$("${fixture_psql[@]}" -d henna_candidate -Atq -c "$marker_query")" = changed-after-backup
-  test "$("${fixture_psql[@]}" -d henna_candidate_restored -Atq -c "$marker_query")" = saved-before-backup
+  data_mount='{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}'
+  source_id="$("${compose[@]}" ps -q postgres)"
+  source_volume="$(docker inspect --format "$data_mount" "$source_id")"
+  test -n "$source_volume"
 
-  # Prove the existing API and web work with the recovered DB, not the source.
-  # Keep the source separate until the disposable project is torn down.
-  "${compose[@]}" stop api
-  "${fixture_psql[@]}" -d postgres -c 'ALTER DATABASE henna_candidate RENAME TO henna_candidate_original'
-  "${fixture_psql[@]}" -d postgres -c 'ALTER DATABASE henna_candidate_restored RENAME TO henna_candidate'
-  test "$("${fixture_psql[@]}" -d henna_candidate -Atq -c "$marker_query")" = saved-before-backup
-  "${compose[@]}" start api
-  "${compose[@]}" run --rm --no-deps probe restart
-  "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
+  # Take the entire source DB process offline before starting recovery. The
+  # isolated destination can recover only what was copied into the archive.
+  "${compose[@]}" stop api postgres
+  test -z "$("${compose[@]}" ps --status running -q postgres)"
+  "${recovery[@]}" config --quiet
+  "${recovery[@]}" up -d --wait --wait-timeout 60 postgres-recovery
+  recovery_id="$("${recovery[@]}" ps -q postgres-recovery)"
+  recovery_volume="$(docker inspect --format "$data_mount" "$recovery_id")"
+  test -n "$recovery_volume"
+  test "$source_id" != "$recovery_id"
+  test "$source_volume" != "$recovery_volume"
+
+  # Deliberately provision a non-superuser owner on the fresh instance rather
+  # than restoring global roles or ACLs from the source superuser.
+  recovery_psql=("${recovery[@]}" exec -T postgres-recovery psql --no-psqlrc --no-password -X
+    -U henna_restore_operator -v ON_ERROR_STOP=1)
+  "${recovery_psql[@]}" -d postgres <<'SQL'
+CREATE ROLE henna_candidate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  PASSWORD 'henna_disposable_recovery_only';
+CREATE DATABASE henna_candidate OWNER henna_candidate TEMPLATE template0;
+REVOKE CONNECT ON DATABASE henna_candidate FROM PUBLIC;
+SQL
+  test "$("${recovery_psql[@]}" -d postgres -Atq -c "SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) FROM pg_roles WHERE rolname='henna_candidate'")" = t
+  "${recovery[@]}" exec -T postgres-recovery pg_restore --no-password -U henna_restore_operator \
+    --role=henna_candidate --dbname=henna_candidate --single-transaction --exit-on-error \
+    --no-owner --no-privileges < "$archive"
+  recovery_app_psql=("${recovery[@]}" exec -T -e PGPASSWORD=henna_disposable_recovery_only postgres-recovery
+    psql --no-psqlrc --no-password -X -h 127.0.0.1 -U henna_candidate -v ON_ERROR_STOP=1)
+  test "$("${recovery_app_psql[@]}" -d henna_candidate -Atq -c 'SELECT current_user')" = henna_candidate
+  test "$("${recovery_app_psql[@]}" -d henna_candidate -Atq -c "$marker_query")" = saved-before-backup
+
+  "${recovery[@]}" up -d --force-recreate --no-deps --no-build api
+  "${recovery[@]}" run --rm --no-deps probe restart
+  "${recovery[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
+  test -z "$("${recovery[@]}" ps --status running -q postgres)"
   rm -f -- "$archive"
-  printf '%s\n' 'Restored fixture verified: original marker recovered; API and web ready without rerunning migrations.'
-fi
+  printf '%s\n' 'Cross-instance restore verified: source stopped; distinct volume; app role recovered the marker; API and web ready without rerunning migrations.'
 
-"${compose[@]}" stop postgres
-"${compose[@]}" run --rm --no-deps probe db-down
-if [[ -n "$cert_dir" ]]; then
-  "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py db-down
+  "${recovery[@]}" stop postgres-recovery
+  "${recovery[@]}" run --rm --no-deps probe db-down
+  "${recovery[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py db-down
+else
+  "${compose[@]}" stop postgres
+  "${compose[@]}" run --rm --no-deps probe db-down
 fi
