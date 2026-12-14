@@ -379,6 +379,49 @@ public sealed class CommerceTests
   Assert.Equal(HttpStatusCode.OK,(await Post(pair.Item2,"SET_CART_ITEM",new{productId=product,quantity=1})).StatusCode);
   var qr=await Post(pair.Item2,"CREATE_QUOTE",new{sellerId=seller,addressId=address,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});Assert.Equal(HttpStatusCode.OK,qr.StatusCode);quotes[pair.Item1]=(await qr.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  }
+
+ // Before any synthetic wallet funding, neither a delivery quote nor an
+ // unfunded pickup order may appear to succeed through the public HTTP routes.
+ // The valid pickup quote is reused by the later funded race below.
+ var beforeUnavailableDocs=await db.Documents.AsNoTracking().OrderBy(d=>d.Id)
+  .Select(d=>new {d.Id,d.Kind,d.OwnerId,d.Body,d.Revision}).ToArrayAsync();
+ var beforeUnavailableJournal=await db.Journal.AsNoTracking().CountAsync();
+ var beforeUnavailableReceipts=await db.Receipts.AsNoTracking().CountAsync();
+ var beforeUnavailableCorrelations=await db.MonoDeliveryCorrelations.AsNoTracking().CountAsync();
+ var sellerOrdersBefore=await storeClient.GetAsync("/api/v1/seller/orders");
+ var buyerOrdersBefore=await customer.GetAsync("/api/v1/orders");
+ Assert.Equal(HttpStatusCode.OK,sellerOrdersBefore.StatusCode);
+ Assert.Equal(HttpStatusCode.OK,buyerOrdersBefore.StatusCode);
+ var sellerOrdersJson=await sellerOrdersBefore.Content.ReadAsStringAsync();
+ var buyerOrdersJson=await buyerOrdersBefore.Content.ReadAsStringAsync();
+
+ using var unavailableDelivery=await PostPath(customer,"/api/v1/quotes",new{
+  sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="DELIVERY"});
+ Assert.Equal(HttpStatusCode.Conflict,unavailableDelivery.StatusCode);
+ Assert.Equal("DELIVERY_INTEGRATION_UNCONFIGURED",
+  (await unavailableDelivery.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+ var unfundedKey=Guid.NewGuid();
+ for(var attempt=0;attempt<2;attempt++) {
+  using var unfunded=await PostPath(customer,"/api/v1/orders",new{
+   quoteId=quotes[buyer],creditGrantId=(Guid?)null,unavailableDisposition="KEEP"},unfundedKey);
+  Assert.Equal(HttpStatusCode.Conflict,unfunded.StatusCode);
+  Assert.Equal("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED",
+   (await unfunded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+ }
+ var afterUnavailableDocs=await db.Documents.AsNoTracking().OrderBy(d=>d.Id)
+  .Select(d=>new {d.Id,d.Kind,d.OwnerId,d.Body,d.Revision}).ToArrayAsync();
+ Assert.Equal(beforeUnavailableDocs,afterUnavailableDocs);
+ Assert.Equal(beforeUnavailableJournal,await db.Journal.AsNoTracking().CountAsync());
+ Assert.Equal(beforeUnavailableReceipts,await db.Receipts.AsNoTracking().CountAsync());
+ Assert.Equal(beforeUnavailableCorrelations,await db.MonoDeliveryCorrelations.AsNoTracking().CountAsync());
+ Assert.False(JsonSerializer.Deserialize<Quote>(afterUnavailableDocs.Single(d=>d.Id==quotes[buyer]).Body)!.Used);
+ using var sellerOrdersAfter=await storeClient.GetAsync("/api/v1/seller/orders");
+ using var buyerOrdersAfter=await customer.GetAsync("/api/v1/orders");
+ Assert.Equal(HttpStatusCode.OK,sellerOrdersAfter.StatusCode);
+ Assert.Equal(HttpStatusCode.OK,buyerOrdersAfter.StatusCode);
+ Assert.Equal(sellerOrdersJson,await sellerOrdersAfter.Content.ReadAsStringAsync());
+ Assert.Equal(buyerOrdersJson,await buyerOrdersAfter.Content.ReadAsStringAsync());
+
  var race=await Task.WhenAll(Post(customer,"PLACE_ORDER",new{quoteId=quotes[buyer],creditGrantId=grants[buyer],unavailableDisposition="KEEP"}),Post(other,"PLACE_ORDER",new{quoteId=quotes[stranger],creditGrantId=grants[stranger],unavailableDisposition="KEEP"}));
  Assert.Single(race,r=>r.StatusCode==HttpStatusCode.OK);Assert.Single(race,r=>r.StatusCode==HttpStatusCode.Conflict);
  db.ChangeTracker.Clear();Assert.Equal(0,JsonSerializer.Deserialize<Offer>((await db.Documents.SingleAsync(d=>d.Id==offerId)).Body)!.Stock);
