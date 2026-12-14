@@ -74,6 +74,44 @@ if [[ -n "$cert_dir" ]]; then "${compose[@]}" build web; fi
 if [[ -n "$cert_dir" ]]; then
   "${compose[@]}" up -d --no-deps web
   "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
+
+  # No host/database arguments: this destructive rehearsal only sees the unique
+  # project, internal network and fixture account created above.
+  fixture_psql=("${compose[@]}" exec -T postgres psql --no-psqlrc --no-password -X
+    -U henna_candidate -v ON_ERROR_STOP=1)
+  "${fixture_psql[@]}" -d henna_candidate <<'SQL'
+CREATE SCHEMA smoke_restore;
+CREATE TABLE smoke_restore.marker (id integer PRIMARY KEY, value text NOT NULL);
+INSERT INTO smoke_restore.marker VALUES (1, 'saved-before-backup');
+SQL
+  archive="$cert_dir/fixture.dump"
+  (
+    umask 077
+    "${compose[@]}" exec -T postgres pg_dump --no-password -U henna_candidate \
+      --format=custom --dbname=henna_candidate > "$archive"
+  )
+  test -s "$archive"
+  "${fixture_psql[@]}" -d henna_candidate \
+    -c "UPDATE smoke_restore.marker SET value = 'changed-after-backup' WHERE id = 1"
+  "${fixture_psql[@]}" -d postgres -c 'CREATE DATABASE henna_candidate_restored TEMPLATE template0'
+  "${compose[@]}" exec -T postgres pg_restore --no-password -U henna_candidate \
+    --dbname=henna_candidate_restored --single-transaction --exit-on-error --no-owner --no-privileges \
+    < "$archive"
+  marker_query='SELECT value FROM smoke_restore.marker WHERE id = 1'
+  test "$("${fixture_psql[@]}" -d henna_candidate -Atq -c "$marker_query")" = changed-after-backup
+  test "$("${fixture_psql[@]}" -d henna_candidate_restored -Atq -c "$marker_query")" = saved-before-backup
+
+  # Prove the existing API and web work with the recovered DB, not the source.
+  # Keep the source separate until the disposable project is torn down.
+  "${compose[@]}" stop api
+  "${fixture_psql[@]}" -d postgres -c 'ALTER DATABASE henna_candidate RENAME TO henna_candidate_original'
+  "${fixture_psql[@]}" -d postgres -c 'ALTER DATABASE henna_candidate_restored RENAME TO henna_candidate'
+  test "$("${fixture_psql[@]}" -d henna_candidate -Atq -c "$marker_query")" = saved-before-backup
+  "${compose[@]}" start api
+  "${compose[@]}" run --rm --no-deps probe restart
+  "${compose[@]}" run --rm --no-deps --entrypoint python probe /probe/verify_web.py ready
+  rm -f -- "$archive"
+  printf '%s\n' 'Restored fixture verified: original marker recovered; API and web ready without rerunning migrations.'
 fi
 
 "${compose[@]}" stop postgres
