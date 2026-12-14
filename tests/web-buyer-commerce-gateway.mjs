@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const temp = mkdtempSync(join(tmpdir(), "henna-commerce-gateway-"));
 const base = "http://127.0.0.1:3021", ID = "60000000-0000-4000-8000-000000000001", token = "hn1_" + Buffer.alloc(32, 8).toString("base64url");
+const ORDER_ID = "60000000-0000-4000-8000-0000000000a1";
+const OTHER_ORDER_ID = "60000000-0000-4000-8000-0000000000b1";
+const OTHER_ITEM = "UNRELATED_ORDER_FIXTURE";
 let server, web, logs = "", mode = "ok", calls = [];
 async function main() {
  const cert = join(temp, "tls.crt"), key = join(temp, "tls.key");
@@ -32,6 +35,19 @@ async function main() {
   if (mode === "conflict") {res.statusCode=409;return res.end(JSON.stringify({error:"CART_VERSION_CHANGED",privateDetail:"SECRET"}));}
   if (mode === "broken") return res.end(JSON.stringify({items:[{Id:"invalid"}],page:1,pageSize:20}));
   if (mode === "large") return res.end(JSON.stringify({value:"x".repeat(513000)}));
+  const orderRoute = req.url.match(/^\/api\/v1\/orders\/([^/]+)(?:\/(cancel|pickup-confirmation))?$/);
+  if (orderRoute && orderRoute[1].toLowerCase() === ORDER_ID) {
+   const action = orderRoute[2];
+   assert.equal(req.method, action ? "POST" : "GET");
+   const mismatched = mode === "mismatched-order";
+   return res.end(JSON.stringify({
+    Id:mismatched ? OTHER_ORDER_ID : ORDER_ID, SellerId:ID,
+    State:action === "cancel" ? "CANCELLED" : action === "pickup-confirmation" ? "COLLECTED" : "READY_FOR_PICKUP",
+    RefundState:action === "cancel" ? "REFUNDED" : "NONE", Version:action ? 4 : 3,
+    TotalRial:2000,CashPaidRial:2000,CreditPaidRial:0,CreatedAtUtc:"2026-10-05T10:00:00Z",
+    Items:[{ProductId:ID, ProductName:mismatched ? OTHER_ITEM : "کالای آزمایشی", Quantity:2, UnitPriceRial:1000}]
+   }));
+  }
   if (req.url.startsWith("/api/v1/orders?page=")) return res.end(JSON.stringify({items:[],page:Number(new URL(req.url,"https://fixture.test").searchParams.get("page")),pageSize:20}));
   if (req.url.startsWith("/api/v1/me/notifications?page="))
    return res.end(JSON.stringify({items:[{
@@ -94,6 +110,30 @@ async function main() {
   method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json",
    "Idempotency-Key":ID},body:JSON.stringify(body)
  });
+ // A valid but unrelated order is never exposed by the real Next gateway.
+ // Mixed hex case on the URL still identifies the same UUID.
+ const orderPath="orders/"+ORDER_ID.toUpperCase();
+ for (const [action,state] of [[null,"READY_FOR_PICKUP"],["cancel","CANCELLED"],["pickup-confirmation","COLLECTED"]]) {
+  const path=action ? orderPath+"/"+action : orderPath;
+  const command={expectedVersion:3};
+  const requestOrder=()=>action ? supportPost(path,command) : get(path);
+  const proper=await requestOrder(); assert.equal(proper.status,200);
+  assert.equal(proper.headers.get("cache-control"),"no-store");
+  const valid=await proper.json();assert.equal(valid.id,ORDER_ID);assert.equal(valid.state,state);
+  assert.equal(calls.at(-1).url,"/api/v1/"+path);
+  if(action) { assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),command); }
+  mode="mismatched-order";
+  const before=calls.length;
+  const blocked=await requestOrder();
+  assert.equal(blocked.status,503);assert.equal(blocked.headers.get("cache-control"),"no-store");
+  assert.equal(calls.length,before+1,"the gateway must not replay a possibly executed command");
+  const sanitized=await blocked.json();
+  assert.deepEqual(Object.keys(sanitized).sort(),["code","message"]);
+  assert.equal(JSON.stringify(sanitized).includes(OTHER_ORDER_ID),false);
+  assert.equal(JSON.stringify(sanitized).includes(OTHER_ITEM),false);
+  if(action) {assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),command);}
+  mode="ok";
+ }
  const marked=await supportPost(`notifications/${ID}/read`,{});
  assert.equal(marked.status,200);
  assert.equal((await marked.json()).read,true);
@@ -105,6 +145,6 @@ async function main() {
  assert.deepEqual(JSON.parse(calls.at(-1).body),{subject:"پیگیری",message:"شرح"});
   mode="conflict";const conflict=await post();assert.equal(conflict.status,409);const conflictBody=await conflict.json();assert.equal(conflictBody.code,"CART_VERSION_CHANGED");assert.equal(JSON.stringify(conflictBody).includes("SECRET"),false);
  for(const broken of ["broken","large","redirect"]){mode=broken;assert.equal((await get("cart")).status,503);}
- console.log("Shipping buyer BFF passed: cookie isolation, CSRF, route allowlist, bounded DTOs, idempotency and upstream redirects.");
+ console.log("Shipping buyer BFF passed: cookie isolation, CSRF, route allowlist, bounded DTOs, order response binding, idempotency and upstream redirects.");
 }
 try {await main();} finally {if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}if(server)await new Promise(r=>server.close(r));rmSync(temp,{recursive:true,force:true});}

@@ -10,6 +10,7 @@ async function boundedText(response: Request | Response, max: number) {
 export async function forwardBuyerCommerce(request: NextRequest, segments: string[], method: "GET" | "POST") {
   const fail = (status: number, code = "") => NextResponse.json({ code, message: commerceMessages[code] ?? (status === 401 ? "برای ادامه وارد شوید." : "دریافت یا ثبت اطلاعات تأیید نشد.") }, { status, headers: noStore });
   const path = segments.join("/"); let upstreamPath: string | undefined;
+  let requestedOrderId: string | undefined;
   const publicRead = method === "GET" &&
     (path === "offers" || path === "service-listings");
   if (publicRead) {
@@ -19,8 +20,10 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   } else {
     const allowed = method === "GET" ? getPaths : postPaths;
     upstreamPath = Object.hasOwn(allowed, path) ? allowed[path] : undefined;
-    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && segments.length === 2 || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation"].includes(segments[2])))
+    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && segments.length === 2 || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation"].includes(segments[2]))) {
+      requestedOrderId = segments[1].toLowerCase();
       upstreamPath = "/orders/" + segments.slice(1).join("/");
+    }
     if (method === "POST" && segments.length === 3 &&
         segments[0] === "notifications" && commerceId(segments[1]) &&
         segments[2] === "read")
@@ -66,6 +69,11 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
         : parseServiceListings(x, request.nextUrl.searchParams.get("productId")!)
       : parseCommerce(path, method, x, requestedPage);
     if (result === null) return fail(503);
+    // Keep an unrelated order response out of the browser entirely. A command
+    // may still have executed upstream; report ambiguity, do not retry here.
+    if (requestedOrderId !== undefined &&
+        (typeof result !== "object" || !("id" in result) || !commerceId(result.id) ||
+          result.id.toLowerCase() !== requestedOrderId)) return fail(503);
     return NextResponse.json(result, { headers: noStore });
   } catch { return fail(503); }
 }
