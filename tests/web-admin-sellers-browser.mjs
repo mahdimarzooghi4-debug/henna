@@ -4,11 +4,14 @@ import { chromium } from "playwright";
 import { parseAdminSellerDetail } from "../apps/web-marketplace/lib/admin-sellers.ts";
 
 const base = "http://127.0.0.1:3018";
+const OTHER = "60000000-0000-4000-8000-000000000042";
 const ID = "60000000-0000-4000-8000-000000000041";
 let web, browser, logs = "";
 let revision = 7, reviewStatus = "UNDER_REVIEW", activatedAtUtc = null;
 let sellerSuspended = false, suspendedAtUtc = null, suspensionReason = null;
 let reviewAttempts = 0, firstReview = null, detailReads = 0;
+let holdOther = false, finishOther, otherStarted;
+const waitOtherStarted = new Promise(resolve => { otherStarted = resolve; });
 
 function json(data, status = 200) {
   return {
@@ -100,8 +103,24 @@ async function main() {
     if (path === "/api/admin/seller-applications" &&
         request.method() === "GET") {
       assert.equal(url.searchParams.get("page"), "1");
-      return route.fulfill(json({ items: [listItem()], total: 1 }));
+      return route.fulfill(json({ items: [listItem(), {...listItem(), id:OTHER, businessName:"کسب‌وکار دوم"}], total: 2 }));
     }
+    if (path === "/api/admin/seller-applications/" + OTHER &&
+        request.method() === "GET") {
+      if (holdOther) {
+        const delayed = new Promise(resolve => { finishOther = resolve; });
+        otherStarted();
+        await delayed;
+      }
+      try {
+        return await route.fulfill(json({...detail(), id:OTHER, applicationId:OTHER,
+          ownerName:"مالک دوم", businessName:"کسب‌وکار دوم"}));
+      } catch (error) {
+        if (!holdOther) throw error;
+        // Switching away can cancel this pending request before fulfillment.
+      }
+    }
+
     if (path === "/api/admin/seller-applications/" + ID &&
         request.method() === "GET") {
       detailReads++;
@@ -129,7 +148,7 @@ async function main() {
       revision = 8;
       reviewStatus = "APPROVED";
       return route.fulfill(json({
-        applicationId: ID,
+        id: ID,
         revision,
         reviewStatus,
         reviewReason: "بررسی مستند مرورگر",
@@ -147,7 +166,7 @@ async function main() {
       revision = 9;
       activatedAtUtc = "2026-10-05T03:30:00Z";
       return route.fulfill(json({
-        applicationId: ID,
+        id: ID,
         revision,
         reviewStatus,
         reviewReason: "بررسی مستند مرورگر",
@@ -169,7 +188,7 @@ async function main() {
       suspendedAtUtc = "2026-10-05T03:40:00Z";
       suspensionReason = "تعلیق انطباق مرورگر";
       return route.fulfill(json({
-        applicationId: ID, revision, reviewStatus,
+        id: ID, revision, reviewStatus,
         reviewReason: "بررسی مستند مرورگر", activatedAtUtc,
         sellerActivated: true, sellerSuspended,
         suspendedAtUtc, suspensionReason,
@@ -186,7 +205,7 @@ async function main() {
       suspendedAtUtc = null;
       suspensionReason = null;
       return route.fulfill(json({
-        applicationId: ID, revision, reviewStatus,
+        id: ID, revision, reviewStatus,
         reviewReason: "بررسی مستند مرورگر", activatedAtUtc,
         sellerActivated: true, sellerSuspended,
         suspendedAtUtc, suspensionReason,
@@ -206,9 +225,15 @@ async function main() {
   await page.getByRole("heading", {
     name: "بررسی و فعال‌سازی فروشندگان",
   }).waitFor();
+  holdOther = true;
+  await page.locator(`[data-application-id="${OTHER}"]`).click();
+  await waitOtherStarted;
   await page.locator(`[data-application-id="${ID}"]`).click();
   await page.locator(".admin-sellers__facts")
     .getByText("مالک مرورگر", { exact: true }).waitFor();
+  finishOther();
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByText("مالک دوم",{exact:true}).count(),0);
   assert.ok(detailReads >= 1,
     "selected application must request detail before rendering.");
   await page.getByPlaceholder(

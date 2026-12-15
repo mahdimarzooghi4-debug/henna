@@ -355,6 +355,11 @@ async function main() {
   });
 
   await page.goto(base + "/seller");
+  const sellerNav = page.getByRole("navigation",{name:"ناوبری پنل فروشنده"});
+  await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).click();
+  await page.waitForURL(base+"/seller#seller-commerce");
+  await sellerNav.getByRole("link",{name:"گزارش‌ها",exact:true}).click();
+  await page.waitForURL(base+"/seller#seller-business");
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
   }).waitFor();
@@ -398,6 +403,18 @@ async function main() {
   await page.getByText("این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.", {
     exact: true,
   }).waitFor();
+  for(const [label, target] of [
+    ["سفارش‌ها", "seller-orders"], ["کالاها و خدمات","seller-offers"],
+    ["موجودی و دسترس‌پذیری","seller-offers"], ["قیمت‌گذاری","seller-offers"],
+    ["تسویه‌حساب‌ها","seller-settlements"], ["گزارش‌ها","seller-reports"],
+    ["اعلان‌ها","seller-notifications"], ["پشتیبانی","seller-support"],
+    ["داشبورد","seller-dashboard"],
+  ]) {
+    await page.locator("#"+target).waitFor();
+    await sellerNav.getByRole("link",{name:label,exact:true}).click();
+    await page.waitForURL(base+"/seller#"+target);
+    assert.ok(await page.locator("#"+target).isVisible());
+  }
   const goods = page.locator("#seller-offers");
   const picker = goods.getByLabel("جست‌وجوی کالای منتشرشده");
   await picker.fill("نمونه CI");
