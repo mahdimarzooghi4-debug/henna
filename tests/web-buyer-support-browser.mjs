@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
@@ -128,6 +129,7 @@ async function main(){
  await page.getByText("نشانی ساختگی 1",{exact:true}).waitFor();
  await page.getByRole("button",{name:"صفحهٔ بعد"}).click();
  await page.getByText("نشانی صفحهٔ دوم",{exact:true}).waitFor();
+  await assertResponsivePanel(page);
  assert.equal(await page.getByText("نشانی ساختگی 1",{exact:true}).count(),0);
  addressesSignedOut=true;
  await page.reload();
@@ -139,6 +141,7 @@ async function main(){
  await page.waitForURL(base+"/account");
  assert.equal(await page.getByTestId("preview-support").count(),0);
  await page.getByRole("heading",{name:"اعلان‌ها و پشتیبانی"}).waitFor();
+  await assertResponsivePanel(page);
  await page.getByText("پشتیبانی به تیکت شما پاسخ داد.",{exact:true}).waitFor();
  await page.goto(base+"/buyer/profile");
  await page.getByTestId("account-capability-unavailable").waitFor();
@@ -153,6 +156,7 @@ async function main(){
  await page.waitForURL(base+"/orders/"+ORDER);
  await page.getByRole("heading",{name:"سفارش شما",exact:true}).waitFor();
  await page.getByText("کالای آزمایشی اعلان",{exact:false}).waitFor();
+  await assertResponsivePanel(page);
  await page.goto(base+"/account");
 
  await page.getByPlaceholder("موضوع درخواست").fill("پیگیری سفارش");

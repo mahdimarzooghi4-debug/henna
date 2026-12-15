@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
@@ -231,6 +232,7 @@ async function main() {
   await page.locator(`[data-application-id="${ID}"]`).click();
   await page.locator(".admin-sellers__facts")
     .getByText("مالک مرورگر", { exact: true }).waitFor();
+  await assertResponsivePanel(page);
   finishOther();
   await page.waitForTimeout(100);
   assert.equal(await page.getByText("مالک دوم",{exact:true}).count(),0);

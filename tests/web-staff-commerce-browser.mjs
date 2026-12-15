@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -391,6 +392,7 @@ async function main() {
   await reference.fill("CI-call-log");
   await page.getByRole("button", { name: "ثبت تماس اول" }).click();
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).waitFor();
+  await assertResponsivePanel(page);
   await reference.fill("CI-door-log");
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).click();
 
@@ -423,6 +425,7 @@ async function main() {
   await goods.getByRole("button", { name: "صفحه بعد کاتالوگ" }).click();
   await goods.getByRole("button", { name: /کالای صفحه دوم/ }).click();
   await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).waitFor();
+  await assertResponsivePanel(page);
   await picker.fill("جست‌وجوی تازه");
   assert.equal(await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).count(), 0);
 
@@ -493,6 +496,7 @@ async function main() {
   assert.equal(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").inputValue(),"3");
   mkdirSync("artifacts/mono-seller-packaging",{recursive:true});
   await page.evaluate(()=>document.fonts.ready);
+  await assertResponsivePanel(page);
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:1000});
     assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);

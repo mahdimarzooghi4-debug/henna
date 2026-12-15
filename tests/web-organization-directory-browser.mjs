@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
@@ -50,6 +51,7 @@ try {
   await page.getByRole("heading",{name:"فهرست طرح‌های سازمانی"}).waitFor();
   await page.getByRole("link",{name:"طرح قدیمی",exact:true}).waitFor();
   await page.getByRole("link",{name:"طرح آینده",exact:true}).waitFor();
+  await assertResponsivePanel(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByLabel("تاریخ انقضا",{exact:true}).selectOption("not-expired");
   assert.equal(await page.getByRole("link",{name:"طرح قدیمی",exact:true}).count(),0);
@@ -78,12 +80,14 @@ try {
   await page.getByRole("heading",{name:"سازمان دوم",exact:true}).waitFor();
   const report = page.getByRole("region",{name:"گزارش ثبت‌شدهٔ سازمان"});
   await report.getByText("عضویت مشمولان",{exact:true}).waitFor();
+  await assertResponsivePanel(page);
   const capabilities = page.getByRole("region",{name:"قابلیت‌های تأییدنشده"});
   await capabilities.getByText("تطبیق مشمولان",{exact:true}).waitFor();
   assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),4);
   await page.getByRole("link",{name:"مصرف و وضعیت اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).waitFor();
   await capabilities.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
+  await assertResponsivePanel(page);
   assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),6);
   assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
