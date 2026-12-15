@@ -355,6 +355,19 @@ async function main() {
   });
 
   await page.goto(base + "/seller");
+  const sellerNav = page.getByRole("navigation",{name:"ناوبری پنل فروشنده"});
+  for(const [label, target] of [
+    ["سفارش‌ها", "seller-orders"], ["کالاها و خدمات","seller-offers"],
+    ["موجودی و دسترس‌پذیری","seller-offers"], ["قیمت‌گذاری","seller-offers"],
+    ["تسویه‌حساب‌ها","seller-settlements"], ["گزارش‌ها","seller-reports"],
+    ["اعلان‌ها","seller-notifications"], ["پشتیبانی","seller-support"],
+    ["داشبورد","seller-dashboard"],
+  ]) {
+    await page.locator("#"+target).waitFor();
+    await sellerNav.getByRole("link",{name:label,exact:true}).click();
+    await page.waitForURL(base+"/seller#"+target);
+    assert.ok(await page.locator("#"+target).isVisible());
+  }
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
   }).waitFor();
