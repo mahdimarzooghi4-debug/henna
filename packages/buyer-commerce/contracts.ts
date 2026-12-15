@@ -92,7 +92,7 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
       if (!available.length || available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
       return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200), available, unavailable: list(r.unavailable, item, 100), itemsTotalRial: total };
     });
-    if (path === "addresses") return method === "GET" ? page(x, address) : address(x);
+    if (path === "addresses") return method === "GET" ? page(x, address, expectedPage) : address(x);
     if (path === "credits") return page(x, credit);
     if (path === "wallet") { const wallets = page(x, v => number(row(v).BalanceRial)); if (wallets.length > 1) throw Error(); return { balanceRial: wallets[0] ?? 0 }; }
     if (path === "withdrawals")
