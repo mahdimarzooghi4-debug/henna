@@ -6,7 +6,7 @@ export function FigmaBuyerAccount() {
   return (
     <main className={styles.page} dir="rtl" data-testid="preview-account">
       <div className={styles.layout}>
-        <BuyerAccountNav active="account" />
+        <BuyerAccountNav active="account" preview />
         <section className={styles.content} aria-label="حساب من">
           <section className={styles.summary} data-testid="preview-account-summary">
             <h1>حساب من</h1>
