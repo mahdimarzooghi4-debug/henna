@@ -12,7 +12,7 @@ import {
 import { colors } from "./theme";
 import { MobileCatalogImage } from "./mobile-catalog-image";
 
-const logo = require("../assets/hana-app-logo.png");
+const logo = require("../assets/figma/logo-badge.png");
 const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
 
 /** Owner-approved Figma 480:3/480:5/480:7 — real public detail only. */

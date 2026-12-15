@@ -46,7 +46,7 @@ import { pendingCommerceStore } from "./src/native-pending-commerce";
 type FormStatus = "idle" | "invalid" | "loading" | "unavailable" | "limited";
 type ViewState = MobileAuthView;
 
-const logo = require("./assets/hana-app-logo.png");
+const logo = require("./assets/figma/logo-badge.png");
 const tokenKey = "hana.consumer.session.v1";
 const previewSessionKey = "hana.consumer.preview-session.v1";
 const previewLoginEnabled = __DEV__ || process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true";
