@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
@@ -139,6 +140,7 @@ async function main(){
  await page.waitForURL(base+"/account");
  assert.equal(await page.getByTestId("preview-support").count(),0);
  await page.getByRole("heading",{name:"اعلان‌ها و پشتیبانی"}).waitFor();
+  await assertResponsivePanel(page);
  await page.getByText("پشتیبانی به تیکت شما پاسخ داد.",{exact:true}).waitFor();
  await page.goto(base+"/buyer/profile");
  await page.getByTestId("account-capability-unavailable").waitFor();
