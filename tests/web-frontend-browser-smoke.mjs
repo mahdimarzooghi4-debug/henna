@@ -404,6 +404,25 @@ async function main() {
 
   // Buyer footer → real seller OTP login, not a preview or account-free registration.
   await page.goto(base + "/");
+  for (const width of [320, 390, 768, 1365]) {
+    await page.setViewportSize({ width, height: 900 });
+    const logos = page.locator('img[src="/hana-logo.png"]');
+    assert.equal(await logos.count(), 2);
+    for (const logo of await logos.all()) {
+      await logo.scrollIntoViewIfNeeded();
+      await logo.evaluate((image) => image.decode());
+      const sizing = await logo.evaluate((image) => {
+        const { width, height, left, right } = image.getBoundingClientRect();
+        return { width, height, left, right, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+      });
+      assert.equal(sizing.naturalWidth / sizing.naturalHeight, 2.5);
+      assert.ok(sizing.width > 0 && sizing.width * 2 <= sizing.naturalWidth + 1);
+      assert.ok(Math.abs(sizing.width / sizing.height - 2.5) < 0.02);
+      assert.ok(sizing.left >= 0 && sizing.right <= width + 1);
+    }
+    assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
   const sellerPanelLink = page.getByRole("link", {
     name: "پنل پذیرندگان", exact: true,
   });
