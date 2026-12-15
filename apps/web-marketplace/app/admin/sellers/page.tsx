@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   adminSellerId,
@@ -67,6 +67,7 @@ export default function AdminSellersPage() {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailState>({ kind: "idle" });
+  const detailRequest = useRef<AbortController | null>(null);
   const [reason, setReason] = useState("");
   const [suspensionReason, setSuspensionReason] = useState("");
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -117,10 +118,10 @@ export default function AdminSellersPage() {
     }
   }, []);
 
-  const loadDetail = useCallback(async (
-    id: string,
-    signal?: AbortSignal,
-  ) => {
+  const loadDetail = useCallback(async (id: string) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
     setDetail({ kind: "loading" });
     setReason("");
     try {
@@ -130,18 +131,20 @@ export default function AdminSellersPage() {
           cache: "no-store",
           credentials: "same-origin",
           redirect: "error",
-          signal,
+          signal: controller.signal,
           headers: { Accept: "application/json" },
         },
       ));
-      const parsed = parseAdminSellerDetail({
-        ...(raw as Record<string, unknown>),
-        applicationId: id,
+      if (controller.signal.aborted || detailRequest.current !== controller) return;
+      const body = raw as Record<string, unknown> | null;
+      const parsed = body?.id === id && parseAdminSellerDetail({
+        ...body,
+        applicationId: body.id,
       }, id);
       if (!parsed) throw new AdminSellerError(503, "جزئیات پرونده معتبر نیست.");
       setDetail({ kind: "ready", value: parsed });
     } catch (error) {
-      if (!signal?.aborted)
+      if (!controller.signal.aborted && detailRequest.current === controller)
         setDetail({
           kind: "error",
           message: error instanceof Error
@@ -149,6 +152,8 @@ export default function AdminSellersPage() {
         });
     }
   }, []);
+
+  useEffect(() => () => detailRequest.current?.abort(), []);
 
   const selectApplication = useCallback((id: string) => {
     if (!adminSellerId(id) || pendingIntent) return;
@@ -228,9 +233,10 @@ export default function AdminSellersPage() {
         },
       );
       const raw = await json(response);
-      const parsed = parseAdminSellerMutation({
-        ...(raw as Record<string, unknown>),
-        applicationId: details.applicationId,
+      const body = raw as Record<string, unknown> | null;
+      const parsed = body?.id === details.applicationId && parseAdminSellerMutation({
+        ...body,
+        applicationId: body.id,
       }, details.applicationId);
       if (!parsed)
         throw new AdminSellerError(503, "پاسخ عملیات قابل اعتماد نیست.");
@@ -304,7 +310,7 @@ export default function AdminSellersPage() {
   const review = (
     decision: "APPROVED" | "NEEDS_INFORMATION" | "REJECTED",
   ) => {
-    if (detail.kind !== "ready" || !reason.trim()) return;
+    if (detail.kind !== "ready" || detail.value.id !== selected || !reason.trim()) return;
     void mutate(
       detail.value.id + "/review",
       {
@@ -317,7 +323,7 @@ export default function AdminSellersPage() {
   };
 
   const activate = () => {
-    if (detail.kind !== "ready") return;
+    if (detail.kind !== "ready" || detail.value.id !== selected) return;
     void mutate(
       detail.value.id + "/activate",
       { revision: detail.value.revision },
@@ -325,7 +331,7 @@ export default function AdminSellersPage() {
   };
 
   const suspend = () => {
-    if (detail.kind !== "ready" || !suspensionReason.trim()) return;
+    if (detail.kind !== "ready" || detail.value.id !== selected || !suspensionReason.trim()) return;
     void mutate(
       detail.value.id + "/suspend",
       {
@@ -336,7 +342,7 @@ export default function AdminSellersPage() {
   };
 
   const restore = () => {
-    if (detail.kind !== "ready") return;
+    if (detail.kind !== "ready" || detail.value.id !== selected) return;
     void mutate(
       detail.value.id + "/restore",
       { revision: detail.value.revision },
@@ -368,7 +374,8 @@ export default function AdminSellersPage() {
     );
   }
 
-  const selectedDetail = detail.kind === "ready" ? detail.value : null;
+  const selectedDetail = detail.kind === "ready" && detail.value.id === selected
+    ? detail.value : null;
   const reviewFrozen = uncertain?.path.endsWith("/review") ?? false;
   const activateFrozen = uncertain?.path.endsWith("/activate") ?? false;
   const suspendFrozen = uncertain?.path.endsWith("/suspend") ?? false;
