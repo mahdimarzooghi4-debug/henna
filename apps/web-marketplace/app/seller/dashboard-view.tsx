@@ -41,6 +41,16 @@ const navigation = [
   ["پشتیبانی", false],
 ] as const;
 
+const sellerSection = {
+  "داشبورد": "seller-dashboard",
+  "سفارش‌ها": "seller-orders",
+  "تسویه‌حساب‌ها": "seller-settlements",
+  "گزارش‌ها": "seller-reports",
+  "اعلان‌ها": "seller-notifications",
+  "پشتیبانی": "seller-support",
+  "قیمت‌گذاری": "seller-offers",
+} as const;
+
 const capabilityCards = [
   ["سفارش‌ها", "orders"],
   ["کالاها و خدمات", "listings"],
@@ -126,7 +136,7 @@ export function SellerDashboardView() {
   const sellerNavigation = navigation.map(([label, enabled]) => {
     const connected =
       label === "سفارش‌ها" ? seller.capabilities.orders :
-      label === "کالاها و خدمات" ? seller.capabilities.listings :
+      label === "کالاها و خدمات" ? seller.capabilities.listings || seller.capabilities.serviceListings :
       label === "موجودی و دسترس‌پذیری" ? availabilityReady :
       label === "قیمت‌گذاری" ? seller.capabilities.pricing :
       label === "تسویه‌حساب‌ها" ? seller.capabilities.settlements :
@@ -138,8 +148,7 @@ export function SellerDashboardView() {
   });
   return (
     <main className="seller-panel">
-      <aside className="seller-panel__sidebar"
-        aria-label="ناوبری پنل فروشنده">
+      <aside className="seller-panel__sidebar">
         <div className="seller-panel__identity">
           <span className="seller-panel__avatar" aria-hidden="true">م‌آ</span>
           <div>
@@ -148,18 +157,30 @@ export function SellerDashboardView() {
           </div>
         </div>
 
-        <nav className="seller-panel__nav">
+        <nav className="seller-panel__nav" aria-label="ناوبری پنل فروشنده">
           {sellerNavigation.map(([label, enabled]) => {
             if (label === "اطلاعات کسب‌وکار" || label === "محدوده فعالیت")
               return <Link key={label} href="/seller/register/status"
                 className="seller-panel__nav-item seller-panel__nav-item--active">
                 {label}
               </Link>;
+            const sectionId = label === "کالاها و خدمات" || label === "موجودی و دسترس‌پذیری"
+              ? seller.capabilities.inventory ? "seller-offers" : "seller-service-listings"
+              : sellerSection[label];
             return enabled
-              ? <Link key={label} href="/seller"
+              ? <a key={label} href={`#${sectionId}`}
+                  onClick={event => {
+                    // A secondary request can still be loading, or its
+                    // section may have been replaced by an actionable error.
+                    if (document.getElementById(sectionId)) return;
+                    const fallback = label === "سفارش‌ها" ? "seller-commerce" : "seller-business";
+                    if (!document.getElementById(fallback)) return;
+                    event.preventDefault();
+                    window.location.hash = fallback;
+                  }}
                   className="seller-panel__nav-item seller-panel__nav-item--active">
                   {label}
-                </Link>
+                </a>
               : <span key={label}
                   className="seller-panel__nav-item seller-panel__nav-item--disabled"
                   aria-disabled="true">
@@ -171,7 +192,7 @@ export function SellerDashboardView() {
       </aside>
 
       <section className="seller-panel__content">
-        <header className="seller-panel__header">
+        <header id="seller-dashboard" tabIndex={-1} className="seller-panel__header">
           <div>
             <p className="seller-panel__eyebrow">
               پنل فروشندگان و ارائه‌دهندگان

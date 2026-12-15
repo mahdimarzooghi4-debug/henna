@@ -200,7 +200,7 @@ export function SellerCommerceOperations() {
 
   if (storageFailure) {
     return (
-      <section className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
+      <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
         <p className="form-status form-status--error" role="alert">
           {storageFailure}
         </p>
@@ -210,7 +210,7 @@ export function SellerCommerceOperations() {
 
   if (!activated) {
     return (
-      <section className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
+      <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
         <div className="seller-commerce__heading">
           <div>
             <p className="seller-panel__eyebrow">عملیات واقعی فروشگاه</p>
@@ -229,7 +229,7 @@ export function SellerCommerceOperations() {
   }
 
   return (
-    <section className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
+    <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
       <div className="seller-commerce__heading">
         <div>
           <p className="seller-panel__eyebrow">عملیات واقعی فروشگاه</p>
@@ -263,7 +263,7 @@ export function SellerCommerceOperations() {
         </button>
       )}
 
-      <section id="seller-orders" className="seller-commerce__section">
+      <section id="seller-orders" tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <h3>سفارش‌های فروشگاه</h3>
           <span>صفحه {new Intl.NumberFormat("fa-IR").format(ordersPage)}</span>

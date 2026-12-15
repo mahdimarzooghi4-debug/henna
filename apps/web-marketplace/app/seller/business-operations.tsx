@@ -605,7 +605,7 @@ export function SellerBusinessOperations({
 
   if (storageFailure) {
     return (
-      <section className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id="seller-business" tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <p className="form-status form-status--error" role="alert">
           {storageFailure}
         </p>
@@ -615,7 +615,7 @@ export function SellerBusinessOperations({
 
   if (!activated) {
     return (
-      <section className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id="seller-business" tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <div className="seller-commerce__heading">
           <div>
             <p className="seller-panel__eyebrow">قیمت، موجودی و پیگیری</p>
@@ -640,7 +640,7 @@ export function SellerBusinessOperations({
   const ticketFrozen = mutationFrozen;
 
   return (
-    <section className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
+    <section id="seller-business" tabIndex={-1} className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
       {notice && <p className="form-status" role="status">{notice}</p>}
       {pendingIntent && pendingArea === "business" && (
         <button type="button" className="primary-button seller-commerce__action"
@@ -653,7 +653,7 @@ export function SellerBusinessOperations({
       )}
 
       {reportsEnabled && (
-        <section id="seller-reports" className="seller-commerce__section">
+        <section id="seller-reports" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>گزارش عملیاتی فروشگاه</h3>
@@ -695,7 +695,7 @@ export function SellerBusinessOperations({
       )}
 
       {serviceListingEnabled && (
-        <section id="seller-service-listings" className="seller-commerce__section">
+        <section id="seller-service-listings" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>خدمات و دسترس‌پذیری</h3>
@@ -842,7 +842,7 @@ export function SellerBusinessOperations({
       )}
 
       {offerManagementEnabled && (
-        <section id="seller-offers" className="seller-commerce__section">
+        <section id="seller-offers" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>قیمت و موجودی کالاها</h3>
@@ -971,7 +971,7 @@ export function SellerBusinessOperations({
       )}
 
       {settlementsEnabled && (
-        <section id="seller-settlements" className="seller-commerce__section">
+        <section id="seller-settlements" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>تسویه‌های آماده‌شده</h3>
@@ -1032,7 +1032,7 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      <section id="seller-notifications" className="seller-commerce__section">
+      <section id="seller-notifications" tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <h3>اعلان‌های داخلی</h3>
           <span>بدون ادعای ارسال پیامک</span>
@@ -1066,7 +1066,7 @@ export function SellerBusinessOperations({
         ))}
       </section>
 
-      <section id="seller-support" className="seller-commerce__section">
+      <section id="seller-support" tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <div>
             <h3>پشتیبانی</h3>
