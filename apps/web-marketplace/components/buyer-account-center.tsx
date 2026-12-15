@@ -7,6 +7,7 @@ import {
   buyerGet,
   buyerPost,
   commerceIntent,
+  commerceId,
   type BuyerNotification,
   type BuyerTicket,
   type CommerceIntent,
@@ -246,7 +247,7 @@ export function BuyerAccountCenter() {
       )}
 
       <section className="buyer-account__grid">
-        <article className="buyer-account__panel">
+        <article className="buyer-account__panel" id="notifications">
           <div className="seller-commerce__section-title">
             <h2>اعلان‌های من</h2>
             <span>صفحه {new Intl.NumberFormat("fa-IR").format(notificationPage)}</span>
@@ -276,6 +277,11 @@ export function BuyerAccountCenter() {
                       timeStyle: "short",
                     }).format(new Date(item.createdAtUtc))}
                   </small>
+                  {item.code === "SELLER_ORDER_STATE" && commerceId(item.resourceId) && (
+                    <Link className="auth-card__secondary" href={`/orders/${item.resourceId}`}>
+                      مشاهدهٔ سفارش
+                    </Link>
+                  )}
                 </div>
                 {!item.read && (
                   <button type="button" className="seller-commerce__refresh"

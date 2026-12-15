@@ -4,6 +4,8 @@ import { get as httpGet } from "node:http";
 import { chromium } from "playwright";
 
 const base="http://127.0.0.1:3051";
+const ORDER="83000000-0000-4000-8000-000000000022";
+const ORDER_NOTICE="83000000-0000-4000-8000-000000000023";
 const ID="83000000-0000-4000-8000-000000000001";
 let web,browser,logs="",ticketAttempts=0,firstTicket=null;
 let notificationRead=false,tickets=[], addressesSignedOut=false;
@@ -45,11 +47,18 @@ async function main(){
     : [{id:ID,text:"نشانی صفحهٔ دوم",latitude:35,longitude:51}]));
   }
   if(req.method()==="GET"&&path==="orders")return route.fulfill(json([]));
+  if(req.method()==="GET"&&path==="orders/"+ORDER)return route.fulfill(json({
+   id:ORDER,state:"PREPARING",refundState:"NONE",version:2,
+   createdAtUtc:"2026-10-05T10:00:00Z",totalRial:1000,cashPaidRial:1000,creditPaidRial:0,
+   items:[{productId:ID,productName:"کالای آزمایشی اعلان",quantity:1,unitPriceRial:1000}],
+  }));
   if(req.method()==="GET"&&path==="notifications"){
    assert.equal(url.searchParams.get("page"),"1");
    return route.fulfill(json([{
     id:ID,code:"REPLY_TICKET",resourceId:ID,
     createdAtUtc:"2026-10-05T10:00:00Z",read:notificationRead,
+   },{id:ORDER_NOTICE,code:"SELLER_ORDER_STATE",resourceId:ORDER,
+    createdAtUtc:"2026-10-05T10:03:00Z",read:true,
    }]));
   }
   if(req.method()==="GET"&&path==="tickets"){
@@ -131,6 +140,20 @@ async function main(){
  assert.equal(await page.getByTestId("preview-support").count(),0);
  await page.getByRole("heading",{name:"اعلان‌ها و پشتیبانی"}).waitFor();
  await page.getByText("پشتیبانی به تیکت شما پاسخ داد.",{exact:true}).waitFor();
+ await page.goto(base+"/buyer/profile");
+ await page.getByTestId("account-capability-unavailable").waitFor();
+ assert.equal(await page.getByRole("link",{name:"رفتن به مرکز حساب"}).getAttribute("href"),"/account");
+ await page.goto(base+"/buyer/notifications");
+ await page.waitForURL(base+"/account#notifications");
+ const orderLink=page.getByRole("link",{name:"مشاهدهٔ سفارش",exact:true});
+ await orderLink.waitFor();
+ assert.equal(await orderLink.count(),1);
+ assert.equal(await orderLink.getAttribute("href"),"/orders/"+ORDER);
+ await orderLink.click();
+ await page.waitForURL(base+"/orders/"+ORDER);
+ await page.getByRole("heading",{name:"سفارش شما",exact:true}).waitFor();
+ await page.getByText("کالای آزمایشی اعلان",{exact:false}).waitFor();
+ await page.goto(base+"/account");
 
  await page.getByPlaceholder("موضوع درخواست").fill("پیگیری سفارش");
  await page.getByPlaceholder("مسئله را برای پشتیبانی توضیح دهید.")
