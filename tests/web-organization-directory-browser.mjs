@@ -15,7 +15,7 @@ const programs = [
   {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2},
 ];
-let web, browser, logs = "", forbidden = false, calls = 0;
+let web, browser, logs = "", accessStatus = 200, calls = 0;
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
     detached:true, stdio:["ignore","pipe","pipe"], env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
@@ -41,8 +41,8 @@ try {
     assert.equal(url.search, "");
     assert.equal(route.request().method(), "GET");
     calls++;
-    return route.fulfill({status:forbidden?403:200, contentType:"application/json", body:JSON.stringify(forbidden
-      ? {message:"عضویت مدیر سازمان برای این حساب فعال نیست."}
+    return route.fulfill({status:accessStatus, contentType:"application/json", body:JSON.stringify(accessStatus !== 200
+      ? {message:accessStatus === 401 ? "نشست شما معتبر نیست؛ دوباره وارد شوید." : "عضویت مدیر سازمان برای این حساب فعال نیست."}
       : {organizations,programs,unreadNotifications:0,openTickets:0})});
   });
   await page.goto(base+"/organization");
@@ -88,12 +88,44 @@ try {
   assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  forbidden = true;
+  accessStatus = 403;
   await page.getByRole("button",{name:"تازه‌سازی"}).click();
   await page.getByRole("alert").waitFor();
   assert.equal(await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).count(),0);
   assert.equal(await capabilities.count(),0);
-  assert.ok(calls >= 8);
+  assert.equal(await page.getByRole("link",{name:"ورود به حساب سازمانی"}).count(),0);
+
+  // The actual detail route offers an exact internal return after a confirmed
+  // 401. Exercise the real Next login UI with synthetic challenge responses.
+  accessStatus = 401;
+  let requests = 0, verifications = 0;
+  await page.route("**/api/auth/session", route =>
+    route.fulfill({status:401, contentType:"application/json", body:"{}"}));
+  await page.route("**/api/auth/otp/request", route => {
+    requests++;
+    return route.fulfill({status:202, contentType:"application/json",
+      body:JSON.stringify({challengeId:ORG})});
+  });
+  await page.route("**/api/auth/otp/verify", route => {
+    verifications++;
+    accessStatus = 200;
+    return route.fulfill({status:200, contentType:"application/json", body:'{"authenticated":true}'});
+  });
+  const detailPath = "/organization/programs/" + SECOND;
+  await page.goto(base + detailPath);
+  const signIn = page.getByRole("link",{name:"ورود به حساب سازمانی"});
+  const destination = new URL(await signIn.getAttribute("href"),base);
+  assert.equal(destination.searchParams.get("returnTo"),detailPath);
+  await signIn.click();
+  await page.getByLabel("شماره موبایل").fill("09120000000");
+  await page.getByRole("button",{name:"دریافت کد تأیید"}).click();
+  await page.getByLabel("کد تأیید").fill("123456");
+  await page.getByRole("button",{name:"تأیید کد و ورود"}).click();
+  await page.waitForURL(base + detailPath);
+  await page.getByRole("heading",{name:"طرح آینده",exact:true}).waitFor();
+  assert.equal(requests,1);
+  assert.equal(verifications,1);
+  assert.ok(calls >= 10);
   assert.deepEqual(errors,[]);
   console.log("Organization directory, reports, and usage browser journeys: OK (synthetic scoped snapshot).");
 } finally {
