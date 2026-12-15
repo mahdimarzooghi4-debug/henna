@@ -21,7 +21,7 @@ export function LandingHeader({ referencePage = false }: { referencePage?: boole
             <button aria-label="جست‌وجو"><svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
           </form>
           <Link href="/" className={styles.brand} aria-label="حنا، صفحه اصلی">
-            <Image src="/hana-logo.png" alt="حنا" width={220} height={124} unoptimized priority />
+            <Image src="/hana-logo.png" alt="حنا" width={290} height={116} unoptimized priority />
           </Link>
         </div>
         <nav className={styles.nav} aria-label="دسته‌بندی اصلی">
@@ -73,7 +73,7 @@ export function LandingFooter({ accountPage = false }: { accountPage?: boolean }
           <div><h3>همکاری با حنا</h3><Link href="/seller/register">ثبت فروشگاه جدید</Link><Link href="/seller/login">پنل پذیرندگان</Link><Link href="/download">دریافت اپلیکیشن حنا</Link></div>
           <div><h3>دسترسی سریع</h3><Link href="/faq">سوالات متداول</Link><Link href="/terms">قوانین و مقررات</Link><Link href="/about">درباره حنا</Link><Link href="/buyer/support">تماس با پشتیبانی</Link></div>
           <div className={styles.footerBrand} data-testid="footer-brand">
-            <Link href="/" aria-label="حنا، بازگشت به صفحه اصلی"><Image src="/hana-logo.png" alt="حنا" width={220} height={124} unoptimized /></Link>
+            <Link href="/" aria-label="حنا، بازگشت به صفحه اصلی"><Image src="/hana-logo.png" alt="حنا" width={290} height={116} unoptimized /></Link>
             <p dir="rtl">حنا اولین بازارگاه هوشمند اجتماعی برای خریدهای روزمره در ایران است که اولویت خود را بر توسعه عادلانه و حمایت اجتماعی قرار داده است.</p>
           </div>
         </div>
