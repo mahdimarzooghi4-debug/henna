@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 const base="http://127.0.0.1:3051";
 const ID="83000000-0000-4000-8000-000000000001";
 let web,browser,logs="",ticketAttempts=0,firstTicket=null;
-let notificationRead=false,tickets=[];
+let notificationRead=false,tickets=[], addressesSignedOut=false;
 
 const json=(body,status=200)=>({
  status,contentType:"application/json",
@@ -38,6 +38,12 @@ async function main(){
  await page.route("**/api/buyer/commerce/**",async route=>{
   const req=route.request(),url=new URL(req.url());
   const path=url.pathname.replace("/api/buyer/commerce/","");
+  if(req.method()==="GET"&&path==="addresses"){
+   if(addressesSignedOut)return route.fulfill(json({},401));
+   return route.fulfill(json(url.searchParams.get("page")==="1"
+    ? Array.from({length:20},(_,i)=>({id:"83000000-0000-4000-8000-"+String(i+10).padStart(12,"0"),text:"نشانی ساختگی "+(i+1),latitude:35,longitude:51}))
+    : [{id:ID,text:"نشانی صفحهٔ دوم",latitude:35,longitude:51}]));
+  }
   if(req.method()==="GET"&&path==="orders")return route.fulfill(json([]));
   if(req.method()==="GET"&&path==="notifications"){
    assert.equal(url.searchParams.get("page"),"1");
@@ -107,6 +113,18 @@ async function main(){
  await buyerNav.getByRole("link",{name:"سفارش‌های من",exact:true}).click();
  await page.waitForURL(base+"/orders");
  assert.equal(await page.getByTestId("preview-orders").count(),0);
+ await page.goto(base+"/buyer/payments");
+ await buyerNav.getByRole("link",{name:"آدرس‌های من",exact:true}).click();
+ await page.waitForURL(base+"/account/addresses");
+ await page.getByText("نشانی ساختگی 1",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"صفحهٔ بعد"}).click();
+ await page.getByText("نشانی صفحهٔ دوم",{exact:true}).waitFor();
+ assert.equal(await page.getByText("نشانی ساختگی 1",{exact:true}).count(),0);
+ addressesSignedOut=true;
+ await page.reload();
+ const login=page.getByRole("link",{name:"ورود به حساب"});
+ assert.equal(new URL(await login.getAttribute("href"),base).searchParams.get("returnTo"),"/account/addresses");
+ assert.equal(await page.getByText("نشانی صفحهٔ دوم",{exact:true}).count(),0);
  await page.goto(base+"/buyer/payments");
  await buyerNav.getByRole("link",{name:"پشتیبانی",exact:true}).click();
  await page.waitForURL(base+"/account");

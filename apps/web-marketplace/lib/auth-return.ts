@@ -3,7 +3,7 @@ type OrganizationReturnTo = "/organization" | "/organization/programs" |
   `/organization/programs/${string}`;
 
 export type AuthReturnTo = "/seller/register" | "/seller" | "/cart" | "/checkout" |
-  "/orders" | "/account" | "/wallet" | `/orders/${string}` | OrganizationReturnTo;
+  "/orders" | "/account" | "/account/addresses" | "/wallet" | `/orders/${string}` | OrganizationReturnTo;
 
 const orderPath = /^\/orders\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const organizationProgramPath = /^\/organization\/programs\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -11,7 +11,7 @@ const organizationProgramPath = /^\/organization\/programs\/[0-9a-f]{8}-[0-9a-f]
 export function safeAuthReturnTo(value: unknown): AuthReturnTo | null {
   switch (value) {
     case "/seller/register": case "/seller": case "/cart": case "/checkout":
-    case "/orders": case "/account": case "/wallet":
+    case "/orders": case "/account": case "/account/addresses": case "/wallet":
     case "/organization": case "/organization/programs": case "/organization/status":
     case "/organization/usage": case "/organization/reports":
       return value;

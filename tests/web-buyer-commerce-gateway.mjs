@@ -48,6 +48,11 @@ async function main() {
     Items:[{ProductId:ID, ProductName:mismatched ? OTHER_ITEM : "کالای آزمایشی", Quantity:2, UnitPriceRial:1000}]
    }));
   }
+  if (req.url==="/api/v1/me/addresses?page=2")
+   return res.end(JSON.stringify({items:[{
+    Id:ID,CityId:ID,Text:"نشانی ساختگی CI",Latitude:35,Longitude:51,
+    BuyerId:"PRIVATE_OWNER_FIXTURE",
+   }],page:2,pageSize:20}));
   if (req.url.startsWith("/api/v1/orders?page=")) return res.end(JSON.stringify({items:[],page:Number(new URL(req.url,"https://fixture.test").searchParams.get("page")),pageSize:20}));
   if (req.url.startsWith("/api/v1/me/notifications?page="))
    return res.end(JSON.stringify({items:[{
@@ -93,6 +98,13 @@ async function main() {
  assert.equal(servicesBody[0].availabilityNote,"CI weekdays");
  assert.equal(JSON.stringify(servicesBody).includes("SECRET"),false);
  assert.equal((await get("service-listings?productId="+ID+"&x=1")).status,400);
+ const anon=await fetch(base+"/api/buyer/commerce/addresses?page=2");
+ assert.equal(anon.status,401);
+ assert.equal(anon.headers.get("cache-control"),"no-store");
+ const addressPage=await get("addresses?page=2");
+ assert.equal(addressPage.status,200);
+ assert.equal(addressPage.headers.get("cache-control"),"no-store");
+ assert.deepEqual(await addressPage.json(),[{id:ID,cityId:ID,text:"نشانی ساختگی CI",latitude:35,longitude:51}]);
  const own=await get("cart");assert.equal(own.status,200);assert.deepEqual(await own.json(),{id:ID,version:2,items:[{productId:ID,quantity:2}]});assert.equal(own.headers.get("cache-control"),"no-store");
  const changed=await post();assert.equal(changed.status,200);assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),{productId:ID,quantity:2,expectedVersion:1});
  const notifications=await get("notifications?page=2");

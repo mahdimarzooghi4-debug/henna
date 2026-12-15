@@ -38,7 +38,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   if (request.nextUrl.searchParams.size && !publicRead) {
     const value = request.nextUrl.searchParams.get("page");
     if (method !== "GET" ||
-        !["orders","notifications","tickets","withdrawals"].includes(path) ||
+        !["orders","notifications","tickets","withdrawals","addresses"].includes(path) ||
         request.nextUrl.searchParams.size !== 1 || !value ||
         !/^[1-9][0-9]{0,4}$/.test(value) || Number(value) > 10000)
       return fail(400);

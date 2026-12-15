@@ -157,7 +157,14 @@ public sealed class CommerceTests
  draft.OfferingType="BOTH";await sellers.SaveChangesAsync();
  Assert.Equal(2,(await Command(seller,"SAVE_SERVICE_LISTING",serviceUpdate,serviceReplayKey)).GetProperty("Version").GetInt32());
 
- var addressId=Guid.NewGuid();await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI only",latitude=35m,longitude=51m});await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
+ var addressId=Guid.NewGuid();await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI only",latitude=35m,longitude=51m});
+ var ownAddresses=JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"ADDRESS",null,1,view:"BUYER"));
+ Assert.Equal(addressId,Assert.Single(ownAddresses.GetProperty("items").EnumerateArray()).GetProperty("Id").GetGuid());
+ foreach(var otherAccount in new[]{stranger,admin}) {
+  var otherAddresses=JsonSerializer.SerializeToElement(await service.ReadAsync(otherAccount,"ADDRESS",null,1,view:"BUYER"));
+  Assert.Empty(otherAddresses.GetProperty("items").EnumerateArray());
+ }
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);
  var households=new Dictionary<Guid,Guid>{{buyer,Guid.NewGuid()},{stranger,Guid.NewGuid()}};
