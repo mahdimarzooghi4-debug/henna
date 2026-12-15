@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { get as httpGet } from "node:http";
 import { chromium } from "playwright";
 
 const base="http://127.0.0.1:3051";
@@ -37,6 +38,7 @@ async function main(){
  await page.route("**/api/buyer/commerce/**",async route=>{
   const req=route.request(),url=new URL(req.url());
   const path=url.pathname.replace("/api/buyer/commerce/","");
+  if(req.method()==="GET"&&path==="orders")return route.fulfill(json([]));
   if(req.method()==="GET"&&path==="notifications"){
    assert.equal(url.searchParams.get("page"),"1");
    return route.fulfill(json([{
@@ -82,7 +84,33 @@ async function main(){
   throw Error("Unexpected buyer account request: "+req.method()+" "+path);
  });
 
- await page.goto(base+"/account");
+ // Normal buyer navigation must never go to the preview stack or staff support.
+ for (const [alias, live] of [
+  ["account","/account"], ["orders","/orders"], ["support","/account"], ["tracking","/orders"],
+ ]) {
+  const ordinary=await fetch(base+"/buyer/"+alias,{redirect:"manual"});
+  assert.equal(ordinary.status,307);
+  assert.equal(new URL(ordinary.headers.get("location"),base).pathname,live);
+  const production=await new Promise((resolve,reject)=>{
+   httpGet(base+"/buyer/"+alias+"?mode=preview",{headers:{Host:"hennamarket.ir"}},res=>{
+    res.resume();
+    resolve({status:res.statusCode,location:res.headers.location});
+   }).on("error",reject);
+  });
+  assert.equal(production.status,307);
+  assert.equal(new URL(production.location,base).pathname,live);
+ }
+ await page.goto(base+"/buyer/orders?mode=preview");
+ await page.getByTestId("preview-orders").waitFor();
+ await page.goto(base+"/buyer/payments");
+ const buyerNav=page.getByTestId("buyer-account-nav");
+ await buyerNav.getByRole("link",{name:"سفارش‌های من",exact:true}).click();
+ await page.waitForURL(base+"/orders");
+ assert.equal(await page.getByTestId("preview-orders").count(),0);
+ await page.goto(base+"/buyer/payments");
+ await buyerNav.getByRole("link",{name:"پشتیبانی",exact:true}).click();
+ await page.waitForURL(base+"/account");
+ assert.equal(await page.getByTestId("preview-support").count(),0);
  await page.getByRole("heading",{name:"اعلان‌ها و پشتیبانی"}).waitFor();
  await page.getByText("پشتیبانی به تیکت شما پاسخ داد.",{exact:true}).waitFor();
 

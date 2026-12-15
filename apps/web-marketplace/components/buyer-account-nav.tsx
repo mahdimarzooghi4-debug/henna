@@ -10,8 +10,13 @@ export const buyerAccountTabs = [
  ["support","پشتیبانی","/support"],
 ] as const;
 export type BuyerAccountTab = typeof buyerAccountTabs[number][0] | "settings";
-export function BuyerAccountNav({active}:{active:BuyerAccountTab}){
+export function BuyerAccountNav({active,preview=false}:{active:BuyerAccountTab;preview?:boolean}){
  return <aside className={styles.navCard} aria-label="بخش‌های حساب کاربری" data-testid="buyer-account-nav">
-  {buyerAccountTabs.map(([key,label,href])=><Link key={key} href={href} aria-current={key===active?"page":undefined}><span>{label}</span><svg className={styles.navChevron} width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg></Link>)}
+  {buyerAccountTabs.map(([key,label,href])=>{
+   const live = key==="orders" ? "/orders" : key==="support" || key==="account" ? "/account" : href;
+   const target = preview && key==="support" ? "/buyer/support?mode=preview" : preview ? href : live;
+   const title = !preview && key==="account" ? "مرکز حساب" : label;
+   return <Link key={key} href={target} aria-current={key===active?"page":undefined}><span>{title}</span><svg className={styles.navChevron} width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg></Link>;
+  })}
  </aside>;
 }
