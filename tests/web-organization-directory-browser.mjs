@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
@@ -50,6 +51,7 @@ try {
   await page.getByRole("heading",{name:"فهرست طرح‌های سازمانی"}).waitFor();
   await page.getByRole("link",{name:"طرح قدیمی",exact:true}).waitFor();
   await page.getByRole("link",{name:"طرح آینده",exact:true}).waitFor();
+  await assertResponsivePanel(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByLabel("تاریخ انقضا",{exact:true}).selectOption("not-expired");
   assert.equal(await page.getByRole("link",{name:"طرح قدیمی",exact:true}).count(),0);

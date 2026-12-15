@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -493,6 +494,7 @@ async function main() {
   assert.equal(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").inputValue(),"3");
   mkdirSync("artifacts/mono-seller-packaging",{recursive:true});
   await page.evaluate(()=>document.fonts.ready);
+  await assertResponsivePanel(page);
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:1000});
     assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
