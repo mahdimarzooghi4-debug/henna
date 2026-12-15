@@ -392,6 +392,7 @@ async function main() {
   await reference.fill("CI-call-log");
   await page.getByRole("button", { name: "ثبت تماس اول" }).click();
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).waitFor();
+  await assertResponsivePanel(page);
   await reference.fill("CI-door-log");
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).click();
 
@@ -424,6 +425,7 @@ async function main() {
   await goods.getByRole("button", { name: "صفحه بعد کاتالوگ" }).click();
   await goods.getByRole("button", { name: /کالای صفحه دوم/ }).click();
   await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).waitFor();
+  await assertResponsivePanel(page);
   await picker.fill("جست‌وجوی تازه");
   assert.equal(await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).count(), 0);
 

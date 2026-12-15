@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 /** Actual shipping Next/Chromium interactions with explicitly isolated CI buyer API doubles. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -82,6 +83,7 @@ async function main(){
  await restoredQuoteRetry.waitFor();
  await restoredQuoteRetry.click();
  await page.getByRole("heading",{name:"بازبینی و ثبت سفارش"}).waitFor();
+  await assertResponsivePanel(page);
  assert.equal(quoteAttempts,2);
  await page.getByLabel("اعتبار حمایتی",{exact:true}).selectOption(GRANT);const submit=page.getByRole("button",{name:"ثبت سفارش و کسر مبلغ"});assert.equal(await submit.isDisabled(),true);await page.getByLabel("در سبد بمانند").check();await page.getByLabel("خرید فقط اقلام موجود را تأیید می‌کنم").check();assert.equal(await submit.isEnabled(),true);await submit.click();const retry=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});await retry.waitFor();assert.equal(orderAttempts,1);assert.equal(await page.getByLabel("اعتبار حمایتی",{exact:true}).isDisabled(),true);
  await page.clock.install();await page.clock.fastForward(610000);await page.getByText("پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید.").waitFor();assert.equal(await retry.isEnabled(),true);await retry.click();

@@ -129,6 +129,7 @@ async function main(){
  await page.getByText("نشانی ساختگی 1",{exact:true}).waitFor();
  await page.getByRole("button",{name:"صفحهٔ بعد"}).click();
  await page.getByText("نشانی صفحهٔ دوم",{exact:true}).waitFor();
+  await assertResponsivePanel(page);
  assert.equal(await page.getByText("نشانی ساختگی 1",{exact:true}).count(),0);
  addressesSignedOut=true;
  await page.reload();
@@ -155,6 +156,7 @@ async function main(){
  await page.waitForURL(base+"/orders/"+ORDER);
  await page.getByRole("heading",{name:"سفارش شما",exact:true}).waitFor();
  await page.getByText("کالای آزمایشی اعلان",{exact:false}).waitFor();
+  await assertResponsivePanel(page);
  await page.goto(base+"/account");
 
  await page.getByPlaceholder("موضوع درخواست").fill("پیگیری سفارش");
