@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
 import {
   filterOrganizationPrograms,
@@ -18,7 +19,7 @@ import {
 type State =
   | { kind: "loading" }
   | { kind: "ready"; value: OrganizationDashboardData; fetchedAt: number }
-  | { kind: "denied"; message: string }
+  | { kind: "denied"; message: string; needsSignIn: boolean }
   | { kind: "error"; message: string };
 
 export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" | "usage" | "reports" } = {}) {
@@ -42,7 +43,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
           ? raw.message
           : "دریافت وضعیت سازمان تأیید نشد.";
         setState(response.status === 401 || response.status === 403
-          ? { kind: "denied", message }
+          ? { kind: "denied", message, needsSignIn: response.status === 401 }
           : { kind: "error", message });
         return;
       }
@@ -76,12 +77,20 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
   }
 
   if (state.kind === "denied") {
+    const returnTo = programId !== undefined
+      ? safeAuthReturnTo(`/organization/programs/${programId.toLowerCase()}`) ?? "/organization/programs"
+      : view === "home" ? "/organization" : `/organization/${view}`;
     return (
       <main className="organization-portal organization-portal--gate" dir="rtl">
         <img className="organization-portal__logo" src="/hana-logo.png" alt="حنا" />
         <section className="organization-portal__message">
           <h1>پرتال سازمانی حنا</h1>
           <p role="alert">{state.message}</p>
+          {state.needsSignIn && (
+            <a className="primary-button" href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>
+              ورود به حساب سازمانی
+            </a>
+          )}
           <a className="auth-card__secondary" href="/">بازگشت به حنا</a>
         </section>
       </main>
