@@ -164,10 +164,10 @@ async function main() {
  let initial=calls.length;
  assert.equal((await placeAddress()).status,409);
  assert.equal(calls.length,initial);
- const changed=await placeAddress(OTHER_ORDER_ID);
- assert.equal(changed.status,409);
- assert.equal(changed.headers.get("cache-control"),"no-store");
- assert.equal((await changed.json()).code,"CHECKOUT_ACCOUNT_CHANGED");
+ const changedCheckoutAccount=await placeAddress(OTHER_ORDER_ID);
+ assert.equal(changedCheckoutAccount.status,409);
+ assert.equal(changedCheckoutAccount.headers.get("cache-control"),"no-store");
+ assert.equal((await changedCheckoutAccount.json()).code,"CHECKOUT_ACCOUNT_CHANGED");
  assert.deepEqual(calls.slice(initial).map(x=>x.url),["/api/v1/auth/session"]);
  initial=calls.length;mode="identity-unavailable";
  assert.equal((await placeAddress(ID)).status,503);
