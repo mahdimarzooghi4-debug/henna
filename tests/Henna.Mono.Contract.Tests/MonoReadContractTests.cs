@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using Hana.Infrastructure.External;
+using Hana.Infrastructure.Commerce;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +57,8 @@ public sealed class MonoReadContractTests
         IMonoLogisticsReadClient otherClient = Client(otherHttp, key);
         IMonoLogisticsReadClient branchOnlyClient = Client(branchOnlyHttp, key);
 
-        Assert.Equal(OwnerBranch, Assert.Single((await ownerClient.ListBranchesAsync(default)).Branches).BranchId);
+        var activeBranch = Assert.Single((await ownerClient.ListBranchesAsync(default)).Branches);
+        Assert.Equal(OwnerBranch, activeBranch.BranchId);
         Assert.Equal(OtherBranch, Assert.Single((await otherClient.ListBranchesAsync(default)).Branches).BranchId);
         foreach (var (requestId, meters, eligible, km) in cases)
         {
@@ -110,11 +112,11 @@ public sealed class MonoReadContractTests
             branchOnlyClient.GetDeliveryRequestAsync(cases[0].RequestId, default));
         Assert.Equal(HttpStatusCode.Forbidden, wrongScope.StatusCode);
 
-        await QualifySyntheticIntakeAsync(setup, readDb, key);
+        await QualifySyntheticIntakeAsync(setup, readDb, key, activeBranch);
     }
 
     private static async Task QualifySyntheticIntakeAsync(
-        NpgsqlDataSource setup, NpgsqlDataSource readDb, string fixtureKey)
+        NpgsqlDataSource setup, NpgsqlDataSource readDb, string fixtureKey, MonoBranchSummary activeBranch)
     {
         await using var intakeDb = NpgsqlDataSource.Create(FixtureDb +
             ";Username=mono_intake_fixture;Password=fixture_intake_only");
@@ -143,10 +145,44 @@ public sealed class MonoReadContractTests
         var client = Client(intakeHttp, fixtureKey);
         var orderId = Guid.ParseExact("22222222222222222222222222222222", "N");
         var stableKey = MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId);
-        var request = new MonoDeliveryRequestInput(orderId.ToString("N"), OwnerBranch,
-            new MonoDeliveryLocation("Synthetic pickup fixture", null, null),
-            new MonoDeliveryLocation("Synthetic dropoff fixture", null, null),
-            new MonoShipment("BAG_BASED", 1, "S"));
+        var buyer = Guid.ParseExact("44444444444444444444444444444444", "N");
+        var seller = Guid.ParseExact("55555555555555555555555555555555", "N");
+        var product = Guid.ParseExact("66666666666666666666666666666666", "N");
+        var at = DateTimeOffset.Parse("2026-12-18T00:00:00Z");
+        var order = new Order(orderId, buyer, seller, "PERSONAL", "DELIVERY",
+            new BuyerAddress(Guid.NewGuid(), buyer, Guid.NewGuid(), "Synthetic dropoff fixture", 0m, 0m),
+            [new OrderItem(Guid.NewGuid(), Guid.NewGuid(), product, 2, 1000, 1000, 0, 0)],
+            2000, 2000, 0, null, "PAID", "NONE", 1, at, null, null);
+        var profile = new MonoSellerProductPackagingProfile(Guid.NewGuid(),
+            seller, product, "BAG_BASED", 1, "S", null, null, null, null, null, null, null, 1, at);
+        var pickup = MonoOrderShipmentComposer.Compose(order with { FulfillmentMode = "PICKUP" }, [profile]);
+        Assert.Contains("ORDER_NOT_DELIVERABLE", pickup.BlockingReasons);
+        var cancelled = MonoOrderShipmentComposer.Compose(order with { State = "CANCELLED" }, [profile]);
+        Assert.Contains("ORDER_NOT_DELIVERABLE", cancelled.BlockingReasons);
+        var otherSeller = MonoOrderShipmentComposer.Compose(order, [profile with { SellerId = buyer }]);
+        Assert.Contains("PACKAGING_PROFILE_MISSING", otherSeller.BlockingReasons);
+
+        var shipment = MonoOrderShipmentComposer.Compose(order, [profile]);
+        Assert.True(shipment.Ready);
+        var wrongBranch = MonoDeliveryRequestComposer.Compose(order, OtherBranch, activeBranch, shipment);
+        Assert.Contains("MONO_BRANCH_MAPPING_MISMATCH", wrongBranch.BlockingReasons);
+        Assert.Null(wrongBranch.Request);
+        var foreignAddress = MonoDeliveryRequestComposer.Compose(
+            order with { Address = order.Address with { BuyerId = seller } }, OwnerBranch, activeBranch, shipment);
+        Assert.Contains("DROPOFF_LOCATION_REQUIRED", foreignAddress.BlockingReasons);
+        Assert.Null(foreignAddress.Request);
+        var input = MonoDeliveryRequestComposer.Compose(order, OwnerBranch, activeBranch, shipment);
+        Assert.True(input.Ready);
+        var request = Assert.IsType<MonoDeliveryRequestInput>(input.Request);
+        Assert.Equal(order.Id.ToString("N"), request.ExternalReference);
+        Assert.Equal(activeBranch.BranchId, request.BranchId);
+        Assert.Equal("Synthetic pickup fixture", request.Pickup.AddressText);
+        Assert.Null(request.Pickup.Latitude);
+        Assert.Equal("Synthetic dropoff fixture", request.Dropoff.AddressText);
+        Assert.Equal(2, request.Shipment.BagCount);
+        Assert.Null(request.Pickup.ContactPhone);
+        Assert.Null(request.Dropoff.RecipientPhone);
+        Assert.Null(request.Dropoff.RecipientName);
 
         var deniedWrite = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             Client(readHttp, fixtureKey).CreateDeliveryRequestAsync(request, stableKey, default));
@@ -166,7 +202,7 @@ public sealed class MonoReadContractTests
         Assert.Equal(receipt, replay);
         var conflict = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             client.CreateDeliveryRequestAsync(request with
-            { Shipment = request.Shipment with { BagCount = 2 } }, stableKey, default));
+            { Shipment = request.Shipment with { BagCount = 3 } }, stableKey, default));
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         Assert.Equal("IDEMPOTENCY_CONFLICT", conflict.ProviderCode);
 
@@ -312,9 +348,9 @@ public sealed class MonoReadContractTests
         await using (var customers = new NpgsqlCommand("""
             INSERT INTO customers(customer_id, legal_name, status, created_at)
             VALUES (@owner, 'Synthetic Henna', 'ACTIVE', now()), (@other, 'Other fixture', 'ACTIVE', now());
-            INSERT INTO branches(branch_id, customer_id, name, status)
-            VALUES (@owner_branch, @owner, 'Henna branch fixture', 'ACTIVE'),
-                   (@other_branch, @other, 'Other branch fixture', 'ACTIVE');
+            INSERT INTO branches(branch_id, customer_id, name, status, address)
+            VALUES (@owner_branch, @owner, 'Henna branch fixture', 'ACTIVE', 'Synthetic pickup fixture'),
+                   (@other_branch, @other, 'Other branch fixture', 'ACTIVE', NULL);
             """, conn))
         {
             customers.Parameters.AddWithValue("owner", Owner);
