@@ -256,6 +256,15 @@ async function main() {
       return route.fulfill(json(ticket()));
     }
 
+    if (request.method() === "GET" && path.startsWith("/api/support/commerce/orders/")) {
+      const expected = path.split("/")[5];
+      return route.fulfill(json({
+        orderId: expected === ITEM ? ORDER : expected,
+        orderState: "PAID",
+        shippingState: expected === INCIDENT ? "NOT_RECORDED" :
+          expected === PRODUCT ? "UNAVAILABLE" : "IN_TRANSIT",
+      }));
+    }
     if (path === "/api/support/commerce/incidents" && request.method() === "GET")
       return route.fulfill(json([incident()]));
     if (path === "/api/support/commerce/tickets" && request.method() === "GET")
@@ -508,6 +517,18 @@ async function main() {
   await page.getByRole("heading", {
     name: "بررسی گزارش آسیب و کسری",
   }).waitFor();
+  const shipping = page.getByRole("region", {name: "پیگیری ارسال سفارش"});
+  const shippingId = shipping.getByLabel("شناسهٔ سفارش حنا");
+  const checkShipping = async (id, message) => {
+    await shippingId.fill(id);
+    await shipping.getByRole("button", {name: "استعلام وضعیت ارسال"}).click();
+    await shipping.getByText(message, {exact: false}).waitFor();
+  };
+  await checkShipping(ORDER, "مرسوله در مسیر است");
+  await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
+  await checkShipping(PRODUCT, "مونو در دسترس نیست یا پاسخ آن قابل تأیید نیست");
+  await checkShipping(ITEM, "وضعیت ارسال تأیید نشد");
+  assert.equal(await shipping.getByText("مرسوله در مسیر است").count(), 0);
   await page.getByRole("button", {
     name: "ارزیابی SLA مرجوعی",
   }).click();

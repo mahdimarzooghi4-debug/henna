@@ -37,6 +37,10 @@ S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
 S['PublicServiceListing']['properties']['storeName']=text(200)
 S['PublicServiceListing']['required'].append('storeName')
+S['SupportShippingRead']=obj({
+    'orderId':uuid,'orderState':enum('PAID','PREPARING','READY_FOR_PICKUP','COLLECTED','CANCELLED','UNKNOWN'),
+    'shippingState':enum('PICKUP','UNVERIFIED','NOT_RECORDED','NOT_CONFIRMED','UNAVAILABLE','RECEIVED','PROMISED','SEARCHING_COURIER','COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF','DELIVERED','CANCELLED','FAILED')
+})
 S['MonoSellerProductPackagingProfile']=obj({
     'Id':uuid,'SellerId':uuid,'ProductId':uuid,'ShipmentModel':enum('BAG_BASED'),
     'BagCount':{'type':'integer','format':'int32','minimum':1},'LoadClass':enum('S','M','L'),
@@ -138,6 +142,7 @@ for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
     if kind not in resource_models: continue
     paths.setdefault('/api/v1'+path,{})['get']=operation('get',envelope(resource_models[kind]),'Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.',parameters=[page])
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Buyer, current seller or authorized support/admin; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Current cart availability; not a price/stock reservation.')}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}

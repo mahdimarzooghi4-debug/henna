@@ -13,6 +13,7 @@ import {
   type StaffScope,
 } from "./staff-commerce";
 
+import { parseSupportShipping } from "./support-shipping";
 import { parseMonoPackagingCommand, matchesMonoPackagingCommand, type MonoPackagingCommand, type StaffMonoPackagingProfile } from "./mono-packaging-contract";
 
 async function boundedText(response: Request | Response, max: number) {
@@ -116,6 +117,9 @@ function routeFor(
       return { upstream: "/support/incidents", parsePath: path, page: 1 };
     if (scope === "support" && path === "tickets")
       return { upstream: "/support/tickets", parsePath: path, page: 1 };
+    if (scope === "support" && segments.length === 3 && segments[0] === "orders" &&
+        commerceId(segments[1]) && segments[2] === "shipping")
+      return { upstream: "/support/" + path, parsePath: path, page: 1 };
     if (scope === "support" && segments.length === 2 &&
         segments[0] === "evidence" && commerceId(segments[1]))
       return {
@@ -203,8 +207,10 @@ export async function forwardStaffCommerce(
 
   const binaryEvidence = scope === "support" && method === "GET" &&
     segments[0] === "evidence";
-  const nonPaged = scope === "seller" && method === "GET" &&
-    route.parsePath === "report";
+  const supportShipping = scope === "support" && method === "GET" &&
+    segments.length === 3 && segments[2] === "shipping";
+  const nonPaged = supportShipping || (scope === "seller" && method === "GET" &&
+    route.parsePath === "report");
   let page = 1;
   if (method === "GET" && !binaryEvidence && !nonPaged) {
     const requestedPage = listPage(request);
@@ -321,7 +327,11 @@ export async function forwardStaffCommerce(
     if (upstream.status !== 200 ||
         !upstream.headers.get("content-type")?.includes("application/json"))
       return failure(503);
-    const parsed: unknown = JSON.parse(await boundedText(upstream, 512000));
+    const parsed: unknown = JSON.parse(await boundedText(upstream, supportShipping ? 2048 : 512000));
+    if (supportShipping) {
+      const result = parseSupportShipping(parsed, segments[1]);
+      return result ? NextResponse.json(result, { headers: noStore }) : failure(503);
+    }
     if (packaging || boundOfferRead) {
       const records = method === "POST" ? [parsed] : parsed && typeof parsed === "object" && "items" in parsed && Array.isArray(parsed.items) ? parsed.items : null;
       if (!records || !records.every(entry=>entry && typeof entry==="object" && "SellerId" in entry && commerceId(entry.SellerId) && entry.SellerId.toLowerCase()===expectedAccount!.toLowerCase())) return failure(503);
