@@ -5389,6 +5389,60 @@
         }
       }
     },
+    "/api/v1/support/orders/{id}/shipping": {
+      "get": {
+        "description": "SUPPORT or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportShippingRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/carts/current/comparison": {
       "get": {
         "description": "Current cart availability; not a price/stock reservation.",
@@ -10636,6 +10690,53 @@
           "truncated",
           "violations",
           "counts"
+        ]
+      },
+      "SupportShippingRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderState": {
+            "type": "string",
+            "enum": [
+              "PAID",
+              "PREPARING",
+              "READY_FOR_PICKUP",
+              "COLLECTED",
+              "CANCELLED",
+              "UNKNOWN"
+            ]
+          },
+          "shippingState": {
+            "type": "string",
+            "enum": [
+              "PICKUP",
+              "UNVERIFIED",
+              "NOT_RECORDED",
+              "NOT_CONFIRMED",
+              "UNAVAILABLE",
+              "RECEIVED",
+              "PROMISED",
+              "SEARCHING_COURIER",
+              "COURIER_ASSIGNED",
+              "ARRIVED_PICKUP",
+              "HANDED_TO_COURIER",
+              "PICKED_UP",
+              "IN_TRANSIT",
+              "ARRIVED_DROPOFF",
+              "DELIVERED",
+              "CANCELLED",
+              "FAILED"
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderState",
+          "shippingState"
         ]
       },
       "MonoSellerProductPackagingProfile": {

@@ -21,8 +21,16 @@ public sealed class MonoDeliveryStatusReader(
     IMonoDeliveryCorrelationStore correlations,
     IMonoLogisticsReadClient mono)
 {
-    public async Task<MonoDeliveryStatusRead> ReadAsync(
-        Guid orderId, CancellationToken cancellationToken = default)
+    public Task<MonoDeliveryStatusRead> ReadAsync(
+        Guid orderId, CancellationToken cancellationToken = default) =>
+        ReadCoreAsync(orderId, true, cancellationToken);
+
+    public Task<MonoDeliveryStatusRead> InspectAsync(
+        Guid orderId, CancellationToken cancellationToken = default) =>
+        ReadCoreAsync(orderId, false, cancellationToken);
+
+    private async Task<MonoDeliveryStatusRead> ReadCoreAsync(
+        Guid orderId, bool recordMission, CancellationToken cancellationToken)
     {
         if (orderId == Guid.Empty)
             throw new ArgumentException("Order id is required.", nameof(orderId));
@@ -43,7 +51,7 @@ public sealed class MonoDeliveryStatusReader(
             throw new MonoLogisticsException(
                 System.Net.HttpStatusCode.BadGateway, "INVALID_PROVIDER_RESPONSE");
 
-        if (detail.MissionId is not null)
+        if (recordMission && detail.MissionId is not null)
             correlation = await correlations.RecordMissionAsync(
                 orderId, detail, cancellationToken);
 

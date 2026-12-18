@@ -368,7 +368,19 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"CREATE_PROGRAM",new{})).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/commerce/resources/ORDER?id="+orderId)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/support/incidents?page=1")).StatusCode);
+ var supportShippingPath="/api/v1/support/orders/"+orderId+"/shipping";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(supportShippingPath)).StatusCode);
+ foreach(var nonSupport in new[]{customer,storeClient,other})
+  Assert.Equal(HttpStatusCode.Forbidden,(await nonSupport.GetAsync(supportShippingPath)).StatusCode);
  var grantSupport=await Post(operatorClient,"SET_STAFF_PERMISSION",new{accountId=stranger,permission="SUPPORT",active=true});Assert.Equal(HttpStatusCode.OK,grantSupport.StatusCode);
+ using var supportShipping=await other.GetAsync(supportShippingPath);
+ Assert.Equal(HttpStatusCode.OK,supportShipping.StatusCode);
+ Assert.True(supportShipping.Headers.CacheControl?.NoStore==true);
+ var supportShippingBody=await supportShipping.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(orderId,supportShippingBody.GetProperty("orderId").GetGuid());
+ Assert.Equal("PICKUP",supportShippingBody.GetProperty("shippingState").GetString());
+ Assert.Equal(3,supportShippingBody.EnumerateObject().Count());
+ Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/support/orders/"+Guid.NewGuid()+"/shipping")).StatusCode);
  var supportIncidents=await other.GetAsync("/api/v1/support/incidents?page=1");Assert.Equal(HttpStatusCode.OK,supportIncidents.StatusCode);Assert.Contains((await supportIncidents.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),x=>x.GetProperty("Id").GetGuid()==incidentId);
  var unavailable=await PostPath(other,"/api/v1/support/item-returns/"+incidentId+"/unavailability-decision",new{reason="CI verified timely call and visit"});
  Assert.Equal(HttpStatusCode.OK,unavailable.StatusCode);
