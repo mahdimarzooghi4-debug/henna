@@ -24,7 +24,7 @@ public sealed class MonoReadContractTests
     private const string KeyIdDigits = "0123456789abcdef";
 
     [Fact]
-    public async Task Pinned_Mono_reads_scope_branches_and_preserve_decimal_quote_boundaries()
+    public async Task Pinned_Mono_checks_synthetic_intake_order_scope_and_decimal_quote_boundaries()
     {
         var checkout = Environment.GetEnvironmentVariable("MONO_ACCEPTANCE_CHECKOUT")
             ?? throw new InvalidOperationException("Run the isolated CI fixture.");
@@ -109,6 +109,118 @@ public sealed class MonoReadContractTests
         var wrongScope = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             branchOnlyClient.GetDeliveryRequestAsync(cases[0].RequestId, default));
         Assert.Equal(HttpStatusCode.Forbidden, wrongScope.StatusCode);
+
+        await QualifySyntheticIntakeAsync(setup, readDb, key);
+    }
+
+    private static async Task QualifySyntheticIntakeAsync(
+        NpgsqlDataSource setup, NpgsqlDataSource readDb, string fixtureKey)
+    {
+        await using var intakeDb = NpgsqlDataSource.Create(FixtureDb +
+            ";Username=mono_intake_fixture;Password=fixture_intake_only");
+        await using (var connection = await intakeDb.OpenConnectionAsync())
+        await using (var guard = new NpgsqlCommand("""
+            SELECT has_table_privilege('delivery_requests', 'INSERT')
+                AND NOT has_table_privilege('delivery_requests', 'UPDATE,DELETE,TRUNCATE')
+                AND NOT has_table_privilege('delivery_quote_versions', 'INSERT,UPDATE,DELETE')
+                AND NOT has_table_privilege('missions', 'INSERT,UPDATE,DELETE')
+            """, connection))
+            Assert.True(Assert.IsType<bool>(await guard.ExecuteScalarAsync()));
+
+        await using var intake = Factory(intakeDb, fixtureKey, Owner,
+            ["delivery-requests.write", "delivery-requests.read"]);
+        await using var onlyRead = Factory(readDb, fixtureKey, Owner, ["delivery-requests.read"]);
+        await using var onlyWrite = Factory(intakeDb, fixtureKey, Owner, ["delivery-requests.write"]);
+        await using var otherRead = Factory(readDb, fixtureKey, Other, ["delivery-requests.read"]);
+        using var intakeHandler = new IntakeFixtureHandler(intake.Server.CreateHandler(), fixtureKey);
+        using var readHandler = new IntakeFixtureHandler(onlyRead.Server.CreateHandler(), fixtureKey);
+        using var writeHandler = new IntakeFixtureHandler(onlyWrite.Server.CreateHandler(), fixtureKey);
+        using var otherHandler = new IntakeFixtureHandler(otherRead.Server.CreateHandler(), fixtureKey);
+        using var intakeHttp = new HttpClient(intakeHandler, disposeHandler: false);
+        using var readHttp = new HttpClient(readHandler, disposeHandler: false);
+        using var writeHttp = new HttpClient(writeHandler, disposeHandler: false);
+        using var otherHttp = new HttpClient(otherHandler, disposeHandler: false);
+        var client = Client(intakeHttp, fixtureKey);
+        var orderId = Guid.ParseExact("22222222222222222222222222222222", "N");
+        var stableKey = MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId);
+        var request = new MonoDeliveryRequestInput(orderId.ToString("N"), OwnerBranch,
+            new MonoDeliveryLocation("Synthetic pickup fixture", null, null),
+            new MonoDeliveryLocation("Synthetic dropoff fixture", null, null),
+            new MonoShipment("BAG_BASED", 1, "S"));
+
+        var deniedWrite = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            Client(readHttp, fixtureKey).CreateDeliveryRequestAsync(request, stableKey, default));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedWrite.StatusCode);
+        var deniedBranch = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            client.CreateDeliveryRequestAsync(request with { BranchId = OtherBranch }, stableKey, default));
+        Assert.Equal(HttpStatusCode.NotFound, deniedBranch.StatusCode);
+        Assert.Equal("BRANCH_NOT_FOUND", deniedBranch.ProviderCode);
+
+        var receipt = await client.CreateDeliveryRequestAsync(request, stableKey, default);
+        Assert.Matches("^drq_[0-9a-f]{32}$", receipt.DeliveryRequestId);
+        Assert.Equal("RECEIVED", receipt.Status);
+        Assert.Equal("CoordinatesPending", receipt.RouteLocationCoordinatesStatus);
+        Assert.Equal($"loc_{receipt.DeliveryRequestId[4..]}_pickup", receipt.PickupLocationId);
+        Assert.Equal($"loc_{receipt.DeliveryRequestId[4..]}_dropoff", receipt.DropoffLocationId);
+        var replay = await client.CreateDeliveryRequestAsync(request, stableKey, default);
+        Assert.Equal(receipt, replay);
+        var conflict = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            client.CreateDeliveryRequestAsync(request with
+            { Shipment = request.Shipment with { BagCount = 2 } }, stableKey, default));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Equal("IDEMPOTENCY_CONFLICT", conflict.ProviderCode);
+
+        intakeHandler.AllowedReadId = writeHandler.AllowedReadId =
+            otherHandler.AllowedReadId = receipt.DeliveryRequestId;
+        var deniedRead = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            Client(writeHttp, fixtureKey).GetDeliveryRequestAsync(receipt.DeliveryRequestId, default));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedRead.StatusCode);
+        var foreignRead = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            Client(otherHttp, fixtureKey).GetDeliveryRequestAsync(receipt.DeliveryRequestId, default));
+        Assert.Equal(HttpStatusCode.NotFound, foreignRead.StatusCode);
+        Assert.Equal("DELIVERY_REQUEST_NOT_FOUND", foreignRead.ProviderCode);
+
+        var status = await new MonoDeliveryStatusReader(
+            new FixedCorrelation(Correlation(orderId, receipt.DeliveryRequestId)), client)
+            .ReadAsync(orderId);
+        Assert.Equal(orderId, status.OrderId);
+        Assert.Equal(receipt.DeliveryRequestId, status.DeliveryRequestId);
+        Assert.Equal("RECEIVED", status.ProviderStatus);
+        Assert.Null(status.Quote);
+        Assert.Null(status.Promise);
+        Assert.Null(status.MissionId);
+        Assert.Null(status.MissionStatus);
+        Assert.Null(status.CommittedDeliveryAt);
+
+        await using var verify = await setup.OpenConnectionAsync();
+        await using var count = new NpgsqlCommand("""
+            SELECT COUNT(*) FROM delivery_requests
+            WHERE external_reference = @reference OR idempotency_key = @key
+            """, verify);
+        count.Parameters.AddWithValue("reference", orderId.ToString("N"));
+        count.Parameters.AddWithValue("key", stableKey);
+        Assert.Equal(1L, Assert.IsType<long>(await count.ExecuteScalarAsync()));
+    }
+
+    private sealed class IntakeFixtureHandler(HttpMessageHandler local, string key) : DelegatingHandler(local)
+    {
+        public string? AllowedReadId { get; set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            Assert.Equal(BaseUrl, uri.GetLeftPart(UriPartial.Authority));
+            Assert.Empty(uri.Query);
+            Assert.Equal(key, Assert.Single(request.Headers.GetValues("X-Mono-API-Key")));
+            if (request.Method == HttpMethod.Post)
+                Assert.Equal("/v1/delivery-requests", uri.AbsolutePath);
+            else
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.NotNull(AllowedReadId);
+                Assert.Equal("/v1/delivery-requests/" + AllowedReadId, uri.AbsolutePath);
+            }
+            return base.SendAsync(request, ct);
+        }
     }
 
     private static MonoDeliveryCorrelationSnapshot Correlation(Guid orderId, string requestId) =>
@@ -237,6 +349,11 @@ public sealed class MonoReadContractTests
             GRANT USAGE ON SCHEMA public TO mono_read_fixture;
             GRANT SELECT ON ALL TABLES IN SCHEMA public TO mono_read_fixture;
             ALTER ROLE mono_read_fixture SET default_transaction_read_only = on;
+            CREATE ROLE mono_intake_fixture LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+              PASSWORD 'fixture_intake_only';
+            GRANT USAGE ON SCHEMA public TO mono_intake_fixture;
+            GRANT SELECT ON ALL TABLES IN SCHEMA public TO mono_intake_fixture;
+            GRANT INSERT ON delivery_requests TO mono_intake_fixture;
             """, conn);
         await role.ExecuteNonQueryAsync();
     }
