@@ -31,6 +31,8 @@ async function main() {
    }],page:1,pageSize:20}));
   }
   assert.equal(req.headers.authorization, "Bearer " + token);
+  if (req.url === "/api/v1/auth/session") {if(mode==="identity-unavailable"){res.statusCode=503;return res.end("{}");}return res.end(JSON.stringify({accountId:ID}));}
+  if (req.url === "/api/v1/me/addresses" && req.method==="POST") return res.end(JSON.stringify({Id:ID,CityId:ID,Text:"نشانی ساختگی CI",Latitude:35,Longitude:51}));
   if (mode === "redirect") {res.writeHead(302,{Location:"https://evil.test/"});return res.end();}
   if (mode === "conflict") {res.statusCode=409;return res.end(JSON.stringify({error:"CART_VERSION_CHANGED",privateDetail:"SECRET"}));}
   if (mode === "broken") return res.end(JSON.stringify({items:[{Id:"invalid"}],page:1,pageSize:20}));
@@ -157,6 +159,22 @@ async function main() {
  assert.deepEqual(JSON.parse(calls.at(-1).body),{subject:"پیگیری",message:"شرح"});
   mode="conflict";const conflict=await post();assert.equal(conflict.status,409);const conflictBody=await conflict.json();assert.equal(conflictBody.code,"CART_VERSION_CHANGED");assert.equal(JSON.stringify(conflictBody).includes("SECRET"),false);
  for(const broken of ["broken","large","redirect"]){mode=broken;assert.equal((await get("cart")).status,503);}
+ 
+ const placeAddress=(expected)=>fetch(base+"/api/buyer/commerce/addresses",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,...(expected?{"X-Hana-Expected-Account":expected}:{})},body:JSON.stringify({addressId:ID,cityId:ID,text:"نشانی ساختگی CI",latitude:35,longitude:51})});
+ let initial=calls.length;
+ assert.equal((await placeAddress()).status,409);
+ assert.equal(calls.length,initial);
+ const changedCheckoutAccount=await placeAddress(OTHER_ORDER_ID);
+ assert.equal(changedCheckoutAccount.status,409);
+ assert.equal(changedCheckoutAccount.headers.get("cache-control"),"no-store");
+ assert.equal((await changedCheckoutAccount.json()).code,"CHECKOUT_ACCOUNT_CHANGED");
+ assert.deepEqual(calls.slice(initial).map(x=>x.url),["/api/v1/auth/session"]);
+ initial=calls.length;mode="identity-unavailable";
+ assert.equal((await placeAddress(ID)).status,503);
+ assert.deepEqual(calls.slice(initial).map(x=>x.url),["/api/v1/auth/session"]);
+ initial=calls.length;mode="ok";
+ assert.equal((await placeAddress(ID)).status,200);
+ assert.deepEqual(calls.slice(initial).map(x=>x.url),["/api/v1/auth/session","/api/v1/me/addresses"]);
  console.log("Shipping buyer BFF passed: cookie isolation, CSRF, route allowlist, bounded DTOs, order response binding, idempotency and upstream redirects.");
 }
 try {await main();} finally {if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}if(server)await new Promise(r=>server.close(r));rmSync(temp,{recursive:true,force:true});}

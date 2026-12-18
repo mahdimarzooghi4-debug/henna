@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceIntent, rial, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceId, commerceIntent, rial, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type CommerceIntent } from "../lib/buyer-commerce";
 import { parseBuyerProduct, type BuyerProduct } from "../lib/buyer-catalog";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import { CoordinateMapPicker } from "./coordinate-map-picker";
@@ -19,6 +19,8 @@ export function BuyerCheckout() {
   const [quote, setQuote] = useState<BuyerQuote | null>(null), [creditId, setCreditId] = useState(""), [disposition, setDisposition] = useState(""), [confirmed, setConfirmed] = useState(false), [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const [provinces, setProvinces] = useState<Reference[]>([]), [cities, setCities] = useState<Reference[]>([]), [province, setProvince] = useState(""), [city, setCity] = useState(""), [addressText, setAddressText] = useState(""), [latitude, setLatitude] = useState(""), [longitude, setLongitude] = useState(""), [locationMessage, setLocationMessage] = useState("");
+  const actor = useRef<string | null>(null);
+  const [identityBlocked, setIdentityBlocked] = useState("");
   const addressIdentity = useRef<string | null>(null);
   const load = useCallback(async () => {
     setData(null); setError(null); setQuote(null);
@@ -28,17 +30,29 @@ export function BuyerCheckout() {
     } catch (e) { setError(e instanceof Error ? e : new BuyerCommerceError(503)); }
   }, []);
   useEffect(() => {
-    try {
-      const restored=restoreWebCommerceIntent("checkout");
-      if(restored){
-        intent.current=restored;
-        setMessage("درخواست خریدِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
+    const abort = new AbortController();
+    async function initialize() {
+      try {
+        const response = await fetch("/api/auth/session", {cache:"no-store",credentials:"same-origin",redirect:"error",signal:abort.signal});
+        if(response.status === 401){if(!abort.signal.aborted)setError(new BuyerCommerceError(401));return;}
+        if(!response.ok)throw Error();
+        const x: unknown=await response.json();
+        if(abort.signal.aborted)return;
+        if(!x || typeof x!=="object" || !("authenticated" in x) || x.authenticated!==true || !("accountId" in x) || !commerceId(x.accountId))throw Error();
+        const id=x.accountId.toLowerCase();
+        const restored=restoreWebCommerceIntent("checkout",id);
+        actor.current=id;
+        if(restored){
+          intent.current=restored;
+          setMessage("درخواست خریدِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
+        }
+        void load();
+      } catch {
+        if(!abort.signal.aborted)setIdentityBlocked("هویت حساب یا درخواست قبلی تأیید نشد. هیچ درخواست خریدی ارسال نمی‌شود. با همان حساب قبلی وارد شوید و صفحه را دوباره باز کنید.");
       }
-    } catch {
-      setError(new BuyerCommerceError(503));
-      setMessage("وضعیت درخواست خرید قبلی قابل اعتماد نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
     }
-    void load();
+    void initialize();
+    return () => { abort.abort(); actor.current=null; };
   }, [load]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
@@ -58,21 +72,25 @@ export function BuyerCheckout() {
   }, [province]);
   function resetQuote() { setQuote(null); setConfirmed(false); setDisposition(""); setMessage(""); }
   async function run(path: string, body: unknown, onSuccess: (x: unknown) => void) {
-    if (lock.current) return; lock.current = true; setBusy(true); setMessage("");
+    const accountId = actor.current;
+    if (!accountId || lock.current || identityBlocked) return; lock.current = true; setBusy(true); setMessage("");
     intent.current = commerceIntent(intent.current, path, body);
     try {
-      persistWebCommerceIntent("checkout",intent.current);
-      const result = await buyerPost(intent.current);
-      clearWebCommerceIntent(intent.current.key);
+      persistWebCommerceIntent("checkout",intent.current,accountId);
+      const result = await buyerPost(intent.current,accountId);
+      if (!clearWebCommerceIntent(intent.current.key,accountId)) throw Error();
       intent.current = null;
       onSuccess(result);
     }
     catch (e) {
-      if (e instanceof BuyerCommerceError && !checkoutRetryableStatus(e.status)) {
-        if(intent.current)clearWebCommerceIntent(intent.current.key);
-        intent.current = null;
+      if (e instanceof BuyerCommerceError && (e.status===401 || e.code==="CHECKOUT_ACCOUNT_CHANGED" || e.code==="CHECKOUT_ACCOUNT_REQUIRED")) {
+        actor.current=null;
+        setIdentityBlocked("حساب خرید تأیید نشد. درخواست قبلی حذف نشد؛ برای ادامه با همان حساب وارد شوید و صفحه را دوباره باز کنید.");
+      } else if (e instanceof BuyerCommerceError && !checkoutRetryableStatus(e.status)) {
+        if (intent.current && clearWebCommerceIntent(intent.current.key,accountId)) intent.current=null;
+        else setIdentityBlocked("وضعیت درخواست قبلی قابل تأیید نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
       } else if (!(e instanceof BuyerCommerceError)) {
-        setError(new BuyerCommerceError(503));
+        setIdentityBlocked("وضعیت درخواست قبلی قابل تأیید نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
       }
       setMessage(e instanceof BuyerCommerceError && e.status === 429 ? checkoutThrottleMessage :
         e instanceof Error ? e.message : "ثبت درخواست تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
@@ -118,7 +136,7 @@ export function BuyerCheckout() {
       ? { latitude: Number(latitude), longitude: Number(longitude) }
       : null;
   return <main className="commerce-main" dir="rtl" data-node-id="723:2"><p className="commerce-eyebrow">خرید از حنا</p><h1>مقایسهٔ پیشنهادهای فروشندگان</h1><p className="commerce-muted">برای خرید، یک فروشگاه و نشانی را انتخاب کنید.</p><p className="commerce-notice">هر سفارش از یک فروشگاه است. فعلاً فقط دریافت حضوری فعال است؛ مقایسه و پیش‌فاکتور، موجودی را رزرو نمی‌کنند.</p>
-    {error ? <BuyerCommerceStatus error={error} returnTo="/checkout" retry={() => void load()}/> : !data ? <p role="status">در حال دریافت سبد و پیشنهادها…</p> : <>
+    {identityBlocked ? <p role="alert">{identityBlocked}</p> : error ? <BuyerCommerceStatus error={error} returnTo="/checkout" retry={() => void load()}/> : !data ? <p role="status">در حال دریافت سبد و پیشنهادها…</p> : <>
       <div className="commerce-comparison-layout"><section className="commerce-card"><h2>اقلام سبد مرجع</h2>{data.cart.items.length === 0 ? <p>سبد شما خالی است.</p> : data.cart.items.map(i => <p key={i.productId}>{name(i.productId)} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)}</p>)}</section><section className="commerce-card"><h2>قواعد خرید</h2><p>اقلام ناموجود فقط با تصمیم شما از سبد حذف می‌شوند.</p><p>اعتبار حمایتی برای خرید شخصی و دسته‌های مجاز قابل استفاده است.</p></section></div>
       {data.cart.items.length > 0 && data.comparisons.length === 0 && <section className="commerce-card"><h2>پیشنهاد قابل تأمین پیدا نشد</h2><p>در حال حاضر فروشگاهی با موجودی کافی برای اقلام سبد پیدا نشد؛ می‌توانید تعداد یا کالاها را تغییر دهید.</p></section>}
       {data.comparisons.map(c => <section className="commerce-card" key={c.sellerId}><h2>{c.storeName}</h2>{c.available.map(i => <article className="commerce-item" key={i.productId}><h3>{name(i.productId)}</h3><p>تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · قیمت هر عدد: {rial(i.unitPriceRial)}</p></article>)}{c.unavailable.length > 0 && <p className="commerce-muted">ناموجود: {c.unavailable.map(i => name(i.productId)).join("، ")}</p>}<p>جمع اقلام موجود: <strong>{rial(c.itemsTotalRial)}</strong></p><button className="commerce-button" disabled={locked} aria-pressed={seller === c.sellerId} onClick={() => { setSeller(c.sellerId); resetQuote(); document.getElementById("checkout-options")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{seller === c.sellerId ? "فروشگاه انتخاب شده" : "انتخاب این فروشگاه"}</button></section>)}
