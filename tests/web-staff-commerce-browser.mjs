@@ -16,7 +16,11 @@ const png = Buffer.from(
 
 let web, browser, logs = "";
 let orderState = "PAID", orderVersion = 1, contactAt = null, doorVisitAt = null;
-let supportState = "UNDER_REVIEW", supportRefund = 0;
+let supportState = "UNDER_REVIEW", supportRefund = 0, incidentQueueUnavailable = false;
+let beginDelayedShipping, releaseDelayedShipping;
+let delayShipping = false;
+const delayedStarted = new Promise(resolve => { beginDelayedShipping = resolve; });
+const delayedReleased = new Promise(resolve => { releaseDelayedShipping = resolve; });
 let offerVersion = 1, notificationRead = false, ticketState = "OPEN";
 let firstDecision = null, decisionAttempts = 0;
 let firstSla = null, slaAttempts = 0;
@@ -258,6 +262,15 @@ async function main() {
 
     if (request.method() === "GET" && path.startsWith("/api/support/commerce/orders/")) {
       const expected = path.split("/")[5];
+      if (expected === EVIDENCE)
+        return route.fulfill(json({ message: "denied fixture" }, 403));
+      if (expected === ORDER && delayShipping) {
+        beginDelayedShipping();
+        await delayedReleased;
+        return route.fulfill(json({
+          orderId: ORDER, orderState: "PAID", shippingState: "DELIVERED",
+        })).catch(() => undefined); // Navigation or changed input may abort the exact request.
+      }
       return route.fulfill(json({
         orderId: expected === ITEM ? ORDER : expected,
         orderState: "PAID",
@@ -266,7 +279,9 @@ async function main() {
       }));
     }
     if (path === "/api/support/commerce/incidents" && request.method() === "GET")
-      return route.fulfill(json([incident()]));
+      return route.fulfill(incidentQueueUnavailable
+        ? json({ message: "queue unavailable fixture" }, 503)
+        : json([incident()]));
     if (path === "/api/support/commerce/tickets" && request.method() === "GET")
       return route.fulfill(json([ticket()]));
     if (path === "/api/support/commerce/evidence/" + EVIDENCE &&
@@ -524,7 +539,32 @@ async function main() {
     await shipping.getByRole("button", {name: "استعلام وضعیت ارسال"}).click();
     await shipping.getByText(message, {exact: false}).waitFor();
   };
+  // The phone lookup stays available even if reports fail, with no report data
+  // or shipping status exposed until a separately authorized exact read.
+  incidentQueueUnavailable = true;
+  await page.reload();
+  await page.getByText("پاسخ سرور تأیید نشد", {exact: false}).first().waitFor();
+  assert.equal(await page.getByRole("button", {name: "پیگیری ارسال این سفارش"}).count(), 0);
+  assert.equal(await shipping.getByRole("status").count(), 0);
+  await checkShipping(EVIDENCE, "مجوز مشاهدهٔ وضعیت ارسال را ندارید");
+  assert.equal(await shipping.getByText("وضعیت ارسال:", { exact: false }).count(), 0);
   await checkShipping(ORDER, "مرسوله در مسیر است");
+
+  incidentQueueUnavailable = false;
+  await page.reload();
+  await page.getByRole("button", {name: "پیگیری ارسال این سفارش"}).click();
+  await shipping.getByText("مرسوله در مسیر است", {exact: false}).waitFor();
+  assert.equal(await shippingId.inputValue(), ORDER);
+  assert.equal(await shipping.getByRole("heading").evaluate(el => el === document.activeElement), true);
+
+  delayShipping = true;
+  await shippingId.fill(ORDER);
+  await shipping.getByRole("button", {name: "استعلام وضعیت ارسال"}).click();
+  await delayedStarted;
+  await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
+  releaseDelayedShipping();
+  await shipping.getByText(INCIDENT).waitFor();
+  assert.equal(await shipping.getByText("مونو تحویل مرسوله را ثبت کرده است", {exact: false}).count(), 0);
   await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
   await checkShipping(PRODUCT, "مونو در دسترس نیست یا پاسخ آن قابل تأیید نیست");
   await checkShipping(ITEM, "وضعیت ارسال تأیید نشد");

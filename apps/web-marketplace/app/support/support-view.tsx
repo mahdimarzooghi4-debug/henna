@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SupportTickets } from "./support-tickets";
-import { SupportShipping } from "./support-shipping";
+import { SupportShipping, type SupportShippingHandle } from "./support-shipping";
 import {
   StaffCommerceError,
   staffGet,
@@ -56,6 +56,7 @@ function message(error: unknown) {
 }
 
 export function SupportCommerceView() {
+  const shipping = useRef<SupportShippingHandle>(null);
   const [page, setPage] = useState(1);
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -457,6 +458,8 @@ export function SupportCommerceView() {
         {notice}
       </p>}
 
+      <SupportShipping ref={shipping} />
+
       <section className="support-panel__content">
         <div className="seller-commerce__section-title">
           <h2>گزارش‌های قابل بررسی</h2>
@@ -494,6 +497,10 @@ export function SupportCommerceView() {
                     سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8)}</bdi>
                   </h3>
                   <p>ثبت‌شده در {staffTime(incident.reportedAtUtc)}</p>
+                  <button type="button" className="seller-commerce__refresh"
+                    onClick={() => shipping.current?.openOrder(incident.orderId)}>
+                    پیگیری ارسال این سفارش
+                  </button>
                 </div>
                 <span className="seller-commerce__state">
                   {stateLabel[incident.state]}
@@ -637,10 +644,7 @@ export function SupportCommerceView() {
         </div>
       </section>
 
-      {state.kind === "ready" && <>
-        <SupportShipping />
-        <SupportTickets />
-      </>}
+      {state.kind === "ready" && <SupportTickets />}
     </main>
   );
 }
