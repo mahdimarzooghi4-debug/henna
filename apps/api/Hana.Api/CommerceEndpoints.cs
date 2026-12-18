@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Hana.Infrastructure.Commerce;
 using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
 namespace Hana.Api;
 internal static class CommerceEndpoints
@@ -83,6 +84,36 @@ internal static class CommerceEndpoints
   var e=await services.GetRequiredService<CommerceService>().EvidenceAsync((Guid)http.Items["CommerceActor"]!,id,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";
   return Results.File(Convert.FromBase64String(e.ContentBase64),e.ContentType,fileDownloadName:id+".image");
+ });
+
+ rest.MapGet("/support/orders/{id:guid}/shipping",async(
+     Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  if(id==Guid.Empty)return Results.BadRequest();
+  var actor=(Guid)http.Items["CommerceActor"]!;
+  var commerce=services.GetRequiredService<CommerceService>();
+  var order=await commerce.SupportOrderShippingAsync(actor,id,ct);
+  var shippingState=order.IsPickup?"PICKUP":"UNVERIFIED";
+  if(!order.IsPickup&&app.Configuration.GetValue<bool>("MonoLogistics:SupportOrderStatusEnabled")) {
+   try {
+    var status=await services.GetRequiredService<MonoDeliveryStatusReader>().InspectAsync(id,ct);
+    shippingState=status.ProviderStatus switch {
+     null=>"NOT_CONFIRMED",
+     _ when status.MissionStatus is "PROMISED" or "SEARCHING_COURIER" or "COURIER_ASSIGNED"
+        or "ARRIVED_PICKUP" or "HANDED_TO_COURIER" or "PICKED_UP" or "IN_TRANSIT"
+        or "ARRIVED_DROPOFF" or "DELIVERED" or "CANCELLED" or "FAILED"=>status.MissionStatus!,
+     "RECEIVED" when status.MissionStatus is null=>"RECEIVED",
+     _=>"UNAVAILABLE"
+    };
+   } catch(MonoDeliveryCorrelationException error) when(!ct.IsCancellationRequested) {
+    shippingState=error.Code=="CORRELATION_NOT_FOUND"?"NOT_RECORDED":"UNAVAILABLE";
+   } catch(MonoLogisticsException) when(!ct.IsCancellationRequested) {
+    shippingState="UNAVAILABLE";
+   }
+   // Revocation and fulfillment changes during provider IO must not disclose stale status.
+   var current=await commerce.SupportOrderShippingAsync(actor,id,ct);
+   if(current!=order)return Results.Conflict();
+  }
+  return Results.Ok(new{orderId=order.OrderId,orderState=order.OrderState,shippingState});
  });
 
  rest.MapGet("/orders/{id:guid}",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{

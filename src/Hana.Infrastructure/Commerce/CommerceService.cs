@@ -125,6 +125,17 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   return await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="PERMISSION"&&d.OwnerId==actor&&EF.Functions.JsonContains(d.Body,selector),ct);
  }
  private async Task Permission(Guid actor,string permission,CancellationToken ct) {if(!await HasPermission(actor,permission,ct))throw new CommerceForbidden();}
+ public async Task<SupportOrderShipping> SupportOrderShippingAsync(
+     Guid actor, Guid orderId, CancellationToken ct) {
+  await Permission(actor,"SUPPORT",ct);
+  var stored=await db.Documents.AsNoTracking().SingleOrDefaultAsync(
+      d=>d.Id==orderId&&d.Kind=="ORDER",ct)??throw new CommerceMissing();
+  var order=JsonSerializer.Deserialize<Order>(stored.Body)??throw new CommerceMissing();
+  if(order.Id!=orderId)throw new CommerceMissing();
+  var state=order.State is "PAID" or "PREPARING" or "READY_FOR_PICKUP"
+      or "COLLECTED" or "CANCELLED" ? order.State : "UNKNOWN";
+  return new(orderId,state,order.FulfillmentMode=="PICKUP");
+ }
  private async Task<object> SetPermission(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var target=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==target,ct))throw new CommerceMissing();var permission=Text(x,"permission");if(permission is not("FINANCE" or "SUPPORT"))throw new ArgumentException("Permission.");
   var active=x.GetProperty("active").GetBoolean();var prior=(await All<CommerceStaffPermission>("PERMISSION",ct)).SingleOrDefault(p=>p.AccountId==target&&p.Permission==permission);var p=new CommerceStaffPermission(prior?.Id??Guid.NewGuid(),target,permission,active);await Put(p.Id,target,"PERMISSION",p,ct);return p;
