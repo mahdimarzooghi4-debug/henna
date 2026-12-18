@@ -2,6 +2,9 @@ using System.Net;
 using System.Security.Cryptography;
 using Hana.Infrastructure.External;
 using Hana.Infrastructure.Commerce;
+using Hana.Application.Time;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -144,7 +147,6 @@ public sealed class MonoReadContractTests
         using var otherHttp = new HttpClient(otherHandler, disposeHandler: false);
         var client = Client(intakeHttp, fixtureKey);
         var orderId = Guid.ParseExact("22222222222222222222222222222222", "N");
-        var stableKey = MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId);
         var buyer = Guid.ParseExact("44444444444444444444444444444444", "N");
         var seller = Guid.ParseExact("55555555555555555555555555555555", "N");
         var product = Guid.ParseExact("66666666666666666666666666666666", "N");
@@ -153,6 +155,31 @@ public sealed class MonoReadContractTests
             new BuyerAddress(Guid.NewGuid(), buyer, Guid.NewGuid(), "Synthetic dropoff fixture", 0m, 0m),
             [new OrderItem(Guid.NewGuid(), Guid.NewGuid(), product, 2, 1000, 1000, 0, 0)],
             2000, 2000, 0, null, "PAID", "NONE", 1, at, null, null);
+        // Henna's commerce tables are in a different disposable database. Mono's
+        // API role never receives grants to the Henna schema or calls it directly.
+        await using (var setupConnection = await setup.OpenConnectionAsync())
+        await using (var create = new NpgsqlCommand("CREATE DATABASE henna_contract", setupConnection))
+            await create.ExecuteNonQueryAsync();
+
+        await using (var seedHenna = HennaContext())
+        {
+            await seedHenna.Database.MigrateAsync();
+            seedHenna.Documents.Add(new CommerceDocument
+            {
+                Id = order.Id, OwnerId = order.BuyerId, Kind = "ORDER",
+                Revision = order.Version, Body = JsonSerializer.Serialize(order),
+            });
+            seedHenna.MonoSellerBranchMappings.Add(new MonoSellerBranchMapping
+            {
+                SellerId = order.SellerId, MonoBranchId = activeBranch.BranchId,
+                Revision = 1, UpdatedByAccountId = Guid.NewGuid(), UpdatedAtUtc = at,
+            });
+            await seedHenna.SaveChangesAsync();
+        }
+        await using var henna = HennaContext();
+        order = JsonSerializer.Deserialize<Order>(await henna.Documents.AsNoTracking()
+            .Where(item => item.Id == orderId && item.Kind == "ORDER")
+            .Select(item => item.Body).SingleAsync())!;
         var profile = new MonoSellerProductPackagingProfile(Guid.NewGuid(),
             seller, product, "BAG_BASED", 1, "S", null, null, null, null, null, null, null, 1, at);
         var pickup = MonoOrderShipmentComposer.Compose(order with { FulfillmentMode = "PICKUP" }, [profile]);
@@ -183,6 +210,28 @@ public sealed class MonoReadContractTests
         Assert.Null(request.Pickup.ContactPhone);
         Assert.Null(request.Dropoff.RecipientPhone);
         Assert.Null(request.Dropoff.RecipientName);
+
+        var store = new MonoDeliveryCorrelationStore(henna, new FixtureClock(at));
+        var prepared = await store.PrepareAsync(orderId);
+        Assert.Equal(MonoDeliveryCorrelationStates.Prepared, prepared.State);
+        Assert.Null(prepared.DeliveryRequestId);
+        var changedDestination = request with { Dropoff = request.Dropoff with
+            { AddressText = "another synthetic destination" } };
+        var rejectedDestination = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(() =>
+            store.RecordRequestIntentAsync(orderId, changedDestination));
+        Assert.Equal("ORDER_DROPOFF_MISMATCH", rejectedDestination.Code);
+        Assert.Equal(prepared, await store.FindAsync(orderId));
+        var intent = await store.RecordRequestIntentAsync(orderId, request);
+        var stableKey = intent.IdempotencyKey;
+        Assert.Equal(MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId), stableKey);
+        Assert.Equal(2, intent.Revision);
+        Assert.NotNull(intent.RequestFingerprint);
+        Assert.Equal(intent, await store.RecordRequestIntentAsync(orderId, request));
+        var edited = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(() =>
+            store.RecordRequestIntentAsync(orderId, request with
+            { Shipment = request.Shipment with { BagCount = 3 } }));
+        Assert.Equal("REQUEST_PAYLOAD_CONFLICT", edited.Code);
+        Assert.Null(intent.DeliveryRequestId);
 
         var deniedWrite = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             Client(readHttp, fixtureKey).CreateDeliveryRequestAsync(request, stableKey, default));
@@ -216,9 +265,18 @@ public sealed class MonoReadContractTests
         Assert.Equal(HttpStatusCode.NotFound, foreignRead.StatusCode);
         Assert.Equal("DELIVERY_REQUEST_NOT_FOUND", foreignRead.ProviderCode);
 
-        var status = await new MonoDeliveryStatusReader(
-            new FixedCorrelation(Correlation(orderId, receipt.DeliveryRequestId)), client)
-            .ReadAsync(orderId);
+        var linked = await store.RecordRequestReceivedAsync(orderId, receipt);
+        Assert.Equal(MonoDeliveryCorrelationStates.RequestReceived, linked.State);
+        Assert.Equal(3, linked.Revision);
+        Assert.Equal(linked, await store.RecordRequestReceivedAsync(orderId, replay));
+
+        await using var restartedHenna = HennaContext();
+        var restartedStore = new MonoDeliveryCorrelationStore(restartedHenna, new FixtureClock(at));
+        Assert.Equal(linked, await restartedStore.FindAsync(orderId));
+        var status = await new MonoDeliveryStatusReader(restartedStore, client)
+            .InspectAsync(orderId);
+        Assert.Equal(linked.Revision, status.CorrelationRevision);
+        Assert.Equal(linked, await restartedStore.FindAsync(orderId));
         Assert.Equal(orderId, status.OrderId);
         Assert.Equal(receipt.DeliveryRequestId, status.DeliveryRequestId);
         Assert.Equal("RECEIVED", status.ProviderStatus);
@@ -236,6 +294,16 @@ public sealed class MonoReadContractTests
         count.Parameters.AddWithValue("reference", orderId.ToString("N"));
         count.Parameters.AddWithValue("key", stableKey);
         Assert.Equal(1L, Assert.IsType<long>(await count.ExecuteScalarAsync()));
+    }
+
+    private static HanaCommerceDbContext HennaContext() => new(
+        new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(
+            "Host=127.0.0.1;Port=55432;Database=henna_contract;Username=mono_setup_fixture;Password=fixture_setup_only",
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "commerce")).Options);
+
+    private sealed class FixtureClock(DateTimeOffset now) : IClock
+    {
+        public DateTimeOffset UtcNow { get; } = now;
     }
 
     private sealed class IntakeFixtureHandler(HttpMessageHandler local, string key) : DelegatingHandler(local)

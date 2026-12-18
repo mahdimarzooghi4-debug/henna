@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type FormEvent } from "react";
 import { commerceId, staffGet, StaffCommerceError } from "../../lib/staff-commerce";
 import { parseSupportShipping, shippingLabels, supportOrderLabels,
   type SupportShippingResult } from "../../lib/support-shipping";
@@ -10,15 +10,18 @@ type Lookup =
   | { kind: "error"; message: string }
   | { kind: "ready"; value: SupportShippingResult };
 
-export function SupportShipping() {
+export type SupportShippingHandle = { openOrder(id: string): void };
+
+export const SupportShipping = forwardRef<SupportShippingHandle>(
+function SupportShipping(_props, ref) {
   const [id, setId] = useState("");
   const [lookup, setLookup] = useState<Lookup>({ kind: "idle" });
   const active = useRef<AbortController | null>(null);
+  const title = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const orderId = id.trim().toLowerCase();
+  const fetchOrder = useCallback(async (value: string) => {
+    const orderId = value.trim().toLowerCase();
     active.current?.abort();
     active.current = null;
     if (!commerceId(orderId)) {
@@ -44,10 +47,23 @@ export function SupportShipping() {
     } finally {
       if (active.current === controller) active.current = null;
     }
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    openOrder(orderId) {
+      setId(orderId);
+      title.current?.focus();
+      void fetchOrder(orderId);
+    },
+  }), [fetchOrder]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void fetchOrder(id);
   }
 
   return <section className="support-panel__content" aria-labelledby="support-shipping-title" dir="rtl">
-    <h2 id="support-shipping-title">پیگیری ارسال سفارش</h2>
+    <h2 id="support-shipping-title" ref={title} tabIndex={-1}>پیگیری ارسال سفارش</h2>
     <p>برای پاسخ به مشتری، شناسهٔ سفارش حنا را وارد کنید. این بخش فقط وضعیت را می‌خواند.</p>
     <form onSubmit={submit} aria-busy={lookup.kind === "loading"}>
       <label htmlFor="support-shipping-order">شناسهٔ سفارش حنا</label>
@@ -70,4 +86,4 @@ export function SupportShipping() {
       <p>وضعیت ارسال: {shippingLabels[lookup.value.shippingState]}</p>
     </div>}
   </section>;
-}
+});
