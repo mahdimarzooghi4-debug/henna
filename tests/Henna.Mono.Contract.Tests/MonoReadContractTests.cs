@@ -215,6 +215,12 @@ public sealed class MonoReadContractTests
         var prepared = await store.PrepareAsync(orderId);
         Assert.Equal(MonoDeliveryCorrelationStates.Prepared, prepared.State);
         Assert.Null(prepared.DeliveryRequestId);
+        var changedDestination = request with { Dropoff = request.Dropoff with
+            { AddressText = "another synthetic destination" } };
+        var rejectedDestination = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(() =>
+            store.RecordRequestIntentAsync(orderId, changedDestination));
+        Assert.Equal("ORDER_DROPOFF_MISMATCH", rejectedDestination.Code);
+        Assert.Equal(prepared, await store.FindAsync(orderId));
         var intent = await store.RecordRequestIntentAsync(orderId, request);
         var stableKey = intent.IdempotencyKey;
         Assert.Equal(MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId), stableKey);
