@@ -84,7 +84,7 @@ function validBody(scope: WebPendingScope, path: string, value: unknown) {
   return false;
 }
 
-function parse(raw: string | null, scope: WebPendingScope):
+function parse(raw: string | null, scope: WebPendingScope, accountId?: string):
   CommerceIntent | null {
   if (raw === null) return null;
   if (raw.length > maxStored) throw Error("Pending commerce state is too large.");
@@ -93,7 +93,8 @@ function parse(raw: string | null, scope: WebPendingScope):
     throw Error("Pending commerce state is invalid.");
   }
   const x = row(parsed);
-  if (!x || x.version !== 1 || x.scope !== scope ||
+  if (!x || x.version !== (scope === "checkout" ? 2 : 1) || x.scope !== scope ||
+      (scope === "checkout" && (!commerceId(accountId) || !commerceId(x.accountId) || x.accountId.toLowerCase() !== accountId.toLowerCase())) ||
       typeof x.path !== "string" || typeof x.body !== "string" ||
       x.body.length > 8192 || !commerceId(x.key))
     throw Error("Pending commerce state is invalid.");
@@ -120,17 +121,20 @@ function storage(): Storage | null {
   }
 }
 
-export function restoreWebCommerceIntent(scope: WebPendingScope):
+export function restoreWebCommerceIntent(scope: WebPendingScope, accountId?: string):
   CommerceIntent | null {
   const store=storage();
+  if (scope === "checkout" && (!store || !commerceId(accountId))) throw Error("Checkout account unavailable.");
   if (!store) return null;
-  return parse(store.getItem(key),scope);
+  return parse(store.getItem(key),scope,accountId);
 }
 
 export function persistWebCommerceIntent(
   scope: WebPendingScope,
   intent: CommerceIntent,
+  accountId?: string,
 ) {
+  if (scope === "checkout" && !commerceId(accountId)) throw Error("Checkout account unavailable.");
   if (!commerceId(intent.key) || intent.body.length > 8192)
     throw Error("Pending commerce intent is invalid.");
   let body: unknown;
@@ -142,20 +146,21 @@ export function persistWebCommerceIntent(
   if (!store) throw Error("Pending commerce storage unavailable.");
   const existing=store.getItem(key);
   if (existing !== null) {
-    const restored=parse(existing,scope);
+    const restored=parse(existing,scope,accountId);
     if (!restored || restored.key!==intent.key ||
         restored.path!==intent.path || restored.body!==intent.body)
       throw Error("Another pending commerce intent must be resolved first.");
     return;
   }
   const record=JSON.stringify({
-    version:1,scope,path:intent.path,body:intent.body,key:intent.key,
+    version:scope === "checkout" ? 2 : 1,scope,path:intent.path,body:intent.body,key:intent.key,
+    ...(scope === "checkout" && accountId ? {accountId:accountId.toLowerCase()} : {}),
   });
   if(record.length>maxStored)throw Error("Pending commerce state is too large.");
   store.setItem(key,record);
 }
 
-export function clearWebCommerceIntent(expectedKey: string) {
+export function clearWebCommerceIntent(expectedKey: string, accountId?: string) {
   if(!commerceId(expectedKey))return false;
   const store=storage();
   if(!store)return false;
@@ -165,6 +170,8 @@ export function clearWebCommerceIntent(expectedKey: string) {
   try{parsed=JSON.parse(raw);}catch{return false;}
   const x=row(parsed);
   if(!x||x.key!==expectedKey)return false;
+  if (x.scope === "checkout" && (x.version !== 2 || !commerceId(accountId) || !commerceId(x.accountId) || x.accountId.toLowerCase() !== accountId.toLowerCase())) return false;
+  if (accountId !== undefined && x.scope !== "checkout") return false;
   store.removeItem(key);
   return true;
 }

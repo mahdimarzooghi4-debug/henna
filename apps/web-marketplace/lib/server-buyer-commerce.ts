@@ -55,6 +55,18 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   }
   const target = hanaAuthApiUrl("/api/v1" + upstreamPath); if (!target) return fail(503);
   try {
+    if (method === "POST" && ["addresses", "quotes", "orders"].includes(path)) {
+      const expected = request.headers.get("X-Hana-Expected-Account");
+      if (!commerceId(expected)) return fail(409, "CHECKOUT_ACCOUNT_REQUIRED");
+      const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");
+      if (!identityTarget) return fail(503);
+      const identity = await fetch(identityTarget, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000), headers: { Accept: "application/json", Authorization: `Bearer ${token}` } });
+      if (identity.status === 401) return fail(401);
+      if (identity.status !== 200 || !identity.headers.get("content-type")?.includes("application/json")) return fail(503);
+      const session: unknown = JSON.parse(await boundedText(identity, 4096));
+      if (!session || typeof session !== "object" || !("accountId" in session) || !commerceId(session.accountId)) return fail(503);
+      if (session.accountId.toLowerCase() !== expected.toLowerCase()) return fail(409, "CHECKOUT_ACCOUNT_CHANGED");
+    }
     const r = await fetch(target, { method, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000), headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(key ? { "Content-Type": "application/json", "Idempotency-Key": key } : {}) } });
     if (!r.ok) {
       const status = [400,401,403,404,409,429].includes(r.status) ? r.status : 503;

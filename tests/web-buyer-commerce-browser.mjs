@@ -10,6 +10,7 @@ const cart={id:A,version:1,items:[{productId:B,quantity:1}]};
 const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
+let currentCheckoutAccount=A;
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
 const tilePng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=","base64");
@@ -20,6 +21,7 @@ async function main(){
  await context.route("https://tile.openstreetmap.org/**",route=>route.fulfill({status:200,contentType:"image/png",body:tilePng}));
  await context.route("**/api/catalog/products/*",route=>{const id=new URL(route.request().url()).pathname.split("/").at(-1);return route.fulfill(json(id===A?product:{...product,id:B,name:"قلم ناموجود آزمایشی"}));});
  await context.route("**/api/geography/provinces",route=>route.fulfill(json({items:[]})));
+ await context.route("**/api/auth/session",route=>route.fulfill(json({authenticated:true,accountId:currentCheckoutAccount})));
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
@@ -31,6 +33,7 @@ async function main(){
   }
   assert.equal(r.headers()["content-type"],"application/json");assert.match(r.headers()["idempotency-key"],/^[a-f0-9-]{36}$/i);const body=r.postDataJSON();
   if(path==="cart-items"){assert.equal(body.expectedVersion,cart.version);cart.version++;const existing=cart.items.find(i=>i.productId===body.productId);if(existing)existing.quantity=body.quantity;else cart.items.push({productId:body.productId,quantity:body.quantity});return route.fulfill(json(cart));}
+  if(["addresses","quotes","orders"].includes(path)) assert.equal(r.headers()["x-hana-expected-account"],A);
   if(path==="quotes"){
    quoteAttempts++;
    assert.deepEqual(body,{sellerId:SELLER,addressId:ADDRESS,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP"});
@@ -78,6 +81,12 @@ async function main(){
  const quoteRetry=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});
  await quoteRetry.waitFor();
  assert.equal(quoteAttempts,1);
+ currentCheckoutAccount=B;
+ await page.reload();
+ await page.getByRole("alert").filter({hasText:"هیچ درخواست خریدی ارسال نمی‌شود"}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"}).count(),0);
+ assert.equal(quoteAttempts,1);
+ currentCheckoutAccount=A;
  await page.reload();
  const restoredQuoteRetry=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});
  await restoredQuoteRetry.waitFor();
