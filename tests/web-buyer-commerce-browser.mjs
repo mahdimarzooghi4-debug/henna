@@ -11,6 +11,7 @@ const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
 let currentCheckoutAccount=A;
+let cancellationAttempts=0;
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
 const tilePng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=","base64");
@@ -25,6 +26,7 @@ async function main(){
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
+   if(path === "orders/"+ADDRESS && order) return route.fulfill(json({...order,id:ADDRESS,state:"PAID",refundState:"NONE",version:1}));
    if(path === "orders/"+ORDER && mismatchedDetail)
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط آزمایشی"}]}));
    if(path === "orders" && pagedHistory) { const requested=Number(url.searchParams.get("page"));historyPages.push(requested);return route.fulfill(json(requested === 1 ? Array.from({length:20},(_,i)=>({...order,id:`60000000-0000-4000-8000-${String(i+100).padStart(12,"0")}`})) : [])); }
@@ -49,6 +51,7 @@ async function main(){
    assert.deepEqual(attempt,firstAttempt,"retry must retain the original command even after quote expiry");if(orderAttempts===2)return route.fulfill(json({message:"temporary rate limit"},429));return route.fulfill(json(order));
   }
   if(path==="orders/"+ORDER+"/cancel"){
+   cancellationAttempts++;
    const received={key:r.headers()["idempotency-key"],body:r.postData()};
    if(!wrongCancelReply){
     assert.equal(body.expectedVersion,order.version);
@@ -56,7 +59,8 @@ async function main(){
     order={...order,state:"CANCELLED",refundState:"REFUNDED",version:order.version+1};
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط پاسخ تغییر"}]}));
    }
-   assert.deepEqual(received,wrongCancelReply,"wrong-order mutation reply retains original idempotency key and command");
+   assert.deepEqual(received,wrongCancelReply,"wrong-order mutation reply and temporary throttling retain original idempotency key and command");
+   if(cancellationAttempts===2) return route.fulfill(json({message:"temporary rate limit"},429));
    return route.fulfill(json(order));
   }
   if(path==="orders/"+ORDER+"/pickup-confirmation"){assert.equal(body.expectedVersion,order.version);order={...order,state:"COLLECTED",version:order.version+1};return route.fulfill(json(order));}
@@ -105,7 +109,21 @@ async function main(){
  await retryOrder.waitFor();
  assert.equal(await page.getByText("رکورد نامرتبط پاسخ تغییر").count(),0);
  assert.equal(await page.getByRole("heading",{name:"لغو شده"}).count(),0);
- await retryOrder.click();await page.getByRole("heading",{name:"لغو شده"}).waitFor();await page.getByText("مبلغ سفارش به منشأ پرداخت برگشت داده شده است.").waitFor();assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
+ await retryOrder.click();
+ await page.getByText("سرور موقتاً درخواست را نپذیرفت.",{exact:false}).waitFor();
+ assert.equal(cancellationAttempts,2);
+ await page.goto(base+"/orders/"+ADDRESS);
+ await page.getByText("یک درخواست ناتمام برای سفارش دیگری وجود دارد",{exact:false}).waitFor();
+ assert.equal(await retryOrder.count(),0);
+ assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).isDisabled(),true);
+ assert.equal(cancellationAttempts,2,"opening a different order must not replay");
+ await page.goto(base+"/orders/"+ORDER);
+ await retryOrder.waitFor();
+ assert.equal(cancellationAttempts,2,"original order must also wait for explicit retry");
+ await retryOrder.click();
+ await page.getByText("وضعیت سفارش به‌روز شد.",{exact:true}).waitFor();
+ assert.equal(cancellationAttempts,3);
+ await page.getByRole("heading",{name:"لغو شده"}).waitFor();await page.getByText("مبلغ سفارش به منشأ پرداخت برگشت داده شده است.").waitFor();assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
  order={...order,state:"READY_FOR_PICKUP",refundState:"NONE",version:3};await page.reload();await page.getByRole("heading",{name:"آماده دریافت حضوری"}).waitFor();const pickup=page.getByRole("button",{name:"تأیید دریافت حضوری"});assert.equal(await pickup.isDisabled(),true);await page.getByLabel("سفارش را از فروشگاه تحویل گرفته‌ام").check();await pickup.click();await page.getByRole("heading",{name:"دریافت شده"}).waitFor();assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
  mismatchedDetail=true;await page.reload();
  await page.getByText("رکورد نامرتبط آزمایشی").waitFor({state:"hidden"});
