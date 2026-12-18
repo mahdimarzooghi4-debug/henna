@@ -12,6 +12,7 @@ using Hana.Infrastructure.Seller;
 using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
 namespace Hana.Infrastructure.Commerce;
+public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup);
 public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
  IAllocationRuntimeProfileProvider allocationRuntimeProfile)

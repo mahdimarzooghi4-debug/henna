@@ -13,7 +13,6 @@ public sealed record Order(Guid Id,Guid BuyerId,Guid SellerId,string PurchaseTyp
     BuyerAddress Address,List<OrderItem> Items,long TotalRial,long CashPaidRial,long CreditPaidRial,
     Guid? CreditGrantId,string State,string RefundState,int Version,DateTimeOffset CreatedAtUtc,
     DateTimeOffset? ReceivedAtUtc,DateTimeOffset? HandoffAtUtc);
-public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup);
 public sealed record CashWallet(Guid AccountId,long BalanceRial);
 public sealed record CreditGrant(Guid Id,Guid AccountId,Guid ProgramId,long GrantedRial,long AvailableRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? HouseholdKey=null);
 public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null);
