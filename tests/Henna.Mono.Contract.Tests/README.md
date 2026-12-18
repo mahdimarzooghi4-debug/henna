@@ -9,3 +9,7 @@ CI کد مونو را از کامیت قطعی `75029806adff2d6e9f3e20610b50056f
 ### پذیرش درخواست ساختگی
 
 یک مسیر جدا با نقش محدود PostgreSQL که فقط اجازهٔ درج در `delivery_requests` دارد، ثبت درخواست ساختگی از کلاینت حنا تا endpoint واقعی مونو را آزمون می‌کند. مسیرهای شبکه فقط POST همان endpoint و GET همان شناسهٔ ساخته‌شده‌اند. درخواست بدون مختصات است و هیچ تماس خارجی، قیمت، تعهد تحویل، مأموریت یا سفارش واقعی ایجاد نمی‌کند. ثبت دوباره با کلید و محتوای یکسان همان شناسه را برمی‌گرداند؛ تغییر محتوا و نبود دسترسی یا شعبهٔ متعلق به مشتری دیگر تأیید نمی‌شود. به غیر از تنها درخواست آزمایشی، هیچ جدول نوشتنی در اختیار این نقش نیست. این آزمون هیچ تغییر عملیاتی یا فعال‌سازی ارسال ندارد.
+
+### Exact order composition fixture
+
+The synthetic intake request is composed from a disposable paid delivery order, the actual active branch returned by pinned Mono B2B branch discovery, and the seller's per-product packaging profile. Pickup/cancelled orders, wrong seller packaging, foreign buyer address and mismatched branch do not produce an eligible payload. The remaining cross-repository test still proves one persisted request through replay; there is no quote, promise, mission, payment or dispatch. The order model is only a fixture, not an enabled buyer checkout.
