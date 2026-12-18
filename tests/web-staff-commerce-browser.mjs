@@ -17,10 +17,11 @@ const png = Buffer.from(
 let web, browser, logs = "";
 let orderState = "PAID", orderVersion = 1, contactAt = null, doorVisitAt = null;
 let supportState = "UNDER_REVIEW", supportRefund = 0, incidentQueueUnavailable = false;
-let beginDelayedShipping, releaseDelayedShipping;
+let beginDelayedShipping, releaseDelayedShipping, finishDelayedShipping;
 let delayShipping = false;
 const delayedStarted = new Promise(resolve => { beginDelayedShipping = resolve; });
 const delayedReleased = new Promise(resolve => { releaseDelayedShipping = resolve; });
+const delayedSettled = new Promise(resolve => { finishDelayedShipping = resolve; });
 let offerVersion = 1, notificationRead = false, ticketState = "OPEN";
 let firstDecision = null, decisionAttempts = 0;
 let firstSla = null, slaAttempts = 0;
@@ -269,7 +270,8 @@ async function main() {
         await delayedReleased;
         return route.fulfill(json({
           orderId: ORDER, orderState: "PAID", shippingState: "DELIVERED",
-        })).catch(() => undefined); // Navigation or changed input may abort the exact request.
+        })).catch(() => undefined) // Input change may abort the exact request.
+          .finally(finishDelayedShipping);
       }
       return route.fulfill(json({
         orderId: expected === ITEM ? ORDER : expected,
@@ -563,6 +565,8 @@ async function main() {
   await delayedStarted;
   await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
   releaseDelayedShipping();
+  await delayedSettled;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   await shipping.getByText(INCIDENT).waitFor();
   assert.equal(await shipping.getByText("مونو تحویل مرسوله را ثبت کرده است", {exact: false}).count(), 0);
   await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
