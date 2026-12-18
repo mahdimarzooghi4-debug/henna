@@ -201,6 +201,8 @@ async function main() {
       }
       assert.deepEqual(current, firstSellerState,
         "seller retry after reload must retain exact key and body");
+      if (sellerStateAttempts === 2) return route.fulfill(json({message:"temporary rate limit"},429));
+      if (sellerStateAttempts === 3) return route.fulfill(json({...order(),id:INCIDENT}));
       orderState = "PREPARING";
       orderVersion = 2;
       return route.fulfill(json(order()));
@@ -409,9 +411,20 @@ async function main() {
   await page.getByRole("button", {
     name: "تکرار امن درخواست قبلی",
   }).click();
+  await page.getByText("سرور موقتاً درخواست را نپذیرفت.", {exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,2);
+  await page.reload();
+  const sellerRetry=page.getByRole("button",{name:"تکرار امن درخواست قبلی",exact:true});
+  await sellerRetry.waitFor();
+  assert.equal(sellerStateAttempts,2,"reload never sends a seller command");
+  await sellerRetry.click();
+  await page.getByText("نتیجه این درخواست هنوز قطعی نیست.",{exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,3);
+  assert.equal(await page.getByRole("button",{name:"اعلام آماده دریافت"}).count(),0);
+  await sellerRetry.click();
   await page.getByText("در حال آماده‌سازی", { exact: true }).first().waitFor();
   await page.getByRole("button", { name: "اعلام آماده دریافت" }).waitFor();
-  assert.equal(sellerStateAttempts, 2);
+  assert.equal(sellerStateAttempts, 4);
 
   const reference = page.getByPlaceholder(
     "مثلاً شماره ثبت داخلی یا یادداشت قابل پیگیری");

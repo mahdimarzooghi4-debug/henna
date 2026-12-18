@@ -16,6 +16,7 @@ const token = "hn1_" + Buffer.alloc(32, 9).toString("base64url");
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
   "base64");
+let mode = "ok";
 let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", actorId=ORDER;
 const packagingInput = {
   productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
@@ -155,7 +156,8 @@ async function main() {
         return res.end(JSON.stringify(rawTicket()));
       if (req.method === "POST" &&
           req.url === "/api/v1/seller/orders/" + ORDER + "/state")
-        return res.end(JSON.stringify(rawOrder("PREPARING", 2)));
+        return res.end(JSON.stringify(mode === "wrong-seller-order"
+          ? {...rawOrder("PREPARING",2),Id:ID} : rawOrder("PREPARING", 2)));
       if (req.method === "POST" &&
           req.url === "/api/v1/seller/item-returns/" + ID + "/contact")
         return res.end(JSON.stringify({
@@ -257,6 +259,13 @@ async function main() {
   assert.equal(calls.at(-1).key, ID);
   assert.deepEqual(JSON.parse(calls.at(-1).body),
     {expectedVersion:1,state:"PREPARING"});
+
+  mode="wrong-seller-order";
+  const wrongSellerOrder=await post("seller",`orders/${ORDER}/state`,{expectedVersion:1,state:"PREPARING"});
+  assert.equal(wrongSellerOrder.status,503);
+  assert.equal(wrongSellerOrder.headers.get("cache-control"),"no-store");
+  assert.equal((await wrongSellerOrder.text()).includes(ID),false);
+  mode="ok";
 
   const offers = await sellerGet("offers?page=1");
   assert.equal(offers.status, 200);
