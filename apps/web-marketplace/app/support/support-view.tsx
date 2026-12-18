@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { SupportTickets } from "./support-tickets";
+import { SupportShipping } from "./support-shipping";
 import {
   StaffCommerceError,
   staffGet,
@@ -636,7 +637,10 @@ export function SupportCommerceView() {
         </div>
       </section>
 
-      {state.kind === "ready" && <SupportTickets />}
+      {state.kind === "ready" && <>
+        <SupportShipping />
+        <SupportTickets />
+      </>}
     </main>
   );
 }
