@@ -68,7 +68,35 @@ public sealed class MonoReadContractTests
             Assert.Equal(eligible, quote.HanaDistanceEligible);
             Assert.Equal(km, quote.HanaDisplayWholeKilometers);
             Assert.Equal(35000L, quote.FareToman);
+
+            // Exercise the production Henna reconciliation service, not just transport.
+            // Provider details come from the pinned Mono API and disposable PostgreSQL.
+            var orderId = Guid.ParseExact(requestId[4..], "N");
+            var status = await new MonoDeliveryStatusReader(
+                new FixedCorrelation(Correlation(orderId, requestId)), ownerClient)
+                .ReadAsync(orderId);
+            Assert.Equal(orderId, status.OrderId);
+            Assert.Equal(requestId, status.DeliveryRequestId);
+            Assert.Equal(MonoDeliveryCorrelationStates.RequestReceived, status.CorrelationState);
+            Assert.Equal("RECEIVED", status.ProviderStatus);
+            Assert.Null(status.MissionId);
+            Assert.Null(status.MissionStatus);
+            Assert.Null(status.Promise);
+            Assert.Equal(3, status.CorrelationRevision);
+            var reconciledQuote = Assert.IsType<MonoDeliveryQuote>(status.Quote);
+            Assert.Equal(meters, reconciledQuote.DistanceMeters);
+            Assert.Equal(eligible, reconciledQuote.HanaDistanceEligible);
+            Assert.Equal(km, reconciledQuote.HanaDisplayWholeKilometers);
         }
+
+        // Even a valid same-tenant Mono request cannot expose an unrelated order's quote.
+        var unrelatedOrderId = Guid.ParseExact("11111111111111111111111111111111", "N");
+        var mismatchedStatus = new MonoDeliveryStatusReader(
+            new FixedCorrelation(Correlation(unrelatedOrderId, cases[0].RequestId)), ownerClient);
+        var mismatch = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
+            mismatchedStatus.ReadAsync(unrelatedOrderId));
+        Assert.Equal(HttpStatusCode.BadGateway, mismatch.StatusCode);
+        Assert.Equal("INVALID_PROVIDER_RESPONSE", mismatch.ProviderCode);
 
         var foreign = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             otherClient.GetDeliveryRequestAsync(cases[0].RequestId, default));
@@ -81,6 +109,36 @@ public sealed class MonoReadContractTests
         var wrongScope = await Assert.ThrowsAsync<MonoLogisticsException>(() =>
             branchOnlyClient.GetDeliveryRequestAsync(cases[0].RequestId, default));
         Assert.Equal(HttpStatusCode.Forbidden, wrongScope.StatusCode);
+    }
+
+    private static MonoDeliveryCorrelationSnapshot Correlation(Guid orderId, string requestId) =>
+        new(orderId, MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId),
+            MonoDeliveryCorrelationStates.RequestReceived, requestId, null, new string('a', 64),
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 3);
+
+    private sealed class FixedCorrelation(MonoDeliveryCorrelationSnapshot correlation)
+        : IMonoDeliveryCorrelationStore
+    {
+        public Task<MonoDeliveryCorrelationSnapshot?> FindAsync(
+            Guid orderId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<MonoDeliveryCorrelationSnapshot?>(
+                correlation.OrderId == orderId ? correlation : null);
+
+        public Task<MonoDeliveryCorrelationSnapshot> PrepareAsync(Guid orderId,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The read fixture forbids local preparation.");
+
+        public Task<MonoDeliveryCorrelationSnapshot> RecordRequestIntentAsync(
+            Guid orderId, MonoDeliveryRequestInput request, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The read fixture forbids local intent writes.");
+
+        public Task<MonoDeliveryCorrelationSnapshot> RecordRequestReceivedAsync(
+            Guid orderId, MonoDeliveryRequestCreated response, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The read fixture forbids local received writes.");
+
+        public Task<MonoDeliveryCorrelationSnapshot> RecordMissionAsync(
+            Guid orderId, MonoDeliveryRequestDetail response, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The read fixture forbids local mission writes.");
     }
 
     private static MonoLogisticsClient Client(HttpClient http, string key) =>
@@ -158,7 +216,7 @@ public sealed class MonoReadContractTests
             await using var fixture = new NpgsqlCommand("""
                 INSERT INTO delivery_requests(delivery_request_id, customer_id, branch_id, external_reference,
                   idempotency_key, request_hash, request_payload, status)
-                VALUES (@id, @owner, @branch, 'fixture order ' || @id, 'fixture key ' || @id,
+                VALUES (@id, @owner, @branch, @external_reference, 'fixture key ' || @id,
                   repeat('0',64), '{}'::jsonb, 'RECEIVED');
                 INSERT INTO delivery_quote_versions(customer_id, delivery_request_id, quote_id, version,
                   issued_at, expires_at, snapshot_hash, snapshot, created_at)
@@ -167,6 +225,7 @@ public sealed class MonoReadContractTests
                   'fare_toman', 35000, 'buyer_share_toman', 10000, 'seller_share_toman', 25000)), now());
                 """, conn);
             fixture.Parameters.AddWithValue("id", id);
+            fixture.Parameters.AddWithValue("external_reference", id[4..]);
             fixture.Parameters.AddWithValue("owner", Owner);
             fixture.Parameters.AddWithValue("branch", OwnerBranch);
             fixture.Parameters.AddWithValue("meters", meters);
