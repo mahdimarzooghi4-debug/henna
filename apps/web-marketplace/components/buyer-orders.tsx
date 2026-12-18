@@ -16,11 +16,28 @@ function exactOrder(order: BuyerOrder, id: string): BuyerOrder {
 }
 
 const stateText: Record<BuyerOrder["state"], string> = { PAID: "ثبت شده و پرداخت شده", PREPARING: "در حال آماده‌سازی", READY_FOR_PICKUP: "آماده دریافت حضوری", COLLECTED: "دریافت شده", CANCELLED: "لغو شده" };
+function clearOrderIntent(key: string) {
+  try { return clearWebCommerceIntent(key); }
+  catch { return false; }
+}
+
+function orderActionFor(pending: CommerceIntent, id: string) {
+  return ["cancel", "pickup-confirmation"].some(action => pending.path === `orders/${id}/${action}`);
+}
 export function BuyerOrders({ id }: { id?: string }) {
+  return <BuyerOrdersForRoute key={id ?? "list"} id={id}/>;
+}
+function BuyerOrdersForRoute({ id }: { id?: string }) {
   const [orders, setOrders] = useState<BuyerOrder[] | null>(null), [error, setError] = useState<Error | null>(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [page, setPage] = useState(1);
   const [received, setReceived] = useState(false); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const reading = useRef<AbortController | null>(null);
+  const scope = useRef<object | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    scope.current = {};
+    return () => { scope.current = null; };
+  }, []);
   const load = useCallback(async () => {
     reading.current?.abort();
     const controller = new AbortController();
@@ -46,12 +63,15 @@ export function BuyerOrders({ id }: { id?: string }) {
     if(id){
       try{
         const restored=restoreWebCommerceIntent("orders");
-        if(restored&&restored.path.startsWith("orders/"+id+"/")){
+        if(restored&&orderActionFor(restored,id)){
           intent.current=restored;
           setMessage("درخواست سفارشِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
+        } else if (restored) {
+          setBlocked(true);
+          setMessage("یک درخواست ناتمام برای سفارش دیگری وجود دارد؛ ابتدا نتیجهٔ همان سفارش را بررسی کنید.");
         }
       }catch{
-        setError(new BuyerCommerceError(503));
+        setBlocked(true);
         setMessage("وضعیت درخواست سفارش قبلی قابل اعتماد نیست؛ فرمان تازه‌ای ارسال نمی‌شود.");
       }
     }
@@ -59,45 +79,58 @@ export function BuyerOrders({ id }: { id?: string }) {
     return () => reading.current?.abort();
   }, [id,load]);
   async function change(action?: "cancel" | "pickup-confirmation") {
-    if (lock.current || !id || !orders?.[0]) return; lock.current = true; setBusy(true); setMessage("");
-    if (!intent.current)
-      intent.current = commerceIntent(null, `orders/${id}/${action}`, {
-        expectedVersion: orders[0].version,
-      });
+    const visit = scope.current;
+    const visible = orders?.[0];
+    if (!visit || lock.current || blocked || !id || !visible ||
+        !commerceId(id) || visible.id.toLowerCase() !== id.toLowerCase()) return;
+    const previous = intent.current;
+    if (previous ? !orderActionFor(previous, id) || action !== undefined : action === undefined) return;
+    const pending = previous ?? commerceIntent(null, `orders/${id}/${action}`, {
+      expectedVersion: visible.version,
+    });
+    lock.current = true; setBusy(true); setMessage("");
+    intent.current = pending;
+    const stillCurrent = () => scope.current === visit && intent.current === pending;
     try {
-      persistWebCommerceIntent("orders",intent.current);
-      const result = exactOrder(await buyerPost<BuyerOrder>(intent.current), id);
-      clearWebCommerceIntent(intent.current.key);
+      persistWebCommerceIntent("orders",pending);
+      const result = exactOrder(await buyerPost<BuyerOrder>(pending), id);
+      if (!stillCurrent()) return;
+      if (!clearOrderIntent(pending.key)) throw Error();
       intent.current = null;
       setOrders([result]);
       setReceived(false);
       setMessage("وضعیت سفارش به‌روز شد.");
     }
     catch (e) {
-      if (e instanceof BuyerCommerceError && e.status !== 503) {
-        if(intent.current)clearWebCommerceIntent(intent.current.key);
-        intent.current = null;
-        if (e.status === 401) setError(e);
+      if (!stillCurrent()) return;
+      if (e instanceof BuyerCommerceError && ![401, 429, 503].includes(e.status)) {
+        if (clearOrderIntent(pending.key)) intent.current = null;
+        else setBlocked(true);
         if (e.code === "ORDER_VERSION_CHANGED") await load();
+      } else if (e instanceof BuyerCommerceError && e.status === 401) {
+        setError(e);
       } else if (!(e instanceof BuyerCommerceError)) {
-        setError(new BuyerCommerceError(503));
+        setBlocked(true);
       }
-      setMessage(e instanceof Error ? e.message :
-        "ثبت نتیجه تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
+      if (scope.current !== visit) return;
+      setMessage(e instanceof BuyerCommerceError && e.status === 429 ?
+        "سرور موقتاً درخواست را نپذیرفت. کمی بعد نتیجهٔ همان درخواست را بررسی کنید." :
+        e instanceof BuyerCommerceError ? e.message :
+        "وضعیت درخواست تأیید نشد؛ برای جلوگیری از ثبت دوباره، ارسال متوقف شد.");
     }
-    finally { lock.current = false; setBusy(false); }
+    finally { if (scope.current === visit) { lock.current = false; setBusy(false); } }
   }
   return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
     {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
       {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {rial(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{rial(o.totalRial)}</strong></p><p>پرداخت نقدی: {rial(o.cashPaidRial)} · اعتبار حمایتی: {rial(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
         {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
-          {!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
-          {o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}
+          {!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={blocked || busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
+          {o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={blocked || busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={blocked || busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}
         </div>}
       </article>)}
       {!id && <nav className="commerce-actions" aria-label="صفحه‌بندی سفارش‌ها"><button className="commerce-button commerce-button--secondary" disabled={page === 1} onClick={() => setPage(p => p - 1)}>صفحه قبل</button><span>صفحه {new Intl.NumberFormat("fa-IR").format(page)}</span><button className="commerce-button commerce-button--secondary" disabled={orders.length < 20 || page >= 10000} onClick={() => setPage(p => p + 1)}>صفحه بعد</button></nav>}
-      {message && <p role="status" className="commerce-notice">{message}</p>}{intent.current && <button className="commerce-button" disabled={busy} onClick={() => void change()}>بررسی نتیجه درخواست قبلی</button>}
+      {message && <p role="status" className="commerce-notice">{message}</p>}{intent.current && <button className="commerce-button" disabled={blocked || busy} onClick={() => void change()}>بررسی نتیجه درخواست قبلی</button>}
       {!intent.current && <button className="commerce-button commerce-button--secondary" disabled={busy} onClick={() => void load()}>دریافت وضعیت تازه</button>}
     </>}
     {!intent.current && <div className="commerce-actions"><Link className="commerce-button commerce-button--secondary" href="/cart">سبد خرید</Link>{id && <Link className="commerce-button commerce-button--secondary" href="/orders">سفارش‌های من</Link>}</div>}
