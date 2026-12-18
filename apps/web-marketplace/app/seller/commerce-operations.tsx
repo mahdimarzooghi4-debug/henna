@@ -140,7 +140,12 @@ export function SellerCommerceOperations() {
     setBusyPath(intent.path);
     setNotice(null);
     try {
-      await staffPost("seller", intent);
+      const response = await staffPost<unknown>("seller", intent);
+      const orderMutation = /^orders\/([0-9a-f-]+)\/state$/i.exec(intent.path);
+      if (orderMutation && (!response || typeof response !== "object" ||
+          !("id" in response) || typeof response.id !== "string" ||
+          response.id.toLowerCase() !== orderMutation[1].toLowerCase()))
+        throw new StaffCommerceError(503);
       if (!clearSellerCommerceIntent(intent.key)) {
         setStorageFailure(
           "پاسخ سرور دریافت شد، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
@@ -153,10 +158,13 @@ export function SellerCommerceOperations() {
         loadReturns(returnsPage),
       ]);
     } catch (error) {
-      if (error instanceof StaffCommerceError && error.status === 503) {
+      if (error instanceof StaffCommerceError && [401, 429, 503].includes(error.status)) {
         setPendingIntent(intent);
-        setNotice(
-          "نتیجه این درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
+        setNotice(error.status === 429
+          ? "سرور موقتاً درخواست را نپذیرفت. کمی بعد همان درخواست را تکرار کنید."
+          : error.status === 401
+          ? "نشست پایان یافته و نتیجهٔ درخواست هنوز قطعی نیست. با همان حساب وارد شوید و همان درخواست را بررسی کنید."
+          : "نتیجه این درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
       } else {
         if (!clearSellerCommerceIntent(intent.key)) {
           setStorageFailure(

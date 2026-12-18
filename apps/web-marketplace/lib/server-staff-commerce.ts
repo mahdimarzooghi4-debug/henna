@@ -339,6 +339,11 @@ export async function forwardStaffCommerce(
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);
+    if (scope === "seller" && method === "POST" &&
+        segments[0] === "orders" && segments[2] === "state" &&
+        (!result || typeof result !== "object" || !("id" in result) ||
+          !commerceId(result.id) || result.id.toLowerCase() !== segments[1].toLowerCase()))
+      return failure(503);
     if (packagingCommand && !matchesMonoPackagingCommand(result as StaffMonoPackagingProfile, packagingCommand))
       return failure(503);
     return NextResponse.json(result, { headers: noStore });
