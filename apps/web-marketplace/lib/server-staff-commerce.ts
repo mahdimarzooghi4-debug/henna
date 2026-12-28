@@ -242,6 +242,17 @@ export async function forwardStaffCommerce(
       const parsed: unknown = JSON.parse(body);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         return failure(400);
+      const command=parsed as Record<string,unknown>;
+      if(scope==="seller"&&segments[0]==="orders"&&segments[2]==="state"&&command.state==="CANCELLED"){
+        if(Object.keys(command).sort().join(",")!=="expectedVersion,reason,state"||
+           typeof command.expectedVersion!=="number"||!Number.isSafeInteger(command.expectedVersion)||command.expectedVersion<1||command.expectedVersion>2147483647||
+           typeof command.reason!=="string"||!["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(command.reason))return failure(400);
+      }
+      if(scope==="support"&&segments[0]==="tickets"&&segments[2]==="reply"&&command.confirmNondelivery===true){
+        if(Object.keys(command).sort().join(",")!=="confirmNondelivery,evidenceReference,outcomeConfirmed,reply"||
+           command.outcomeConfirmed!==true||typeof command.reply!=="string"||!command.reply.trim()||command.reply.length>2000||
+           typeof command.evidenceReference!=="string"||!/^[A-Za-z0-9._:-]{1,120}$/.test(command.evidenceReference))return failure(400);
+      }
       if (scope === "seller" && route.parsePath === "mono-packaging-profiles") {
         packagingCommand = parseMonoPackagingCommand(parsed);
         if (!packagingCommand) return failure(400);

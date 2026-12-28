@@ -61,6 +61,66 @@ public sealed class CommerceTests
   Assert.Equal(0L,BuyerCouponAllocation.RefundableNet(10,10,1,0,1));
   Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.RefundableNet(10,3,3,3,1));
  }
+ [Fact] public async Task CouponConsumptionIsTransactionalAndNeverRestored() {
+  var connection=Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb");if(string.IsNullOrWhiteSpace(connection))return;
+  var database="coupon_test_"+Guid.NewGuid().ToString("N");
+  await using(var adminConnection=new NpgsqlConnection(connection)){await adminConnection.OpenAsync();await using var create=new NpgsqlCommand("CREATE DATABASE "+database,adminConnection);await create.ExecuteNonQueryAsync();}
+  await using var db=Context(new NpgsqlConnectionStringBuilder(connection){Database=database}.ConnectionString);
+  await db.Database.MigrateAsync();
+  var now=DateTimeOffset.UtcNow;var buyerId=Guid.NewGuid();var sellerId=Guid.NewGuid();
+  var offerId=Guid.NewGuid();var productId=Guid.NewGuid();var quoteId=Guid.NewGuid();var orderId=Guid.NewGuid();
+  var approval=new ApprovedCouponQuote(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),buyerId,sellerId,quoteId,100,new[]{productId},"CI-approved-funding-fixture-only",now.AddMinutes(5));
+  var address=new BuyerAddress(Guid.NewGuid(),buyerId,Guid.NewGuid(),"CI",35,51);
+  var quote=new Quote(quoteId,buyerId,sellerId,address.Id,"PERSONAL","PICKUP",new(){new(offerId,productId,1,1000,1)},new(),1000,now.AddMinutes(5),true,address,1);
+  var order=new Order(orderId,buyerId,sellerId,"PERSONAL","PICKUP",address,new(){new(Guid.NewGuid(),offerId,productId,1,1000,900,0,0,"CI")},900,900,0,null,"PAID","NONE",1,now,null,null);
+  async Task Seed(bool placed) {
+   db.Documents.Add(new(){Id=approval.Id,OwnerId=buyerId,Kind="COUPON_APPROVED_QUOTE",Body=JsonSerializer.Serialize(approval),Revision=1});
+   db.Documents.Add(new(){Id=quoteId,OwnerId=buyerId,Kind="QUOTE",Body=JsonSerializer.Serialize(quote with{Used=placed}),Revision=1});
+   if(placed) {
+    db.Documents.Add(new(){Id=orderId,OwnerId=buyerId,Kind="ORDER",Body=JsonSerializer.Serialize(order),Revision=1});
+    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=Guid.NewGuid(),ResourceId=orderId,Event="MONEY_TRANSFER",Body=JsonSerializer.Serialize(new{debitAccount="BUYER_CASH:"+buyerId,creditAccount="ORDER_CASH:"+orderId,amountRial=900,currency="IRR",fundKind="CASH"}),CreatedAtUtc=now});
+   }
+   await db.SaveChangesAsync();
+  }
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(false);
+   Assert.Equal("COUPON_PLACEMENT_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now))).Message);
+   await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true);
+   var used=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now);
+   Assert.Equal(approval.CouponInstanceId,used.CouponInstanceId);
+   await tx.RollbackAsync(); // placing order and consuming code both abort
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true);
+   var used=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now);
+   Assert.Equal(orderId,used.OrderId);
+   await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   var stored=await db.Documents.SingleAsync(d=>d.Id==orderId);
+   stored.Body=JsonSerializer.Serialize(order with{State="CANCELLED",RefundState="REFUNDED",Version=2});
+   stored.Revision++;
+   await db.SaveChangesAsync();
+   var replay=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now.AddMinutes(10));
+   Assert.Equal(100L,replay.DiscountRial);
+   Assert.Equal("COUPON_ALREADY_CONSUMED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,Guid.NewGuid(),now.AddMinutes(10)))).Message);
+   await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();
+  var immutable=await db.Documents.SingleAsync(d=>d.Id==approval.CouponInstanceId);
+  Assert.Equal("COUPON_CONSUMPTION",immutable.Kind);
+  db.Documents.Remove(immutable);
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
+ }
  [Fact] public void SnapshotMatchesModel() {
   using var db=Context("Host=localhost;Database=check");var snapshot=db.GetService<IMigrationsAssembly>().ModelSnapshot!;
   var prior=db.GetService<IModelRuntimeInitializer>().Initialize(snapshot.Model,true);

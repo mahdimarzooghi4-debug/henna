@@ -155,9 +155,12 @@ async function main() {
       if (req.method === "POST" && req.url === "/api/v1/support/tickets")
         return res.end(JSON.stringify(rawTicket()));
       if (req.method === "POST" &&
-          req.url === "/api/v1/seller/orders/" + ORDER + "/state")
+          req.url === "/api/v1/seller/orders/" + ORDER + "/state") {
+        const input=JSON.parse(body);
+        if(input.state==="CANCELLED") return res.end(JSON.stringify({...rawOrder("CANCELLED",input.expectedVersion+1),FulfillmentMode:"PICKUP",RefundState:mode==="bad-cancel-proof"?"NONE":"REFUNDED",CancelledBy:"SELLER",CancellationReason:input.reason}));
         return res.end(JSON.stringify(mode === "wrong-seller-order"
           ? {...rawOrder("PREPARING",2),Id:ID} : rawOrder("PREPARING", 2)));
+      }
       if (req.method === "POST" &&
           req.url === "/api/v1/seller/item-returns/" + ID + "/contact")
         return res.end(JSON.stringify({
@@ -267,6 +270,17 @@ async function main() {
   assert.equal((await wrongSellerOrder.text()).includes(ID),false);
   mode="ok";
 
+  const beforeCancel=calls.length;
+  assert.equal((await post("seller",`orders/${ORDER}/state`,{expectedVersion:2,state:"CANCELLED"})).status,400);
+  assert.equal(calls.length,beforeCancel);
+  const cancelInput={expectedVersion:2,state:"CANCELLED",reason:"STORE_CLOSED"};
+  mode="bad-cancel-proof";
+  assert.equal((await post("seller",`orders/${ORDER}/state`,cancelInput)).status,503);
+  mode="ok";
+  const cancelled=await post("seller",`orders/${ORDER}/state`,cancelInput);
+  assert.equal(cancelled.status,200);
+  assert.equal((await cancelled.json()).cancelledBy,"SELLER");
+  assert.deepEqual(JSON.parse(calls.at(-1).body),cancelInput);
   const offers = await sellerGet("offers?page=1");
   assert.equal(offers.status, 200);
   const offerBody = await offers.json();
