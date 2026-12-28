@@ -194,11 +194,11 @@ public sealed class CommerceTests
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId)).EnumerateArray());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
  draft.ActivityLatitude=35.01m;await sellers.SaveChangesAsync();
- draft.Pickup=false;await sellers.SaveChangesAsync();
+ draft.Pickup=false;draft.SellerDelivery=true;await sellers.SaveChangesAsync();
  compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
  Assert.False(Assert.Single(compare.EnumerateArray()).GetProperty("pickupAvailable").GetBoolean());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
- draft.Pickup=true;await sellers.SaveChangesAsync();
+ draft.Pickup=true;draft.SellerDelivery=false;await sellers.SaveChangesAsync();
  // A reviewed equivalence group is required; a broad category never implies substitution.
  var samePack=await catalog.Products.Where(p=>p.Id==product||p.Id==otherGood).ToListAsync();
  foreach(var p in samePack){p.UnitName="CI pack";p.QuantityScale=0;}await catalog.SaveChangesAsync();
@@ -464,7 +464,15 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.NotFound,(await Post(other,"OPEN_TICKET",new{orderId,subject="CI",message="Foreign order"})).StatusCode);
  var linkedTicket=await Post(customer,"OPEN_TICKET",new{orderId,subject="CI",message="Exact order"});
  Assert.Equal(HttpStatusCode.OK,linkedTicket.StatusCode);
- Assert.Equal(orderId,(await linkedTicket.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("OrderId").GetGuid());
+ var ticketRecord=await linkedTicket.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(orderId,ticketRecord.GetProperty("OrderId").GetGuid());
+ var linkedId=ticketRecord.GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=linkedId,reply="CI ordinary reply"})).StatusCode);
+ Assert.Empty(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
+ var resolution=new{ticketId=linkedId,reply="CI confirmed outcome",outcomeConfirmed=true};
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",resolution)).StatusCode);
+ Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REPLY_TICKET",resolution)).StatusCode);
  var supportShippingPath="/api/v1/support/orders/"+orderId+"/shipping";
  Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(supportShippingPath)).StatusCode);
  foreach(var nonSupport in new[]{customer,storeClient,other})

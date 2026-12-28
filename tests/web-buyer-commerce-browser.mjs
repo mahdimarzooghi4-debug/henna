@@ -46,7 +46,7 @@ async function main(){
   }
   if(path==="orders"){
    orderAttempts++;const attempt={key:r.headers()["idempotency-key"],body:r.postData()};
-   assert.deepEqual(body,{quoteId:QUOTE,creditGrantId:GRANT,unavailableDisposition:"KEEP",confirmUnavailable:true});
+   assert.deepEqual(body,{quoteId:QUOTE,creditGrantId:GRANT,unavailableDisposition:"KEEP",confirmUnavailable:true,creditAmountRial:2000,walletAmountRial:0});
    if(!firstAttempt){firstAttempt=attempt;order={id:ORDER,sellerId:SELLER,fulfillmentMode:"PICKUP",state:"PAID",refundState:"NONE",version:1,totalRial:2000,cashPaidRial:0,creditPaidRial:2000,createdAtUtc:new Date().toISOString(),items:[{productId:A,productName:product.name,quantity:2,unitPriceRial:1000}]};cart.items=cart.items.filter(i=>i.productId!==A);cart.version++;return route.fulfill(json({message:"ambiguous response"},503));}
    assert.deepEqual(attempt,firstAttempt,"retry must retain the original command even after quote expiry");if(orderAttempts===2)return route.fulfill(json({message:"temporary rate limit"},429));return route.fulfill(json(order));
   }
