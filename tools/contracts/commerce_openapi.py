@@ -102,6 +102,7 @@ command('BUILD_SETTLEMENTS',{},arr(ref('Settlement')),permission='FINANCE or ADM
 command('REQUEST_WITHDRAWAL',{'amountRial':integer(1),'ibanVerificationRequestReference':text()},ref('Withdrawal'))
 command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
+command('PUBLISH_MONTHLY_REPORT',{'year':integer(1300,1500),'month':integer(1,12)},ref('MonthlyImpactReport'),permission='FINANCE or ADMIN; closed Persian month, derived actual records')
 command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
 command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000)},ref('SupportTicket'),permission='SUPPORT or ADMIN')
 command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
@@ -137,7 +138,7 @@ for path,action,key in re.findall(r'\("(/[^"]+)","([A-Z_]+)"(?:,"([a-zA-Z]+)")?\
         params=[{'name':'id','in':'path','required':True,'schema':uuid}]
     response,permission=commands[action]
     paths.setdefault('/api/v1'+path,{})['post']=operation('post',response,permission+'; alias of '+action+'. A supplied body ID must match the route ID.',fields,params)
-resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink','SUBSTITUTION_GROUP':'SubstitutionGroup'}
+resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink','SUBSTITUTION_GROUP':'SubstitutionGroup','MONTHLY_IMPACT_REPORT':'MonthlyImpactReport'}
 page={'name':'page','in':'query','schema':integer(1,10000)}
 def envelope(model): return obj({'items':arr(ref(model)),'page':integer(1),'pageSize':{'const':20}})
 for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
@@ -149,6 +150,10 @@ paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippin
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
+S['MonthlyImpactPublicRead']=copy.deepcopy(S['MonthlyImpactReport'])
+S['MonthlyImpactPublicRead']['properties'].pop('PublishedBy')
+S['MonthlyImpactPublicRead']['required'].remove('PublishedBy')
+paths['/api/v1/social/reports']={'get':operation('get',obj({'items':arr(ref('MonthlyImpactPublicRead'),maxItems=12)}),'Published exact actual ledger snapshots; no beneficiary identities, donation attribution or publisher account.',public=True)}
 paths['/api/v1/content/{slug}']={'get':operation('get',ref('PublicCommerceContent'),'Only explicitly published content.',parameters=[{'name':'slug','in':'path','required':True,'schema':text(100)}],public=True)}
 paths['/api/v1/organization/dashboard']={'get':operation('get',ref('OrganizationDashboard'),'Organization manager only. No beneficiary identities, funding references or unrelated organization data are returned.')}
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}

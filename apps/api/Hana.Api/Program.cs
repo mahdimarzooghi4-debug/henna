@@ -47,6 +47,7 @@ if (trustedForwarding is not null)
 builder.Services.AddSingleton<IOtpSmsSender, UnconfiguredOtpSmsSender>();
 builder.Services.AddSingleton<IExternalPaymentProvider,
     UnconfiguredExternalPaymentProvider>();
+builder.Services.AddSingleton<IExternalCustomerSmsProvider,UnconfiguredExternalCustomerSmsProvider>();
 builder.Services.AddSingleton<IExternalKalabargProvider,UnconfiguredExternalKalabargProvider>();
 builder.Services.AddSingleton<IExternalBnplProvider,UnconfiguredExternalBnplProvider>();
 builder.Services.AddSingleton<IExternalIbanOwnershipVerifier,

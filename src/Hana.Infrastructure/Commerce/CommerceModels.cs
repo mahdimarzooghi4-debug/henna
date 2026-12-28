@@ -36,3 +36,4 @@ public sealed record CommerceEvidence(Guid Id,Guid AccountId,string ContentType,
 /// <summary>Catalog-reviewed same-product-type and package equivalence, never inferred from category alone.</summary>
 public sealed record SubstitutionGroup(Guid Id,List<Guid> ProductIds,string PackLabel,string ReviewReference,int Version,bool Active);
 public sealed record SubstituteProposal(Guid OriginalProductId,QuoteItem Candidate,string ProductName,string UnitName,string PackLabel);
+public sealed record MonthlyImpactReport(Guid Id,int PersianYear,int PersianMonth,DateTimeOffset StartUtc,DateTimeOffset EndUtc,DateTimeOffset PublishedAtUtc,int CompletedOrders,long NetPurchasesRial,int SupportFundedOrders,long SupportSpentRial,int VerifiedHouseholds,Guid PublishedBy);

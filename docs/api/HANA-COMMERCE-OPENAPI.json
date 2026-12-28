@@ -1961,6 +1961,70 @@
         }
       }
     },
+    "/api/v1/commerce/commands/PUBLISH_MONTHLY_REPORT": {
+      "post": {
+        "description": "FINANCE or ADMIN; closed Persian month, derived actual records; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyImpactReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PUBLISH_MONTHLY_REPORTInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/OPEN_TICKET": {
       "post": {
         "description": "Authenticated owner; persisted idempotency, all monetary values in IRR.",
@@ -6781,6 +6845,58 @@
         }
       }
     },
+    "/api/v1/social/reports": {
+      "get": {
+        "description": "Published exact actual ledger snapshots; no beneficiary identities, donation attribution or publisher account.",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MonthlyImpactPublicRead"
+                      },
+                      "maxItems": 12
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/content/{slug}": {
       "get": {
         "description": "Only explicitly published content.",
@@ -7025,6 +7141,7 @@
                 "FEE_VERSION",
                 "HOUSEHOLD",
                 "SUBSTITUTION_GROUP",
+                "MONTHLY_IMPACT_REPORT",
                 "AUDIT",
                 "SUMMARY",
                 "INTEGRITY"
@@ -7568,6 +7685,30 @@
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/SubstitutionGroup"
+                          }
+                        },
+                        "page": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "pageSize": {
+                          "const": 20
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/MonthlyImpactReport"
                           }
                         },
                         "page": {
@@ -9999,6 +10140,146 @@
           "packLabel"
         ]
       },
+      "MonthlyImpactReport": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "PersianYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "PersianMonth": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "StartUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "EndUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "PublishedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "CompletedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "NetPurchasesRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "SupportFundedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "SupportSpentRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "VerifiedHouseholds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "PublishedBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "Id",
+          "PersianYear",
+          "PersianMonth",
+          "StartUtc",
+          "EndUtc",
+          "PublishedAtUtc",
+          "CompletedOrders",
+          "NetPurchasesRial",
+          "SupportFundedOrders",
+          "SupportSpentRial",
+          "VerifiedHouseholds",
+          "PublishedBy"
+        ]
+      },
+      "PublicMonthlyImpactReport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "persianYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "persianMonth": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "endUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "publishedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "completedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "netPurchasesRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "supportFundedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "supportSpentRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "verifiedHouseholds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "publishedBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "persianYear",
+          "persianMonth",
+          "startUtc",
+          "endUtc",
+          "publishedAtUtc",
+          "completedOrders",
+          "netPurchasesRial",
+          "supportFundedOrders",
+          "supportSpentRial",
+          "verifiedHouseholds",
+          "publishedBy"
+        ]
+      },
       "SupportShippingRead": {
         "type": "object",
         "properties": {
@@ -11064,6 +11345,27 @@
         "properties": {},
         "required": []
       },
+      "PUBLISH_MONTHLY_REPORTInput": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1300,
+            "maximum": 1500
+          },
+          "month": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 12
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ]
+      },
       "OPEN_TICKETInput": {
         "type": "object",
         "properties": {
@@ -11292,6 +11594,71 @@
         },
         "required": [
           "evidenceId"
+        ]
+      },
+      "MonthlyImpactPublicRead": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "PersianYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "PersianMonth": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "StartUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "EndUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "PublishedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "CompletedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "NetPurchasesRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "SupportFundedOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "SupportSpentRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "VerifiedHouseholds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "Id",
+          "PersianYear",
+          "PersianMonth",
+          "StartUtc",
+          "EndUtc",
+          "PublishedAtUtc",
+          "CompletedOrders",
+          "NetPurchasesRial",
+          "SupportFundedOrders",
+          "SupportSpentRial",
+          "VerifiedHouseholds"
         ]
       },
       "OperationalSummary": {

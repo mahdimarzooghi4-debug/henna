@@ -22,6 +22,7 @@ import { useFonts } from "expo-font";
 import { Estedad_400Regular, Estedad_600SemiBold, Estedad_700Bold, Estedad_800ExtraBold } from "@expo-google-fonts/estedad";
 import { MobileCommerceClient } from "./src/mobile-commerce";
 import { BuyerIncidentsScreen } from "./src/buyer-incidents-screen";
+import { BuyerSocialReportsScreen } from "./src/buyer-social-reports-screen";
 import { BuyerSupportScreen } from "./src/buyer-support-screen";
 import { BuyerWalletScreen } from "./src/buyer-wallet-screen";
 import { BuyerOrdersScreen } from "./src/buyer-orders-screen";
@@ -564,7 +565,7 @@ const blankBrowseLink: BuyerLinkRoute = {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet">("auth");
+  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet"|"social">("auth");
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [isPreviewSession, setIsPreviewSession] = useState(false);
   const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
@@ -733,7 +734,7 @@ export default function App() {
             onLogin={() => {authReturn.current="browse";setScreen("auth");}}
             onIssues={()=>{setIncidentOrder(null);incidentReturn.current="browse";setScreen("incidents");}}
             onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
-            onSupport={()=>{setSupportOrder(null);setScreen("support");}}
+            onSupport={()=>{setSupportOrder(null);setScreen("support");}} onSocial={()=>setScreen("social")}
             onWallet={()=>setScreen("wallet")}
             onCart={(id) => {
               if (isPreviewSession) {
@@ -749,6 +750,7 @@ export default function App() {
           {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
             onBack={()=>{if(supportOrder){setSelectedOrder(supportOrder);setScreen("orders");}else setScreen("browse");}}
             onLogin={()=>{authReturn.current="support";setScreen("auth");}} />}
+          {screen==="social"&&<BuyerSocialReportsScreen api={commerce} onBack={()=>setScreen("browse")}/>}
           {screen === "wallet" && <BuyerWalletScreen api={commerce}
             onBack={()=>setScreen("browse")}
             onLogin={()=>{authReturn.current="wallet";setScreen("auth");}} />}

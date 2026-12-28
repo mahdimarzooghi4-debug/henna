@@ -1,6 +1,6 @@
 import { safeApiBaseUrl } from "./api-base.ts";
 import type { TokenStore } from "./mobile-auth.ts";
-import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal } from "../../../packages/buyer-commerce/contracts.ts";
 
 export type MobileCommerceIntent = Readonly<{ path: string; body: string; key: string }>;
 function utf8Size(value: string) { let bytes = 0; for (const c of value) { const n = c.codePointAt(0)!; bytes += n <= 0x7f ? 1 : n <= 0x7ff ? 2 : n <= 0xffff ? 3 : 4; } return bytes; }
@@ -38,7 +38,7 @@ export class MobileCommerceClient {
   private async send(path: string, upstream: string, method: "GET" | "POST", intent?: MobileCommerceIntent, page = 1, productId?: string): Promise<unknown> {
     if (!this.base) throw new BuyerCommerceError(503);
     let bearer: string | null = null;
-    if (!productId) {
+    if (!productId&&path!=="impact-reports") {
       try { bearer = await this.store.read(); } catch { throw new BuyerCommerceError(503); }
       if (!bearer) throw new BuyerCommerceError(401);
       if (!/^hn1_[A-Za-z0-9_-]{43}$/.test(bearer)) {
@@ -52,7 +52,7 @@ export class MobileCommerceClient {
         headers: { Accept: "application/json", ...(bearer ? { Authorization: "Bearer " + bearer } : {}), ...(intent ? { "Content-Type": "application/json", "Idempotency-Key": intent.key } : {}) }, ...(intent ? { body: intent.body } : {}) });
       // Native fetch can follow a redirect despite redirect:error. Reject the result too.
       if (r.redirected || r.url && r.url !== this.base + "/api/v1" + upstream) throw new BuyerCommerceError(503);
-      if (r.status === 401 && !productId) {
+      if (r.status === 401 && !productId&&path!=="impact-reports") {
         try { if (await this.store.read() === bearer) await this.store.remove(); } catch { throw new BuyerCommerceError(503); }
         throw new BuyerCommerceError(401);
       }
@@ -64,7 +64,7 @@ export class MobileCommerceClient {
         throw new BuyerCommerceError([400,403,404,409,429].includes(r.status) ? r.status : 503, code);
       }
       if (r.status !== 200 || !r.headers.get("content-type")?.includes("application/json")) throw new BuyerCommerceError(503);
-      const result = productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
+      const result = path==="impact-reports"?parseBuyerImpactReports(x):productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
       if (result === null) throw new BuyerCommerceError(503);
       const exactOrder=/^orders\/([^/]+)(?:\/(?:cancel|pickup-confirmation|shipping))?$/.exec(path);
       if(exactOrder&&(!result||typeof result!=="object"||!("id" in result)||!commerceId(result.id)||result.id.toLowerCase()!==exactOrder[1].toLowerCase()))throw new BuyerCommerceError(503);
@@ -73,6 +73,7 @@ export class MobileCommerceClient {
     finally { clearTimeout(timeout); }
   }
   read<T>(path: string): Promise<T> { return this.send(path, target(path, "GET"), "GET") as Promise<T>; }
+  impactReports():Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerImpactReport[]>{return this.send("impact-reports","/social/reports","GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerImpactReport[]>;}
   comparison(addressId:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
     if(!commerceId(addressId))throw new BuyerCommerceError(400);
     return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
