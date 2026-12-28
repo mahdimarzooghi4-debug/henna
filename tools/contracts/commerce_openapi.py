@@ -41,6 +41,12 @@ S['SupportShippingRead']=obj({
     'orderId':uuid,'orderState':enum('PAID','PREPARING','READY_FOR_PICKUP','COLLECTED','CANCELLED','UNKNOWN'),
     'shippingState':enum('PICKUP','UNVERIFIED','NOT_RECORDED','NOT_CONFIRMED','UNAVAILABLE','RECEIVED','PROMISED','SEARCHING_COURIER','COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF','DELIVERED','CANCELLED','FAILED')
 })
+S['BuyerCourierTrackingRead']=obj({
+    'orderId':uuid,
+    'state':enum('DISABLED','NOT_ACTIVE','UNAVAILABLE','AVAILABLE'),
+    'missionStatus':{'anyOf':[enum('COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF'),{'type':'null'}]},
+    'location':{'anyOf':[obj({'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'accuracyMeters':{'anyOf':[{'type':'number','minimum':0},{'type':'null'}]},'observedAtUtc':utc}),{'type':'null'}]}
+})
 S['MonoSellerProductPackagingProfile']=obj({
     'Id':uuid,'SellerId':uuid,'ProductId':uuid,'ShipmentModel':enum('BAG_BASED'),
     'BagCount':{'type':'integer','format':'int32','minimum':1},'LoadClass':enum('S','M','L'),
@@ -147,6 +153,7 @@ for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTrackingRead'),'Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}

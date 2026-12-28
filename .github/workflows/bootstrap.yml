@@ -537,7 +537,7 @@ jobs:
       - name: Test administrative allocation report validation
         run: node --experimental-strip-types --test tests/web-allocation-proposals.mjs tests/web-allocation-assessment.mjs tests/web-allocation-training-runs.mjs tests/web-allocation-retention.mjs tests/web-allocation-outcomes.mjs tests/web-allocation-shadow-benchmarks.mjs tests/web-allocation-model-comparison.mjs
       - name: Test buyer commerce DTOs and safe return destinations
-        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs
+        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs tests/buyer-live-tracking.mjs
       - name: Test durable web buyer commerce intent recovery
         run: node --experimental-strip-types --test tests/web-pending-commerce.mjs
       - name: Test staff commerce DTOs and frozen retry intents
@@ -656,6 +656,13 @@ jobs:
         run: node tests/web-download-responsive-browser.mjs
       - name: Browser test buyer cart quote and order lifecycle (CI-only API doubles)
         run: node tests/web-buyer-commerce-browser.mjs
+      - name: Retain buyer tracking synthetic status and exact header visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-buyer-tracking-visual
+          path: artifacts/buyer-tracking/*.png
+          if-no-files-found: warn
       - name: Browser test buyer notifications and support lifecycle
         run: node tests/web-buyer-support-browser.mjs
       - name: Browser test seller and support commerce lifecycle

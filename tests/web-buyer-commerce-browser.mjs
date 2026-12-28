@@ -2,6 +2,7 @@ import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 /** Actual shipping Next/Chromium interactions with explicitly isolated CI buyer API doubles. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 const base="http://127.0.0.1:3022";
 const A="60000000-0000-4000-8000-000000000001",B="60000000-0000-4000-8000-000000000002",SELLER="60000000-0000-4000-8000-000000000003",ADDRESS="60000000-0000-4000-8000-000000000004",GRANT="60000000-0000-4000-8000-000000000005",QUOTE="60000000-0000-4000-8000-000000000006",ORDER="60000000-0000-4000-8000-000000000007";
@@ -10,7 +11,7 @@ const cart={id:A,version:1,items:[{productId:B,quantity:1}]};
 const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
-let currentCheckoutAccount=A;
+let currentCheckoutAccount=A,trackingMode="available",trackingReads=0;
 let cancellationAttempts=0;
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
@@ -26,6 +27,12 @@ async function main(){
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
+   if(path==="orders/"+ORDER+"/shipping")return route.fulfill(json({id:ORDER,orderState:order.state,shippingState:"IN_TRANSIT"}));
+   if(path==="orders/"+ORDER+"/tracking"){
+    trackingReads++;
+    const tracking={id:trackingMode==="wrong"?ADDRESS:ORDER,state:"AVAILABLE",missionStatus:"IN_TRANSIT",location:{latitude:35.7,longitude:51.4,accuracyMeters:null,observedAtUtc:new Date(Date.now()-(trackingMode==="old"?61000:1000)).toISOString()}};
+    return route.fulfill(trackingMode==="outage"?json({},503):json(tracking));
+   }
    if(path === "orders/"+ADDRESS && order) return route.fulfill(json({...order,id:ADDRESS,state:"PAID",refundState:"NONE",version:1}));
    if(path === "orders/"+ORDER && mismatchedDetail)
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط آزمایشی"}]}));
@@ -132,6 +139,27 @@ async function main(){
  assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
  assert.equal(await page.getByText("رکورد نامرتبط آزمایشی").count(),0);
  mismatchedDetail=false;await retryRead.click();await page.getByRole("heading",{name:"دریافت شده"}).waitFor();
+ // Real exact-order tracking rendering. Tile mount is default-off in this build.
+ order={...order,fulfillmentMode:"DELIVERY",state:"PAID",refundState:"NONE",version:5};
+ await page.reload();
+ const tracking=page.getByTestId("buyer-live-tracking");await tracking.getByText("موقعیت به‌روز",{exact:true}).waitFor();await tracking.getByText("پیک در مسیر شماست",{exact:true}).waitFor();
+ assert.equal(await tracking.getByRole("link",{name:"تماس با پیک"}).count(),0);
+ assert.equal(await page.getByTestId("landing-header-top").count(),1);
+ assert.equal(await page.getByTestId("landing-footer-top").count(),1);
+ assert.equal(requests.some(u=>u.includes("/tracking-tiles/")),false);
+ if(process.env.CI){mkdirSync("artifacts/buyer-tracking",{recursive:true});await page.screenshot({path:"artifacts/buyer-tracking/desktop.png",fullPage:true});}
+ await page.setViewportSize({width:390,height:970});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ if(process.env.CI)await page.screenshot({path:"artifacts/buyer-tracking/mobile-web.png",fullPage:true});
+ await page.setViewportSize({width:1440,height:1020});
+ for(const mode of ["wrong","old","outage"]){
+  trackingMode=mode;const previous=trackingReads;await Promise.all([page.waitForResponse(r=>r.url().endsWith("/tracking")),page.reload()]);await tracking.waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="buyer-live-tracking"]')?.textContent?.includes("موقعیت پیک در دسترس نیست"));
+  await page.waitForTimeout(300);
+  assert.ok(trackingReads>previous);assert.equal(await tracking.getByText("موقعیت به‌روز",{exact:true}).count(),0);
+ }
+ order={...order,state:"CANCELLED"};const beforeTerminalTracking=trackingReads;await page.reload();await page.getByRole("heading",{name:"لغو شده"}).waitFor();
+ assert.equal(await tracking.count(),0);assert.equal(trackingReads,beforeTerminalTracking);
+ order={...order,fulfillmentMode:"PICKUP",state:"COLLECTED"};trackingMode="available";
  pagedHistory=true;await page.goto(base+"/orders");await page.getByRole("button",{name:"صفحه بعد",exact:true}).waitFor();await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).nth(19).waitFor();assert.equal(await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).count(),20);assert.equal(await page.getByRole("button",{name:"صفحه قبل",exact:true}).isDisabled(),true);
  await page.getByRole("button",{name:"صفحه بعد",exact:true}).click();await page.getByText("سفارش دیگری در این صفحه نیست.").waitFor();assert.equal(await page.getByRole("button",{name:"صفحه بعد",exact:true}).isDisabled(),true);await page.getByRole("button",{name:"صفحه قبل",exact:true}).click();await page.getByRole("button",{name:"صفحه بعد",exact:true}).waitFor();await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).nth(19).waitFor();assert.equal(await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).count(),20);assert.deepEqual(historyPages,[1,2,1]);
  await page.setViewportSize({width:390,height:970});await page.goto(base+"/cart");await page.getByRole("link",{name:"قلم ناموجود آزمایشی",exact:true}).waitFor();await page.evaluate(()=>document.fonts.ready);
