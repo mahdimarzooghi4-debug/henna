@@ -604,10 +604,14 @@ public sealed class CommerceTests
   Assert.Equal("STORE_CLOSED",cancelledBody.GetProperty("CancellationReason").GetString());
  }
  var ndOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
- await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=4,expectedVersion=ndOffer.Version});
- await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
- var ndQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
- var ndOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=ndQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=4,expectedVersion=ndOffer.Version})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(customer,"SET_CART_ITEM",new{productId=product,quantity=1})).StatusCode);
+ var ndQuoteResponse=await Post(customer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ Assert.Equal(HttpStatusCode.OK,ndQuoteResponse.StatusCode);
+ var ndQuote=await ndQuoteResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var ndOrderResponse=await Post(customer,"PLACE_ORDER",new{quoteId=ndQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ Assert.Equal(HttpStatusCode.OK,ndOrderResponse.StatusCode);
+ var ndOrder=await ndOrderResponse.Content.ReadFromJsonAsync<JsonElement>();
  var ndOrderId=ndOrder.GetProperty("Id").GetGuid();
  var ndTicket=await Post(customer,"OPEN_TICKET",new{orderId=ndOrderId,subject="CI non-delivery",message="Missing delivery"});
  Assert.Equal(HttpStatusCode.OK,ndTicket.StatusCode);
@@ -619,13 +623,13 @@ public sealed class CommerceTests
  db.ChangeTracker.Clear();
  var simulated=await db.Documents.SingleAsync(d=>d.Id==ndOrderId);
  var persistedNd=JsonSerializer.Deserialize<Order>(simulated.Body)!;
- simulated.Body=JsonSerializer.Serialize(persistedNd with{FulfillmentMode="DELIVERY",HandoffAtUtc=clock.UtcNow.AddMinutes(-1)});
+ simulated.Body=JsonSerializer.Serialize(persistedNd with{FulfillmentMode="DELIVERY",HandoffAtUtc=persistedNd.CreatedAtUtc});
  await db.SaveChangesAsync();
  db.ChangeTracker.Clear();
  Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,"/api/v1/orders/"+ndOrderId+"/cancel",new{expectedVersion=1})).StatusCode);
  var ndReviewKey=Guid.NewGuid();
  var ndConfirmed=await PostPath(other,ndPath,ndReview,ndReviewKey);
- Assert.Equal(HttpStatusCode.OK,ndConfirmed.StatusCode);
+ Assert.True(ndConfirmed.StatusCode==HttpStatusCode.OK,await ndConfirmed.Content.ReadAsStringAsync());
  Assert.Equal("NONDELIVERY_CONFIRMED",(await ndConfirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Resolution").GetString());
  Assert.Equal(HttpStatusCode.OK,(await PostPath(other,ndPath,ndReview,ndReviewKey)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,ndPath,ndReview)).StatusCode);

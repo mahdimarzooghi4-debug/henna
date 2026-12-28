@@ -569,7 +569,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  // The support evidence reference is audit metadata, not a financial amount.
  private async Task ConfirmNonDelivery(SupportTicket ticket,Guid orderId,CancellationToken ct) {
   var o=await Get<Order>(orderId,"ORDER",ct);
-  if(o.BuyerId!=ticket.AccountId||o.FulfillmentMode!="DELIVERY"||o.HandoffAtUtc is null||o.HandoffAtUtc>clock.UtcNow||
+  if(o.BuyerId!=ticket.AccountId||o.FulfillmentMode!="DELIVERY"||o.HandoffAtUtc is null||o.HandoffAtUtc>clock.UtcNow||o.HandoffAtUtc<o.CreatedAtUtc||
      o.ReceivedAtUtc is not null||o.State is "COLLECTED" or "CANCELLED"||
      o.DeliveryResolution is not null||o.RefundState!="NONE"||
      o.Items.Any(i=>i.RefundedQuantity!=0))
