@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent, rial, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
   clearWebCommerceIntent,
@@ -30,6 +30,7 @@ export function BuyerOrders({ id }: { id?: string }) {
 function BuyerOrdersForRoute({ id }: { id?: string }) {
   const [orders, setOrders] = useState<BuyerOrder[] | null>(null), [error, setError] = useState<Error | null>(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [page, setPage] = useState(1);
+  const [shipping,setShipping]=useState<BuyerShipping|null>(null);
   const [received, setReceived] = useState(false); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const reading = useRef<AbortController | null>(null);
   const scope = useRef<object | null>(null);
@@ -78,11 +79,20 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     void load();
     return () => reading.current?.abort();
   }, [id,load]);
+  const deliveryOrder=!!id&&orders?.[0]?.fulfillmentMode==="DELIVERY";
+  useEffect(()=>{
+    setShipping(null);if(!deliveryOrder||!id)return;
+    const abort=new AbortController();let pending=false;
+    const read=async()=>{if(pending)return;pending=true;try{const x=await buyerGet<BuyerShipping>("orders/"+id+"/shipping",abort.signal);if(!abort.signal.aborted&&commerceId(x.id)&&x.id.toLowerCase()===id.toLowerCase())setShipping(x);}catch{if(!abort.signal.aborted)setShipping(null);}finally{pending=false;}};
+    void read();const timer=setInterval(()=>void read(),15000);
+    return()=>{abort.abort();clearInterval(timer);};
+  },[deliveryOrder,id]);
   async function change(action?: "cancel" | "pickup-confirmation") {
     const visit = scope.current;
     const visible = orders?.[0];
     if (!visit || lock.current || blocked || !id || !visible ||
         !commerceId(id) || visible.id.toLowerCase() !== id.toLowerCase()) return;
+    if(action&&visible.fulfillmentMode!=="PICKUP")return;
     const previous = intent.current;
     if (previous ? !orderActionFor(previous, id) || action !== undefined : action === undefined) return;
     const pending = previous ?? commerceIntent(null, `orders/${id}/${action}`, {
@@ -123,10 +133,12 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
     {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
-      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {rial(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{rial(o.totalRial)}</strong></p><p>پرداخت نقدی: {rial(o.cashPaidRial)} · اعتبار حمایتی: {rial(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
+      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
         {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
-          {!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={blocked || busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
-          {o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={blocked || busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={blocked || busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}
+          {o.fulfillmentMode==="DELIVERY"&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
+          {<Link href={"/account?orderId="+o.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>}
+          {o.fulfillmentMode==="PICKUP"&&!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={blocked || busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
+          {o.fulfillmentMode==="PICKUP"&&o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={blocked || busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={blocked || busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}
         </div>}
       </article>)}
       {!id && <nav className="commerce-actions" aria-label="صفحه‌بندی سفارش‌ها"><button className="commerce-button commerce-button--secondary" disabled={page === 1} onClick={() => setPage(p => p - 1)}>صفحه قبل</button><span>صفحه {new Intl.NumberFormat("fa-IR").format(page)}</span><button className="commerce-button commerce-button--secondary" disabled={orders.length < 20 || page >= 10000} onClick={() => setPage(p => p + 1)}>صفحه بعد</button></nav>}

@@ -92,6 +92,20 @@ public sealed class MonoDeliveryStatusReaderTests
         Assert.Equal("INVALID_PROVIDER_RESPONSE", exception.ProviderCode);
     }
 
+    [Fact]
+    public async Task ReadOnlyInspectionRejectsReplacedMission()
+    {
+        var orderId=Guid.ParseExact("0123456789abcdef0123456789abcdef","N");
+        const string requestId="drq_0123456789abcdef0123456789abcdef";
+        var correlation=Correlation(orderId,requestId,"mis_0123456789abcdef0123456789abcdef",new string('a',64),"MISSION_LINKED",3);
+        var detail=new MonoDeliveryRequestDetail(requestId,orderId.ToString("N"),"RECEIVED",DateTimeOffset.Parse("2026-10-25T12:00:00Z"),
+            "mis_1123456789abcdef0123456789abcdef","IN_TRANSIT",null,null,null);
+        var store=new FakeStore(correlation);
+        var reader=new MonoDeliveryStatusReader(store,new FakeMonoClient(detail));
+        Assert.Equal("INVALID_PROVIDER_RESPONSE",(await Assert.ThrowsAsync<MonoLogisticsException>(()=>reader.InspectAsync(orderId))).ProviderCode);
+        Assert.Equal(0,store.MissionWrites);
+    }
+
     private static MonoDeliveryCorrelationSnapshot Correlation(
         Guid orderId, string? requestId, string? missionId, string? fingerprint,
         string state, int revision) =>

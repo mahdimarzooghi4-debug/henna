@@ -570,6 +570,7 @@ export default function App() {
   const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
   const [selectedProduct,setSelectedProduct] = useState<string|null>(null);
   const [selectedOrder,setSelectedOrder]=useState<string|null>(null);
+  const [supportOrder,setSupportOrder]=useState<string|null>(null);
   const [incidentOrder,setIncidentOrder]=useState<string|null>(null);
   const incidentReturn=useRef<"browse"|"orders">("browse");
   const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet">("browse");
@@ -732,7 +733,7 @@ export default function App() {
             onLogin={() => {authReturn.current="browse";setScreen("auth");}}
             onIssues={()=>{setIncidentOrder(null);incidentReturn.current="browse";setScreen("incidents");}}
             onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
-            onSupport={()=>setScreen("support")}
+            onSupport={()=>{setSupportOrder(null);setScreen("support");}}
             onWallet={()=>setScreen("wallet")}
             onCart={(id) => {
               if (isPreviewSession) {
@@ -743,10 +744,10 @@ export default function App() {
             }} /></View>
           {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} onBack={() => setScreen("browse")} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
           {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>setScreen("browse")} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
-          {screen === "orders" && <BuyerOrdersScreen onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
+          {screen === "orders" && <BuyerOrdersScreen onSupportOrder={id=>{setSupportOrder(id);setScreen("support");}} onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
           {screen === "incidents" && <BuyerIncidentsScreen api={commerce} orderId={incidentOrder} onBack={()=>{if(incidentReturn.current==="orders")setSelectedOrder(incidentOrder);setScreen(incidentReturn.current);}} onLogin={()=>{authReturn.current="incidents";setScreen("auth");}} />}
-          {screen === "support" && <BuyerSupportScreen api={commerce}
-            onBack={()=>setScreen("browse")}
+          {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
+            onBack={()=>{if(supportOrder){setSelectedOrder(supportOrder);setScreen("orders");}else setScreen("browse");}}
             onLogin={()=>{authReturn.current="support";setScreen("auth");}} />}
           {screen === "wallet" && <BuyerWalletScreen api={commerce}
             onBack={()=>setScreen("browse")}

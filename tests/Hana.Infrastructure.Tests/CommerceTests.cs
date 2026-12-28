@@ -435,6 +435,20 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"CREATE_PROGRAM",new{})).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/commerce/resources/ORDER?id="+orderId)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/support/incidents?page=1")).StatusCode);
+ var buyerShippingPath="/api/v1/orders/"+orderId+"/shipping";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(buyerShippingPath)).StatusCode);
+ foreach(var outsider in new[]{other,operatorClient,storeClient})Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(buyerShippingPath)).StatusCode);
+ using var buyerShipping=await customer.GetAsync(buyerShippingPath);
+ Assert.Equal(HttpStatusCode.OK,buyerShipping.StatusCode);
+ Assert.True(buyerShipping.Headers.CacheControl?.NoStore==true);
+ var buyerShippingBody=await buyerShipping.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(orderId,buyerShippingBody.GetProperty("orderId").GetGuid());
+ Assert.Equal("PICKUP",buyerShippingBody.GetProperty("shippingState").GetString());
+ Assert.Equal(3,buyerShippingBody.EnumerateObject().Count());
+ Assert.Equal(HttpStatusCode.NotFound,(await Post(other,"OPEN_TICKET",new{orderId,subject="CI",message="Foreign order"})).StatusCode);
+ var linkedTicket=await Post(customer,"OPEN_TICKET",new{orderId,subject="CI",message="Exact order"});
+ Assert.Equal(HttpStatusCode.OK,linkedTicket.StatusCode);
+ Assert.Equal(orderId,(await linkedTicket.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("OrderId").GetGuid());
  var supportShippingPath="/api/v1/support/orders/"+orderId+"/shipping";
  Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(supportShippingPath)).StatusCode);
  foreach(var nonSupport in new[]{customer,storeClient,other})

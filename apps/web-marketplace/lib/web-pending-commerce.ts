@@ -68,8 +68,8 @@ function validBody(scope: WebPendingScope, path: string, value: unknown) {
       int(x.expectedVersion,1,2147483647);
   }
   if (scope === "support" && path === "tickets")
-    return exactKeys(x,["subject","message"]) &&
-      text(x.subject,120) && text(x.message,2000);
+    return exactKeys(x,["subject","message",...(Object.hasOwn(x,"orderId")?["orderId"]:[])]) &&
+      (!Object.hasOwn(x,"orderId")||commerceId(x.orderId))&&text(x.subject,120) && text(x.message,2000);
   if (scope === "support" &&
       /^notifications\/[0-9a-f-]+\/read$/i.test(path)) {
     const id = path.split("/")[1];

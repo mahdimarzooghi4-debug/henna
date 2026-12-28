@@ -10,7 +10,7 @@ function target(path: string, method: "GET" | "POST") {
   const allowed = method === "GET" ? reads : writes;
   if (Object.prototype.hasOwnProperty.call(allowed, path)) return allowed[path];
   const parts = path.split("/");
-  if (parts[0] === "orders" && commerceId(parts[1]) && (method === "GET" && parts.length === 2 || method === "POST" && parts.length === 3 && ["cancel", "pickup-confirmation", "incidents"].includes(parts[2]))) return "/orders/" + parts.slice(1).join("/");
+  if (parts[0] === "orders" && commerceId(parts[1]) && (method === "GET" && (parts.length === 2||parts.length===3&&parts[2]==="shipping") || method === "POST" && parts.length === 3 && ["cancel", "pickup-confirmation", "incidents"].includes(parts[2]))) return "/orders/" + parts.slice(1).join("/");
   if(method==="GET"&&parts[0]==="incident-order"&&parts.length===2&&commerceId(parts[1]))return "/orders/"+parts[1];
   if(method==="POST"&&parts[0]==="item-returns"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="confirm-collection")return "/item-returns/"+parts[1]+"/confirm-collection";
   if(method==="POST"&&parts[0]==="evidence"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="discard")return "/me/evidence/"+parts[1]+"/discard";
@@ -65,7 +65,10 @@ export class MobileCommerceClient {
       }
       if (r.status !== 200 || !r.headers.get("content-type")?.includes("application/json")) throw new BuyerCommerceError(503);
       const result = productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
-      if (result === null) throw new BuyerCommerceError(503); return result;
+      if (result === null) throw new BuyerCommerceError(503);
+      const exactOrder=/^orders\/([^/]+)(?:\/(?:cancel|pickup-confirmation|shipping))?$/.exec(path);
+      if(exactOrder&&(!result||typeof result!=="object"||!("id" in result)||!commerceId(result.id)||result.id.toLowerCase()!==exactOrder[1].toLowerCase()))throw new BuyerCommerceError(503);
+      return result;
     } catch (e) { if (e instanceof BuyerCommerceError) throw e; throw new BuyerCommerceError(503); }
     finally { clearTimeout(timeout); }
   }
@@ -75,6 +78,7 @@ export class MobileCommerceClient {
     return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
   }
   cart(): Promise<BuyerCart> { return this.read("cart"); }
+  shipping(id:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerShipping>{return this.read("orders/"+id+"/shipping");}
   order(id: string): Promise<BuyerOrder> { return this.read("orders/" + id); }
   orders(page = 1): Promise<BuyerOrder[]> {
     if (!Number.isInteger(page) || page < 1 || page > 10000) throw new BuyerCommerceError(400);

@@ -19,7 +19,9 @@ export type BuyerComparison = { sellerId: string; storeName: string; distanceMet
 export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[] };
 export type BuyerQuote = { id: string; sellerId: string; purchaseType: "PERSONAL" | "LEGAL"; fulfillmentMode: "PICKUP"; items: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; expiresAtUtc: string; used: boolean };
-export type BuyerOrder = { id: string; sellerId: string; state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED"; refundState: string; version: number; totalRial: number; cashPaidRial: number; creditPaidRial: number; createdAtUtc: string; items: { productId: string; productName: string | null; quantity: number; unitPriceRial: number }[] };
+export type BuyerShipping={id:string;orderState:string;shippingState:keyof typeof shippingLabels};
+export const shippingLabels={PICKUP:"دریافت حضوری",UNVERIFIED:"وضعیت ارسال هنوز تأیید نشده",NOT_CONFIRMED:"ارسال هنوز تأیید نشده",NOT_RECORDED:"ارسال هنوز ثبت نشده",UNAVAILABLE:"وضعیت ارسال در دسترس نیست",RECEIVED:"درخواست ارسال دریافت شد",PROMISED:"تحویل برنامه‌ریزی شده",SEARCHING_COURIER:"در حال یافتن پیک",COURIER_ASSIGNED:"پیک تعیین شد",ARRIVED_PICKUP:"پیک به فروشگاه رسید",HANDED_TO_COURIER:"تحویل پیک شد",PICKED_UP:"تحویل پیک شد",IN_TRANSIT:"در مسیر شما",ARRIVED_DROPOFF:"پیک به نشانی رسید",DELIVERED:"تحویل توسط مونو تأیید شد",CANCELLED:"ارسال لغو شد",FAILED:"ارسال ناموفق"} as const;
+export type BuyerOrder = { id: string; sellerId: string; fulfillmentMode:"PICKUP"|"DELIVERY"|null; state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED"; refundState: string; version: number; totalRial: number; cashPaidRial: number; creditPaidRial: number; createdAtUtc: string; items: { productId: string; productName: string | null; quantity: number; unitPriceRial: number }[] };
 export type BuyerIncidentOrder = BuyerOrder & {receivedAtUtc:string|null;incidentItems:{id:string;productId:string;productName:string|null;quantity:number;refundedQuantity:number}[]};
 export type BuyerIncident = {id:string;orderId:string;orderItemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM";quantity:number;state:"UNDER_REVIEW"|"REJECTED"|"AWAITING_RETURN"|"RESOLVED"|"COLLECTED"|"CUSTOMER_UNAVAILABLE_VERIFIED";reportedAtUtc:string;returnDueAtUtc:string|null;collectedAtUtc:string|null;refundRial:number};
 export type BuyerEvidence = {evidenceId:string;sha256:string;contentType:string;size:number};
@@ -27,7 +29,7 @@ export type BuyerNotification = {
   id:string; code:string; resourceId:string; createdAtUtc:string; read:boolean;
 };
 export type BuyerTicket = {
-  id:string; subject:string; message:string; state:"OPEN"|"ANSWERED";
+  id:string; subject:string; message:string; state:"OPEN"|"ANSWERED";orderId:string|null;
   createdAtUtc:string; reply:string|null;
 };
 export type BuyerWallet = { balanceRial:number };
@@ -41,7 +43,7 @@ export type BuyerWithdrawal = {
 };
 const incident = (x:unknown):BuyerIncident=>{const r=row(x);if(!["DAMAGED_ITEM","MISSING_ITEM"].includes(r.Type as string)||!["UNDER_REVIEW","REJECTED","AWAITING_RETURN","RESOLVED","COLLECTED","CUSTOMER_UNAVAILABLE_VERIFIED"].includes(r.State as string))throw Error();return {id:id(r.Id),orderId:id(r.OrderId),orderItemId:id(r.OrderItemId),type:r.Type as BuyerIncident["type"],quantity:number(r.Quantity,1,999),state:r.State as BuyerIncident["state"],reportedAtUtc:time(r.ReportedAtUtc),returnDueAtUtc:r.ReturnDueAtUtc===null?null:time(r.ReturnDueAtUtc),collectedAtUtc:r.CollectedAtUtc===null?null:time(r.CollectedAtUtc),refundRial:number(r.RefundRial)};};
 const notification=(x:unknown):BuyerNotification=>{const r=row(x);if(typeof r.Read!=="boolean")throw Error();return{id:id(r.Id),code:text(r.Code,80),resourceId:id(r.ResourceId),createdAtUtc:time(r.CreatedAtUtc),read:r.Read};};
-const ticket=(x:unknown):BuyerTicket=>{const r=row(x);if(!["OPEN","ANSWERED"].includes(String(r.State)))throw Error();return{id:id(r.Id),subject:text(r.Subject,120),message:text(r.Message,2000),state:r.State as BuyerTicket["state"],createdAtUtc:time(r.CreatedAtUtc),reply:r.Reply===null?null:text(r.Reply,2000)};};
+const ticket=(x:unknown):BuyerTicket=>{const r=row(x);if(!["OPEN","ANSWERED"].includes(String(r.State)))throw Error();return{id:id(r.Id),subject:text(r.Subject,120),message:text(r.Message,2000),orderId:r.OrderId==null?null:id(r.OrderId),state:r.State as BuyerTicket["state"],createdAtUtc:time(r.CreatedAtUtc),reply:r.Reply===null?null:text(r.Reply,2000)};};
 const withdrawal=(x:unknown):BuyerWithdrawal=>{const r=row(x);if(!["OWNERSHIP_VERIFICATION_PENDING","CANCELLED"].includes(String(r.State))||typeof r.SlaEscalated!=="boolean")throw Error();return{id:id(r.Id),amountRial:number(r.AmountRial,1),state:r.State as BuyerWithdrawal["state"],requestedAtUtc:time(r.RequestedAtUtc),dueAtUtc:time(r.DueAtUtc),slaEscalated:r.SlaEscalated};};
 const item = (x: unknown): CartItem => { const r = row(x); return { productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999) }; };
 const quoteItem = (x: unknown): QuoteItem => { const r = row(x); return { offerId: id(r.OfferId), productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999), unitPriceRial: number(r.UnitPriceRial, 1), offerVersion: number(r.OfferVersion, 1) }; };
@@ -63,7 +65,7 @@ const order = (x: unknown): BuyerOrder => {
   const items = list(r.Items, v => { const p = row(v); return { productId: id(p.ProductId), productName: p.ProductName === null || p.ProductName === undefined ? null : text(p.ProductName, 200), quantity: number(p.Quantity, 1, 999), unitPriceRial: number(p.UnitPriceRial, 1) }; }, 100);
   const totalRial = number(r.TotalRial, 1), cashPaidRial = number(r.CashPaidRial), creditPaidRial = number(r.CreditPaidRial);
   if (!items.length || totalRial !== cashPaidRial + creditPaidRial || totalRial !== items.reduce((n, i) => n + i.unitPriceRial * i.quantity, 0)) throw Error();
-  return { id: id(r.Id), sellerId: id(r.SellerId), state: r.State as BuyerOrder["state"], refundState: text(r.RefundState, 30), version: number(r.Version, 1), totalRial, cashPaidRial, creditPaidRial, createdAtUtc: time(r.CreatedAtUtc), items };
+  return { id: id(r.Id), sellerId: id(r.SellerId),fulfillmentMode:r.FulfillmentMode==="PICKUP"||r.FulfillmentMode==="DELIVERY"?r.FulfillmentMode:null, state: r.State as BuyerOrder["state"], refundState: text(r.RefundState, 30), version: number(r.Version, 1), totalRial, cashPaidRial, creditPaidRial, createdAtUtc: time(r.CreatedAtUtc), items };
 };
 const page = <T>(x: unknown, parse: (x: unknown) => T, expectedPage = 1): T[] => { const r = row(x); if (!Number.isInteger(expectedPage) || expectedPage < 1 || expectedPage > 10000 || r.page !== expectedPage || r.pageSize !== 20) throw Error(); return list(r.items, parse, 20); };
 export function parseOffers(x: unknown, productId: string): BuyerOffer[] | null {
@@ -107,6 +109,7 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
     if (/^withdrawals\/[^/]+\/cancel$/.test(path)) return withdrawal(x);
     if (path === "quotes") return quote(x);
     if (path === "orders") return method === "GET" ? page(x, order, expectedPage) : order(x);
+    if(/^orders\/[^/]+\/shipping$/.test(path)&&method==="GET"){const r=row(x),state=text(r.shippingState,40),orderState=text(r.orderState,40);if(!Object.hasOwn(shippingLabels,state)||!["PAID","PREPARING","READY_FOR_PICKUP","COLLECTED","CANCELLED","UNKNOWN"].includes(orderState))throw Error();return{id:id(r.orderId),orderState,shippingState:state};}
     if (/^orders\//.test(path)) return order(x);
     throw Error();
   });
@@ -139,6 +142,7 @@ export const commerceMessages: Record<string, string> = {
   CREDIT_NOT_ELIGIBLE: "این اعتبار برای نوع خرید، دسته کالاها یا تاریخ فعلی قابل استفاده نیست.",
   PICKUP_COVERAGE_UNAVAILABLE: "دریافت حضوری این فروشگاه برای نشانی شما فعال نیست یا فروشگاه خارج از محدوده پنج کیلومتری است.",
   PARTIAL_BASKET_CONFIRMATION_REQUIRED: "خرید اقلام موجود را با بررسی اقلام ناموجود تأیید کنید.",
+  DELIVERY_CANCELLATION_UNVERIFIED:"لغو ارسال و بازگشت وجه هنوز تأیید نشده؛ از پشتیبانی پیگیری کنید.",
   CANCEL_CUTOFF_PASSED: "پس از دریافت سفارش، لغو مستقیم امکان‌پذیر نیست.",
   ORDER_VERSION_CHANGED: "وضعیت سفارش تغییر کرده است؛ دوباره دریافت کنید.",
   INCIDENT_WINDOW_EXPIRED: "مهلت یک‌ساعته گزارش مشکل پس از دریافت سفارش تمام شده است.",

@@ -1,8 +1,8 @@
-import { BuyerCommerceError, commerceId, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, commerceId,checkoutRetryableStatus, type BuyerOrder,type BuyerShipping } from "../../../packages/buyer-commerce/contracts.ts";
 import { mobileCommerceIntent, type MobileCommerceClient, type MobileCommerceIntent } from "./mobile-commerce.ts";
 import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
-export type NativeOrdersState={page:number;selectedId:string|null;orders:BuyerOrder[]|null;order:BuyerOrder|null;busy:boolean;error:BuyerCommerceError|null;intent:MobileCommerceIntent|null;received:boolean;message:string};
-export const initialNativeOrdersState=(selectedId:string|null=null):NativeOrdersState=>({page:1,selectedId:commerceId(selectedId??"")?selectedId:null,orders:null,order:null,busy:false,error:null,intent:null,received:false,message:""});
+export type NativeOrdersState={page:number;selectedId:string|null;orders:BuyerOrder[]|null;order:BuyerOrder|null;shipping:BuyerShipping|null;busy:boolean;error:BuyerCommerceError|null;intent:MobileCommerceIntent|null;received:boolean;message:string};
+export const initialNativeOrdersState=(selectedId:string|null=null):NativeOrdersState=>({page:1,selectedId:commerceId(selectedId??"")?selectedId:null,orders:null,order:null,shipping:null,busy:false,error:null,intent:null,received:false,message:""});
 export class NativeOrdersController {
  private active=false;private epoch=0;private locked=false;private state:NativeOrdersState;
  private api:MobileCommerceClient;private uuid:()=>string;private notify:(s:NativeOrdersState)=>void;private pending?:MobilePendingCommerceStore;
@@ -24,19 +24,25 @@ export class NativeOrdersController {
    if(this.active)this.emit({error:new BuyerCommerceError(503),message:"بازیابی امن درخواست قبلی انجام نشد؛ فرمان تازه‌ای ارسال نمی‌شود."});
   }
  }
- async refresh(){if(this.locked||this.state.intent)return;const epoch=++this.epoch;const {selectedId,page}=this.state;this.emit({busy:true,error:null,orders:null,order:null,received:false});try{const result=selectedId?await this.api.order(selectedId):await this.api.orders(page);if(this.active&&epoch===this.epoch)this.emit(selectedId?{order:result as BuyerOrder}:{orders:result as BuyerOrder[]});}catch(e){if(this.active&&epoch===this.epoch)this.emit({error:e instanceof BuyerCommerceError?e:new BuyerCommerceError(503)});}finally{if(this.active&&epoch===this.epoch)this.emit({busy:false});}}
+ async refresh(){if(this.locked||this.state.intent)return;const epoch=++this.epoch;const {selectedId,page}=this.state;this.emit({busy:true,error:null,orders:null,order:null,shipping:null,received:false});try{const result=selectedId?await this.api.order(selectedId):await this.api.orders(page);if(this.active&&epoch===this.epoch){this.emit(selectedId?{order:result as BuyerOrder}:{orders:result as BuyerOrder[]});}if(selectedId&&(result as BuyerOrder).fulfillmentMode==="DELIVERY")await this.refreshShipping();}catch(e){if(this.active&&epoch===this.epoch)this.emit({error:e instanceof BuyerCommerceError?e:new BuyerCommerceError(503)});}finally{if(this.active&&epoch===this.epoch)this.emit({busy:false});}}
+ async refreshShipping(){const order=this.state.order,epoch=this.epoch;if(!order||order.fulfillmentMode!=="DELIVERY"||this.state.intent||this.locked)return;
+  try{const shipping=await this.api.shipping(order.id);if(this.active&&epoch===this.epoch&&this.state.order?.id===shipping.id)this.emit({shipping});}
+  catch{if(this.active&&epoch===this.epoch)this.emit({shipping:null});}
+ }
  async open(id:string|null){if(this.state.busy||this.state.intent||this.locked||id!==null&&!commerceId(id))return;this.emit({selectedId:id,message:""});await this.refresh();}
  async page(delta:1|-1){if(this.state.busy||this.state.intent||this.locked||this.state.selectedId||!this.state.orders||delta===1&&this.state.orders.length<20)return;const page=this.state.page+delta;if(page<1||page>10000)return;this.emit({page,message:""});await this.refresh();}
  consent(received:boolean){if(!this.state.busy&&!this.state.intent&&!this.locked&&this.state.order?.state==="READY_FOR_PICKUP")this.emit({received});}
- async change(action:"cancel"|"pickup-confirmation"){const s=this.state,o=s.order;if(!o||s.busy||s.intent||this.locked||s.error)return;if(action==="cancel"&&!["PAID","PREPARING","READY_FOR_PICKUP"].includes(o.state))return;if(action==="pickup-confirmation"&&(o.state!=="READY_FOR_PICKUP"||!s.received))return;this.emit({intent:mobileCommerceIntent(`orders/${o.id}/${action}`,{expectedVersion:o.version},this.uuid())});await this.retry();}
+ async change(action:"cancel"|"pickup-confirmation"){const s=this.state,o=s.order;if(!o||o.fulfillmentMode!=="PICKUP"||s.busy||s.intent||this.locked||s.error)return;if(action==="cancel"&&!["PAID","PREPARING","READY_FOR_PICKUP"].includes(o.state))return;if(action==="pickup-confirmation"&&(o.state!=="READY_FOR_PICKUP"||!s.received))return;this.emit({intent:mobileCommerceIntent(`orders/${o.id}/${action}`,{expectedVersion:o.version},this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;this.locked=true;const epoch=++this.epoch,intent=this.state.intent;this.emit({busy:true,error:null,message:""});let reload=false;try{
    await this.pending?.save("orders",intent);
    const order=await this.api.post<BuyerOrder>(intent);
+   const expected=intent.path.split("/")[1];if(!commerceId(order.id)||order.id.toLowerCase()!==expected.toLowerCase())throw new BuyerCommerceError(503);
    try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch)this.emit({order,intent:null,received:false,message:order.state==="CANCELLED"?"لغو سفارش در سرور تأیید شد.":"دریافت سفارش در سرور تأیید شد."});
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
-   if(error.status!==503)try{await this.pending?.clear(intent.key);}catch{}
-   if(this.active&&epoch===this.epoch){this.emit({message:error.message,received:false,...(error.status!==503?{intent:null}:{}),...(error.status===401?{error,orders:null,order:null}: {})});reload=error.status===409;}
+   const unresolved=checkoutRetryableStatus(error.status)||error.status===401;
+   if(!unresolved)try{await this.pending?.clear(intent.key);}catch{}
+   if(this.active&&epoch===this.epoch){this.emit({message:error.message,received:false,...(!unresolved?{intent:null}:{}),...(error.status===401?{error,orders:null,order:null}: {})});reload=error.status===409;}
   }finally{this.locked=false;if(this.active&&epoch===this.epoch){this.emit({busy:false});if(reload)await this.refresh();}}}
 }

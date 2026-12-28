@@ -38,14 +38,16 @@ export class NativeBuyerSupportController {
   private uuid:()=>string;
   private notify:(state:NativeBuyerSupportState)=>void;
   private pending?:MobilePendingCommerceStore;
+  private orderId?:string;
 
   constructor(
     api:MobileCommerceClient,
     uuid:()=>string,
     notify:(state:NativeBuyerSupportState)=>void,
     pending?:MobilePendingCommerceStore,
+    orderId?:string,
   ){
-    this.api=api;this.uuid=uuid;this.notify=notify;this.pending=pending;
+    this.api=api;this.uuid=uuid;this.notify=notify;this.pending=pending;this.orderId=commerceId(orderId)?orderId:undefined;
   }
 
   private emit(partial:Partial<NativeBuyerSupportState>){
@@ -131,7 +133,7 @@ export class NativeBuyerSupportController {
     if(this.locked||!this.canOpenTicket())return;
     this.emit({intent:mobileCommerceIntent("tickets",{
       subject:this.state.draft.subject.trim(),
-      message:this.state.draft.message.trim(),
+      message:this.state.draft.message.trim(),...(this.orderId?{orderId:this.orderId}:{}),
     },this.uuid())});
     await this.retry();
   }

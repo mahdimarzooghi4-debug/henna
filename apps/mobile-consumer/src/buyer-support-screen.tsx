@@ -22,16 +22,17 @@ const labels:Record<string,string>={
 };
 
 export function BuyerSupportScreen({
-  api,onBack,onLogin,
+  api,onBack,onLogin,orderId,
 }:{
   api:MobileCommerceClient;
+  orderId?:string;
   onBack:()=>void;
   onLogin:()=>void;
 }){
   const [state,setState]=useState<NativeBuyerSupportState>(
     initialNativeBuyerSupportState);
   const [controller]=useState(()=>new NativeBuyerSupportController(
-    api,Crypto.randomUUID,setState,pendingCommerceStore));
+    api,Crypto.randomUUID,setState,pendingCommerceStore,orderId));
 
   useEffect(()=>{
     controller.start();
@@ -148,7 +149,7 @@ export function BuyerSupportScreen({
             <View style={styles.card}>
               <Text style={styles.cardTitle} accessibilityRole="header">
                 تماس با پشتیبانی
-              </Text>
+              </Text>{orderId&&!state.intent&&<Text style={styles.text}>پیگیری سفارش {orderId}</Text>}{state.intent?.path==="tickets"&&<Text style={styles.text}>شناسه سفارش درخواست قبلی بدون تغییر باقی می‌ماند.</Text>}
               <TextInput accessibilityLabel="عنوان تیکت"
                 style={styles.input}
                 maxLength={120}

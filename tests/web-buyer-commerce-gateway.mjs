@@ -45,7 +45,7 @@ async function main() {
    return res.end(JSON.stringify({
     Id:mismatched ? OTHER_ORDER_ID : ORDER_ID, SellerId:ID,
     State:action === "cancel" ? "CANCELLED" : action === "pickup-confirmation" ? "COLLECTED" : "READY_FOR_PICKUP",
-    RefundState:action === "cancel" ? "REFUNDED" : "NONE", Version:action ? 4 : 3,
+    FulfillmentMode:"PICKUP",RefundState:action === "cancel" ? "REFUNDED" : "NONE", Version:action ? 4 : 3,
     TotalRial:2000,CashPaidRial:2000,CreditPaidRial:0,CreatedAtUtc:"2026-10-05T10:00:00Z",
     Items:[{ProductId:ID, ProductName:mismatched ? OTHER_ITEM : "کالای آزمایشی", Quantity:2, UnitPriceRial:1000}]
    }));
