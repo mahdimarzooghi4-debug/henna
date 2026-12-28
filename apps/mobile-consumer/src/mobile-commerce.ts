@@ -32,10 +32,29 @@ export class MobileCommerceClient {
   private readonly base: string | null;
   private readonly store: TokenStore;
   private readonly fetchFn: typeof fetch;
-  constructor(apiBase: string | undefined, store: TokenStore, fetchFn: typeof fetch = fetch, allowLocalHttp = false) {
-    this.base = safeApiBaseUrl(apiBase, allowLocalHttp); this.store = store; this.fetchFn = fetchFn;
+  private readonly requireAccountBinding:boolean;
+  constructor(apiBase: string | undefined, store: TokenStore, fetchFn: typeof fetch = fetch, allowLocalHttp = false,requireAccountBinding=false) {
+    this.base = safeApiBaseUrl(apiBase, allowLocalHttp); this.store = store; this.fetchFn = fetchFn;this.requireAccountBinding=requireAccountBinding;
   }
-  private async send(path: string, upstream: string, method: "GET" | "POST", intent?: MobileCommerceIntent, page = 1, productId?: string): Promise<unknown> {
+  private async verifyAccount(bearer:string,signal:AbortSignal):Promise<string>{
+    if(!this.base)throw new BuyerCommerceError(503);
+    const url=this.base+"/api/v1/auth/session";
+    const response=await this.fetchFn(url,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal,headers:{Authorization:"Bearer "+bearer,Accept:"application/json"}});
+    if(response.redirected||response.url&&response.url!==url)throw new BuyerCommerceError(503);
+    if(response.status===401){try{if(await this.store.read()===bearer)await this.store.remove();}catch{}throw new BuyerCommerceError(401);}
+    if(response.status!==200||!response.headers.get("content-type")?.includes("application/json"))throw new BuyerCommerceError(503);
+    const content=await response.text();if(utf8Size(content)>4096)throw new BuyerCommerceError(503);
+    const data:unknown=JSON.parse(content);if(!data||typeof data!=="object"||!("accountId" in data)||!commerceId(data.accountId))throw new BuyerCommerceError(503);
+    return data.accountId.toLowerCase();
+  }
+  async currentAccount():Promise<string>{
+    const bearer=await this.store.read();if(!bearer||!/^hn1_[A-Za-z0-9_-]{43}$/.test(bearer))throw new BuyerCommerceError(401);
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    try{return await this.verifyAccount(bearer,controller.signal);}
+    catch(e){if(e instanceof BuyerCommerceError)throw e;throw new BuyerCommerceError(503);}
+    finally{clearTimeout(timeout);}
+  }
+  private async send(path: string, upstream: string, method: "GET" | "POST", intent?: MobileCommerceIntent, page = 1, productId?: string,expectedAccount?:string): Promise<unknown> {
     if (!this.base) throw new BuyerCommerceError(503);
     let bearer: string | null = null;
     if (!productId&&path!=="impact-reports") {
@@ -48,10 +67,16 @@ export class MobileCommerceClient {
     }
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      if(method==="POST"&&(this.requireAccountBinding||expectedAccount!==undefined)){
+        if(!bearer||!commerceId(expectedAccount))throw new BuyerCommerceError(503,"CHECKOUT_ACCOUNT_REQUIRED");
+        const verified=await this.verifyAccount(bearer,controller.signal);
+        if(verified!==expectedAccount.toLowerCase()||await this.store.read()!==bearer)throw new BuyerCommerceError(503,"CHECKOUT_ACCOUNT_CHANGED");
+      }
       const r = await this.fetchFn(this.base + "/api/v1" + upstream, { method, redirect: "error", credentials: "omit", cache: "no-store", signal: controller.signal,
         headers: { Accept: "application/json", ...(bearer ? { Authorization: "Bearer " + bearer } : {}), ...(intent ? { "Content-Type": "application/json", "Idempotency-Key": intent.key } : {}) }, ...(intent ? { body: intent.body } : {}) });
       // Native fetch can follow a redirect despite redirect:error. Reject the result too.
       if (r.redirected || r.url && r.url !== this.base + "/api/v1" + upstream) throw new BuyerCommerceError(503);
+      if(r.status!==401&&bearer&&await this.store.read()!==bearer)throw new BuyerCommerceError(503,"CHECKOUT_ACCOUNT_CHANGED");
       if (r.status === 401 && !productId&&path!=="impact-reports") {
         try { if (await this.store.read() === bearer) await this.store.remove(); } catch { throw new BuyerCommerceError(503); }
         throw new BuyerCommerceError(401);
@@ -95,11 +120,11 @@ export class MobileCommerceClient {
     if (!commerceId(productId)) throw new BuyerCommerceError(400);
     return this.send("offers", "/offers?productId=" + productId + "&page=1", "GET", undefined, 1, productId) as Promise<BuyerOffer[]>;
   }
-  post<T>(intent: MobileCommerceIntent): Promise<T> {
+  post<T>(intent: MobileCommerceIntent,expectedAccount?:string): Promise<T> {
     // Validate again, including callers that bypass the frozen-intent constructor.
     const upstream = target(intent.path, "POST");
     if (!commerceId(intent.key) || typeof intent.body !== "string" || utf8Size(intent.body) > 65536) throw new BuyerCommerceError(400);
     try { const x: unknown = JSON.parse(intent.body); if (!x || typeof x !== "object" || Array.isArray(x)) throw Error(); } catch { throw new BuyerCommerceError(400); }
-    return this.send(intent.path, upstream, "POST", intent) as Promise<T>;
+    return this.send(intent.path, upstream, "POST", intent,1,undefined,expectedAccount) as Promise<T>;
   }
 }

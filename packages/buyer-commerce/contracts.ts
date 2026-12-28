@@ -137,6 +137,8 @@ export function checkoutMoney(rialAmount:number){
  return new Intl.NumberFormat("fa-IR").format(isExactToman?rialAmount/10:rialAmount)+(isExactToman?" تومان":" ریال");
 }
 export const commerceMessages: Record<string, string> = {
+  CHECKOUT_ACCOUNT_REQUIRED:"حساب درخواست قبلی تأیید نشد؛ برای ادامه با همان حساب وارد شوید.",
+  CHECKOUT_ACCOUNT_CHANGED:"درخواست قبلی متعلق به حساب دیگری است؛ هیچ مبلغی از این حساب کسر نشد.",
   PAYMENT_SPLIT_INVALID:"مبلغ انتخابی با اعتبار، موجودی یا مانده سفارش همخوانی ندارد.",
   DISCOUNT_UNAVAILABLE:"کد تخفیف قابل تأیید نیست.",
   KALABARG_UNAVAILABLE:"پرداخت کالابرگ هنوز فعال نیست.",

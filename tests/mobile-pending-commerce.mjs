@@ -17,7 +17,7 @@ const EVIDENCE="81000000-0000-4000-8000-000000000006";
 const PHOTO="file:///documents/hana-evidence/evidence.jpg";
 const JPEG="/9j/2Q==";
 
-function fixture(initial=null){
+function fixture(initial=null,accountResolver){
   let text=initial;
   const files=new Map([[PHOTO,JPEG],
     ["file:///documents/hana-evidence/orphan.jpg",JPEG]]);
@@ -34,7 +34,7 @@ function fixture(initial=null){
     cleanup:async keep=>{
       for(const uri of [...files.keys()])if(uri!==keep)files.delete(uri);
     },
-  });
+  },accountResolver);
   return {store,raw:()=>text,files};
 }
 
@@ -112,4 +112,33 @@ test("corrupted persisted state fails closed instead of being treated as empty",
   },KEY);
   await assert.rejects(()=>f.store.save("checkout",next));
   assert.notEqual(f.raw(),null);
+});
+
+test("bound pending records cannot be read, retried, overwritten or cleared by a switched account",async()=>{
+ let account=PRODUCT;const f=fixture(null,async()=>account);
+ const intent=mobileCommerceIntent("quotes",{sellerId:PRODUCT,addressId:ITEM,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP"},KEY);
+ assert.equal(await f.store.save("checkout",intent),PRODUCT);
+ const saved=f.raw();assert.equal(JSON.parse(saved).accountId,PRODUCT);
+ account=ORDER;
+ await assert.rejects(()=>f.store.route());
+ await assert.rejects(()=>f.store.restore("checkout"));
+ await assert.rejects(()=>f.store.save("checkout",intent));
+ await assert.rejects(()=>f.store.clear(KEY));
+ assert.equal(f.raw(),saved);
+ account=PRODUCT;
+ assert.deepEqual((await f.store.restore("checkout")).intent,intent);
+ assert.equal(await f.store.clear(KEY),true);
+});
+
+test("bound production store refuses ambiguous legacy record and concurrent conflicting fresh writes",async()=>{
+ const legacy=fixture();const first=mobileCommerceIntent("cart-items",{productId:PRODUCT,quantity:1,expectedVersion:0},KEY);
+ await legacy.store.save("cart",first);
+ const migrated=fixture(legacy.raw(),async()=>PRODUCT);
+ await assert.rejects(()=>migrated.store.restore("cart"));
+ assert.equal(migrated.raw(),legacy.raw());
+ const f=fixture(null,async()=>PRODUCT);const second=mobileCommerceIntent("cart-items",{productId:PRODUCT,quantity:2,expectedVersion:0},KEY2);
+ const concurrently=await Promise.allSettled([f.store.save("cart",first),f.store.save("cart",second)]);
+ assert.equal(concurrently.filter(r=>r.status==="fulfilled").length,1);
+ assert.equal(concurrently.filter(r=>r.status==="rejected").length,1);
+ assert.equal((await f.store.restore("cart")).intent.key,KEY);
 });
