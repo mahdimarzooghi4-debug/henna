@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MobilePendingCommerceStore,
+  MobilePendingCommerceStore,accountScopedPendingTextStore,
 } from "../apps/mobile-consumer/src/pending-commerce.ts";
 import {
   mobileCommerceIntent,
@@ -141,4 +141,35 @@ test("bound production store refuses ambiguous legacy record and concurrent conf
  assert.equal(concurrently.filter(r=>r.status==="fulfilled").length,1);
  assert.equal(concurrently.filter(r=>r.status==="rejected").length,1);
  assert.equal((await f.store.restore("cart")).intent.key,KEY);
+});
+
+test("native account-specific key adapter migrates only proven legacy, isolates new account and retains previous evidence",async()=>{
+ const base="hana.native.pending";const values=new Map();
+ const rawStore={get:async k=>values.get(k)??null,set:async(k,v)=>{values.set(k,v);},remove:async k=>{values.delete(k);}};
+ let actor=PRODUCT,removedPhotos=0;
+ const photos={readBase64:async()=>JPEG,remove:async()=>{removedPhotos++;},cleanup:async()=>{}};
+ const store=new MobilePendingCommerceStore(accountScopedPendingTextStore(rawStore,base),photos,async()=>actor);
+ const first=mobileCommerceIntent("cart-items",{productId:PRODUCT,quantity:1,expectedVersion:0},KEY);
+ const second=mobileCommerceIntent("cart-items",{productId:PRODUCT,quantity:2,expectedVersion:0},KEY2);
+ await store.save("cart",first);
+ const aKey=base+"."+PRODUCT,saved=values.get(aKey);
+ actor=ORDER;
+ assert.equal(await store.route(),null);
+ await store.save("cart",second);
+ assert.deepEqual((await store.restore("cart")).intent,second);
+ assert.equal(await store.clear(KEY2),true);assert.equal(values.get(aKey),saved);
+ actor=PRODUCT;
+ assert.deepEqual((await store.restore("cart")).intent,first);
+ // Migrate old bound global record exactly, no replay or loss.
+ values.delete(aKey);values.set(base,saved);
+ assert.deepEqual((await store.restore("cart")).intent,first);
+ assert.equal(values.get(base),undefined);assert.equal(values.get(aKey),saved);
+ assert.equal(await store.clear(KEY),true);
+ const legacy=JSON.stringify({version:1,scope:"cart",...first});
+ values.set(base,legacy);
+ assert.equal(await store.route(),null);
+ await store.save("cart",first);
+ assert.equal(await store.clear(KEY),true);
+ assert.equal(values.get(base),legacy);
+ assert.equal(removedPhotos,0);
 });

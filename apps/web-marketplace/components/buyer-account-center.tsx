@@ -15,7 +15,7 @@ import {
 import {
   clearWebCommerceIntent,
   persistWebCommerceIntent,
-  restoreWebCommerceIntent,
+  restoreWebCommerceIntent,legacyBuyerPendingQuarantined,
 } from "../lib/web-pending-commerce";
 
 type Load<T> =
@@ -106,7 +106,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
         }
         setNotice(
           "یک درخواست پشتیبانی با نتیجه نامشخص از همین تب بازیابی شد؛ فقط همان درخواست قابل تکرار است.");
-      }
+      }else if(legacyBuyerPendingQuarantined())setNotice("درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه درخواست‌ها را بررسی کنید.");
       setBusy(false);
     } catch {
       if(abort.signal.aborted)return;

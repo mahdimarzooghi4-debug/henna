@@ -42,7 +42,7 @@ import { validateOtpEntry } from "./src/otp-form-input";
 import {
   shouldRecheckOnForeground, type MobileAuthView,
 } from "./src/session-foreground";
-import { pendingCommerceStore,configurePendingCommerceAccountResolver } from "./src/native-pending-commerce";
+import { pendingCommerceStore,configurePendingCommerceAccountResolver,legacyNativePendingQuarantined } from "./src/native-pending-commerce";
 
 type FormStatus = "idle" | "invalid" | "loading" | "unavailable" | "limited";
 type ViewState = MobileAuthView;
@@ -94,6 +94,14 @@ const auth = new MobileAuthClient(
   Date.now,
   __DEV__,
 );
+
+let warnedLegacy=false;
+async function warnUnknownPending(){
+  if(!warnedLegacy&&await legacyNativePendingQuarantined().catch(()=>false)){
+    warnedLegacy=true;
+    Alert.alert("درخواست قدیمی","درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه سفارش یا کیف پول را بررسی کنید.");
+  }
+}
 
 function ConsumerAuthScreen({ onAuthenticated }: {
   onAuthenticated: () => Promise<void>;
@@ -640,6 +648,7 @@ export default function App() {
     ]).then(([initialUrl, pending, session, previewFlag]) => {
       if (!active) return;
       setIsSignedIn(session.status === "authenticated");
+      if(session.status==="authenticated")void warnUnknownPending();
       if (pending) {
         nativeBuyerLinkInbox.clear();
         applyPending(pending);
@@ -682,7 +691,7 @@ export default function App() {
   const handleAuthenticated = useCallback(async () => {
     await SecureStore.deleteItemAsync(previewSessionKey, secureOptions).catch(() => {});
     setIsPreviewSession(false);
-    setIsSignedIn(true);
+    setIsSignedIn(true);void warnUnknownPending();
     try{
       const pending=await pendingCommerceStore.route();
       if(pending){

@@ -9,7 +9,7 @@ import type { MapPoint } from "../../../packages/buyer-commerce/map-tiles";
 import {
   clearWebCommerceIntent,
   persistWebCommerceIntent,
-  restoreWebCommerceIntent,
+  restoreWebCommerceIntent,legacyBuyerPendingQuarantined,
 } from "../lib/web-pending-commerce";
 type Reference = { id: string; name: string };
 type CheckoutData = { cart: BuyerCart; comparisons: BuyerComparison[]; addresses: BuyerAddress[]; credits: BuyerCredit[]; balanceRial: number };
@@ -48,7 +48,7 @@ export function BuyerCheckout() {
         if(restored){
           intent.current=restored;
           setMessage("درخواست خریدِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
-        }
+        }else if(legacyBuyerPendingQuarantined())setMessage("درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از خرید دوباره، سابقه سفارش را بررسی کنید.");
         void load();
       } catch {
         if(!abort.signal.aborted)setIdentityBlocked("هویت حساب یا درخواست قبلی تأیید نشد. هیچ درخواست خریدی ارسال نمی‌شود. با همان حساب قبلی وارد شوید و صفحه را دوباره باز کنید.");

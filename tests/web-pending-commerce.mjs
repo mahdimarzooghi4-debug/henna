@@ -69,8 +69,8 @@ test("tampered or cross-scope storage fails closed",()=>{
   },ACTOR);
   assert.throws(()=>restoreWebCommerceIntent("checkout",ACTOR));
 
-  storage.setItem("hana.buyer.pending-commerce.v1",JSON.stringify({
-    version:1,scope:"orders",path:`orders/${QUOTE}/cancel`,
+  storage.setItem("hana.buyer.pending-commerce.v1."+ACTOR,JSON.stringify({
+    version:2,accountId:ACTOR,scope:"orders",path:`orders/${QUOTE}/cancel`,
     body:JSON.stringify({expectedVersion:4,extra:true}),key:KEY,
   }));
   assert.throws(()=>restoreWebCommerceIntent("orders",ACTOR));
@@ -113,38 +113,43 @@ test("buyer support retry survives reload but rejects changed ticket text",()=>{
   assert.deepEqual(restoreWebCommerceIntent("support",ACTOR),read);
 });
 
-test("checkout recovery and clearing require the same verified account; legacy remains untouched",()=>{
-  const storage=install(), slot="hana.buyer.pending-commerce.v1";
+test("checkout recovery is isolated by account; known-owner legacy migrates, unknown is quarantined",()=>{
+  const storage=install(), slot="hana.buyer.pending-commerce.v1", scoped=slot+"."+ACTOR;
   const intent={path:"quotes",body:JSON.stringify({sellerId:SELLER,addressId:ADDRESS,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP"}),key:KEY};
   persistWebCommerceIntent("checkout",intent,ACTOR);
-  const same=storage.getItem(slot);
+  const same=storage.getItem(scoped);
   assert.throws(()=>restoreWebCommerceIntent("checkout"));
-  assert.throws(()=>restoreWebCommerceIntent("checkout",OTHER));
-  assert.throws(()=>persistWebCommerceIntent("checkout",intent,OTHER));
-  assert.equal(clearWebCommerceIntent(KEY,OTHER),false);
-  assert.equal(clearWebCommerceIntent(KEY),false);
-  assert.equal(storage.getItem(slot),same);
+  assert.equal(restoreWebCommerceIntent("checkout",OTHER),null);
+  const other={...intent,key:KEY2};
+  persistWebCommerceIntent("checkout",other,OTHER);
+  assert.deepEqual(restoreWebCommerceIntent("checkout",OTHER),other);
+  assert.equal(storage.getItem(scoped),same);
+  assert.equal(clearWebCommerceIntent(KEY2,OTHER),true);
   assert.deepEqual(restoreWebCommerceIntent("checkout",ACTOR),intent);
+  // A v2 record from the previous checkout-only binding can be migrated exactly.
+  storage.removeItem(scoped);storage.setItem(slot,same);
+  assert.deepEqual(restoreWebCommerceIntent("checkout",ACTOR),intent);
+  assert.equal(storage.getItem(slot),null);assert.equal(storage.getItem(scoped),same);
+  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
   const legacy=JSON.stringify({version:1,scope:"checkout",...intent});
   storage.setItem(slot,legacy);
-  assert.throws(()=>restoreWebCommerceIntent("checkout",ACTOR));
-  assert.throws(()=>persistWebCommerceIntent("checkout",intent,ACTOR));
-  assert.equal(clearWebCommerceIntent(KEY,ACTOR),false);
+  assert.equal(restoreWebCommerceIntent("checkout",ACTOR),null);
+  persistWebCommerceIntent("checkout",intent,ACTOR);
+  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
   assert.equal(storage.getItem(slot),legacy);
 });
 
-test("every web buyer scope including wallet and support refuses another account or legacy unknown owner",()=>{
+test("wallet and support pending records are independent of another verified account",()=>{
  const storage=install(),slot="hana.buyer.pending-commerce.v1";
  const withdrawal={path:"withdrawals",body:JSON.stringify({amountRial:1000,ibanVerificationRequestReference:"CI verified reference"}),key:KEY};
  persistWebCommerceIntent("wallet",withdrawal,ACTOR);
- const saved=storage.getItem(slot);
- assert.throws(()=>restoreWebCommerceIntent("wallet",OTHER));
- assert.throws(()=>persistWebCommerceIntent("wallet",withdrawal,OTHER));
- assert.equal(clearWebCommerceIntent(KEY,OTHER),false);
- assert.equal(storage.getItem(slot),saved);
+ const saved=storage.getItem(slot+"."+ACTOR);
+ assert.equal(restoreWebCommerceIntent("wallet",OTHER),null);
+ const ticket={path:"tickets",body:JSON.stringify({subject:"CI",message:"test"}),key:KEY2};
+ persistWebCommerceIntent("support",ticket,OTHER);
+ assert.deepEqual(restoreWebCommerceIntent("support",OTHER),ticket);
+ assert.equal(clearWebCommerceIntent(KEY2,OTHER),true);
+ assert.equal(storage.getItem(slot+"."+ACTOR),saved);
  assert.deepEqual(restoreWebCommerceIntent("wallet",ACTOR),withdrawal);
  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
- storage.setItem(slot,JSON.stringify({version:1,scope:"wallet",...withdrawal}));
- assert.throws(()=>restoreWebCommerceIntent("wallet",ACTOR));
- assert.equal(clearWebCommerceIntent(KEY,ACTOR),false);
 });
