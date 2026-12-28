@@ -73,18 +73,28 @@ public sealed class CommerceTests
   var address=new BuyerAddress(Guid.NewGuid(),buyerId,Guid.NewGuid(),"CI",35,51);
   var quote=new Quote(quoteId,buyerId,sellerId,address.Id,"PERSONAL","PICKUP",new(){new(offerId,productId,1,1000,1)},new(),1000,now.AddMinutes(5),true,address,1);
   var order=new Order(orderId,buyerId,sellerId,"PERSONAL","PICKUP",address,new(){new(Guid.NewGuid(),offerId,productId,1,1000,900,0,0,"CI")},900,900,0,null,"PAID","NONE",1,now,null,null);
-  async Task Seed(bool placed) {
+  async Task Seed(bool placed,bool exactQuote=true) {
    db.Documents.Add(new(){Id=approval.Id,OwnerId=buyerId,Kind="COUPON_APPROVED_QUOTE",Body=JsonSerializer.Serialize(approval),Revision=1});
    db.Documents.Add(new(){Id=quoteId,OwnerId=buyerId,Kind="QUOTE",Body=JsonSerializer.Serialize(quote with{Used=placed}),Revision=1});
    if(placed) {
     db.Documents.Add(new(){Id=orderId,OwnerId=buyerId,Kind="ORDER",Body=JsonSerializer.Serialize(order),Revision=1});
-    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=Guid.NewGuid(),ResourceId=orderId,Event="MONEY_TRANSFER",Body=JsonSerializer.Serialize(new{debitAccount="BUYER_CASH:"+buyerId,creditAccount="ORDER_CASH:"+orderId,amountRial=900,currency="IRR",fundKind="CASH"}),CreatedAtUtc=now});
+    var commandId=Guid.NewGuid();
+    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=commandId,ResourceId=orderId,Event="MONEY_TRANSFER",Body=JsonSerializer.Serialize(new{debitAccount="BUYER_CASH:"+buyerId,creditAccount="ORDER_CASH:"+orderId,amountRial=900,currency="IRR",fundKind="CASH"}),CreatedAtUtc=now});
+    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=commandId,ResourceId=commandId,Event="PLACE_ORDER",Body=JsonSerializer.Serialize(new{input=new{quoteId=exactQuote?quoteId:Guid.NewGuid()},result=order}),CreatedAtUtc=now});
+    db.Receipts.Add(new(){ActorId=buyerId,CommandId=commandId,Fingerprint="CI-placement-fixture",ResultJson=JsonSerializer.Serialize(order),CreatedAtUtc=now});
    }
    await db.SaveChangesAsync();
   }
   await Assert.ThrowsAsync<InvalidOperationException>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now));
   await using(var tx=await db.Database.BeginTransactionAsync()){
    await Seed(false);
+   Assert.Equal("COUPON_PLACEMENT_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now))).Message);
+   await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true,false);
    Assert.Equal("COUPON_PLACEMENT_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now))).Message);
    await tx.RollbackAsync();
   }

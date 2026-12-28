@@ -85,6 +85,21 @@ public static class CouponConsumptionLedger
         }
         if(o.Items.Sum(x=>x.CashRial)!=o.CashPaidRial||o.Items.Sum(x=>x.CreditRial)!=o.CreditPaidRial)
             throw new CommerceConflict("COUPON_PLACEMENT_UNVERIFIED");
+        // Quote.Used and a similar paid basket are not sufficient. Require the exact
+        // persisted placement command, its durable response receipt and original
+        // result; these are all written inside the same CommerceService transaction.
+        var selector=JsonSerializer.Serialize(new{input=new{quoteId=q.Id},result=new{Id=o.Id}});
+        var placements=await db.Journal.AsNoTracking().Where(j=>j.ActorId==o.BuyerId&&j.Event=="PLACE_ORDER"&&
+            EF.Functions.JsonContains(j.Body,selector)).Take(2).ToListAsync(ct);
+        if(placements.Count!=1||placements[0].CommandId==Guid.Empty||
+           placements[0].ResourceId!=placements[0].CommandId)
+            throw new CommerceConflict("COUPON_PLACEMENT_UNVERIFIED");
+        var placement=placements[0];
+        var placementResult=JsonSerializer.Deserialize<JsonElement>(placement.Body).GetProperty("result");
+        var receipt=await db.Receipts.AsNoTracking().SingleOrDefaultAsync(r=>r.ActorId==o.BuyerId&&r.CommandId==placement.CommandId,ct);
+        if(receipt is null||!JsonElement.DeepEquals(placementResult,JsonSerializer.Deserialize<JsonElement>(receipt.ResultJson))||
+           !JsonElement.DeepEquals(placementResult,JsonSerializer.Deserialize<JsonElement>(orderRecord!.Body)))
+            throw new CommerceConflict("COUPON_PLACEMENT_UNVERIFIED");
         var money=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==o.Id&&j.Event=="MONEY_TRANSFER").ToListAsync(ct);
         bool Posted(string debit,string credit,long expectedAmount,string fundKind){
             var matching=money.Select(j=>JsonSerializer.Deserialize<JsonElement>(j.Body))
@@ -92,7 +107,8 @@ public static class CouponConsumptionLedger
                     j.GetProperty("fundKind").GetString()==fundKind&&j.GetProperty("currency").GetString()=="IRR").ToArray();
             return expectedAmount==0?matching.Length==0:matching.Length==1&&matching[0].GetProperty("amountRial").GetInt64()==expectedAmount;
         }
-        if(money.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||
+        if(money.Any(j=>j.ActorId!=o.BuyerId||j.CommandId!=placement.CommandId)||
+           money.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||
            !Posted("BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
            !Posted("HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
             throw new CommerceConflict("COUPON_PLACEMENT_UNVERIFIED");
