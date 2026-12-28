@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "./henna-homepage.module.css";
@@ -37,30 +37,10 @@ export default function HeroCarousel() {
   const slide = slides[active];
   const move = (direction: number) => setActive((current) => (current + direction + slides.length) % slides.length);
 
-  useEffect(() => {
-    let cancelled = false;
-    let timer = 0;
-    const preload = slides.map(({ src }) => {
-      const image = new window.Image();
-      image.src = src;
-      return image.decode ? image.decode().catch(() => undefined) : new Promise<void>((resolve) => {
-        image.onload = () => resolve();
-        image.onerror = () => resolve();
-      });
-    });
-
-    Promise.all(preload).then(() => {
-      if (cancelled) return;
-      timer = window.setInterval(() => {
-        setActive((current) => (current + 1) % slides.length);
-      }, 5000);
-    });
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+  // Keep the first visual stable on slow networks. The former mount effect
+  // fetched all three large slides simultaneously and changed the active
+  // slide every five seconds, often before the image had finished loading.
+  // Navigation stays available through the arrows and dots.
 
   return (
     <>
@@ -73,7 +53,7 @@ export default function HeroCarousel() {
         </div>
       </div>
       <div className={styles.heroVisual} aria-roledescription="اسلایدر" aria-label="پیشنهادهای حنا">
-        <Image src={slide.src} alt={slide.alt} fill priority unoptimized sizes="(max-width: 640px) 100vw, 50vw" />
+        <Image src={slide.src} alt={slide.alt} fill priority={active === 0} unoptimized sizes="(max-width: 640px) 100vw, 50vw" />
         <div className={styles.carouselControls}>
           <button type="button" onClick={() => move(-1)} aria-label="اسلاید قبلی">‹</button>
           <button type="button" onClick={() => move(1)} aria-label="اسلاید بعدی">›</button>
