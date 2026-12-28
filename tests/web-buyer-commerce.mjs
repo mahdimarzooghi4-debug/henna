@@ -74,3 +74,12 @@ test("order pages must match the requested bounded page", () => {
  assert.equal(parseCommerce("orders", "GET", {items:[],page:1,pageSize:20}, 2), null);
  for (const invalid of [0, -1, 1.5, 10001]) assert.equal(parseCommerce("orders", "GET", {items:[],page:invalid,pageSize:20}, invalid), null);
 });
+
+test("comparison only admits bounded nearby stores, explicit unavailable items and honest delivery gate",()=>{
+ const A="60000000-0000-4000-8000-000000000001",B="60000000-0000-4000-8000-000000000002";
+ const x={sellerId:A,storeName:"test",distanceMeters:4999,pickupAvailable:true,deliveryAvailable:false,available:[],unavailable:[{ProductId:A,Quantity:1}],itemsTotalRial:0,substitutes:[{OriginalProductId:A,Candidate:{OfferId:B,ProductId:B,Quantity:1,UnitPriceRial:1000,OfferVersion:1},ProductName:"test",UnitName:"pack",PackLabel:"12 pack"}]};
+ assert.ok(parseCommerce("comparison","GET",[x]));
+ assert.equal(parseCommerce("comparison","GET",[{...x,distanceMeters:5000}]),null);
+ assert.equal(parseCommerce("comparison","GET",[{...x,deliveryAvailable:true}]),null);
+ assert.equal(parseCommerce("comparison","GET",[{...x,unavailable:[]}]),null);
+});

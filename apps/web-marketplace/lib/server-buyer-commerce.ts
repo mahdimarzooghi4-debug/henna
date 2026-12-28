@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName } from "./server-auth";
 import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings } from "./buyer-commerce";
 const getPaths: Record<string, string> = { cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", withdrawals: "/me/withdrawals", orders: "/orders", notifications: "/me/notifications", tickets: "/me/tickets" };
-const postPaths: Record<string, string> = { "cart-items": "/carts/current/items", addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", withdrawals: "/me/withdrawals", tickets: "/support/tickets" };
+const postPaths: Record<string, string> = { "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", withdrawals: "/me/withdrawals", tickets: "/support/tickets" };
 async function boundedText(response: Request | Response, max: number) {
   if (!response.body) throw Error(); const reader = response.body.getReader(); const decoder = new TextDecoder("utf-8", { fatal: true }); let bytes = 0, out = "";
   try { for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > max) { await reader.cancel(); throw Error(); } out += decoder.decode(value, { stream: true }); } return out + decoder.decode(); } finally { reader.releaseLock(); }
@@ -59,7 +59,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   }
   const target = hanaAuthApiUrl("/api/v1" + upstreamPath); if (!target) return fail(503);
   try {
-    if (method === "POST" && ["addresses", "quotes", "orders"].includes(path)) {
+    if (method === "POST" && ["addresses", "quotes", "orders","substitution"].includes(path)) {
       const expected = request.headers.get("X-Hana-Expected-Account");
       if (!commerceId(expected)) return fail(409, "CHECKOUT_ACCOUNT_REQUIRED");
       const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");

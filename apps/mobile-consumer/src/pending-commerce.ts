@@ -54,7 +54,7 @@ const scopes = new Set<PendingCommerceScope>([
 function allowed(scope: PendingCommerceScope, path: string) {
   if (scope === "cart") return path === "cart-items";
   if (scope === "checkout")
-    return ["addresses", "quotes", "orders"].includes(path);
+    return ["addresses", "quotes", "orders","substitution"].includes(path);
   if (scope === "orders")
     return /^orders\/[0-9a-f-]+\/(cancel|pickup-confirmation)$/i.test(path);
   if (scope === "support")

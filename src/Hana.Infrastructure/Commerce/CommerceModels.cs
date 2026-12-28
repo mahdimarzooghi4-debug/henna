@@ -33,3 +33,6 @@ public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid Acc
 public sealed record CommerceStaffPermission(Guid Id,Guid AccountId,string Permission,bool Active);
 public sealed record CommerceHouseholdLink(Guid Id,Guid AccountId,Guid HouseholdKey,string EvidenceReference);
 public sealed record CommerceEvidence(Guid Id,Guid AccountId,string ContentType,string ContentBase64,string Sha256,DateTimeOffset CreatedAtUtc);
+/// <summary>Catalog-reviewed same-product-type and package equivalence, never inferred from category alone.</summary>
+public sealed record SubstitutionGroup(Guid Id,List<Guid> ProductIds,string PackLabel,string ReviewReference,int Version,bool Active);
+public sealed record SubstituteProposal(Guid OriginalProductId,QuoteItem Candidate,string ProductName,string UnitName,string PackLabel);

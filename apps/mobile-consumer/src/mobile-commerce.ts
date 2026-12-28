@@ -5,7 +5,7 @@ import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseO
 export type MobileCommerceIntent = Readonly<{ path: string; body: string; key: string }>;
 function utf8Size(value: string) { let bytes = 0; for (const c of value) { const n = c.codePointAt(0)!; bytes += n <= 0x7f ? 1 : n <= 0x7ff ? 2 : n <= 0xffff ? 3 : 4; } return bytes; }
 const reads: Record<string, string> = { cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", withdrawals:"/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications:"/me/notifications", tickets:"/me/tickets" };
-const writes: Record<string, string> = { "cart-items": "/carts/current/items", addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/support/tickets", withdrawals:"/me/withdrawals" };
+const writes: Record<string, string> = { "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/support/tickets", withdrawals:"/me/withdrawals" };
 function target(path: string, method: "GET" | "POST") {
   const allowed = method === "GET" ? reads : writes;
   if (Object.prototype.hasOwnProperty.call(allowed, path)) return allowed[path];
