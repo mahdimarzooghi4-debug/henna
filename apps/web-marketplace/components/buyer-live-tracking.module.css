@@ -13,6 +13,6 @@
 .tools button:disabled{opacity:.5}
 .steps{list-style:none;padding:0;margin:0;display:grid;gap:14px}
 .steps li{display:flex;align-items:center;gap:10px;color:#626e64;font-size:13px}
-.steps li span{width:26px;height:26px;border-radius:50%;background:#eef1e8;color:#356b4b;display:grid;place-items:center;flex:none}
-.steps li.active{font-weight:700;color:#b5523b}.steps li.active span{background:#b5523b;color:white}
+.steps li span:first-child{width:26px;height:26px;border-radius:50%;background:#eef1e8;color:#356b4b;display:grid;place-items:center;flex:none}
+.steps li.active{font-weight:700;color:#b5523b}.steps li.active span:first-child{background:#b5523b;color:white}
 @media(max-width:720px){.layout{grid-template-columns:1fr;gap:12px}.card{padding:14px}.viewport{height:340px}.heading{align-items:flex-start}}

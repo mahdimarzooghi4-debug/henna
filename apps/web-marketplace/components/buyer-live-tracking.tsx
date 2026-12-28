@@ -27,7 +27,7 @@ function CourierMap({point}:{point:TrackingPoint}){
  },[tiles,usable]);
  if(!usable)return <div className={styles.empty}>نقشه زنده در حال حاضر در دسترس نیست.</div>;
  const show=!!images&&!failed&&tiles.every(tile=>images.some(image=>image.key===tile.key));
- return <><div className={styles.viewport} ref={ref} aria-label="نقشه آخرین موقعیت تأییدشده پیک" role="img">
+ return <><div className={styles.viewport} ref={ref} aria-label="نقشه آخرین موقعیت تأییدشده پیک" role="group">
   {show?tiles.map((tile:MapTile)=>{
    const src=images?.find(image=>image.key===tile.key)?.src;if(!src)return null;
    // Tiles are decoded in memory; no uncontrolled remote image loads.
@@ -80,7 +80,7 @@ export function BuyerLiveTracking({orderId}:{orderId:string}){
   </article>
   <div className={styles.side}>
    <article className={styles.card}><h2>پیک سفارش شما</h2><p className={styles.muted}>اطلاعات تماس پیک هنوز در دسترس نیست.</p></article>
-   <article className={styles.card}><h2>مراحل ارسال</h2><ol className={styles.steps}>{trackingSteps.map((label,i)=><li className={i===index?styles.active:""} key={label} aria-current={i===index?"step":undefined}><span>{i<index?"✓":i===index?"●":"○"}</span>{label}</li>)}</ol></article>
+   <article className={styles.card}><h2>مراحل ارسال</h2><ol className={styles.steps}>{trackingSteps.map((label,i)=><li className={i===index?styles.active:""} key={label} aria-current={i===index?"step":undefined}><span aria-hidden="true">{i<index?"✓":i===index?"●":"○"}</span><span>{label}</span></li>)}</ol></article>
   </div>
  </section>;
 }

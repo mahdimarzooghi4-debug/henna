@@ -490,7 +490,8 @@ public sealed class CommerceTests
   Assert.Equal("/v1/missions/"+trackingMission+"/courier-location",request.RequestUri.AbsolutePath);locationCalls++;
   if(cancelDuringRead){
    await using var racing=Context(connection);
-   await racing.Documents.Where(d=>d.Id==deliveryId).ExecuteUpdateAsync(u=>u.SetProperty(d=>d.Body,JsonSerializer.Serialize(trackingOrder with{State="CANCELLED",Version=2})).SetProperty(d=>d.Revision,2));
+   var cancelledBody=JsonSerializer.Serialize(trackingOrder with{State="CANCELLED",Version=2});
+   await racing.Documents.Where(d=>d.Id==deliveryId).ExecuteUpdateAsync(u=>u.SetProperty(d=>d.Body,cancelledBody).SetProperty(d=>d.Revision,2));
   }
   if(providerError)return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable){Content=JsonContent.Create(new{error=new{code="PROVIDER_UNAVAILABLE"}})};
   if(trackingPointUnavailable)return new HttpResponseMessage(HttpStatusCode.NotFound){Content=JsonContent.Create(new{error=new{code="COURIER_LOCATION_UNAVAILABLE"}})};

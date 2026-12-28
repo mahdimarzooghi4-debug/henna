@@ -24,14 +24,14 @@ function CourierMap({point,api}:{point:TrackingPoint;api:MobileCommerceClient}){
  },[tiles,usable,api]);
  if(!usable)return <View style={styles.empty}><Text style={styles.muted}>نقشه زنده در حال حاضر در دسترس نیست.</Text></View>;
  const show=!!images&&!failed&&tiles.every(tile=>images.some(image=>image.key===tile.key));
- return <><View style={styles.viewport} accessible accessibilityLabel="نقشه آخرین موقعیت تأییدشده پیک"
+ return <><View style={styles.viewport} accessible={false}
    onLayout={e=>{const w=e.nativeEvent.layout.width;if(Number.isFinite(w)&&w>=100)setWidth(Math.min(900,w));}}>
   {show?tiles.map(tile=>{
    const src=images?.find(image=>image.key===tile.key)?.src;if(!src)return null;
    return <Image key={tile.key} source={{uri:src}} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={{position:"absolute",width:MAP_TILE_SIZE,height:MAP_TILE_SIZE,left:tile.left,top:tile.top}} onError={()=>setFailed(true)}/>;
   }):<View style={styles.empty}><Text style={styles.muted}>{failed?"نقشه در دسترس نیست":"در حال دریافت نقشه…"}</Text></View>}
-  {show&&<View style={styles.pin}><Text style={styles.pinText}>⌖</Text></View>}
+  {show&&<View style={styles.pin} accessible accessibilityLabel="موقعیت پیک"><Text style={styles.pinText}>⌖</Text></View>}
   <View style={styles.tools}>{[[1,"+"],[-1,"−"]].map(([delta,label])=><Pressable key={label} accessibilityRole="button"
     accessibilityLabel={delta===1?"بزرگ‌نمایی نقشه":"کوچک‌نمایی نقشه"} disabled={delta===1?zoom>=18:zoom<=4}
     onPress={()=>setZoom(z=>Math.max(4,Math.min(18,z+Number(delta))))} style={styles.tool}><Text style={styles.toolText}>{label}</Text></Pressable>)}</View>
