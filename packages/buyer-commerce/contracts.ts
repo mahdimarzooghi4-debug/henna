@@ -14,7 +14,8 @@ export type BuyerCart = { id: string | null; version: number; items: CartItem[] 
 export type BuyerOffer = { id: string; sellerId: string; productId: string; priceRial: number; stock: number; version: number; storeName: string };
 export type BuyerServiceListing = { id: string; sellerId: string; productId: string; priceRial: number; availabilityNote: string; version: number; storeName: string };
 export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number };
-export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
+export type SubstituteProposal={originalProductId:string;candidate:QuoteItem;productName:string;unitName:string;packLabel:string};
+export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; substitutes:SubstituteProposal[]; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
 export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[] };
 export type BuyerQuote = { id: string; sellerId: string; purchaseType: "PERSONAL" | "LEGAL"; fulfillmentMode: "PICKUP"; items: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; expiresAtUtc: string; used: boolean };
@@ -86,12 +87,17 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
     if (path === "cart") {
       const carts = page(x, cart); if (carts.length > 1) throw Error(); return carts[0] ?? { id: null, version: 0, items: [] };
     }
-    if (path === "cart-items") return cart(x);
+    if (path === "cart-items"||path==="substitution") return cart(x);
     if (path === "comparison") return list(x, v => {
-      const r = row(v), available = list(r.available, quoteItem, 100), total = number(r.itemsTotalRial, 1);
-      if (!available.length || available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
+      const r = row(v), available = list(r.available, quoteItem, 100), total = number(r.itemsTotalRial),unavailable=list(r.unavailable,item,100);
+      const substitutes=list(r.substitutes,v=>{const s=row(v),originalProductId=id(s.OriginalProductId),candidate=quoteItem(s.Candidate);
+        const original=unavailable.find(i=>i.productId===originalProductId);
+        if(!original||candidate.productId===originalProductId||candidate.quantity!==original.quantity)throw Error();
+        return{originalProductId,candidate,productName:text(s.ProductName,200),unitName:text(s.UnitName,40),packLabel:text(s.PackLabel,120)};
+      },300);
+      if ((!available.length&&!substitutes.length)||available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
       if(typeof r.pickupAvailable!=="boolean"||r.deliveryAvailable!==false)throw Error();
-      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, available, unavailable: list(r.unavailable, item, 100), itemsTotalRial: total };
+      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, substitutes,available, unavailable, itemsTotalRial: total };
     });
     if (path === "addresses") return method === "GET" ? page(x, address, expectedPage) : address(x);
     if (path === "credits") return page(x, credit);
@@ -106,6 +112,7 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
   });
 }
 export const commerceMessages: Record<string, string> = {
+  SUBSTITUTE_CHANGED: "قیمت، موجودی یا پیشنهاد جایگزین تغییر کرده؛ دوباره مقایسه کنید.",
   CART_VERSION_CHANGED: "سبد در صفحه دیگری تغییر کرده است؛ سبد را دوباره دریافت کنید.",
   PRODUCT_NOT_PUBLISHED: "این کالا دیگر برای خرید منتشر نشده است.",
   QUOTE_CHANGED: "قیمت یا موجودی تغییر کرده است؛ پیش‌فاکتور تازه بگیرید.",

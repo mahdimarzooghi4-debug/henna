@@ -1,4 +1,4 @@
-import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId, type BuyerCart, type BuyerComparison, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId, type BuyerCart, type BuyerComparison, type SubstituteProposal, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
 import { mobileCommerceIntent, type MobileCommerceClient, type MobileCommerceIntent } from "./mobile-commerce.ts";
 import type { MobileCatalogClient, CatalogProduct } from "./mobile-catalog.ts";
 import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
@@ -41,13 +41,17 @@ export class NativeCheckoutController {
   finally{if(this.active&&epoch===this.epoch)this.emit({busy:false});}
  }
  choose(p:Partial<Pick<NativeCheckoutState,"sellerId"|"addressId"|"purchaseType">>){if(this.locked||this.state.busy||this.state.intent)return;
-  if(p.sellerId!==undefined&&!this.state.data?.comparisons.some(c=>c.sellerId===p.sellerId&&c.pickupAvailable))return;if(p.addressId!==undefined&&!this.state.data?.addresses.some(a=>a.id===p.addressId))return;
+  if(p.sellerId!==undefined&&!this.state.data?.comparisons.some(c=>c.sellerId===p.sellerId&&c.pickupAvailable&&c.available.length))return;if(p.addressId!==undefined&&!this.state.data?.addresses.some(a=>a.id===p.addressId))return;
   if(p.addressId!==undefined&&p.addressId!==this.state.addressId){this.emit({addressId:p.addressId,sellerId:"",quote:null});void this.refreshSelectedComparison();return;}
   if(p.purchaseType!==undefined&&!["PERSONAL","LEGAL"].includes(p.purchaseType))return;this.emit({...p,quote:null,creditId:"",confirmed:false,disposition:"",message:""});}
  review(p:Partial<Pick<NativeCheckoutState,"creditId"|"disposition"|"confirmed">>){if(!this.locked&&!this.state.busy&&!this.state.intent)this.emit(p);}
  async saveAddress(cityId:string,text:string,latitude:number,longitude:number){if(!commerceId(cityId)||!text.trim()||text.trim().length>1000||!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180)return;
   await this.begin("addresses",{addressId:this.uuid(),cityId,text:text.trim(),latitude,longitude});}
- async quote(){const s=this.state;if(!s.sellerId||!s.addressId||!s.data?.comparisons.some(c=>c.sellerId===s.sellerId&&c.pickupAvailable))return;await this.begin("quotes",{sellerId:s.sellerId,addressId:s.addressId,purchaseType:s.purchaseType,fulfillmentMode:"PICKUP"});}
+ async substitute(c:BuyerComparison,s:SubstituteProposal){
+  const state=this.state;if(!state.data||!state.addressId||!c.pickupAvailable||!state.data.comparisons.some(v=>v.sellerId===c.sellerId&&v.substitutes?.some(p=>p.candidate.offerId===s.candidate.offerId&&p.originalProductId===s.originalProductId)))return;
+  await this.begin("substitution",{sellerId:c.sellerId,addressId:state.addressId,originalProductId:s.originalProductId,offerId:s.candidate.offerId,expectedVersion:state.data.cart.version,expectedPriceRial:s.candidate.unitPriceRial,expectedOfferVersion:s.candidate.offerVersion,expectedPackLabel:s.packLabel});
+ }
+ async quote(){const s=this.state;if(!s.sellerId||!s.addressId||!s.data?.comparisons.some(c=>c.sellerId===s.sellerId&&c.pickupAvailable&&c.available.length))return;await this.begin("quotes",{sellerId:s.sellerId,addressId:s.addressId,purchaseType:s.purchaseType,fulfillmentMode:"PICKUP"});}
  async place(){if(!nativeCheckoutAmounts(this.state,this.now()).canPlace)return;await this.begin("orders",{quoteId:this.state.quote!.id,creditGrantId:this.state.creditId||null,unavailableDisposition:this.state.disposition,confirmUnavailable:this.state.confirmed});}
  private async begin(path:string,input:object){if(this.locked||this.state.busy||this.state.intent||this.state.order)return;this.emit({intent:mobileCommerceIntent(path,input,this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;this.locked=true;const epoch=++this.epoch,intent=this.state.intent;this.emit({busy:true,message:""});
@@ -57,6 +61,7 @@ export class NativeCheckoutController {
    try{await this.pending?.clear(intent.key);}catch{}
    if(!this.active||epoch!==this.epoch)return;
    if(intent.path==="quotes"){const quote=result as BuyerQuote;this.emit({quote,creditId:"",confirmed:false,disposition:quote.unavailable.length?"":"KEEP",intent:null});}
+   else if(intent.path==="substitution"){this.emit({intent:null,quote:null,sellerId:"",message:"جایگزین با انتخاب شما به سبد اضافه شد."});}
    else if(intent.path==="orders")this.emit({order:result as BuyerOrder,intent:null,quote:null,message:"سفارش ثبت شد؛ مبلغ از موجودی حساب کسر شد."});
    else{const address=result as BuyerAddress;this.emit({data:this.state.data?{...this.state.data,addresses:[address,...this.state.data.addresses.filter(a=>a.id!==address.id)]}:null,addressId:address.id,intent:null,quote:null,message:"نشانی ذخیره شد.",sellerId:""});}
   }catch(e){
@@ -65,5 +70,5 @@ export class NativeCheckoutController {
    if(!pendingResult)try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch)this.emit({message:error.status===429?checkoutThrottleMessage:error.message,...(!pendingResult?{intent:null}:{}),...(error.status===401?{error,data:null,order:null}: {})});
   }
-  finally{this.locked=false;if(this.active&&epoch===this.epoch){this.emit({busy:false});if(intent.path==="addresses"&&!this.state.intent&&!this.state.error)await this.refreshSelectedComparison();}}}
+  finally{this.locked=false;if(this.active&&epoch===this.epoch){this.emit({busy:false});if(intent.path==="addresses"&&!this.state.intent&&!this.state.error)await this.refreshSelectedComparison();else if(intent.path==="substitution"&&!this.state.intent&&!this.state.error)await this.refresh();}}}
 }

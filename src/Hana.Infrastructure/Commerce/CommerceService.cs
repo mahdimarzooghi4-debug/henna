@@ -22,7 +22,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER"};
+  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER"};
   var finance=new[]{"CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -48,7 +48,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(await db.Receipts.CountAsync(r=>r.ActorId==actor&&r.CreatedAtUtc>clock.UtcNow.AddMinutes(-1),ct)>=120)
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   object result=action switch {
-   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
+   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "SAVE_SUBSTITUTION_GROUP"=>await SaveSubstitutionGroup(actor,input,ct), "REPLACE_CART_ITEM"=>await ReplaceCartItem(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
@@ -245,6 +245,64 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(x.TryGetProperty("expectedVersion",out _)&&Count(x,"expectedVersion",0,int.MaxValue)!=cart.Version)throw new CommerceConflict("CART_VERSION_CHANGED");
   cart.Items.RemoveAll(i=>i.ProductId==productId);if(quantity>0)cart.Items.Add(new(productId,quantity));if(cart.Items.Count>100)throw new ArgumentException("Cart limit.");cart=cart with{Version=checked(cart.Version+1)};await Put(cart.Id,actor,"CART",cart,ct);return cart;
  }
+ private async Task<object> SaveSubstitutionGroup(Guid actor,JsonElement x,CancellationToken ct) {
+  await Admin(actor,ct);
+  var groupId=Id(x,"groupId");var version=Count(x,"expectedVersion",0,int.MaxValue-1);
+  var groupProducts=x.GetProperty("productIds").EnumerateArray().Select(p=>p.GetGuid()).ToList();
+  if(groupProducts.Count is <2 or >50||groupProducts.Distinct().Count()!=groupProducts.Count||groupProducts.Contains(Guid.Empty))throw new ArgumentException("Products.");
+  var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);var prior=groups.SingleOrDefault(g=>g.Id==groupId);
+  if((prior?.Version??0)!=version)throw new CommerceConflict("SUBSTITUTION_GROUP_CHANGED");
+  var active=x.GetProperty("active").GetBoolean();
+  if(active) {
+   var products=await catalog.Products.AsNoTracking().Where(p=>groupProducts.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToListAsync(ct);
+   if(products.Count!=groupProducts.Count||products.Select(p=>p.CategoryId).Distinct().Count()!=1||products.Any(p=>string.IsNullOrWhiteSpace(p.UnitName)||p.QuantityScale!=0)||products.Select(p=>p.UnitName).Distinct().Count()!=1)
+    throw new CommerceConflict("SUBSTITUTION_GROUP_UNQUALIFIED");
+   if(groups.Any(g=>g.Id!=groupId&&g.Active&&g.ProductIds.Any(groupProducts.Contains)))throw new CommerceConflict("SUBSTITUTION_GROUP_CHANGED");
+  }
+  var group=new SubstitutionGroup(groupId,groupProducts,Text(x,"packLabel",120),Text(x,"reviewReference"),checked(version+1),active);
+  await Put(groupId,Guid.Empty,"SUBSTITUTION_GROUP",group,ct);return group;
+ }
+ private static bool Compatible(ProductRecord original,ProductRecord replacement)=>original.Id!=replacement.Id&&original.CategoryId==replacement.CategoryId&&
+  !string.IsNullOrWhiteSpace(original.UnitName)&&original.UnitName==replacement.UnitName&&original.QuantityScale==0&&replacement.QuantityScale==0;
+ private static List<SubstituteProposal> Suggest(Guid seller,Cart cart,List<CartItem> missing,List<Offer> offers,List<SubstitutionGroup> groups,Dictionary<Guid,ProductRecord> products) {
+  var result=new List<SubstituteProposal>();
+  foreach(var item in missing) {
+   if(!products.TryGetValue(item.ProductId,out var original))continue;
+   var group=groups.SingleOrDefault(g=>g.Active&&g.ProductIds.Contains(item.ProductId));if(group is null)continue;
+   foreach(var offer in offers.Where(o=>o.SellerId==seller&&o.Published&&group.ProductIds.Contains(o.ProductId)&&o.ProductId!=item.ProductId).OrderBy(o=>o.PriceRial).ThenBy(o=>o.Id)) {
+    if(!products.TryGetValue(offer.ProductId,out var candidate)||!Compatible(original,candidate)||candidate.CategoryId!=offer.CategoryId)continue;
+    int requested=checked(item.Quantity+(cart.Items.SingleOrDefault(i=>i.ProductId==candidate.Id)?.Quantity??0));
+    if(requested>999||offer.Stock<requested)continue;
+    result.Add(new(item.ProductId,new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version),candidate.Name,candidate.UnitName!,group.PackLabel));
+    if(result.Count(p=>p.OriginalProductId==item.ProductId)>=3)break;
+   }
+  }return result;
+ }
+ private async Task<object> ReplaceCartItem(Guid actor,JsonElement x,CancellationToken ct) {
+  var seller=Id(x,"sellerId");await SellerOffering(seller,"GOOD",ct);
+  var address=await Get<BuyerAddress>(Id(x,"addressId"),"ADDRESS",ct);
+  if(address.BuyerId!=actor)throw new CommerceMissing();
+  var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==seller,ct);
+  if(NearbyDistance(address,store) is null||store.Pickup!=true)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
+  var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");
+  if(cart.Version!=Count(x,"expectedVersion",0,int.MaxValue-1))throw new CommerceConflict("CART_VERSION_CHANGED");
+  var originalId=Id(x,"originalProductId");
+  var original=cart.Items.SingleOrDefault(i=>i.ProductId==originalId)??throw new CommerceConflict("SUBSTITUTE_CHANGED");
+  var offers=await All<Offer>("OFFER",ct);
+  var replacement=offers.SingleOrDefault(o=>o.Id==Id(x,"offerId")&&o.SellerId==seller&&o.Published)??throw new CommerceConflict("SUBSTITUTE_CHANGED");
+  if(offers.Any(o=>o.SellerId==seller&&o.ProductId==originalId&&o.Published&&o.Stock>=original.Quantity))throw new CommerceConflict("SUBSTITUTE_CHANGED");
+  var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);
+  var related=groups.Where(g=>g.Active&&g.ProductIds.Contains(originalId)).SelectMany(g=>g.ProductIds).ToArray();
+  var products=await catalog.Products.AsNoTracking().Where(p=>related.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,ct);
+  var candidate=Suggest(seller,cart,[original],offers,groups,products).SingleOrDefault(c=>c.Candidate.OfferId==replacement.Id);
+  if(candidate is null||replacement.PriceRial!=Money(x,"expectedPriceRial")||replacement.Version!=Count(x,"expectedOfferVersion",1,int.MaxValue)||candidate.PackLabel!=Text(x,"expectedPackLabel",120))
+   throw new CommerceConflict("SUBSTITUTE_CHANGED");
+  var existing=cart.Items.SingleOrDefault(i=>i.ProductId==replacement.ProductId);
+  var quantity=checked(original.Quantity+(existing?.Quantity??0));
+  var updated=cart.Items.Where(i=>i.ProductId!=originalId&&i.ProductId!=replacement.ProductId).ToList();
+  updated.Add(new(replacement.ProductId,quantity));cart=cart with{Items=updated,Version=checked(cart.Version+1)};
+  await Put(cart.Id,actor,"CART",cart,ct);return cart;
+ }
  public Task<object> ComparisonAsync(Guid actor,Guid? addressId,CancellationToken ct=default)=>CompareCart(actor,addressId,ct);
  private static double? NearbyDistance(BuyerAddress address,SellerRegistrationDraft store)=>
   store.ActivityCityId==address.CityId?BuyerNearbyStores.DistanceMeters(address.Latitude,address.Longitude,store.ActivityLatitude,store.ActivityLongitude):null;
@@ -254,8 +312,11 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(address.BuyerId!=actor)throw new CommerceMissing();
   var cart=await Owned<Cart>(actor,"CART",ct)??new(Guid.NewGuid(),actor,[]);
   var offers=await All<Offer>("OFFER",ct);var active=await ActiveSellers(ct);var result=new List<object>();
+  var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);
   var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
-  var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>p.CategoryId,ct);
+  var related=groups.Where(g=>g.Active&&g.ProductIds.Any(productIds.Contains)).SelectMany(g=>g.ProductIds).Concat(productIds).Distinct().ToArray();
+  var products=await catalog.Products.AsNoTracking().Where(p=>related.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,ct);
+  var categories=products.ToDictionary(p=>p.Key,p=>p.Value.CategoryId);
   var stores=await sellers.RegistrationDrafts.AsNoTracking().Where(s=>active.Contains(s.AccountId)&&s.ActivityCityId==address.CityId&&s.OfferingType!=null&&(s.OfferingType=="GOOD"||s.OfferingType=="BOTH")).ToListAsync(ct);
   foreach(var store in stores) {
    var distance=NearbyDistance(address,store);if(distance is null)continue;
@@ -264,8 +325,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
     var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);
     if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version));
    }
-   if(available.Count>0)result.Add(new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
-       distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,
+   var substitutes=Suggest(seller,cart,missing,offers,groups,products);
+   if(available.Count>0||substitutes.Count>0)result.Add(new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
+       distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,substitutes,
        itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))});
   }return result;
  }
@@ -755,7 +817,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    return new{orders=orders.Count,cancelled=orders.Count(o=>o.State=="CANCELLED"),collected=orders.Count(o=>o.State=="COLLECTED"),openIncidents=cases.Count(i=>i.State is "UNDER_REVIEW" or "AWAITING_RETURN"),preparedSettlements=settlements.Count,grossRial=orders.Where(o=>o.State!="CANCELLED").Aggregate(0L,(n,o)=>checked(n+o.TotalRial))};
   }
   if(kind=="INTEGRITY")return await IntegrityAsync(actor,ct);
-  var allowed=new[]{"OFFER","SERVICE_LISTING","MONO_PACKAGING_PROFILE","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
+  var allowed=new[]{"OFFER","SERVICE_LISTING","MONO_PACKAGING_PROFILE","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD","SUBSTITUTION_GROUP"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
   if(view=="SUPPORT")await Permission(actor,"SUPPORT",ct);
   var admin=await roles.HasRoleAsync(actor,HanaRoles.Admin,ct);
   var supportAccess=new[]{"ORDER","INCIDENT","TICKET"}.Contains(kind)&&await HasPermission(actor,"SUPPORT",ct);

@@ -190,6 +190,28 @@ public sealed class CommerceTests
  Assert.False(Assert.Single(compare.EnumerateArray()).GetProperty("pickupAvailable").GetBoolean());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
  draft.Pickup=true;await sellers.SaveChangesAsync();
+ // A reviewed equivalence group is required; a broad category never implies substitution.
+ var samePack=await catalog.Products.Where(p=>p.Id==product||p.Id==otherGood).ToListAsync();
+ foreach(var p in samePack){p.UnitName="CI pack";p.QuantityScale=0;}await catalog.SaveChangesAsync();
+ await Command(buyer,"SET_CART_ITEM",new{productId=otherGood,quantity=1});
+ compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
+ Assert.Empty(Assert.Single(compare.EnumerateArray()).GetProperty("substitutes").EnumerateArray());
+ var groupId=Guid.NewGuid();
+ var groupInput=new{groupId,productIds=new[]{product,otherGood},expectedVersion=0,packLabel="CI 12 pack",reviewReference="CI approved identical product type and pack",active=true};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_SUBSTITUTION_GROUP",groupInput));
+ await Command(admin,"SAVE_SUBSTITUTION_GROUP",groupInput);
+ compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
+ var proposal=Assert.Single(Assert.Single(compare.EnumerateArray()).GetProperty("substitutes").EnumerateArray());
+ Assert.Equal(otherGood,proposal.GetProperty("OriginalProductId").GetGuid());
+ Assert.Equal(product,proposal.GetProperty("Candidate").GetProperty("ProductId").GetGuid());
+ var cartVersion=JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Version;
+ var replacementInput=new{sellerId=seller,addressId,originalProductId=otherGood,offerId,expectedVersion=cartVersion,expectedPriceRial=1000,expectedOfferVersion=1,expectedPackLabel="CI 12 pack"};
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"REPLACE_CART_ITEM",new{sellerId=seller,addressId,originalProductId=otherGood,offerId,expectedVersion=cartVersion,expectedPriceRial=1001,expectedOfferVersion=1,expectedPackLabel="CI 12 pack"}));
+ var replaceKey=Guid.NewGuid();
+ var replaced=await Command(buyer,"REPLACE_CART_ITEM",replacementInput,replaceKey);
+ Assert.Equal(3,Assert.Single(replaced.GetProperty("Items").EnumerateArray()).GetProperty("Quantity").GetInt32());
+ Assert.True(JsonElement.DeepEquals(replaced,await Command(buyer,"REPLACE_CART_ITEM",replacementInput,replaceKey)));
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);
  var households=new Dictionary<Guid,Guid>{{buyer,Guid.NewGuid()},{stranger,Guid.NewGuid()}};
