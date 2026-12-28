@@ -481,7 +481,7 @@ public sealed class CommerceTests
   Assert.Equal("DISABLED",(await disabled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
  }
  int providerCalls=0,locationCalls=0,ageSeconds=1;
- string providerStage="IN_TRANSIT",providerReference=deliveryId.ToString("N");bool unavailable=false,providerError=false,cancelDuringRead=false;
+ string providerStage="IN_TRANSIT",providerReference=deliveryId.ToString("N");bool trackingPointUnavailable=false,providerError=false,cancelDuringRead=false;
  using var fakeTransport=new HttpClient(new TrackingHttpHandler(async request=>{
   providerCalls++;Assert.Equal(HttpMethod.Get,request.Method);
   Assert.Equal("synthetic-key",Assert.Single(request.Headers.GetValues("X-Mono-API-Key")));
@@ -493,7 +493,7 @@ public sealed class CommerceTests
    await racing.Documents.Where(d=>d.Id==deliveryId).ExecuteUpdateAsync(u=>u.SetProperty(d=>d.Body,JsonSerializer.Serialize(trackingOrder with{State="CANCELLED",Version=2})).SetProperty(d=>d.Revision,2));
   }
   if(providerError)return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable){Content=JsonContent.Create(new{error=new{code="PROVIDER_UNAVAILABLE"}})};
-  if(unavailable)return new HttpResponseMessage(HttpStatusCode.NotFound){Content=JsonContent.Create(new{error=new{code="COURIER_LOCATION_UNAVAILABLE"}})};
+  if(trackingPointUnavailable)return new HttpResponseMessage(HttpStatusCode.NotFound){Content=JsonContent.Create(new{error=new{code="COURIER_LOCATION_UNAVAILABLE"}})};
   return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{latitude=35.7,longitude=51.4,accuracy_meters=12,observed_at=DateTimeOffset.UtcNow.AddSeconds(-ageSeconds),courier_phone="not-disclosed",courier_name="not-disclosed"})};
  }));
  using var trackingFactory=factory.WithWebHostBuilder(b=>{
@@ -526,10 +526,10 @@ public sealed class CommerceTests
  Assert.Equal(35.7,live.GetProperty("location").GetProperty("latitude").GetDouble());
  Assert.Equal(4,live.GetProperty("location").EnumerateObject().Count());Assert.Equal(2,providerCalls);
  for(int i=0;i<3;i++){
-  if(i==0){ageSeconds=61;}else if(i==1){ageSeconds=-1;}else{ageSeconds=1;unavailable=true;}
+  if(i==0){ageSeconds=61;}else if(i==1){ageSeconds=-1;}else{ageSeconds=1;trackingPointUnavailable=true;}
   var hidden=await Tracking();Assert.Equal("UNAVAILABLE",hidden.GetProperty("state").GetString());Assert.Equal(JsonValueKind.Null,hidden.GetProperty("location").ValueKind);
  }
- unavailable=false;providerError=true;Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());providerError=false;
+ trackingPointUnavailable=false;providerError=true;Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());providerError=false;
  providerStage="DELIVERED";var beforeLocation=locationCalls;Assert.Equal("NOT_ACTIVE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
  providerStage="IN_TRANSIT";providerReference=Guid.NewGuid().ToString("N");Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
  providerReference=deliveryId.ToString("N");cancelDuringRead=true;
