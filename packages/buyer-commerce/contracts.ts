@@ -14,7 +14,7 @@ export type BuyerCart = { id: string | null; version: number; items: CartItem[] 
 export type BuyerOffer = { id: string; sellerId: string; productId: string; priceRial: number; stock: number; version: number; storeName: string };
 export type BuyerServiceListing = { id: string; sellerId: string; productId: string; priceRial: number; availabilityNote: string; version: number; storeName: string };
 export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number };
-export type BuyerComparison = { sellerId: string; storeName: string; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
+export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
 export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[] };
 export type BuyerQuote = { id: string; sellerId: string; purchaseType: "PERSONAL" | "LEGAL"; fulfillmentMode: "PICKUP"; items: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; expiresAtUtc: string; used: boolean };
@@ -90,7 +90,8 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
     if (path === "comparison") return list(x, v => {
       const r = row(v), available = list(r.available, quoteItem, 100), total = number(r.itemsTotalRial, 1);
       if (!available.length || available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
-      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200), available, unavailable: list(r.unavailable, item, 100), itemsTotalRial: total };
+      if(typeof r.pickupAvailable!=="boolean"||r.deliveryAvailable!==false)throw Error();
+      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, available, unavailable: list(r.unavailable, item, 100), itemsTotalRial: total };
     });
     if (path === "addresses") return method === "GET" ? page(x, address, expectedPage) : address(x);
     if (path === "credits") return page(x, credit);
@@ -111,7 +112,7 @@ export const commerceMessages: Record<string, string> = {
   QUOTE_EXPIRED_OR_USED: "این پیش‌فاکتور منقضی شده یا قبلاً استفاده شده است.",
   PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED: "موجودی قابل استفاده کافی نیست. پرداخت از درگاه هنوز فعال نشده است.",
   CREDIT_NOT_ELIGIBLE: "این اعتبار برای نوع خرید، دسته کالاها یا تاریخ فعلی قابل استفاده نیست.",
-  PICKUP_COVERAGE_UNAVAILABLE: "دریافت حضوری این فروشگاه برای شهر نشانی شما فعال نیست.",
+  PICKUP_COVERAGE_UNAVAILABLE: "دریافت حضوری این فروشگاه برای نشانی شما فعال نیست یا فروشگاه خارج از محدوده پنج کیلومتری است.",
   PARTIAL_BASKET_CONFIRMATION_REQUIRED: "خرید اقلام موجود را با بررسی اقلام ناموجود تأیید کنید.",
   CANCEL_CUTOFF_PASSED: "پس از دریافت سفارش، لغو مستقیم امکان‌پذیر نیست.",
   ORDER_VERSION_CHANGED: "وضعیت سفارش تغییر کرده است؛ دوباره دریافت کنید.",

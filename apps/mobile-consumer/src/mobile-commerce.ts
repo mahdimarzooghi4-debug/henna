@@ -70,6 +70,10 @@ export class MobileCommerceClient {
     finally { clearTimeout(timeout); }
   }
   read<T>(path: string): Promise<T> { return this.send(path, target(path, "GET"), "GET") as Promise<T>; }
+  comparison(addressId:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
+    if(!commerceId(addressId))throw new BuyerCommerceError(400);
+    return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
+  }
   cart(): Promise<BuyerCart> { return this.read("cart"); }
   order(id: string): Promise<BuyerOrder> { return this.read("orders/" + id); }
   orders(page = 1): Promise<BuyerOrder[]> {

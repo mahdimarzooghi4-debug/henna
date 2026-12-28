@@ -120,7 +120,7 @@ internal static class CommerceEndpoints
   var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct);
   return Results.Ok(JsonSerializer.SerializeToElement(result).GetProperty("items")[0]);
  });
- rest.MapGet("/carts/current/comparison",(HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().ComparisonAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapGet("/carts/current/comparison",async(Guid? addressId,HttpContext http,IServiceProvider services,CancellationToken ct)=>Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().ComparisonAsync((Guid)http.Items["CommerceActor"]!,addressId,ct))));
 
  }
 }

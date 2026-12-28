@@ -48,7 +48,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(await db.Receipts.CountAsync(r=>r.ActorId==actor&&r.CreatedAtUtc>clock.UtcNow.AddMinutes(-1),ct)>=120)
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   object result=action switch {
-   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,ct),
+   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
@@ -245,14 +245,28 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(x.TryGetProperty("expectedVersion",out _)&&Count(x,"expectedVersion",0,int.MaxValue)!=cart.Version)throw new CommerceConflict("CART_VERSION_CHANGED");
   cart.Items.RemoveAll(i=>i.ProductId==productId);if(quantity>0)cart.Items.Add(new(productId,quantity));if(cart.Items.Count>100)throw new ArgumentException("Cart limit.");cart=cart with{Version=checked(cart.Version+1)};await Put(cart.Id,actor,"CART",cart,ct);return cart;
  }
- public Task<object> ComparisonAsync(Guid actor,CancellationToken ct=default)=>CompareCart(actor,ct);
- private async Task<object> CompareCart(Guid actor,CancellationToken ct) {
-  var cart=await Owned<Cart>(actor,"CART",ct)??new(Guid.NewGuid(),actor,[]);var offers=await All<Offer>("OFFER",ct);var active=await ActiveSellers(ct);var result=new List<object>();
-  foreach(var seller in offers.Where(o=>o.Published).Select(o=>o.SellerId).Distinct()) {
-   if(!active.Contains(seller))continue;
-   var available=new List<QuoteItem>();var missing=new List<CartItem>();foreach(var item in cart.Items){var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity);if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version));}
-   var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==seller,ct);
-   if(available.Count>0)result.Add(new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))});
+ public Task<object> ComparisonAsync(Guid actor,Guid? addressId,CancellationToken ct=default)=>CompareCart(actor,addressId,ct);
+ private static double? NearbyDistance(BuyerAddress address,SellerRegistrationDraft store)=>
+  store.ActivityCityId==address.CityId?BuyerNearbyStores.DistanceMeters(address.Latitude,address.Longitude,store.ActivityLatitude,store.ActivityLongitude):null;
+ private async Task<object> CompareCart(Guid actor,Guid? addressId,CancellationToken ct) {
+  if(addressId is null)return Array.Empty<object>();
+  var address=await Get<BuyerAddress>(addressId.Value,"ADDRESS",ct);
+  if(address.BuyerId!=actor)throw new CommerceMissing();
+  var cart=await Owned<Cart>(actor,"CART",ct)??new(Guid.NewGuid(),actor,[]);
+  var offers=await All<Offer>("OFFER",ct);var active=await ActiveSellers(ct);var result=new List<object>();
+  var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
+  var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>p.CategoryId,ct);
+  var stores=await sellers.RegistrationDrafts.AsNoTracking().Where(s=>active.Contains(s.AccountId)&&s.ActivityCityId==address.CityId&&s.OfferingType!=null&&(s.OfferingType=="GOOD"||s.OfferingType=="BOTH")).ToListAsync(ct);
+  foreach(var store in stores) {
+   var distance=NearbyDistance(address,store);if(distance is null)continue;
+   var seller=store.AccountId;var available=new List<QuoteItem>();var missing=new List<CartItem>();
+   foreach(var item in cart.Items) {
+    var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);
+    if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version));
+   }
+   if(available.Count>0)result.Add(new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
+       distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,
+       itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))});
   }return result;
  }
  private async Task<object> SaveAddress(Guid actor,JsonElement x,CancellationToken ct) {
@@ -261,15 +275,17 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   var id=Id(x,"addressId");var a=new BuyerAddress(id,actor,cityId,Text(x,"text",1000),latitude,longitude);await Put(id,actor,"ADDRESS",a,ct);return a;
  }
  private async Task<object> CreateQuote(Guid actor,JsonElement x,CancellationToken ct) {
-  var seller=Id(x,"sellerId");await Seller(seller,ct);var address=await Get<BuyerAddress>(Id(x,"addressId"),"ADDRESS",ct);if(address.BuyerId!=actor)throw new CommerceForbidden();
+  var seller=Id(x,"sellerId");await SellerOffering(seller,"GOOD",ct);var address=await Get<BuyerAddress>(Id(x,"addressId"),"ADDRESS",ct);if(address.BuyerId!=actor)throw new CommerceForbidden();
   var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==seller,ct);
-  if(store.Pickup!=true||store.ActivityCityId!=address.CityId)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
+  if(store.Pickup!=true||NearbyDistance(address,store) is null)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
   var purchase=Text(x,"purchaseType");if(purchase is not("PERSONAL" or "LEGAL"))throw new ArgumentException("Purchase type.");
   var mode=Text(x,"fulfillmentMode");if(mode!="PICKUP")throw new CommerceConflict("DELIVERY_INTEGRATION_UNCONFIGURED");
   var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller&&o.Published).ToList();var items=new List<QuoteItem>();var missing=new List<CartItem>();
-  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version));}
+  var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
+  var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>p.CategoryId,ct);
+  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version));}
   if(items.Count==0)throw new CommerceConflict("NO_AVAILABLE_ITEMS");var total=items.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)));
-  var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false);await Put(q.Id,actor,"QUOTE",q,ct);return q;
+  var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false,address,cart.Version);await Put(q.Id,actor,"QUOTE",q,ct);return q;
  }
  private async Task<object> CreateProgram(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var expiry=Utc(x,"expiresAtUtc");if(expiry<=clock.UtcNow)throw new ArgumentException("Expiry.");var categories=x.GetProperty("categoryIds").EnumerateArray().Select(p=>p.GetGuid()).Distinct().ToList();if(categories.Count is <1 or >100)throw new ArgumentException("Categories.");
@@ -293,11 +309,13 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<(CommerceDocument? Document,CashWallet Wallet)> Wallet(Guid actor,CancellationToken ct) {var d=await db.Documents.SingleOrDefaultAsync(d=>d.Kind=="WALLET"&&d.OwnerId==actor,ct);return(d,d==null?new(actor,0):JsonSerializer.Deserialize<CashWallet>(d.Body)!);}
  private async Task SetWallet(Guid actor,long balance,CancellationToken ct) {if(balance<0)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");var w=await Wallet(actor,ct);await Put(w.Document?.Id??Guid.NewGuid(),actor,"WALLET",new CashWallet(actor,balance),ct);}
  private async Task<object> PlaceOrder(Guid actor,JsonElement x,CancellationToken ct) {
-  var q=await Get<Quote>(Id(x,"quoteId"),"QUOTE",ct);if(q.BuyerId!=actor)throw new CommerceForbidden();if(q.Used||q.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("QUOTE_EXPIRED_OR_USED");await Seller(q.SellerId,ct);
+  var q=await Get<Quote>(Id(x,"quoteId"),"QUOTE",ct);if(q.BuyerId!=actor)throw new CommerceForbidden();if(q.Used||q.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("QUOTE_EXPIRED_OR_USED");await SellerOffering(q.SellerId,"GOOD",ct);
   var disposition=Text(x,"unavailableDisposition");if(disposition is not("KEEP" or "REMOVE"))throw new ArgumentException("Explicit cart disposition.");
   if(q.Unavailable.Count>0&&(!x.TryGetProperty("confirmUnavailable",out var confirmation)||confirmation.ValueKind!=JsonValueKind.True))throw new CommerceConflict("PARTIAL_BASKET_CONFIRMATION_REQUIRED");
   var address=await Get<BuyerAddress>(q.AddressId,"ADDRESS",ct);
-  var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==q.SellerId,ct);if(store.Pickup!=true||store.ActivityCityId!=address.CityId)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
+  var currentCart=await Owned<Cart>(actor,"CART",ct);
+  if(address.BuyerId!=actor||q.AddressSnapshot!=address||currentCart is null||q.CartVersion!=currentCart.Version)throw new CommerceConflict("QUOTE_CHANGED");
+  var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==q.SellerId,ct);if(store.Pickup!=true||NearbyDistance(address,store) is null)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
   var productNames=new Dictionary<Guid,string>();var actual=new List<(QuoteItem Item,Offer Offer)>();foreach(var item in q.Items){
    var offer=await Get<Offer>(item.OfferId,"OFFER",ct);if(!offer.Published||offer.SellerId!=q.SellerId||offer.ProductId!=item.ProductId||offer.Version!=item.OfferVersion||offer.PriceRial!=item.UnitPriceRial||offer.Stock<item.Quantity)throw new CommerceConflict("QUOTE_CHANGED");
    var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==item.ProductId&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
