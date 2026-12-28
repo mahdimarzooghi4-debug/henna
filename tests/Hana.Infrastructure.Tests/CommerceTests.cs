@@ -7,6 +7,8 @@ using Hana.Infrastructure.Commerce;
 using Hana.Infrastructure.CreditLearning;
 using Hana.Infrastructure.Geography;
 using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.External;
+using Microsoft.Extensions.Options;
 using Hana.Infrastructure.Seller;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -461,6 +463,84 @@ public sealed class CommerceTests
  Assert.Equal(orderId,buyerShippingBody.GetProperty("orderId").GetGuid());
  Assert.Equal("PICKUP",buyerShippingBody.GetProperty("shippingState").GetString());
  Assert.Equal(3,buyerShippingBody.EnumerateObject().Count());
+
+ // Buyer tracking tests exercise the real HTTP entry point, session resolution,
+ // PostgreSQL exact-order/mission scope and actual Mono transport over a local
+ // synthetic handler. No dispatch, provider credential or external network.
+ var deliveryId=Guid.NewGuid();
+ var original=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==orderId)).Body)!;
+ var trackingOrder=original with{Id=deliveryId,FulfillmentMode="DELIVERY",State="PAID",RefundState="NONE",Version=1,ReceivedAtUtc=null,HandoffAtUtc=null};
+ var trackingDoc=new CommerceDocument{Id=deliveryId,OwnerId=buyer,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(trackingOrder)};
+ const string trackingRequest="drq_2e23456789abcdef0123456789abcdef";
+ const string trackingMission="mis_2e23456789abcdef0123456789abcdef";
+ var trackingCorrelation=new MonoDeliveryCorrelation{OrderId=deliveryId,IdempotencyKey=MonoDeliveryCorrelationStore.CreateIdempotencyKey(deliveryId),State=MonoDeliveryCorrelationStates.MissionLinked,DeliveryRequestId=trackingRequest,MissionId=trackingMission,RequestFingerprint=new string('a',64),PreparedAtUtc=DateTimeOffset.UtcNow,UpdatedAtUtc=DateTimeOffset.UtcNow,Revision=3};
+ db.Documents.Add(trackingDoc);db.MonoDeliveryCorrelations.Add(trackingCorrelation);await db.SaveChangesAsync();
+ var trackingPath="/api/v1/orders/"+deliveryId+"/tracking";
+ using(var disabled=await customer.GetAsync(trackingPath)){
+  Assert.Equal(HttpStatusCode.OK,disabled.StatusCode);Assert.True(disabled.Headers.CacheControl?.NoStore==true);
+  Assert.Equal("DISABLED",(await disabled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ }
+ int providerCalls=0,locationCalls=0,ageSeconds=1;
+ string providerStage="IN_TRANSIT",providerReference=deliveryId.ToString("N");bool trackingPointUnavailable=false,providerError=false,cancelDuringRead=false;
+ using var fakeTransport=new HttpClient(new TrackingHttpHandler(async request=>{
+  providerCalls++;Assert.Equal(HttpMethod.Get,request.Method);
+  Assert.Equal("synthetic-key",Assert.Single(request.Headers.GetValues("X-Mono-API-Key")));
+  if(request.RequestUri!.AbsolutePath=="/v1/delivery-requests/"+trackingRequest)
+   return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{delivery_request_id=trackingRequest,external_reference=providerReference,status="RECEIVED",created_at=DateTimeOffset.UtcNow.AddMinutes(-1),mission_id=trackingMission,mission_status=providerStage})};
+  Assert.Equal("/v1/missions/"+trackingMission+"/courier-location",request.RequestUri.AbsolutePath);locationCalls++;
+  if(cancelDuringRead){
+   await using var racing=Context(connection);
+   var cancelledBody=JsonSerializer.Serialize(trackingOrder with{State="CANCELLED",Version=2});
+   await racing.Documents.Where(d=>d.Id==deliveryId).ExecuteUpdateAsync(u=>u.SetProperty(d=>d.Body,cancelledBody).SetProperty(d=>d.Revision,2));
+  }
+  if(providerError)return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable){Content=JsonContent.Create(new{error=new{code="PROVIDER_UNAVAILABLE"}})};
+  if(trackingPointUnavailable)return new HttpResponseMessage(HttpStatusCode.NotFound){Content=JsonContent.Create(new{error=new{code="COURIER_LOCATION_UNAVAILABLE"}})};
+  return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{latitude=35.7,longitude=51.4,accuracy_meters=12,observed_at=DateTimeOffset.UtcNow.AddSeconds(-ageSeconds),courier_phone="not-disclosed",courier_name="not-disclosed"})};
+ }));
+ using var trackingFactory=factory.WithWebHostBuilder(b=>{
+  b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["MonoLogistics:BuyerCourierTrackingEnabled"]="true"}));
+  b.ConfigureServices(services=>{
+   services.RemoveAll<IMonoCourierLocationReadClient>();
+   services.AddSingleton<IMonoCourierLocationReadClient>(new MonoLogisticsClient(fakeTransport,Options.Create(new MonoLogisticsOptions{Enabled=true,BaseUrl="https://mono-tracking.invalid",ApiKey="synthetic-key"})));
+  });
+ });
+ using var trackingBuyer=trackingFactory.CreateClient();using var trackingOther=trackingFactory.CreateClient();using var trackingAnonymous=trackingFactory.CreateClient();
+ trackingBuyer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[buyer]);
+ trackingOther.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[stranger]);
+ Assert.Equal(HttpStatusCode.Unauthorized,(await trackingAnonymous.GetAsync(trackingPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await trackingOther.GetAsync(trackingPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.BadRequest,(await trackingBuyer.GetAsync(trackingPath+"?missionId=foreign")).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await trackingBuyer.GetAsync("/api/v1/orders/"+Guid.NewGuid()+"/tracking")).StatusCode);
+ var pickupTracking=await trackingBuyer.GetAsync("/api/v1/orders/"+orderId+"/tracking");
+ Assert.Equal("NOT_ACTIVE",(await pickupTracking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ Assert.Equal(0,providerCalls);
+ async Task<JsonElement> Tracking(){
+  using var response=await trackingBuyer.GetAsync(trackingPath);
+  Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl?.NoStore==true);
+  var body=await response.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal(deliveryId,body.GetProperty("orderId").GetGuid());Assert.Equal(4,body.EnumerateObject().Count());
+  Assert.DoesNotContain("not-disclosed",body.GetRawText(),StringComparison.Ordinal);Assert.DoesNotContain(trackingMission,body.GetRawText(),StringComparison.Ordinal);
+  return body;
+ }
+ var live=await Tracking();Assert.Equal("AVAILABLE",live.GetProperty("state").GetString());
+ Assert.Equal("IN_TRANSIT",live.GetProperty("missionStatus").GetString());
+ Assert.Equal(35.7,live.GetProperty("location").GetProperty("latitude").GetDouble());
+ Assert.Equal(4,live.GetProperty("location").EnumerateObject().Count());Assert.Equal(2,providerCalls);
+ for(int i=0;i<3;i++){
+  if(i==0){ageSeconds=61;}else if(i==1){ageSeconds=-1;}else{ageSeconds=1;trackingPointUnavailable=true;}
+  var hidden=await Tracking();Assert.Equal("UNAVAILABLE",hidden.GetProperty("state").GetString());Assert.Equal(JsonValueKind.Null,hidden.GetProperty("location").ValueKind);
+ }
+ trackingPointUnavailable=false;providerError=true;Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());providerError=false;
+ providerStage="DELIVERED";var beforeLocation=locationCalls;Assert.Equal("NOT_ACTIVE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
+ providerStage="IN_TRANSIT";providerReference=Guid.NewGuid().ToString("N");Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
+ providerReference=deliveryId.ToString("N");cancelDuringRead=true;
+ Assert.Equal(HttpStatusCode.Conflict,(await trackingBuyer.GetAsync(trackingPath)).StatusCode);
+ var beforeTerminal=providerCalls;Assert.Equal("NOT_ACTIVE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeTerminal,providerCalls);
+ // Synthetic fixture cleanup before checking the real commerce ledger.
+ db.ChangeTracker.Clear();
+ await db.MonoDeliveryCorrelations.Where(d=>d.OrderId==deliveryId).ExecuteDeleteAsync();
+ await db.Documents.Where(d=>d.Id==deliveryId).ExecuteDeleteAsync();
+
  Assert.Equal(HttpStatusCode.NotFound,(await Post(other,"OPEN_TICKET",new{orderId,subject="CI",message="Foreign order"})).StatusCode);
  var linkedTicket=await Post(customer,"OPEN_TICKET",new{orderId,subject="CI",message="Exact order"});
  Assert.Equal(HttpStatusCode.OK,linkedTicket.StatusCode);
@@ -810,6 +890,9 @@ public sealed class CommerceTests
 
  }
  private static HanaCommerceDbContext Context(string connection)=>new(new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(connection,p=>p.MigrationsHistoryTable("__EFMigrationsHistory","commerce")).Options);
+ private sealed class TrackingHttpHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send):HttpMessageHandler {
+  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>send(request);
+ }
  private sealed class Clock:IClock {public DateTimeOffset UtcNow{get;set;}}
  private sealed class FixedRuntimeProfileProvider(Guid proposalId,AllocationWeightProfile profile)
   : IAllocationRuntimeProfileProvider

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerLiveTracking } from "./buyer-live-tracking";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
   clearWebCommerceIntent,
@@ -137,6 +138,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
     {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
+      {id&&orders[0]?.fulfillmentMode==="DELIVERY"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(orders[0].state)&&(!shipping||!["DELIVERED","CANCELLED","FAILED"].includes(shipping.shippingState))&&<BuyerLiveTracking orderId={orders[0].id} key={orders[0].id}/>}
       {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
         {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
           {o.fulfillmentMode==="DELIVERY"&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}

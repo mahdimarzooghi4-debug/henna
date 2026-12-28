@@ -6574,6 +6574,60 @@
         }
       }
     },
+    "/api/v1/orders/{id}/tracking": {
+      "get": {
+        "description": "Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuyerCourierTrackingRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/carts/current/comparison": {
       "get": {
         "description": "Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.",
@@ -10354,6 +10408,92 @@
           "orderId",
           "orderState",
           "shippingState"
+        ]
+      },
+      "BuyerCourierTrackingRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DISABLED",
+              "NOT_ACTIVE",
+              "UNAVAILABLE",
+              "AVAILABLE"
+            ]
+          },
+          "missionStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "COURIER_ASSIGNED",
+                  "ARRIVED_PICKUP",
+                  "HANDED_TO_COURIER",
+                  "PICKED_UP",
+                  "IN_TRANSIT",
+                  "ARRIVED_DROPOFF"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "accuracyMeters": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observedAtUtc": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "UTC timestamp with zero offset."
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude",
+                  "accuracyMeters",
+                  "observedAtUtc"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "state",
+          "missionStatus",
+          "location"
         ]
       },
       "MonoSellerProductPackagingProfile": {

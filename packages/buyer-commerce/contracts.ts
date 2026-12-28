@@ -1,3 +1,4 @@
+import { parseBuyerTracking } from "./live-tracking.ts";
 /** The browser uses normalized buyer DTOs, never raw aggregate/account fields. */
 export const commerceId = (x: unknown): x is string => typeof x === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -84,6 +85,7 @@ export function parseServiceListings(x: unknown, productId: string): BuyerServic
 }
 export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, expectedPage = 1): unknown | null {
   return attempt(() => {
+    if (/^orders\/[^/]+\/tracking$/.test(path)&&method==="GET")return parseBuyerTracking(x);
     if (/^incident-order\//.test(path)) {const r=row(x),parsed=order(x);return {...parsed,receivedAtUtc:r.ReceivedAtUtc===null?null:time(r.ReceivedAtUtc),incidentItems:list(r.Items,v=>{const p=row(v);return{id:id(p.Id),productId:id(p.ProductId),productName:p.ProductName===null||p.ProductName===undefined?null:text(p.ProductName,200),quantity:number(p.Quantity,1,999),refundedQuantity:number(p.RefundedQuantity,0,number(p.Quantity,1,999))};},100)};}
     if (path === "incidents") return page(x,incident,expectedPage);
     if (path === "notifications")
