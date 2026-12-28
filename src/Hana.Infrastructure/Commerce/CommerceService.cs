@@ -72,7 +72,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    await Notify(receiver,action,changed.Id,ct);
    if(action=="PLACE_ORDER")QueueCustomerSmsIntent("PURCHASE_THANK_YOU",changed.Id,changed.BuyerId);
   }
-  if(result is SupportTicket ticket && action=="REPLY_TICKET"){await Notify(ticket.AccountId,action,ticket.Id,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",ticket.Id,ticket.AccountId);}
+  if(result is SupportTicket ticket && action=="REPLY_TICKET")await Notify(ticket.AccountId,action,ticket.Id,ct);
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
@@ -524,7 +524,13 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  }
  private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
   var t=new SupportTicket(Guid.NewGuid(),actor,Text(x,"subject",120),Text(x,"message",2000),"OPEN",clock.UtcNow,null,orderId);await Put(t.Id,actor,"TICKET",t,ct);return t;}
- private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {await Permission(actor,"SUPPORT",ct);var t=await Get<SupportTicket>(Id(x,"ticketId"),"TICKET",ct);t=t with{State="ANSWERED",Reply=Text(x,"reply",2000)};await Put(t.Id,t.AccountId,"TICKET",t,ct);return t;}
+ private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {await Permission(actor,"SUPPORT",ct);var t=await Get<SupportTicket>(Id(x,"ticketId"),"TICKET",ct);
+  var reply=Text(x,"reply",2000);var confirmed=OptionalBoolean(x,"outcomeConfirmed")==true;
+  if(confirmed&&t.OutcomeSmsQueuedAtUtc is not null)throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
+  t=t with{State="ANSWERED",Reply=reply,OutcomeSmsQueuedAtUtc=confirmed?clock.UtcNow:t.OutcomeSmsQueuedAtUtc};
+  await Put(t.Id,t.AccountId,"TICKET",t,ct);
+  if(confirmed)QueueCustomerSmsIntent("SUPPORT_OUTCOME",t.Id,t.AccountId);return t;
+ }
  private async Task<object> CreateOrganization(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"));await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;
  }

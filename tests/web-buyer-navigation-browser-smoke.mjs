@@ -67,7 +67,10 @@ async function frontendReconciliation() {
       assert.deepEqual(await categories.locator('a[href^="/categories/"]').evaluateAll(nodes => nodes.map(n => n.getAttribute("href"))), categoryRoutes);
       const offers = page.locator("#offers");
       assert.equal(await offers.locator("article").count(), 5);
-      assert.equal(await offers.getByText("اطلاعات قیمت و کالا در این بخش نمونهٔ طراحی فیگماست؛ برای موجودی واقعی به کاتالوگ مراجعه کنید.", { exact: true }).isVisible(), true);
+      assert.equal(await offers.getByRole("link",{name:"مشاهده کالاها",exact:true}).count(),5);
+      assert.equal(await offers.locator("[data-testid=preview-product-add]").count(),0);
+      assert.equal(await page.getByRole("link",{name:"سبد خرید",exact:true}).first().getAttribute("href"),"/cart");
+      assert.equal(await offers.getByText("برای دیدن قیمت و موجودی واقعی به فهرست کالاها مراجعه کنید.", { exact: true }).isVisible(), true);
       assert.equal(await offers.getByRole("link", { name: "مشاهده همه محصولات", exact: true }).getAttribute("href"), "/products");
     }
 

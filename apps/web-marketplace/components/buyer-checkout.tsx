@@ -124,8 +124,8 @@ export function BuyerCheckout() {
   function chooseSubstitute(c:BuyerComparison,s:SubstituteProposal){if(!data||!addressId)return;void run("substitution",{sellerId:c.sellerId,addressId,originalProductId:s.originalProductId,offerId:s.candidate.offerId,expectedVersion:data.cart.version,expectedPriceRial:s.candidate.unitPriceRial,expectedOfferVersion:s.candidate.offerVersion,expectedPackLabel:s.packLabel},receiveSubstitution);}
   function receiveQuote(x: unknown) { const q = x as BuyerQuote; setRequestedCredit(null);setRequestedWallet(null);setCreditId("");setQuote(q); setDisposition(q.unavailable.length ? "" : "KEEP"); setConfirmed(false); setNow(Date.now()); }
   function placeOrder() {
-    if (!quote) return;
-    void run("orders", { quoteId: quote.id, creditGrantId: creditId || null, unavailableDisposition: disposition, confirmUnavailable: confirmed, ...(requestedCredit===null?{}:{creditAmountRial:requestedCredit}),...(requestedWallet===null?{}:{walletAmountRial:requestedWallet}) }, x => window.location.assign("/orders/" + (x as BuyerOrder).id));
+    if (!quote||!splitValid||gateway>0) return;
+    void run("orders", { quoteId: quote.id, creditGrantId: creditId || null, unavailableDisposition: disposition, confirmUnavailable: confirmed, creditAmountRial:creditAmount,walletAmountRial:cashAmount }, x => window.location.assign("/orders/" + (x as BuyerOrder).id));
   }
   async function retryPending() {
     const pending = intent.current; if (!pending || lock.current) return;

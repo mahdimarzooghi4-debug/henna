@@ -13,7 +13,7 @@ test("partial cart requires explicit choice and consent; ambiguous order retries
  now=Date.parse("2026-10-04T19:00:00Z");let attempts=[];const f=fixture(async intent=>{if(intent.path==="quotes")return quote;attempts.push(intent);if(attempts.length===1)throw new BuyerCommerceError(503);return {id:ID,state:"PAID"};});await wait(()=>f.state()?.data&&!f.state().busy);
  f.c.choose({sellerId:ID,addressId:ID});await f.c.quote();f.c.review({creditId:ID});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,false);await f.c.place();assert.equal(attempts.length,0);
  f.c.review({disposition:"KEEP",confirmed:true});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,true);await f.c.place();assert.ok(f.state().intent);f.c.review({disposition:"REMOVE"});assert.equal(f.state().disposition,"KEEP");
- now+=600000;await f.c.place();assert.equal(attempts.length,1);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.deepEqual(JSON.parse(attempts[1].body),{quoteId:ID,creditGrantId:ID,unavailableDisposition:"KEEP",confirmUnavailable:true});assert.equal(f.state().order.id,ID);assert.equal(f.state().intent,null);f.c.stop();
+ now+=600000;await f.c.place();assert.equal(attempts.length,1);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.deepEqual(JSON.parse(attempts[1].body),{quoteId:ID,creditGrantId:ID,unavailableDisposition:"KEEP",confirmUnavailable:true,creditAmountRial:2000,walletAmountRial:0});assert.equal(f.state().order.id,ID);assert.equal(f.state().intent,null);f.c.stop();
 });
 test("rate limited recovery keeps a previously ambiguous order even across app restart",async()=>{
  now=Date.parse("2026-10-04T19:00:00Z");
