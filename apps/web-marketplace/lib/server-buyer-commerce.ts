@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName } from "./server-auth";
-import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings } from "./buyer-commerce";
+import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings,parseBuyerImpactReports } from "./buyer-commerce";
 const getPaths: Record<string, string> = { cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", withdrawals: "/me/withdrawals", orders: "/orders", notifications: "/me/notifications", tickets: "/me/tickets" };
 const postPaths: Record<string, string> = { "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", withdrawals: "/me/withdrawals", tickets: "/support/tickets" };
 async function boundedText(response: Request | Response, max: number) {
@@ -12,8 +12,9 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   const path = segments.join("/"); let upstreamPath: string | undefined;
   let requestedOrderId: string | undefined;
   const publicRead = method === "GET" &&
-    (path === "offers" || path === "service-listings");
-  if (publicRead) {
+    (path === "offers" || path === "service-listings"||path==="impact-reports");
+  if(path==="impact-reports"&&publicRead){if(request.nextUrl.searchParams.size)return fail(400);upstreamPath="/social/reports";}
+  else if (publicRead) {
     const product = request.nextUrl.searchParams.get("productId"); if (!commerceId(product) || request.nextUrl.searchParams.size !== 1) return fail(400);
     upstreamPath = (path === "offers" ? "/offers" : "/service-listings") +
       "?productId=" + encodeURIComponent(product) + "&page=1";
@@ -80,7 +81,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
     if (r.status !== 200 || !r.headers.get("content-type")?.includes("application/json")) return fail(503);
     const x: unknown = JSON.parse(await boundedText(r, 512000));
     const result = publicRead
-      ? path === "offers"
+      ? path==="impact-reports"?parseBuyerImpactReports(x):path === "offers"
         ? parseOffers(x, request.nextUrl.searchParams.get("productId")!)
         : parseServiceListings(x, request.nextUrl.searchParams.get("productId")!)
       : parseCommerce(path, method, x, requestedPage);

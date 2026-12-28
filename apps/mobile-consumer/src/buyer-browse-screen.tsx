@@ -68,8 +68,8 @@ const catalog = new MobileCatalogClient(
 );
 
 /** Buyer home follows Figma frame 194:4 while catalog identities remain API-backed. */
-export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSupport, onWallet, onCart, active=true, isSignedIn=false, previewSession=false, link }: {
-  onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onWallet:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; onLogin: () => void; onLogout: () => void; onCart: (productId?:string)=>void; link: BuyerLinkEvent;
+export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet, onCart, active=true, isSignedIn=false, previewSession=false, link }: {
+  onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; onLogin: () => void; onLogout: () => void; onCart: (productId?:string)=>void; link: BuyerLinkEvent;
 }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogPanel, setCatalogPanel] = useState(false);
@@ -189,6 +189,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
               <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text>
               <Pressable accessibilityRole="button" accessibilityLabel="گزارش‌ها و مرجوعی‌های من" onPress={() => openAccountAction(() => showPreview("incidents", onIssues))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش‌ها و مرجوعی‌های من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="کیف پول" onPress={() => openAccountAction(() => showPreview("wallet", onWallet))} style={styles.accountAction}><Text style={styles.accountActionText}>کیف پول</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="گزارش ماهانه حنا" onPress={()=>openAccountAction(()=>showPreview("social",onSocial))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش ماهانه حنا</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="اعلان‌ها و پشتیبانی" onPress={() => openAccountAction(() => showPreview("support", onSupport))} style={styles.accountAction}><Text style={styles.accountActionText}>اعلان‌ها و پشتیبانی</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={isSignedIn ? "خروج از حساب" : "ورود به حنا"} onPress={() => openAccountAction(onAccount)} style={[styles.accountAction, styles.accountLogout]}><Text style={[styles.accountActionText, styles.accountLogoutText]}>{isSignedIn ? "خروج از حساب" : "ورود به حنا"}</Text></Pressable>
             </View>

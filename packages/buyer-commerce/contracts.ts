@@ -32,6 +32,14 @@ export type BuyerTicket = {
   id:string; subject:string; message:string; state:"OPEN"|"ANSWERED";orderId:string|null;
   createdAtUtc:string; reply:string|null;
 };
+export type BuyerImpactReport={id:string;year:number;month:number;startUtc:string;endUtc:string;publishedAtUtc:string;completedOrders:number;netPurchasesRial:number;supportFundedOrders:number;supportSpentRial:number;verifiedHouseholds:number};
+export function parseBuyerImpactReports(raw:unknown):BuyerImpactReport[]|null {
+ return attempt(()=>list(row(raw).items,v=>{const r=row(v);const report={id:id(r.Id),year:number(r.PersianYear,1300,1500),month:number(r.PersianMonth,1,12),
+ startUtc:time(r.StartUtc),endUtc:time(r.EndUtc),publishedAtUtc:time(r.PublishedAtUtc),completedOrders:number(r.CompletedOrders),
+ netPurchasesRial:number(r.NetPurchasesRial),supportFundedOrders:number(r.SupportFundedOrders),supportSpentRial:number(r.SupportSpentRial),verifiedHouseholds:number(r.VerifiedHouseholds)};
+ if(report.supportFundedOrders>report.completedOrders||report.verifiedHouseholds>report.supportFundedOrders||report.supportSpentRial>report.netPurchasesRial||Date.parse(report.startUtc)>=Date.parse(report.endUtc)||Date.parse(report.publishedAtUtc)<Date.parse(report.endUtc))throw Error();
+ return report;},12));
+}
 export type BuyerWallet = { balanceRial:number };
 export type BuyerWithdrawal = {
   id:string;

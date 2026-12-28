@@ -93,3 +93,14 @@ test("mixed internal payment split uses exact amounts, does not turn a residual 
  assert.match(checkoutMoney(1000),/تومان/);
  assert.match(checkoutMoney(1001),/ریال/);
 });
+
+test("social reports contain only published bounded aggregate data",async()=>{
+ const {parseBuyerImpactReports}=await import("../packages/buyer-commerce/contracts.ts");
+ const raw={Id:ID,PersianYear:1405,PersianMonth:8,StartUtc:"2026-10-23T00:00:00Z",EndUtc:"2026-11-22T00:00:00Z",
+ PublishedAtUtc:"2026-11-23T00:00:00Z",CompletedOrders:4,NetPurchasesRial:4000,SupportFundedOrders:2,SupportSpentRial:1000,VerifiedHouseholds:1,PublishedBy:"PRIVATE"};
+ const reports=parseBuyerImpactReports({items:[raw]});
+ assert.equal(reports[0].supportSpentRial,1000);assert.equal(JSON.stringify(reports).includes("PRIVATE"),false);
+ assert.equal(parseBuyerImpactReports({items:[{...raw,SupportSpentRial:5000}]}),null);
+ assert.equal(parseBuyerImpactReports({items:[{...raw,PublishedAtUtc:raw.StartUtc}]}),null);
+ assert.deepEqual(parseBuyerImpactReports({items:[]}),[]);
+});

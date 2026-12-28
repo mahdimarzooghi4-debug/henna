@@ -23,7 +23,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER"};
-  var finance=new[]{"CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
+  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
@@ -64,19 +64,30 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    "LINK_HOUSEHOLD"=>await LinkHousehold(actor,input,ct),
    "SET_STAFF_PERMISSION"=>await SetPermission(actor,input,ct),
    "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
-   "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
+   "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
    "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
    var receiver=action=="SELLER_ORDER_STATE"?changed.BuyerId:changed.SellerId;
    await Notify(receiver,action,changed.Id,ct);
+   if(action=="PLACE_ORDER")QueueCustomerSmsIntent("PURCHASE_THANK_YOU",changed.Id,changed.BuyerId);
   }
-  if(result is SupportTicket ticket && action=="REPLY_TICKET")await Notify(ticket.AccountId,action,ticket.Id,ct);
+  if(result is SupportTicket ticket && action=="REPLY_TICKET"){await Notify(ticket.AccountId,action,ticket.Id,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",ticket.Id,ticket.AccountId);}
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=command,Event=action,Body=JsonSerializer.Serialize(new{input=action=="SAVE_EVIDENCE"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);return JsonSerializer.Deserialize<JsonElement>(json);
+ }
+ // Transactional intent, never a sent receipt. No unnecessary recipient data or
+ // unverified social-impact claims are recorded in the notification payload.
+ private void QueueCustomerSmsIntent(string purpose,Guid resource,Guid? recipient) {
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=transactionActor,CommandId=transactionCommand,ResourceId=resource,Event="CUSTOMER_SMS_INTENT",
+   Body=JsonSerializer.Serialize(new{purpose,recipientAccountId=recipient,resourceId=resource,state="NOT_SENT_PROVIDER_DISABLED",
+    template=purpose switch {"PURCHASE_THANK_YOU"=>"ممنون که از حنا خرید کردید. با همراهی شما برای حمایت اجتماعی تلاش می‌کنیم.",
+     "SUPPORT_OUTCOME"=>"نتیجه رسیدگی به درخواست شما در حساب حنا ثبت شد.",
+     "MONTHLY_REPORT_PUBLISHED"=>"گزارش ماهانه حنا منتشر شد. گزارش را در حساب خود مشاهده کنید.",
+     _=>throw new ArgumentException("SMS purpose.")}}),CreatedAtUtc=clock.UtcNow});
  }
  private void Transfer(Guid resource,string debit,string credit,long amount,string fundKind) {
   if(amount==0)return;if(amount<0)throw new ArgumentException("Negative journal amount.");
@@ -449,7 +460,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  }
  private async Task<object> DecideIncident(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"SUPPORT",ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.State!="UNDER_REVIEW")throw new CommerceConflict("INCIDENT_ALREADY_DECIDED");var decision=Text(x,"decision");var reason=Text(x,"reason",1000);
-  if(decision=="REJECT"){i=i with{State="REJECTED"};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);return new{incident=i,reason};}
+  if(decision=="REJECT"){i=i with{State="REJECTED"};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",i.Id,i.BuyerId);return new{incident=i,reason};}
   if(decision!="APPROVE")throw new ArgumentException("Decision.");var o=await Get<Order>(i.OrderId,"ORDER",ct);var item=o.Items.Single(t=>t.Id==i.OrderItemId);
   if(i.Quantity>item.Quantity-item.RefundedQuantity)throw new CommerceConflict("REFUND_LIMIT_EXCEEDED");
   // Difference of cumulative fractions makes repeated partial refunds add up exactly.
@@ -458,7 +469,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   var credit=checked((long)(after-before));var amount=checked(item.UnitPriceRial*i.Quantity);await Refund(o,amount-credit,credit,ct);
   var updated=o.Items.Select(t=>t.Id==item.Id?t with{RefundedQuantity=t.RefundedQuantity+i.Quantity}:t).ToList();
   o=o with{Items=updated,RefundState=updated.All(t=>t.RefundedQuantity==t.Quantity)?"REFUNDED":"PARTIAL",Version=checked(o.Version+1)};
-  await Put(o.Id,o.BuyerId,"ORDER",o,ct);i=i with{State=i.Type=="DAMAGED_ITEM"?"AWAITING_RETURN":"RESOLVED",ApprovedAtUtc=clock.UtcNow,ReturnDueAtUtc=i.Type=="DAMAGED_ITEM"?clock.UtcNow.AddHours(1):null,RefundRial=amount};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);return new{incident=i,reason};
+  await Put(o.Id,o.BuyerId,"ORDER",o,ct);i=i with{State=i.Type=="DAMAGED_ITEM"?"AWAITING_RETURN":"RESOLVED",ApprovedAtUtc=clock.UtcNow,ReturnDueAtUtc=i.Type=="DAMAGED_ITEM"?clock.UtcNow.AddHours(1):null,RefundRial=amount};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",i.Id,i.BuyerId);return new{incident=i,reason};
  }
  private async Task<object> ReturnContact(Guid actor,JsonElement x,CancellationToken ct) {
   await Seller(actor,ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.SellerId!=actor)throw new CommerceForbidden();if(i.State!="AWAITING_RETURN"||i.FirstContactAtUtc!=null)throw new CommerceConflict("RETURN_STATE_INVALID");
@@ -830,6 +841,31 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    }
   };
  }
+ private async Task<object> PublishMonthlyReport(Guid actor,JsonElement x,CancellationToken ct) {
+  await Permission(actor,"FINANCE",ct);var year=Count(x,"year",1300,1500);var month=Count(x,"month",1,12);
+  var (start,end)=BuyerImpactReporting.Period(year,month);
+  if(clock.UtcNow<end)throw new CommerceConflict("REPORT_MONTH_NOT_CLOSED");
+  var reports=await All<MonthlyImpactReport>("MONTHLY_IMPACT_REPORT",ct);
+  if(reports.Any(r=>r.PersianYear==year&&r.PersianMonth==month))throw new CommerceConflict("REPORT_ALREADY_PUBLISHED");
+  // Existing aggregate storage is a bounded pilot. Refuse rather than publish a
+  // silently truncated monthly total when a scalable aggregate is needed.
+  var orderRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER").OrderBy(d=>d.Id).Take(10001).ToListAsync(ct);
+  if(orderRows.Count>10000)throw new CommerceConflict("REPORT_VOLUME_REQUIRES_AGGREGATION");
+  var orders=orderRows.Select(d=>JsonSerializer.Deserialize<Order>(d.Body)!).Where(o=>o.State=="COLLECTED"&&o.ReceivedAtUtc>=start&&o.ReceivedAtUtc<end).ToArray();
+  var grantIds=orders.Where(o=>o.CreditGrantId.HasValue).Select(o=>o.CreditGrantId!.Value).Distinct().ToArray();
+  var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="CREDIT"&&grantIds.Contains(d.Id)).ToListAsync(ct);
+  var grants=rows.Select(d=>JsonSerializer.Deserialize<CreditGrant>(d.Body)!).ToDictionary(g=>g.Id);
+  var report=BuyerImpactReporting.Build(Guid.NewGuid(),year,month,clock.UtcNow,orders,grants,actor);
+  await Put(report.Id,Guid.Empty,"MONTHLY_IMPACT_REPORT",report,ct);
+  QueueCustomerSmsIntent("MONTHLY_REPORT_PUBLISHED",report.Id,null);
+  return report;
+ }
+ public async Task<object> PublicMonthlyReports(CancellationToken ct) {
+  var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MONTHLY_IMPACT_REPORT"&&d.OwnerId==Guid.Empty).ToListAsync(ct);
+  var items=rows.Select(d=>JsonSerializer.Deserialize<MonthlyImpactReport>(d.Body)!).OrderByDescending(r=>r.PersianYear).ThenByDescending(r=>r.PersianMonth).Take(12)
+   .Select(r=>new{r.Id,r.PersianYear,r.PersianMonth,r.StartUtc,r.EndUtc,r.PublishedAtUtc,r.CompletedOrders,r.NetPurchasesRial,r.SupportFundedOrders,r.SupportSpentRial,r.VerifiedHouseholds}).ToArray();
+  return new{items};
+ }
  public async Task<CommerceContent?> PublicContent(string slug,CancellationToken ct) {
   if(slug.Length>100)return null;
   var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="CONTENT"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{Slug=slug,Published=true}))).Take(1).ToListAsync(ct);
@@ -845,7 +881,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    return new{orders=orders.Count,cancelled=orders.Count(o=>o.State=="CANCELLED"),collected=orders.Count(o=>o.State=="COLLECTED"),openIncidents=cases.Count(i=>i.State is "UNDER_REVIEW" or "AWAITING_RETURN"),preparedSettlements=settlements.Count,grossRial=orders.Where(o=>o.State!="CANCELLED").Aggregate(0L,(n,o)=>checked(n+o.TotalRial))};
   }
   if(kind=="INTEGRITY")return await IntegrityAsync(actor,ct);
-  var allowed=new[]{"OFFER","SERVICE_LISTING","MONO_PACKAGING_PROFILE","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD","SUBSTITUTION_GROUP"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
+  var allowed=new[]{"OFFER","SERVICE_LISTING","MONO_PACKAGING_PROFILE","CART","ADDRESS","QUOTE","ORDER","WALLET","CREDIT","PROGRAM","INCIDENT","SETTLEMENT","WITHDRAWAL","TICKET","NOTIFICATION","CONTENT","ORGANIZATION","MEMBERSHIP","PERMISSION","FEE_VERSION","HOUSEHOLD","SUBSTITUTION_GROUP","MONTHLY_IMPACT_REPORT"};if(!allowed.Contains(kind))throw new ArgumentException("Resource kind.");
   if(view=="SUPPORT")await Permission(actor,"SUPPORT",ct);
   var admin=await roles.HasRoleAsync(actor,HanaRoles.Admin,ct);
   var supportAccess=new[]{"ORDER","INCIDENT","TICKET"}.Contains(kind)&&await HasPermission(actor,"SUPPORT",ct);

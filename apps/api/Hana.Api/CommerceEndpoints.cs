@@ -7,6 +7,11 @@ namespace Hana.Api;
 internal static class CommerceEndpoints
 {
  internal static void MapCommerce(this WebApplication app,bool configured) {
+ app.MapGet("/api/v1/social/reports",async(HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  http.Response.Headers.CacheControl="no-store";if(!configured)return Results.StatusCode(503);
+  try{return Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().PublicMonthlyReports(ct)));}
+  catch(Exception)when(!ct.IsCancellationRequested){return Results.StatusCode(503);}
+ });
  app.MapGet("/api/v1/content/{slug}",async(string slug,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   http.Response.Headers.CacheControl="no-store";if(!configured)return Results.StatusCode(503);
   try {var content=await services.GetRequiredService<CommerceService>().PublicContent(slug,ct);return content==null?Results.NotFound():Results.Ok(content);}catch(Exception)when(!ct.IsCancellationRequested){return Results.StatusCode(503);}

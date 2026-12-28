@@ -78,3 +78,15 @@ public sealed class UnconfiguredExternalBnplProvider : IExternalBnplProvider
 {
     public bool IsAvailable => false;
 }
+
+/// <summary>Non-OTP transactional customer SMS provider. Publication/thank-you
+/// intents may be persisted, but no sending is registered before provider,
+/// verified recipient, consent and idempotent delivery are proven.</summary>
+public interface IExternalCustomerSmsProvider
+{
+    bool IsAvailable { get; }
+}
+public sealed class UnconfiguredExternalCustomerSmsProvider : IExternalCustomerSmsProvider
+{
+    public bool IsAvailable => false;
+}
