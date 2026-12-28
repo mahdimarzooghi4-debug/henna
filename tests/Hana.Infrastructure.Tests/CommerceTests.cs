@@ -25,6 +25,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Hana.Infrastructure.Tests;
 public sealed class CommerceTests
 {
+ [Fact] public void PhysicalRadiusRejectsUnknownAndOutsideWithoutRounding() {
+  Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,null,51m));
+  Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35m,null));
+  Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,91m,51m));
+  Assert.NotNull(BuyerNearbyStores.DistanceMeters(35m,51m,35.04496m,51m));
+  Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35.04497m,51m));
+  Assert.Equal(0d,BuyerNearbyStores.DistanceMeters(35m,51m,35m,51m));
+ }
  [Fact] public void SnapshotMatchesModel() {
   using var db=Context("Host=localhost;Database=check");var snapshot=db.GetService<IMigrationsAssembly>().ModelSnapshot!;
   var prior=db.GetService<IModelRuntimeInitializer>().Initialize(snapshot.Model,true);
@@ -71,7 +79,7 @@ public sealed class CommerceTests
  var draft=await sellers.RegistrationDrafts.SingleAsync(d=>d.AccountId==seller);
  draft.CompletedStep=6;draft.ApplicantType="NATURAL";draft.NaturalNationalCode="0013549829";draft.IdentityStatus="VERIFIED";
  draft.BusinessCategoryId=Guid.NewGuid();sellers.BusinessCategories.Add(new(){Id=draft.BusinessCategoryId.Value,Name="CI",IsActive=true,UpdatedAtUtc=clock.UtcNow});
- draft.BusinessName="CI";draft.BusinessDescription="CI";draft.BusinessPhone="02112345678";draft.ServiceArea="CI city";draft.OfferingType="BOTH";draft.ActivityProvinceId=province;draft.ActivityCityId=city;draft.ActivityAddress="CI";draft.ActivityHours="CI";draft.Pickup=true;draft.SellerDelivery=false;
+ draft.BusinessName="CI";draft.BusinessDescription="CI";draft.BusinessPhone="02112345678";draft.ServiceArea="CI city";draft.OfferingType="BOTH";draft.ActivityProvinceId=province;draft.ActivityCityId=city;draft.ActivityAddress="CI";draft.ActivityLatitude=35.01m;draft.ActivityLongitude=51m;draft.ActivityHours="CI";draft.Pickup=true;draft.SellerDelivery=false;
  draft.RegistrationContactName="CI owner";draft.ResponseHours="CI";draft.Status="SUBMITTED";draft.Revision=2;
  draft.SubmissionKey=Guid.NewGuid();draft.SubmissionExpectedRevision=1;draft.SubmittedAtUtc=clock.UtcNow.AddMinutes(-30);
  draft.AccuracyConfirmedAtUtc=clock.UtcNow.AddMinutes(-30);draft.TrackingCode="HNA-A1B2C3D4E5F60718";
@@ -165,6 +173,23 @@ public sealed class CommerceTests
   Assert.Empty(otherAddresses.GetProperty("items").EnumerateArray());
  }
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,null)).EnumerateArray());
+ await Assert.ThrowsAsync<CommerceMissing>(()=>service.ComparisonAsync(stranger,addressId));
+ var compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
+ var storeComparison=Assert.Single(compare.EnumerateArray());
+ Assert.Equal(seller,storeComparison.GetProperty("sellerId").GetGuid());
+ Assert.InRange(storeComparison.GetProperty("distanceMeters").GetInt32(),1100,1130);
+ Assert.True(storeComparison.GetProperty("pickupAvailable").GetBoolean());
+ Assert.False(storeComparison.GetProperty("deliveryAvailable").GetBoolean());
+ draft.ActivityLatitude=35.05m;await sellers.SaveChangesAsync();
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId)).EnumerateArray());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
+ draft.ActivityLatitude=35.01m;await sellers.SaveChangesAsync();
+ draft.Pickup=false;await sellers.SaveChangesAsync();
+ compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
+ Assert.False(Assert.Single(compare.EnumerateArray()).GetProperty("pickupAvailable").GetBoolean());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
+ draft.Pickup=true;await sellers.SaveChangesAsync();
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);
  var households=new Dictionary<Guid,Guid>{{buyer,Guid.NewGuid()},{stranger,Guid.NewGuid()}};
@@ -217,6 +242,9 @@ public sealed class CommerceTests
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=0});
  publishedProduct.State=PublicationStates.Published;await catalog.SaveChangesAsync();
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
+ Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",input,key))).Message);
+ q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ input=new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true};
  var order=await Command(buyer,"PLACE_ORDER",input,key);var retry=await Command(buyer,"PLACE_ORDER",input,key);Assert.Equal(order.GetProperty("Id").GetGuid(),retry.GetProperty("Id").GetGuid());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=input.quoteId,creditGrantId=creditId,unavailableDisposition="REMOVE"},key));
  Assert.Equal("CI product",order.GetProperty("Items")[0].GetProperty("ProductName").GetString());

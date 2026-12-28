@@ -35,7 +35,11 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   }
   if (!upstreamPath) return fail(404);
   let requestedPage = 1;
-  if (request.nextUrl.searchParams.size && !publicRead) {
+  if (path === "comparison" && method === "GET" && request.nextUrl.searchParams.size) {
+    const addressId=request.nextUrl.searchParams.get("addressId");
+    if(request.nextUrl.searchParams.size!==1||!commerceId(addressId))return fail(400);
+    upstreamPath+="?addressId="+encodeURIComponent(addressId);
+  } else if (request.nextUrl.searchParams.size && !publicRead) {
     const value = request.nextUrl.searchParams.get("page");
     if (method !== "GET" ||
         !["orders","notifications","tickets","withdrawals","addresses"].includes(path) ||
