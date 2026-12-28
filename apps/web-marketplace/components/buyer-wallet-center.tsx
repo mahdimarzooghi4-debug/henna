@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BuyerCommerceError,
   buyerGet,
-  buyerPost,
+  buyerPost,resolveBuyerAccount,retainBuyerIntent,
   commerceIntent,
   rial,
   type BuyerWallet,
@@ -36,9 +36,9 @@ export function BuyerWalletCenter(){
   const [amount,setAmount]=useState("");
   const [reference,setReference]=useState("");
   const [pending,setPending]=useState<CommerceIntent|null>(null);
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(true);
   const [notice,setNotice]=useState("");
-  const mounted=useRef(true);
+  const mounted=useRef(true),actor=useRef<string|null>(null);
 
   const load=useCallback(async(signal?:AbortSignal)=>{
     setWallet({kind:"loading"});
@@ -61,8 +61,10 @@ export function BuyerWalletCenter(){
 
   useEffect(()=>{
     mounted.current=true;
-    try{
-      const restored=restoreWebCommerceIntent("wallet");
+    const abort=new AbortController();
+    void (async()=>{try{
+      const accountId=await resolveBuyerAccount(abort.signal);if(abort.signal.aborted)return;
+      const restored=restoreWebCommerceIntent("wallet",accountId);actor.current=accountId;
       if(restored){
         setPending(restored);
         if(restored.path==="withdrawals"){
@@ -74,12 +76,14 @@ export function BuyerWalletCenter(){
         setNotice(
           "یک درخواست برداشت با نتیجه نامشخص از همین تب بازیابی شد؛ فقط همان درخواست قابل تکرار است.");
       }
+      setBusy(false);
     }catch{
+      if(abort.signal.aborted)return;
       setBusy(true);
       setNotice(
         "وضعیت درخواست قبلی قابل تأیید نیست؛ برای جلوگیری از جابه‌جایی تکراری وجه، عملیات نوشتنی قفل شده است.");
     }
-    return()=>{mounted.current=false;};
+    })();return()=>{abort.abort();mounted.current=false;actor.current=null;};
   },[]);
 
   useEffect(()=>{
@@ -89,12 +93,13 @@ export function BuyerWalletCenter(){
   },[load]);
 
   const mutate=useCallback(async(intent:CommerceIntent,success:string)=>{
+    const accountId=actor.current;if(!accountId)return;
     setBusy(true);setNotice("");
     try{
-      persistWebCommerceIntent("wallet",intent);
+      persistWebCommerceIntent("wallet",intent,accountId);
       setPending(intent);
-      await buyerPost(intent);
-      clearWebCommerceIntent(intent.key);
+      await buyerPost(intent,accountId);
+      if(!clearWebCommerceIntent(intent.key,accountId))throw Error();
       if(!mounted.current)return;
       setPending(null);
       setNotice(success);
@@ -104,12 +109,12 @@ export function BuyerWalletCenter(){
       if(!mounted.current)return;
       const normalized=error instanceof BuyerCommerceError
         ?error:new BuyerCommerceError(503);
-      if(normalized.status===503){
+      if(retainBuyerIntent(normalized)){
         setPending(intent);
         setNotice(
           "نتیجه درخواست قطعی نیست؛ همان درخواست را دوباره بزنید تا کلید و بدنه بدون تغییر تکرار شوند.");
       }else{
-        clearWebCommerceIntent(intent.key);
+        if(!clearWebCommerceIntent(intent.key,accountId)){setNotice("درخواست قبلی قابل پاک‌سازی نیست.");return;}
         setPending(null);
         setNotice(normalized.message);
         if(normalized.status===409)await load();

@@ -38,6 +38,7 @@ async function main(){
  const page=await context.newPage();
  const pageErrors=[];page.on("pageerror",e=>pageErrors.push(String(e)));
 
+ await page.route("**/api/auth/session",route=>route.fulfill(json({authenticated:true,accountId:ID})));
  await page.route("**/api/buyer/commerce/**",async route=>{
   const req=route.request(),url=new URL(req.url());
   const path=url.pathname.replace("/api/buyer/commerce/","");

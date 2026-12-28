@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
   clearWebCommerceIntent,
@@ -16,8 +16,8 @@ function exactOrder(order: BuyerOrder, id: string): BuyerOrder {
 }
 
 const stateText: Record<BuyerOrder["state"], string> = { PAID: "ثبت شده و پرداخت شده", PREPARING: "در حال آماده‌سازی", READY_FOR_PICKUP: "آماده دریافت حضوری", COLLECTED: "دریافت شده", CANCELLED: "لغو شده" };
-function clearOrderIntent(key: string) {
-  try { return clearWebCommerceIntent(key); }
+function clearOrderIntent(key: string,accountId:string) {
+  try { return clearWebCommerceIntent(key,accountId); }
   catch { return false; }
 }
 
@@ -33,7 +33,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   const [shipping,setShipping]=useState<BuyerShipping|null>(null);
   const [received, setReceived] = useState(false); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const reading = useRef<AbortController | null>(null);
-  const scope = useRef<object | null>(null);
+  const scope = useRef<object | null>(null),actor=useRef<string|null>(null);
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     scope.current = {};
@@ -61,9 +61,11 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     }
   }, [id, page]);
   useEffect(() => {
-    if(id){
+    const abort=new AbortController();
+    void (async()=>{if(id){
       try{
-        const restored=restoreWebCommerceIntent("orders");
+        const accountId=await resolveBuyerAccount(abort.signal);if(abort.signal.aborted)return;
+        const restored=restoreWebCommerceIntent("orders",accountId);actor.current=accountId;
         if(restored&&orderActionFor(restored,id)){
           intent.current=restored;
           setMessage("درخواست سفارشِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
@@ -72,12 +74,14 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
           setMessage("یک درخواست ناتمام برای سفارش دیگری وجود دارد؛ ابتدا نتیجهٔ همان سفارش را بررسی کنید.");
         }
       }catch{
+        if(abort.signal.aborted)return;
         setBlocked(true);
         setMessage("وضعیت درخواست سفارش قبلی قابل اعتماد نیست؛ فرمان تازه‌ای ارسال نمی‌شود.");
       }
     }
-    void load();
-    return () => reading.current?.abort();
+    if(!abort.signal.aborted)void load();
+    })();
+    return () => {abort.abort();reading.current?.abort();actor.current=null;};
   }, [id,load]);
   const deliveryOrder=!!id&&orders?.[0]?.fulfillmentMode==="DELIVERY";
   useEffect(()=>{
@@ -88,9 +92,9 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     return()=>{abort.abort();clearInterval(timer);};
   },[deliveryOrder,id]);
   async function change(action?: "cancel" | "pickup-confirmation") {
-    const visit = scope.current;
+    const visit = scope.current,accountId=actor.current;
     const visible = orders?.[0];
-    if (!visit || lock.current || blocked || !id || !visible ||
+    if (!visit || !accountId||lock.current || blocked || !id || !visible ||
         !commerceId(id) || visible.id.toLowerCase() !== id.toLowerCase()) return;
     if(action&&visible.fulfillmentMode!=="PICKUP")return;
     const previous = intent.current;
@@ -102,10 +106,10 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     intent.current = pending;
     const stillCurrent = () => scope.current === visit && intent.current === pending;
     try {
-      persistWebCommerceIntent("orders",pending);
-      const result = exactOrder(await buyerPost<BuyerOrder>(pending), id);
+      persistWebCommerceIntent("orders",pending,accountId);
+      const result = exactOrder(await buyerPost<BuyerOrder>(pending,accountId), id);
       if (!stillCurrent()) return;
-      if (!clearOrderIntent(pending.key)) throw Error();
+      if (!clearOrderIntent(pending.key,accountId)) throw Error();
       intent.current = null;
       setOrders([result]);
       setReceived(false);
@@ -113,8 +117,8 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     }
     catch (e) {
       if (!stillCurrent()) return;
-      if (e instanceof BuyerCommerceError && ![401, 429, 503].includes(e.status)) {
-        if (clearOrderIntent(pending.key)) intent.current = null;
+      if (e instanceof BuyerCommerceError && !retainBuyerIntent(e)) {
+        if (clearOrderIntent(pending.key,accountId)) intent.current = null;
         else setBlocked(true);
         if (e.code === "ORDER_VERSION_CHANGED") await load();
       } else if (e instanceof BuyerCommerceError && e.status === 401) {

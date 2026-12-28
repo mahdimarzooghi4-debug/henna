@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, rial, type BuyerCart, type BuyerOffer, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, resolveBuyerAccount,retainBuyerIntent,rial, type BuyerCart, type BuyerOffer, type CommerceIntent } from "../lib/buyer-commerce";
+import {restoreWebCommerceIntent,persistWebCommerceIntent,clearWebCommerceIntent} from "../lib/web-pending-commerce";
 export function BuyerProductPurchase({ productId }: { productId: string }) {
   const [offers, setOffers] = useState<BuyerOffer[] | null>(null), [error, setError] = useState<Error | null>(null), [retry, setRetry] = useState(0);
   const [quantity, setQuantity] = useState(1), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
-  const pending = useRef<CommerceIntent | null>(null), lock = useRef(false);
+  const pending = useRef<CommerceIntent | null>(null), lock = useRef(false),actor=useRef<string|null>(null);
   useEffect(() => {
     const abort = new AbortController(); setOffers(null); setError(null); pending.current = null; setMessage("");
     buyerGet<BuyerOffer[]>("offers?productId=" + productId, abort.signal).then(setOffers).catch(e => { if (!abort.signal.aborted) setError(e instanceof Error ? e : new BuyerCommerceError(503)); });
@@ -14,15 +15,21 @@ export function BuyerProductPurchase({ productId }: { productId: string }) {
   async function add() {
     if (lock.current) return; lock.current = true; setBusy(true); setMessage("");
     try {
+      const accountId=actor.current??await resolveBuyerAccount();
+      actor.current=accountId;
+      if(!pending.current){
+        const restored=restoreWebCommerceIntent("cart",accountId);
+        if(restored){const input=JSON.parse(restored.body);if(input.productId!==productId){setMessage("درخواست قبلی مربوط به کالای دیگری است؛ از سبد خرید بررسی کنید.");return;}pending.current=restored;}
+      }
       if (!pending.current) {
         const cart = await buyerGet<BuyerCart>("cart");
         const next = (cart.items.find(i => i.productId === productId)?.quantity ?? 0) + quantity;
         if (next > 999) { setMessage("تعداد هر کالا در سبد نمی‌تواند بیشتر از ۹۹۹ باشد."); return; }
         pending.current = commerceIntent(null, "cart-items", { productId, quantity: next, expectedVersion: cart.version });
       }
-      await buyerPost<BuyerCart>(pending.current); pending.current = null; setMessage("کالا به سبد اضافه شد.");
+      persistWebCommerceIntent("cart",pending.current,accountId);await buyerPost<BuyerCart>(pending.current,accountId);if(!clearWebCommerceIntent(pending.current.key,accountId))throw Error(); pending.current = null; setMessage("کالا به سبد اضافه شد.");
     } catch (e) {
-      if (e instanceof BuyerCommerceError && e.status !== 503) pending.current = null;
+      if(e instanceof BuyerCommerceError&&!retainBuyerIntent(e)&&pending.current&&actor.current&&clearWebCommerceIntent(pending.current.key,actor.current))pending.current=null;
       setError(e instanceof Error ? e : new BuyerCommerceError(503));
     } finally { lock.current = false; setBusy(false); }
   }
