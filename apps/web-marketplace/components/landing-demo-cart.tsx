@@ -90,7 +90,7 @@ export function LandingDemoCartPage() {
                 if (!product) return null;
                 return <li className={styles.item} key={item.productId} data-testid="preview-cart-item" data-product-id={item.productId}>
                   <div className={styles.product}>
-                    <Image className={styles.image} src={"/landing/" + product.image}
+                    <Image unoptimized className={styles.image} src={"/landing/" + product.image}
                       alt={product.title} width={80} height={80} />
                     <div className={styles.productInfo}><h3>{product.title}</h3><p>{product.detail}</p></div>
                   </div>
