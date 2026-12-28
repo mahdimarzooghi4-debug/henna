@@ -34,7 +34,7 @@ function CourierMap({point}:{point:TrackingPoint}){
    return <img alt="" key={tile.key} src={src} width={MAP_TILE_SIZE} height={MAP_TILE_SIZE}
     onError={()=>setFailed(true)} style={{position:"absolute",left:tile.left,top:tile.top}}/>;
   }):<p className={styles.empty}>{failed?"نقشه در دسترس نیست":"در حال دریافت نقشه…"}</p>}
-  {show&&<div className={styles.pin} aria-label="موقعیت پیک"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="7" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><circle cx="25" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><path d="M7 21l8-12 6 12 4 0M15 9h6l4 4" fill="none" stroke="white" strokeWidth="2"/></svg></div>}
+  {show&&<div className={styles.pin} aria-label="موقعیت پیک" data-testid="courier-map-pin"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="7" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><circle cx="25" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><path d="M7 21l8-12 6 12 4 0M15 9h6l4 4" fill="none" stroke="white" strokeWidth="2"/></svg></div>}
   <div className={styles.tools}><button type="button" disabled={zoom>=18} aria-label="بزرگ‌نمایی نقشه" onClick={()=>setZoom(z=>Math.min(18,z+1))}>+</button><button type="button" disabled={zoom<=4} aria-label="کوچک‌نمایی نقشه" onClick={()=>setZoom(z=>Math.max(4,z-1))}>−</button></div>
  </div>{show&&<small>© OpenStreetMap contributors</small>}</>;
 }

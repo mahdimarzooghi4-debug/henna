@@ -11,7 +11,7 @@ const cart={id:A,version:1,items:[{productId:B,quantity:1}]};
 const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
-let currentCheckoutAccount=A,trackingMode="available",trackingReads=0;
+let currentCheckoutAccount=A,trackingMode="available",trackingReads=0,trackingTileReads=0,trackingTileFailed=false;
 let cancellationAttempts=0;
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
@@ -21,6 +21,20 @@ async function main(){
  for(let i=0;i<45;i++){if(web.exitCode!==null)throw Error(logs);try{if((await fetch(base+"/auth")).ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
  browser=await chromium.launch({headless:true});const context=await browser.newContext({locale:"fa-IR",viewport:{width:1440,height:1020}});const page=await context.newPage();page.setDefaultTimeout(10000);const errors=[],requests=[];page.on("pageerror",e=>errors.push(e.message));page.on("request",r=>requests.push(r.url()));
  await context.route("https://tile.openstreetmap.org/**",route=>route.fulfill({status:200,contentType:"image/png",body:tilePng}));
+ // Synthetic tiles are generated in this isolated browser only, never product imagery or actual geography.
+ await page.goto(base+"/auth");
+ const trackingTile=Buffer.from(await page.evaluate(()=>{
+  const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
+  const c=canvas.getContext("2d");c.fillStyle="#f1efe6";c.fillRect(0,0,256,256);
+  c.fillStyle="#dce8d3";c.fillRect(20,25,48,38);
+  c.strokeStyle="#fff";c.lineWidth=12;
+  for(let n=0;n<256;n+=64){c.beginPath();c.moveTo(n,0);c.lineTo(n,256);c.stroke();c.beginPath();c.moveTo(0,n);c.lineTo(256,n);c.stroke();}
+  return canvas.toDataURL("image/png").split(",")[1];
+ }),"base64");
+ await context.route("**/tracking-tiles/**",route=>{
+  trackingTileReads++;assert.equal(route.request().headers().authorization,undefined);
+  return route.fulfill(trackingTileFailed?{status:503,body:"unavailable"}:{status:200,contentType:"image/png",body:trackingTile});
+ });
  await context.route("**/api/catalog/products/*",route=>{const id=new URL(route.request().url()).pathname.split("/").at(-1);return route.fulfill(json(id===A?product:{...product,id:B,name:"قلم ناموجود آزمایشی"}));});
  await context.route("**/api/geography/provinces",route=>route.fulfill(json({items:[]})));
  await context.route("**/api/auth/session",route=>route.fulfill(json({authenticated:true,accountId:currentCheckoutAccount})));
@@ -139,18 +153,27 @@ async function main(){
  assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
  assert.equal(await page.getByText("رکورد نامرتبط آزمایشی").count(),0);
  mismatchedDetail=false;await retryRead.click();await page.getByRole("heading",{name:"دریافت شده"}).waitFor();
- // Real exact-order tracking rendering. Tile mount is default-off in this build.
+ // Real exact-order tracking layout with CI-only tile flag and synthetic same-origin raster responses.
  order={...order,fulfillmentMode:"DELIVERY",state:"PAID",refundState:"NONE",version:5};
  await page.reload();
+ const trackingExternalBefore=requests.filter(u=>u.includes("tile.openstreetmap.org")).length;
  const tracking=page.getByTestId("buyer-live-tracking");await tracking.getByText("موقعیت به‌روز",{exact:true}).waitFor();await tracking.getByText("پیک در مسیر شماست",{exact:true}).waitFor();
  assert.equal(await tracking.getByRole("link",{name:"تماس با پیک"}).count(),0);
  assert.equal(await page.getByTestId("landing-header-top").count(),1);
  assert.equal(await page.getByTestId("landing-footer-top").count(),1);
- assert.equal(requests.some(u=>u.includes("/tracking-tiles/")),false);
+ await tracking.getByTestId("courier-map-pin").waitFor();
+ assert.ok(trackingTileReads>0);
+ assert.equal(requests.filter(u=>u.includes("tile.openstreetmap.org")).length,trackingExternalBefore);
+ const tileBeforeZoom=trackingTileReads;
+ await tracking.getByRole("button",{name:"بزرگ‌نمایی نقشه"}).click();
+ await tracking.getByTestId("courier-map-pin").waitFor();
+ assert.ok(trackingTileReads>tileBeforeZoom);
+
  if(process.env.CI){mkdirSync("artifacts/buyer-tracking",{recursive:true});await page.screenshot({path:"artifacts/buyer-tracking/desktop.png",fullPage:true});}
  await page.setViewportSize({width:390,height:970});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  if(process.env.CI)await page.screenshot({path:"artifacts/buyer-tracking/mobile-web.png",fullPage:true});
  await page.setViewportSize({width:1440,height:1020});
+ trackingTileFailed=true;await tracking.getByRole("button",{name:"کوچک‌نمایی نقشه"}).click();await tracking.getByText("نقشه در دسترس نیست",{exact:true}).waitFor();assert.equal(await tracking.getByTestId("courier-map-pin").count(),0);trackingTileFailed=false;
  for(const mode of ["wrong","old","outage"]){
   trackingMode=mode;const previous=trackingReads;await Promise.all([page.waitForResponse(r=>r.url().endsWith("/tracking")),page.reload()]);await tracking.waitFor();
   await page.waitForFunction(()=>document.querySelector('[data-testid="buyer-live-tracking"]')?.textContent?.includes("موقعیت پیک در دسترس نیست"));
