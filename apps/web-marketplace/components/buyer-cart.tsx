@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, type BuyerCart, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, resolveBuyerAccount,retainBuyerIntent, type BuyerCart, type CommerceIntent } from "../lib/buyer-commerce";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import { parseBuyerProduct } from "../lib/buyer-catalog";
 import {
@@ -11,44 +11,42 @@ import {
 } from "../lib/web-pending-commerce";
 export function BuyerCartView() {
   const [cart, setCart] = useState<BuyerCart | null>(null), [error, setError] = useState<Error | null>(null), [names, setNames] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
-  const refresh = useCallback(async () => { setCart(null); setError(null); try { setCart(await buyerGet<BuyerCart>("cart")); } catch(e) { setError(e instanceof Error ? e : new BuyerCommerceError(503)); } }, []);
-  useEffect(() => {
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false),actor=useRef<string|null>(null);
+  const refresh = useCallback(async () => {
+    setCart(null);setError(null);
     try {
-      const restored=restoreWebCommerceIntent("cart");
-      if(restored){
-        intent.current=restored;
-        setMessage("درخواست تأییدنشدهٔ سبد از قبل بازیابی شد؛ پیش از تغییر تازه همان درخواست را بررسی کنید.");
-      }
-    } catch {
-      setError(new BuyerCommerceError(503));
-      setMessage("وضعیت درخواست قبلی قابل اعتماد نیست؛ تغییر تازه‌ای ارسال نمی‌شود.");
-    }
-    void refresh();
-  }, [refresh]);
+      const account=await resolveBuyerAccount();
+      if(actor.current&&actor.current!==account)throw new BuyerCommerceError(503,"CHECKOUT_ACCOUNT_CHANGED");
+      const restored=restoreWebCommerceIntent("cart",account);
+      actor.current=account;intent.current=restored;
+      if(restored)setMessage("درخواست تأییدنشدهٔ سبد از قبل بازیابی شد؛ پیش از تغییر تازه همان درخواست را بررسی کنید.");
+      setCart(await buyerGet<BuyerCart>("cart"));
+    }catch(e){setError(e instanceof Error?e:new BuyerCommerceError(503));setMessage("وضعیت حساب یا درخواست قبلی قابل تأیید نیست.");}
+  },[]);
+  useEffect(()=>{void refresh();return()=>{actor.current=null;};},[refresh]);
   useEffect(() => {
     if (!cart) return; const abort = new AbortController(); const ids = cart.items.map(i => i.productId);
     void Promise.all(ids.map(async id => { try { const r = await fetch("/api/catalog/products/" + id, { cache: "no-store", credentials: "omit", signal: abort.signal }); const p = r.ok ? parseBuyerProduct(await r.json(), id) : null; return [id, p?.name ?? "نام کالا در دسترس نیست"] as const; } catch { return [id, "نام کالا در دسترس نیست"] as const; } })).then(entries => { if (!abort.signal.aborted) setNames(Object.fromEntries(entries)); });
     return () => abort.abort();
   }, [cart]);
   async function change(productId?: string, quantity?: number) {
-    if (lock.current || !cart) return; lock.current = true; setBusy(true); setMessage("");
+    const accountId=actor.current;if (lock.current || !cart||!accountId) return; lock.current = true; setBusy(true); setMessage("");
     if (!intent.current && productId !== undefined)
       intent.current = commerceIntent(null, "cart-items", {
         productId, quantity, expectedVersion: cart.version,
       });
     try {
       if (!intent.current) return;
-      persistWebCommerceIntent("cart",intent.current);
-      const next = await buyerPost<BuyerCart>(intent.current);
-      clearWebCommerceIntent(intent.current.key);
+      persistWebCommerceIntent("cart",intent.current,accountId);
+      const next = await buyerPost<BuyerCart>(intent.current,accountId);
+      if(!clearWebCommerceIntent(intent.current.key,accountId))throw Error();
       intent.current = null;
       setCart(next);
       setMessage("سبد به‌روز شد.");
     }
     catch (e) {
-      if (e instanceof BuyerCommerceError && e.status !== 503) {
-        if(intent.current)clearWebCommerceIntent(intent.current.key);
+      if (e instanceof BuyerCommerceError && !retainBuyerIntent(e)) {
+        if(intent.current&&!clearWebCommerceIntent(intent.current.key,accountId)){setError(new BuyerCommerceError(503));return;}
         intent.current = null;
         if (e.status === 401) setError(e);
         if (e.code === "CART_VERSION_CHANGED") await refresh();

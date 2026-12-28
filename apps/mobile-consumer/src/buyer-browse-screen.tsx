@@ -107,7 +107,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
   const changeQuantity = (key: PreviewProductKey, delta: number) => {
     if (designPreview) setPreviewCart(current => changePreviewQuantity(current, key, delta));
   };
-  const showPreview = (page: "cart" | "orders" | "support" | "wallet" | "incidents", actual: () => void) => {
+  const showPreview = (page: "cart" | "orders" | "support" | "wallet" | "incidents" | "social", actual: () => void) => {
     if (designPreview) setPreviewPage(page); else actual();
   };
   useEffect(() => {

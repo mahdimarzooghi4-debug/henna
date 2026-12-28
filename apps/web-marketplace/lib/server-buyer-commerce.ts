@@ -60,7 +60,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   }
   const target = hanaAuthApiUrl("/api/v1" + upstreamPath); if (!target) return fail(503);
   try {
-    if (method === "POST" && ["addresses", "quotes", "orders","substitution"].includes(path)) {
+    if (method === "POST") {
       const expected = request.headers.get("X-Hana-Expected-Account");
       if (!commerceId(expected)) return fail(409, "CHECKOUT_ACCOUNT_REQUIRED");
       const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");

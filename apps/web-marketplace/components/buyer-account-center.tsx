@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BuyerCommerceError,
   buyerGet,
-  buyerPost,
+  buyerPost,resolveBuyerAccount,retainBuyerIntent,
   commerceIntent,
   commerceId,
   type BuyerNotification,
@@ -46,9 +46,9 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [pending, setPending] = useState<CommerceIntent | null>(null);
-  const mounted = useRef(true);
+  const mounted = useRef(true),actor=useRef<string|null>(null);
 
   const loadNotifications = useCallback(async (
     page: number,
@@ -91,8 +91,10 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
 
   useEffect(() => {
     mounted.current = true;
-    try {
-      const restored = restoreWebCommerceIntent("support");
+    const abort=new AbortController();
+    void (async()=>{try {
+      const accountId=await resolveBuyerAccount(abort.signal);if(abort.signal.aborted)return;
+      const restored = restoreWebCommerceIntent("support",accountId);actor.current=accountId;
       if (restored) {
         setPending(restored);
         if (restored.path === "tickets") {
@@ -105,12 +107,14 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
         setNotice(
           "یک درخواست پشتیبانی با نتیجه نامشخص از همین تب بازیابی شد؛ فقط همان درخواست قابل تکرار است.");
       }
+      setBusy(false);
     } catch {
+      if(abort.signal.aborted)return;
       setNotice(
         "وضعیت درخواست قبلی قابل تأیید نیست؛ برای جلوگیری از ثبت تکراری، عملیات نوشتنی قفل شده است.");
       setBusy(true);
     }
-    return () => { mounted.current = false; };
+    })();return () => { abort.abort();mounted.current = false;actor.current=null; };
   }, []);
 
   useEffect(() => {
@@ -129,13 +133,14 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
     intent: CommerceIntent,
     success: string,
   ) => {
+    const accountId=actor.current;if(!accountId)return;
     setBusy(true);
     setNotice("");
     try {
-      persistWebCommerceIntent("support", intent);
+      persistWebCommerceIntent("support", intent,accountId);
       setPending(intent);
-      await buyerPost(intent);
-      clearWebCommerceIntent(intent.key);
+      await buyerPost(intent,accountId);
+      if(!clearWebCommerceIntent(intent.key,accountId))throw Error();
       if (!mounted.current) return;
       setPending(null);
       setNotice(success);
@@ -148,12 +153,12 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
       if (!mounted.current) return;
       const normalized = error instanceof BuyerCommerceError
         ? error : new BuyerCommerceError(503);
-      if (normalized.status === 503) {
+      if (retainBuyerIntent(normalized)) {
         setPending(intent);
         setNotice(
           "نتیجه درخواست قطعی نیست؛ همان اقدام را دوباره بزنید تا کلید و بدنه بدون تغییر تکرار شوند.");
       } else {
-        clearWebCommerceIntent(intent.key);
+        if(!clearWebCommerceIntent(intent.key,accountId)){setNotice("درخواست قبلی قابل پاک‌سازی نیست.");return;}
         setPending(null);
         setNotice(normalized.message);
         if (normalized.status === 409) await refresh();

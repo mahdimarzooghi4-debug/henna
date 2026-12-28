@@ -37,12 +37,12 @@ test("web cart intent survives a simulated reload with exact body and key",()=>{
   const intent={path:"cart-items",body:JSON.stringify({
     productId:PRODUCT,quantity:2,expectedVersion:3,
   }),key:KEY};
-  persistWebCommerceIntent("cart",intent);
-  assert.deepEqual(restoreWebCommerceIntent("cart"),intent);
-  assert.equal(clearWebCommerceIntent(KEY2),false);
-  assert.deepEqual(restoreWebCommerceIntent("cart"),intent);
-  assert.equal(clearWebCommerceIntent(KEY),true);
-  assert.equal(restoreWebCommerceIntent("cart"),null);
+  persistWebCommerceIntent("cart",intent,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("cart",ACTOR),intent);
+  assert.equal(clearWebCommerceIntent(KEY2,ACTOR),false);
+  assert.deepEqual(restoreWebCommerceIntent("cart",ACTOR),intent);
+  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
+  assert.equal(restoreWebCommerceIntent("cart",ACTOR),null);
 });
 
 test("checkout intent cannot be replaced by a different unresolved command",()=>{
@@ -66,14 +66,14 @@ test("tampered or cross-scope storage fails closed",()=>{
     path:`orders/${QUOTE}/cancel`,
     body:JSON.stringify({expectedVersion:4}),
     key:KEY,
-  });
+  },ACTOR);
   assert.throws(()=>restoreWebCommerceIntent("checkout",ACTOR));
 
   storage.setItem("hana.buyer.pending-commerce.v1",JSON.stringify({
     version:1,scope:"orders",path:`orders/${QUOTE}/cancel`,
     body:JSON.stringify({expectedVersion:4,extra:true}),key:KEY,
   }));
-  assert.throws(()=>restoreWebCommerceIntent("orders"));
+  assert.throws(()=>restoreWebCommerceIntent("orders",ACTOR));
 });
 
 test("address recovery validates coordinates and bounded text",()=>{
@@ -98,19 +98,19 @@ test("buyer support retry survives reload but rejects changed ticket text",()=>{
   const ticket={path:"tickets",body:JSON.stringify({
     subject:"پیگیری سفارش",message:"شرح ثابت",
   }),key:KEY};
-  persistWebCommerceIntent("support",ticket);
-  assert.deepEqual(restoreWebCommerceIntent("support"),ticket);
+  persistWebCommerceIntent("support",ticket,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("support",ACTOR),ticket);
   assert.throws(()=>persistWebCommerceIntent("support",{
     ...ticket,key:KEY2,body:JSON.stringify({
       subject:"پیگیری سفارش",message:"شرح تغییرکرده",
     }),
-  }));
-  assert.equal(clearWebCommerceIntent(KEY),true);
+  },ACTOR));
+  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
 
   const read={path:`notifications/${PRODUCT}/read`,
     body:JSON.stringify({}),key:KEY2};
-  persistWebCommerceIntent("support",read);
-  assert.deepEqual(restoreWebCommerceIntent("support"),read);
+  persistWebCommerceIntent("support",read,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("support",ACTOR),read);
 });
 
 test("checkout recovery and clearing require the same verified account; legacy remains untouched",()=>{
@@ -131,4 +131,20 @@ test("checkout recovery and clearing require the same verified account; legacy r
   assert.throws(()=>persistWebCommerceIntent("checkout",intent,ACTOR));
   assert.equal(clearWebCommerceIntent(KEY,ACTOR),false);
   assert.equal(storage.getItem(slot),legacy);
+});
+
+test("every web buyer scope including wallet and support refuses another account or legacy unknown owner",()=>{
+ const storage=install(),slot="hana.buyer.pending-commerce.v1";
+ const withdrawal={path:"withdrawals",body:JSON.stringify({amountRial:1000,ibanVerificationRequestReference:"CI verified reference"}),key:KEY};
+ persistWebCommerceIntent("wallet",withdrawal,ACTOR);
+ const saved=storage.getItem(slot);
+ assert.throws(()=>restoreWebCommerceIntent("wallet",OTHER));
+ assert.throws(()=>persistWebCommerceIntent("wallet",withdrawal,OTHER));
+ assert.equal(clearWebCommerceIntent(KEY,OTHER),false);
+ assert.equal(storage.getItem(slot),saved);
+ assert.deepEqual(restoreWebCommerceIntent("wallet",ACTOR),withdrawal);
+ assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
+ storage.setItem(slot,JSON.stringify({version:1,scope:"wallet",...withdrawal}));
+ assert.throws(()=>restoreWebCommerceIntent("wallet",ACTOR));
+ assert.equal(clearWebCommerceIntent(KEY,ACTOR),false);
 });

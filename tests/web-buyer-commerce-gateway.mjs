@@ -85,7 +85,7 @@ async function main() {
  for(let i=0;i<45;i++){if(web.exitCode!==null)throw Error(logs);try{if((await fetch(base+"/auth")).ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
  const cookie={Cookie:"__Host-hana_session="+token};
  const get=path=>fetch(base+"/api/buyer/commerce/"+path,{headers:cookie});
- const post=(extra={})=>fetch(base+"/api/buyer/commerce/cart-items",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,...extra},body:JSON.stringify({productId:ID,quantity:2,expectedVersion:1})});
+ const post=(extra={})=>fetch(base+"/api/buyer/commerce/cart-items",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,"X-Hana-Expected-Account":ID,...extra},body:JSON.stringify({productId:ID,quantity:2,expectedVersion:1})});
  assert.equal((await fetch(base+"/api/buyer/commerce/cart")).status,401);assert.equal(calls.length,0);
  assert.equal((await post({Origin:"https://evil.test"})).status,403);assert.equal(calls.length,0);
  assert.equal((await post({"Idempotency-Key":"invalid"})).status,400);assert.equal(calls.length,0);
@@ -108,6 +108,15 @@ async function main() {
  assert.equal(addressPage.headers.get("cache-control"),"no-store");
  assert.deepEqual(await addressPage.json(),[{id:ID,cityId:ID,text:"نشانی ساختگی CI",latitude:35,longitude:51}]);
  const own=await get("cart");assert.equal(own.status,200);assert.deepEqual(await own.json(),{id:ID,version:2,items:[{productId:ID,quantity:2}]});assert.equal(own.headers.get("cache-control"),"no-store");
+ const beforeWrongAccount=calls.length;
+ const wrongCart=await post({"X-Hana-Expected-Account":OTHER_ORDER_ID});
+ assert.equal(wrongCart.status,409);
+ assert.equal((await wrongCart.json()).code,"CHECKOUT_ACCOUNT_CHANGED");
+ assert.deepEqual(calls.slice(beforeWrongAccount).map(x=>x.url),["/api/v1/auth/session"]);
+ const beforeWrongWallet=calls.length;
+ const wrongWallet=await fetch(base+"/api/buyer/commerce/withdrawals",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,"X-Hana-Expected-Account":OTHER_ORDER_ID},body:JSON.stringify({amountRial:100,ibanVerificationRequestReference:"CI"})});
+ assert.equal(wrongWallet.status,409);
+ assert.deepEqual(calls.slice(beforeWrongWallet).map(x=>x.url),["/api/v1/auth/session"]);
  const changed=await post();assert.equal(changed.status,200);assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),{productId:ID,quantity:2,expectedVersion:1});
  const notifications=await get("notifications?page=2");
  assert.equal(notifications.status,200);
@@ -122,7 +131,7 @@ async function main() {
  assert.equal(JSON.stringify(ticketBody).includes("SECRET"),false);
  const supportPost=(path,body)=>fetch(base+"/api/buyer/commerce/"+path,{
   method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json",
-   "Idempotency-Key":ID},body:JSON.stringify(body)
+   "Idempotency-Key":ID,"X-Hana-Expected-Account":ID},body:JSON.stringify(body)
  });
  // A valid but unrelated order is never exposed by the real Next gateway.
  // Mixed hex case on the URL still identifies the same UUID.
@@ -140,7 +149,7 @@ async function main() {
   const before=calls.length;
   const blocked=await requestOrder();
   assert.equal(blocked.status,503);assert.equal(blocked.headers.get("cache-control"),"no-store");
-  assert.equal(calls.length,before+1,"the gateway must not replay a possibly executed command");
+  assert.equal(calls.length,before+(action?2:1),"the gateway checks identity once and must not replay a possibly executed command");
   const sanitized=await blocked.json();
   assert.deepEqual(Object.keys(sanitized).sort(),["code","message"]);
   assert.equal(JSON.stringify(sanitized).includes(OTHER_ORDER_ID),false);
