@@ -7,7 +7,7 @@ import styles from "./henna-homepage.module.css";
 
 const slides = [
   {
-    src: "/landing/hero-slide-1.png",
+    src: "/landing/optimized/hero-slide-1-3ec452260e84.webp",
     alt: "تصویر اسلاید اول هیرو از طرح فیگما",
     eyebrow: "همراه با ارزش‌آفرینی محلی و اجتماعی",
     title: <>خرید روزمره،<br />با اثری فراتر از خرید</>,
@@ -15,7 +15,7 @@ const slides = [
     primary: "شروع خرید روزانه",
   },
   {
-    src: "/landing/hero-slide-2.png",
+    src: "/landing/optimized/hero-slide-2-d9bf57cc8fd1.webp",
     alt: "تصویر اسلاید دوم هیرو از طرح فیگما",
     eyebrow: "عدالت اجتماعی و توسعه پایدار شهری",
     title: <>کسب‌وکارهای محلی،<br />رگ‌های حیاتی محله ما</>,
@@ -23,7 +23,7 @@ const slides = [
     primary: "خرید از کسب‌وکارهای محلی",
   },
   {
-    src: "/landing/hero-slide-3.png",
+    src: "/landing/optimized/hero-slide-3-d9b9caef617e.webp",
     alt: "تصویر اسلاید سوم هیرو از طرح فیگما",
     eyebrow: "آماده‌سازی امکان کالابرگ",
     title: <>مدیریت هوشمند اعتبار<br />کالابرگ الکترونیکی حنا</>,

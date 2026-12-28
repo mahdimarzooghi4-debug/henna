@@ -528,6 +528,8 @@ jobs:
           node-version: '22'
       - name: Install web dependencies
         run: npm install --no-audit --no-fund
+      - name: Verify approved content-addressed landing artwork
+        run: node --test tests/web-approved-landing-assets.mjs
       - name: Typecheck web
         run: npm run web:typecheck
       - name: Verify landing footer buyer APK points to PR239 preview, seller unchanged
