@@ -53,8 +53,9 @@ function validBody(scope: WebPendingScope, path: string, value: unknown) {
 
   if (scope === "checkout" && path === "orders")
     return exactKeys(x,[
-      "quoteId","creditGrantId","unavailableDisposition","confirmUnavailable",
+      "quoteId","creditGrantId","unavailableDisposition","confirmUnavailable",...(Object.hasOwn(x,"creditAmountRial")?["creditAmountRial"]:[]),...(Object.hasOwn(x,"walletAmountRial")?["walletAmountRial"]:[]),
     ]) &&
+      (!Object.hasOwn(x,"creditAmountRial")||int(x.creditAmountRial,0,Number.MAX_SAFE_INTEGER))&&(!Object.hasOwn(x,"walletAmountRial")||int(x.walletAmountRial,0,Number.MAX_SAFE_INTEGER))&&
       commerceId(x.quoteId) &&
       (x.creditGrantId === null || commerceId(x.creditGrantId)) &&
       ["KEEP","REMOVE"].includes(String(x.unavailableDisposition)) &&

@@ -111,7 +111,25 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
     throw Error();
   });
 }
+/** Exact internal-allocation preview. Actual balance, eligible lines and provider confirmations are checked again by the server. */
+export function buyerPaymentSplit(total:number,eligibleCredit:number,walletBalance:number,requestedCredit:number|null,requestedWallet:number|null){
+ if(![total,eligibleCredit,walletBalance].every(n=>Number.isSafeInteger(n)&&n>=0))return {credit:0,cash:0,gateway:total,valid:false};
+ const credit=requestedCredit??Math.min(eligibleCredit,total);
+ const validCredit=Number.isSafeInteger(credit)&&credit>=0&&credit<=Math.min(eligibleCredit,total);
+ if(!validCredit)return {credit:0,cash:0,gateway:total,valid:false};
+ const remaining=total-credit,cash=requestedWallet??Math.min(walletBalance,remaining);
+ if(!Number.isSafeInteger(cash)||cash<0||cash>Math.min(walletBalance,remaining))return {credit,cash:0,gateway:remaining,valid:false};
+ return {credit,cash,gateway:remaining-cash,valid:true};
+}
+export function checkoutMoney(rialAmount:number){
+ const isExactToman=rialAmount%10===0;
+ return new Intl.NumberFormat("fa-IR").format(isExactToman?rialAmount/10:rialAmount)+(isExactToman?" تومان":" ریال");
+}
 export const commerceMessages: Record<string, string> = {
+  PAYMENT_SPLIT_INVALID:"مبلغ انتخابی با اعتبار، موجودی یا مانده سفارش همخوانی ندارد.",
+  DISCOUNT_UNAVAILABLE:"کد تخفیف قابل تأیید نیست.",
+  KALABARG_UNAVAILABLE:"پرداخت کالابرگ هنوز فعال نیست.",
+  BNPL_UNAVAILABLE:"پرداخت اعتباری هنوز فعال نیست.",
   SUBSTITUTE_CHANGED: "قیمت، موجودی یا پیشنهاد جایگزین تغییر کرده؛ دوباره مقایسه کنید.",
   CART_VERSION_CHANGED: "سبد در صفحه دیگری تغییر کرده است؛ سبد را دوباره دریافت کنید.",
   PRODUCT_NOT_PUBLISHED: "این کالا دیگر برای خرید منتشر نشده است.",

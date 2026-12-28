@@ -56,3 +56,25 @@ public sealed class UnconfiguredExternalLogisticsProvider
 {
     public bool IsAvailable => false;
 }
+
+/// <summary>Kalabarg remains disabled until its contracted eligibility, reservation,
+/// debit, reconciliation and reversal protocols are implemented and acceptance-tested.</summary>
+public interface IExternalKalabargProvider
+{
+    bool IsAvailable { get; }
+}
+public sealed class UnconfiguredExternalKalabargProvider : IExternalKalabargProvider
+{
+    public bool IsAvailable => false;
+}
+
+/// <summary>BNPL provider selection, eligibility and debt authorization must come
+/// from the approved provider, never from buyer-supplied credit claims.</summary>
+public interface IExternalBnplProvider
+{
+    bool IsAvailable { get; }
+}
+public sealed class UnconfiguredExternalBnplProvider : IExternalBnplProvider
+{
+    public bool IsAvailable => false;
+}
