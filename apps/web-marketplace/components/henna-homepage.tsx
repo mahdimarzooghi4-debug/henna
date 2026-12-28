@@ -39,7 +39,7 @@ export default function HennaHomepage() {
 
         <section className={`${styles.container} ${styles.categories}`} id="categories">
           <div className={styles.sectionHeading}><h2>دسته‌بندی‌های محبوب</h2><Link href="/products">مشاهده همه دسته‌ها</Link></div>
-          <div className={styles.categoryGrid}>{LANDING_CATEGORIES.map((category) => <Link className={styles.category} href={landingCategoryHref(category.slug)} key={category.slug}><span><Image src={`/landing/${category.image}`} alt="" width={100} height={100} /></span><strong>{category.label}</strong></Link>)}</div>
+          <div className={styles.categoryGrid}>{LANDING_CATEGORIES.map((category) => <Link className={styles.category} href={landingCategoryHref(category.slug)} key={category.slug}><span><Image src={`/landing/${category.image}`} alt="" width={100} height={100} loading="lazy" fetchPriority="low" decoding="async" sizes="76px" /></span><strong>{category.label}</strong></Link>)}</div>
         </section>
 
         <section className={`${styles.container} ${styles.offers}`} id="offers">
@@ -49,7 +49,7 @@ export default function HennaHomepage() {
             {LANDING_TODAY_PRODUCTS.map((product) => (
               <article className={styles.productCard} key={product.id}>
                 <div className={styles.productImage}>
-                  <Image src={`/landing/${product.image}`} alt={product.title} width={400} height={300} />
+                  <Image src={`/landing/${product.image}`} alt={product.title} width={400} height={300} loading="lazy" fetchPriority="low" decoding="async" sizes="(max-width: 640px) 48vw, (max-width: 1024px) 31vw, 220px" />
                   {product.badge && <span>{product.badge}</span>}
                 </div>
                 <div className={styles.productInfo}>
@@ -71,7 +71,7 @@ export default function HennaHomepage() {
 
       <section className={styles.steps} id="how-it-works"><div className={styles.container}><div className={styles.centerHeading}><h2>چرا خرید از حنا هوشمندانه‌تر است؟</h2><p>فرآیند خرید و مقایسه بدون انتخاب پیش‌فرض فروشگاه</p></div><div className={styles.stepsGrid}>{steps.map(([title, body, number], index) => <Fragment key={number}><div><span>{number}</span><h3>{title}</h3><p>{body}</p></div>{index < steps.length - 1 && <b aria-hidden="true">←</b>}</Fragment>)}</div></div></section>
 
-      <section className={styles.impact} id="impact"><div className={`${styles.container} ${styles.impactInner}`}><Image src="/landing/impact.png" alt="فروشنده محلی در فروشگاه مواد غذایی" width={800} height={520} /><div><span className={styles.eyebrow}>ارزش اجتماعی و توسعه محلی</span><h2>خریدی که اثرش ادامه پیدا می‌کند</h2><p>ما در حنا معتقدیم خرید روزمره می‌تواند فراتر از تامین نیازهای مصرفی باشد. با اتصال مستقیم شما به سوپرمارکت‌ها و فروشگاه‌های محله خودتان، نه‌تنها اقتصاد کسب‌وکارهای کوچک محلی تقویت می‌شود، بلکه سهمی از درآمد هر خرید صرف صندوق حمایت ازمحرومان واجد شرایط یا توانمندسازی خانواده‌های محلی می‌شود. همه‌چیز شفاف، انسانی و بدون هزینه اضافی برای شماست.</p><div className={styles.stats}><div><strong>۳,۴۰۰+</strong><span>فروشگاه محلی فعال</span></div><div><strong>۱۲,۸۰۰+</strong><span>خانواده تحت پوشش حمایتی</span></div></div></div></div></section>
+      <section className={styles.impact} id="impact"><div className={`${styles.container} ${styles.impactInner}`}><Image src="/landing/impact.png" alt="فروشنده محلی در فروشگاه مواد غذایی" width={800} height={520} loading="lazy" fetchPriority="low" decoding="async" sizes="(max-width: 640px) 100vw, 50vw" /><div><span className={styles.eyebrow}>ارزش اجتماعی و توسعه محلی</span><h2>خریدی که اثرش ادامه پیدا می‌کند</h2><p>ما در حنا معتقدیم خرید روزمره می‌تواند فراتر از تامین نیازهای مصرفی باشد. با اتصال مستقیم شما به سوپرمارکت‌ها و فروشگاه‌های محله خودتان، نه‌تنها اقتصاد کسب‌وکارهای کوچک محلی تقویت می‌شود، بلکه سهمی از درآمد هر خرید صرف صندوق حمایت ازمحرومان واجد شرایط یا توانمندسازی خانواده‌های محلی می‌شود. همه‌چیز شفاف، انسانی و بدون هزینه اضافی برای شماست.</p><div className={styles.stats}><div><strong>۳,۴۰۰+</strong><span>فروشگاه محلی فعال</span></div><div><strong>۱۲,۸۰۰+</strong><span>خانواده تحت پوشش حمایتی</span></div></div></div></div></section>
 
       <section className={styles.benefits} id="benefits"><div className={styles.container}><div className={styles.centerHeading}><h2>یک حساب، چند امکان</h2><p>تمام نیازهای خرید روزانه و حمایت‌های سازمانی یا حاکمیتی در یک درگاه امن</p></div><div className={styles.benefitGrid}>{accountFeatures.map(([title, body, icon]) => <article className={styles.benefitCard} key={icon}><span aria-hidden="true"><Image src={`/landing/icons/${icon === "bag" ? "shopping-bag" : icon === "heart" ? "heart" : "award"}.svg`} alt="" width={24} height={24} /></span><h3>{title}</h3><p>{body}</p></article>)}</div></div></section>
 
