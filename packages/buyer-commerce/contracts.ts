@@ -1,3 +1,4 @@
+import { parseBuyerTracking } from "./live-tracking.ts";
 /** The browser uses normalized buyer DTOs, never raw aggregate/account fields. */
 export const commerceId = (x: unknown): x is string => typeof x === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -21,7 +22,15 @@ export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: str
 export type BuyerQuote = { id: string; sellerId: string; purchaseType: "PERSONAL" | "LEGAL"; fulfillmentMode: "PICKUP"; items: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; expiresAtUtc: string; used: boolean };
 export type BuyerShipping={id:string;orderState:string;shippingState:keyof typeof shippingLabels};
 export const shippingLabels={PICKUP:"دریافت حضوری",UNVERIFIED:"وضعیت ارسال هنوز تأیید نشده",NOT_CONFIRMED:"ارسال هنوز تأیید نشده",NOT_RECORDED:"ارسال هنوز ثبت نشده",UNAVAILABLE:"وضعیت ارسال در دسترس نیست",RECEIVED:"درخواست ارسال دریافت شد",PROMISED:"تحویل برنامه‌ریزی شده",SEARCHING_COURIER:"در حال یافتن پیک",COURIER_ASSIGNED:"پیک تعیین شد",ARRIVED_PICKUP:"پیک به فروشگاه رسید",HANDED_TO_COURIER:"تحویل پیک شد",PICKED_UP:"تحویل پیک شد",IN_TRANSIT:"در مسیر شما",ARRIVED_DROPOFF:"پیک به نشانی رسید",DELIVERED:"تحویل توسط مونو تأیید شد",CANCELLED:"ارسال لغو شد",FAILED:"ارسال ناموفق"} as const;
-export type BuyerOrder = { id: string; sellerId: string; fulfillmentMode:"PICKUP"|"DELIVERY"|null; state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED"; refundState: string; version: number; totalRial: number; cashPaidRial: number; creditPaidRial: number; createdAtUtc: string; items: { productId: string; productName: string | null; quantity: number; unitPriceRial: number }[] };
+export const sellerCancellationLabels={STORE_CLOSED:"فروشگاه امکان آماده‌سازی ندارد",STOCK_UNAVAILABLE:"کالا در دسترس نیست",TECHNICAL_ISSUE:"مشکل فنی فروشگاه",OTHER:"لغو توسط فروشگاه"} as const;
+export type BuyerOrder = { id: string; sellerId: string; fulfillmentMode:"PICKUP"|"DELIVERY"|null; state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED"; refundState: string; cancelledBy?: "BUYER"|"SELLER"|null; cancellationReason?: string|null; deliveryResolution?: "NONDELIVERY_CONFIRMED"|null; version: number; totalRial: number; cashPaidRial: number; creditPaidRial: number; createdAtUtc: string; items: { productId: string; productName: string | null; quantity: number; unitPriceRial: number }[] };
+/** Terminal orders never start or continue a live delivery lookup. */
+export function buyerOrderPending(order:BuyerOrder|null|undefined):boolean {
+ return !!order&&!order.deliveryResolution&&order.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state);
+}
+export function buyerDeliveryActive(order:BuyerOrder|null|undefined):boolean {
+ return order?.fulfillmentMode==="DELIVERY"&&buyerOrderPending(order);
+}
 export type BuyerIncidentOrder = BuyerOrder & {receivedAtUtc:string|null;incidentItems:{id:string;productId:string;productName:string|null;quantity:number;refundedQuantity:number}[]};
 export type BuyerIncident = {id:string;orderId:string;orderItemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM";quantity:number;state:"UNDER_REVIEW"|"REJECTED"|"AWAITING_RETURN"|"RESOLVED"|"COLLECTED"|"CUSTOMER_UNAVAILABLE_VERIFIED";reportedAtUtc:string;returnDueAtUtc:string|null;collectedAtUtc:string|null;refundRial:number};
 export type BuyerEvidence = {evidenceId:string;sha256:string;contentType:string;size:number};
@@ -73,7 +82,7 @@ const order = (x: unknown): BuyerOrder => {
   const items = list(r.Items, v => { const p = row(v); return { productId: id(p.ProductId), productName: p.ProductName === null || p.ProductName === undefined ? null : text(p.ProductName, 200), quantity: number(p.Quantity, 1, 999), unitPriceRial: number(p.UnitPriceRial, 1) }; }, 100);
   const totalRial = number(r.TotalRial, 1), cashPaidRial = number(r.CashPaidRial), creditPaidRial = number(r.CreditPaidRial);
   if (!items.length || totalRial !== cashPaidRial + creditPaidRial || totalRial !== items.reduce((n, i) => n + i.unitPriceRial * i.quantity, 0)) throw Error();
-  return { id: id(r.Id), sellerId: id(r.SellerId),fulfillmentMode:r.FulfillmentMode==="PICKUP"||r.FulfillmentMode==="DELIVERY"?r.FulfillmentMode:null, state: r.State as BuyerOrder["state"], refundState: text(r.RefundState, 30), version: number(r.Version, 1), totalRial, cashPaidRial, creditPaidRial, createdAtUtc: time(r.CreatedAtUtc), items };
+  return { id: id(r.Id), sellerId: id(r.SellerId),fulfillmentMode:r.FulfillmentMode==="PICKUP"||r.FulfillmentMode==="DELIVERY"?r.FulfillmentMode:null, state: r.State as BuyerOrder["state"], refundState: text(r.RefundState, 30), ...(r.CancelledBy===null||r.CancelledBy===undefined?{}:{cancelledBy:r.CancelledBy==="BUYER"||r.CancelledBy==="SELLER"?r.CancelledBy:(()=>{throw Error()})()}), ...(r.CancellationReason===null||r.CancellationReason===undefined?{}:{cancellationReason:typeof r.CancellationReason==="string"&&Object.hasOwn(sellerCancellationLabels,r.CancellationReason)?r.CancellationReason:(()=>{throw Error()})()}), ...(r.DeliveryResolution===null||r.DeliveryResolution===undefined?{}:{deliveryResolution:r.DeliveryResolution==="NONDELIVERY_CONFIRMED"?"NONDELIVERY_CONFIRMED":(()=>{throw Error()})()}), version: number(r.Version, 1), totalRial, cashPaidRial, creditPaidRial, createdAtUtc: time(r.CreatedAtUtc), items };
 };
 const page = <T>(x: unknown, parse: (x: unknown) => T, expectedPage = 1): T[] => { const r = row(x); if (!Number.isInteger(expectedPage) || expectedPage < 1 || expectedPage > 10000 || r.page !== expectedPage || r.pageSize !== 20) throw Error(); return list(r.items, parse, 20); };
 export function parseOffers(x: unknown, productId: string): BuyerOffer[] | null {
@@ -84,6 +93,7 @@ export function parseServiceListings(x: unknown, productId: string): BuyerServic
 }
 export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, expectedPage = 1): unknown | null {
   return attempt(() => {
+    if (/^orders\/[^/]+\/tracking$/.test(path)&&method==="GET")return parseBuyerTracking(x);
     if (/^incident-order\//.test(path)) {const r=row(x),parsed=order(x);return {...parsed,receivedAtUtc:r.ReceivedAtUtc===null?null:time(r.ReceivedAtUtc),incidentItems:list(r.Items,v=>{const p=row(v);return{id:id(p.Id),productId:id(p.ProductId),productName:p.ProductName===null||p.ProductName===undefined?null:text(p.ProductName,200),quantity:number(p.Quantity,1,999),refundedQuantity:number(p.RefundedQuantity,0,number(p.Quantity,1,999))};},100)};}
     if (path === "incidents") return page(x,incident,expectedPage);
     if (path === "notifications")

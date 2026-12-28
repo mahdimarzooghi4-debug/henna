@@ -131,3 +131,15 @@ test("bound transport refuses token switch during identity verification",async()
  await assert.rejects(client.post(intent,ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
  assert.equal(posts,0);
 });
+
+test("native tracking reads exact current buyer order only; stale, other order, changed session and private fields fail closed",async()=>{
+ const payload={orderId:ID,state:"AVAILABLE",missionStatus:"IN_TRANSIT",location:{latitude:35.7,longitude:51.4,accuracyMeters:12,observedAtUtc:new Date(Date.now()-1000).toISOString()}};
+ const good=setup(()=>json(payload));const shown=await good.client.tracking(ID);assert.equal(shown.id,ID);assert.equal(shown.location.latitude,35.7);
+ assert.equal(good.calls[0].url,"https://api.henna.test/api/v1/orders/"+ID+"/tracking");assert.equal(good.calls[0].options.cache,"no-store");
+ assert.equal(good.client.trackingTileUri("/tracking-tiles/15/1/1.png"),"https://api.henna.test/tracking-tiles/15/1/1.png");
+ assert.equal(good.client.trackingTileUri("https://external.test/a.png"),null);
+ for(const variant of [{...payload,orderId:"60000000-0000-4000-8000-000000000002"},{...payload,location:{...payload.location,observedAtUtc:new Date(Date.now()-61000).toISOString()}},{...payload,phone:"PRIVATE"}]){
+  const s=setup(()=>json(variant));await assert.rejects(s.client.tracking(ID),e=>e.status===503);
+ }
+ const changed=setup(async(_url,_options,store)=>{await store.write("hn1_"+Buffer.alloc(32,9).toString("base64url"));return json(payload);});await assert.rejects(changed.client.tracking(ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+});

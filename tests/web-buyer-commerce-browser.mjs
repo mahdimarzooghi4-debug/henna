@@ -2,6 +2,7 @@ import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 /** Actual shipping Next/Chromium interactions with explicitly isolated CI buyer API doubles. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 const base="http://127.0.0.1:3022";
 const A="60000000-0000-4000-8000-000000000001",B="60000000-0000-4000-8000-000000000002",SELLER="60000000-0000-4000-8000-000000000003",ADDRESS="60000000-0000-4000-8000-000000000004",GRANT="60000000-0000-4000-8000-000000000005",QUOTE="60000000-0000-4000-8000-000000000006",ORDER="60000000-0000-4000-8000-000000000007";
@@ -10,7 +11,7 @@ const cart={id:A,version:1,items:[{productId:B,quantity:1}]};
 const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
-let currentCheckoutAccount=A;
+let currentCheckoutAccount=A,trackingMode="available",trackingReads=0,trackingTileReads=0,trackingTileFailed=false;
 let cancellationAttempts=0;
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
@@ -20,12 +21,32 @@ async function main(){
  for(let i=0;i<45;i++){if(web.exitCode!==null)throw Error(logs);try{if((await fetch(base+"/auth")).ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
  browser=await chromium.launch({headless:true});const context=await browser.newContext({locale:"fa-IR",viewport:{width:1440,height:1020}});const page=await context.newPage();page.setDefaultTimeout(10000);const errors=[],requests=[];page.on("pageerror",e=>errors.push(e.message));page.on("request",r=>requests.push(r.url()));
  await context.route("https://tile.openstreetmap.org/**",route=>route.fulfill({status:200,contentType:"image/png",body:tilePng}));
+ // Synthetic tiles are generated in this isolated browser only, never product imagery or actual geography.
+ await page.goto(base+"/auth");
+ const trackingTile=Buffer.from(await page.evaluate(()=>{
+  const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
+  const c=canvas.getContext("2d");c.fillStyle="#f1efe6";c.fillRect(0,0,256,256);
+  c.fillStyle="#dce8d3";c.fillRect(20,25,48,38);
+  c.strokeStyle="#fff";c.lineWidth=12;
+  for(let n=0;n<256;n+=64){c.beginPath();c.moveTo(n,0);c.lineTo(n,256);c.stroke();c.beginPath();c.moveTo(0,n);c.lineTo(256,n);c.stroke();}
+  return canvas.toDataURL("image/png").split(",")[1];
+ }),"base64");
+ await context.route("**/tracking-tiles/**",route=>{
+  trackingTileReads++;assert.equal(route.request().headers().authorization,undefined);
+  return route.fulfill(trackingTileFailed?{status:503,body:"unavailable"}:{status:200,contentType:"image/png",body:trackingTile});
+ });
  await context.route("**/api/catalog/products/*",route=>{const id=new URL(route.request().url()).pathname.split("/").at(-1);return route.fulfill(json(id===A?product:{...product,id:B,name:"قلم ناموجود آزمایشی"}));});
  await context.route("**/api/geography/provinces",route=>route.fulfill(json({items:[]})));
  await context.route("**/api/auth/session",route=>route.fulfill(json({authenticated:true,accountId:currentCheckoutAccount})));
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
+   if(path==="orders/"+ORDER+"/shipping")return route.fulfill(json({id:ORDER,orderState:order.state,shippingState:"IN_TRANSIT"}));
+   if(path==="orders/"+ORDER+"/tracking"){
+    trackingReads++;
+    const tracking={id:trackingMode==="wrong"?ADDRESS:ORDER,state:"AVAILABLE",missionStatus:"IN_TRANSIT",location:{latitude:35.7,longitude:51.4,accuracyMeters:null,observedAtUtc:new Date(Date.now()-(trackingMode==="old"?61000:1000)).toISOString()}};
+    return route.fulfill(trackingMode==="outage"?json({},503):json(tracking));
+   }
    if(path === "orders/"+ADDRESS && order) return route.fulfill(json({...order,id:ADDRESS,state:"PAID",refundState:"NONE",version:1}));
    if(path === "orders/"+ORDER && mismatchedDetail)
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط آزمایشی"}]}));
@@ -132,6 +153,37 @@ async function main(){
  assert.equal(await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).count(),0);
  assert.equal(await page.getByText("رکورد نامرتبط آزمایشی").count(),0);
  mismatchedDetail=false;await retryRead.click();await page.getByRole("heading",{name:"دریافت شده"}).waitFor();
+ // Real exact-order tracking layout with CI-only tile flag and synthetic same-origin raster responses.
+ order={...order,fulfillmentMode:"DELIVERY",state:"PAID",refundState:"NONE",version:5};
+ // Checkout recovery deliberately fast-forwarded the browser clock; restore wall-time for strict live-point freshness.
+ await page.clock.setSystemTime(new Date());await page.bringToFront();await page.reload();assert.equal(await page.evaluate(()=>document.hidden),false);
+ const trackingExternalBefore=requests.filter(u=>u.includes("tile.openstreetmap.org")).length;
+ const tracking=page.getByTestId("buyer-live-tracking");try{await tracking.getByText("موقعیت به‌روز",{exact:true}).waitFor();await tracking.getByRole("listitem").filter({hasText:"پیک در مسیر شماست"}).waitFor();assert.equal(await tracking.getByRole("listitem").filter({hasText:"پیک در مسیر شماست"}).getAttribute("aria-current"),"step");}catch(e){console.error("Tracking synthetic browser diagnosis",JSON.stringify({trackingReads,trackingTileReads,errors,recent:requests.slice(-18),body:(await page.locator("body").innerText()).slice(0,2000),hidden:await page.evaluate(()=>document.hidden)}));throw e;}
+ assert.equal(await tracking.getByRole("link",{name:"تماس با پیک"}).count(),0);
+ assert.equal(await page.getByTestId("landing-header-top").count(),1);
+ assert.equal(await page.getByTestId("landing-footer-top").count(),1);
+ await tracking.getByTestId("courier-map-pin").waitFor();
+ assert.ok(trackingTileReads>0);
+ assert.equal(requests.filter(u=>u.includes("tile.openstreetmap.org")).length,trackingExternalBefore);
+ const tileBeforeZoom=trackingTileReads;
+ await tracking.getByRole("button",{name:"بزرگ‌نمایی نقشه"}).click();
+ await tracking.getByTestId("courier-map-pin").waitFor();
+ assert.ok(trackingTileReads>tileBeforeZoom);
+
+ if(process.env.CI){mkdirSync("artifacts/buyer-tracking",{recursive:true});await page.screenshot({path:"artifacts/buyer-tracking/desktop.png",fullPage:true});}
+ await page.setViewportSize({width:390,height:970});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ if(process.env.CI)await page.screenshot({path:"artifacts/buyer-tracking/mobile-web.png",fullPage:true});
+ await page.setViewportSize({width:1440,height:1020});
+ trackingTileFailed=true;await tracking.getByRole("button",{name:"کوچک‌نمایی نقشه"}).click();await tracking.getByText("نقشه در دسترس نیست",{exact:true}).waitFor();assert.equal(await tracking.getByTestId("courier-map-pin").count(),0);trackingTileFailed=false;
+ for(const mode of ["wrong","old","outage"]){
+  trackingMode=mode;const previous=trackingReads;await Promise.all([page.waitForResponse(r=>r.url().endsWith("/tracking")),page.reload()]);await tracking.waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="buyer-live-tracking"]')?.textContent?.includes("موقعیت پیک در دسترس نیست"));
+  await page.waitForTimeout(300);
+  assert.ok(trackingReads>previous);assert.equal(await tracking.getByText("موقعیت به‌روز",{exact:true}).count(),0);
+ }
+ order={...order,state:"CANCELLED"};const beforeTerminalTracking=trackingReads;await page.reload();await page.getByRole("heading",{name:"لغو شده"}).waitFor();
+ assert.equal(await tracking.count(),0);assert.equal(trackingReads,beforeTerminalTracking);
+ order={...order,fulfillmentMode:"PICKUP",state:"COLLECTED"};trackingMode="available";
  pagedHistory=true;await page.goto(base+"/orders");await page.getByRole("button",{name:"صفحه بعد",exact:true}).waitFor();await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).nth(19).waitFor();assert.equal(await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).count(),20);assert.equal(await page.getByRole("button",{name:"صفحه قبل",exact:true}).isDisabled(),true);
  await page.getByRole("button",{name:"صفحه بعد",exact:true}).click();await page.getByText("سفارش دیگری در این صفحه نیست.").waitFor();assert.equal(await page.getByRole("button",{name:"صفحه بعد",exact:true}).isDisabled(),true);await page.getByRole("button",{name:"صفحه قبل",exact:true}).click();await page.getByRole("button",{name:"صفحه بعد",exact:true}).waitFor();await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).nth(19).waitFor();assert.equal(await page.getByRole("link",{name:"جزئیات سفارش",exact:true}).count(),20);assert.deepEqual(historyPages,[1,2,1]);
  await page.setViewportSize({width:390,height:970});await page.goto(base+"/cart");await page.getByRole("link",{name:"قلم ناموجود آزمایشی",exact:true}).waitFor();await page.evaluate(()=>document.fonts.ready);

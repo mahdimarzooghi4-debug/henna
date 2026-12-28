@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NativeOrdersController } from "../apps/mobile-consumer/src/buyer-orders-controller.ts";
 import { BuyerCommerceError } from "../packages/buyer-commerce/contracts.ts";
 const ID="60000000-0000-4000-8000-000000000001";
-const order={id:ID,fulfillmentMode:"PICKUP",state:"READY_FOR_PICKUP",version:3};
+const order={id:ID,fulfillmentMode:"PICKUP",state:"READY_FOR_PICKUP",refundState:"NONE",version:3};
 const wait=async f=>{for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,1));}throw Error("state not settled");};
 function setup(overrides={},selected=ID){let state;const api={orders:async()=>Array.from({length:20},()=>order),order:async()=>order,post:async()=>({...order,state:"COLLECTED",version:4}),...overrides};const c=new NativeOrdersController(api,()=>ID,s=>state=s,selected);c.start();return{c,api,state:()=>state};}
 test("collection requires explicit consent; ambiguous response retains exact version and intent",async()=>{const attempts=[];const f=setup({post:async i=>{attempts.push(i);if(attempts.length===1)throw new BuyerCommerceError(503);return {...order,state:"COLLECTED",version:4};}});await wait(()=>f.state()?.order&&!f.state().busy);await f.c.change("pickup-confirmation");assert.equal(attempts.length,0);f.c.consent(true);await f.c.change("pickup-confirmation");assert.ok(f.state().intent);await f.c.open(null);assert.equal(f.state().selectedId,ID);await f.c.refresh();f.c.consent(true);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.deepEqual(JSON.parse(attempts[1].body),{expectedVersion:3});assert.equal(f.state().order.state,"COLLECTED");assert.equal(f.state().received,false);await f.c.change("cancel");assert.equal(attempts.length,2);f.c.stop();});
@@ -23,4 +23,17 @@ test("ambiguous rate-limited order change retains exact command for retry",async
  const attempts=[];const f=setup({post:async i=>{attempts.push(i);if(attempts.length===1)throw new BuyerCommerceError(429);return {...order,state:"CANCELLED",refundState:"REFUNDED",version:4};}});
  await wait(()=>f.state()?.order&&!f.state().busy);
  await f.c.change("cancel");assert.ok(f.state().intent);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.equal(f.state().order.state,"CANCELLED");f.c.stop();
+});
+
+test("background order status observes seller cancellation, clears shipping and stops further polls",async()=>{
+ const active={...order,fulfillmentMode:"DELIVERY",state:"PAID"};
+ let reads=0,shippingReads=0,current=active;
+ const f=setup({order:async()=>{reads++;return current;},shipping:async()=>{shippingReads++;return {id:ID,orderState:"PAID",shippingState:"IN_TRANSIT"};}});
+ await wait(()=>f.state()?.shipping&&!f.state().busy);
+ current={...active,state:"CANCELLED",refundState:"REFUNDED",cancelledBy:"SELLER",version:4};
+ await f.c.refreshActiveOrder();
+ assert.equal(f.state().order.state,"CANCELLED");assert.equal(f.state().shipping,null);
+ assert.equal(reads,2);assert.equal(shippingReads,1);
+ await f.c.refreshActiveOrder();await f.c.refreshShipping();
+ assert.equal(reads,2);assert.equal(shippingReads,1);f.c.stop();
 });

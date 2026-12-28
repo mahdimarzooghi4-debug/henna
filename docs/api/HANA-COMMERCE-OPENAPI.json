@@ -837,7 +837,7 @@
     },
     "/api/v1/commerce/commands/SELLER_ORDER_STATE": {
       "post": {
-        "description": "Active seller of order; persisted idempotency, all monetary values in IRR.",
+        "description": "Active seller of order; cancellation requires reason and pre-collection pickup; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -2091,7 +2091,7 @@
     },
     "/api/v1/commerce/commands/REPLY_TICKET": {
       "post": {
-        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; persisted idempotency, all monetary values in IRR.",
+        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -4879,7 +4879,7 @@
     },
     "/api/v1/seller/orders/{id}/state": {
       "post": {
-        "description": "Active seller of order; alias of SELLER_ORDER_STATE. A supplied body ID must match the route ID.",
+        "description": "Active seller of order; cancellation requires reason and pre-collection pickup; alias of SELLER_ORDER_STATE. A supplied body ID must match the route ID.",
         "security": [
           {
             "session": []
@@ -4959,7 +4959,17 @@
                     "type": "string",
                     "enum": [
                       "PREPARING",
-                      "READY_FOR_PICKUP"
+                      "READY_FOR_PICKUP",
+                      "CANCELLED"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "STORE_CLOSED",
+                      "STOCK_UNAVAILABLE",
+                      "TECHNICAL_ISSUE",
+                      "OTHER"
                     ]
                   }
                 },
@@ -5826,7 +5836,7 @@
     },
     "/api/v1/support/tickets/{id}/reply": {
       "post": {
-        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; alias of REPLY_TICKET. A supplied body ID must match the route ID.",
+        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds; alias of REPLY_TICKET. A supplied body ID must match the route ID.",
         "security": [
           {
             "session": []
@@ -5903,6 +5913,13 @@
                   },
                   "outcomeConfirmed": {
                     "type": "boolean"
+                  },
+                  "confirmNondelivery": {
+                    "type": "boolean"
+                  },
+                  "evidenceReference": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,120}$"
                   }
                 },
                 "required": [
@@ -6808,6 +6825,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SupportShippingRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}/tracking": {
+      "get": {
+        "description": "Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuyerCourierTrackingRead"
                 }
               }
             }
@@ -9433,6 +9504,36 @@
                 "type": "null"
               }
             ]
+          },
+          "CancelledBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CancellationReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "DeliveryResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9452,7 +9553,10 @@
           "Version",
           "CreatedAtUtc",
           "ReceivedAtUtc",
-          "HandoffAtUtc"
+          "HandoffAtUtc",
+          "CancelledBy",
+          "CancellationReason",
+          "DeliveryResolution"
         ]
       },
       "PublicOrder": {
@@ -9546,6 +9650,36 @@
                 "type": "null"
               }
             ]
+          },
+          "cancelledBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancellationReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveryResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9565,7 +9699,10 @@
           "version",
           "createdAtUtc",
           "receivedAtUtc",
-          "handoffAtUtc"
+          "handoffAtUtc",
+          "cancelledBy",
+          "cancellationReason",
+          "deliveryResolution"
         ]
       },
       "CashWallet": {
@@ -10409,6 +10546,16 @@
                 "type": "null"
               }
             ]
+          },
+          "Resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10420,7 +10567,8 @@
           "CreatedAtUtc",
           "Reply",
           "OrderId",
-          "OutcomeSmsQueuedAtUtc"
+          "OutcomeSmsQueuedAtUtc",
+          "Resolution"
         ]
       },
       "PublicSupportTicket": {
@@ -10480,6 +10628,16 @@
                 "type": "null"
               }
             ]
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10491,7 +10649,8 @@
           "createdAtUtc",
           "reply",
           "orderId",
-          "outcomeSmsQueuedAtUtc"
+          "outcomeSmsQueuedAtUtc",
+          "resolution"
         ]
       },
       "CommerceNotification": {
@@ -11259,6 +11418,92 @@
           "shippingState"
         ]
       },
+      "BuyerCourierTrackingRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DISABLED",
+              "NOT_ACTIVE",
+              "UNAVAILABLE",
+              "AVAILABLE"
+            ]
+          },
+          "missionStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "COURIER_ASSIGNED",
+                  "ARRIVED_PICKUP",
+                  "HANDED_TO_COURIER",
+                  "PICKED_UP",
+                  "IN_TRANSIT",
+                  "ARRIVED_DROPOFF"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "accuracyMeters": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "observedAtUtc": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "UTC timestamp with zero offset."
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude",
+                  "accuracyMeters",
+                  "observedAtUtc"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "state",
+          "missionStatus",
+          "location"
+        ]
+      },
       "MonoSellerProductPackagingProfile": {
         "type": "object",
         "properties": {
@@ -11895,7 +12140,17 @@
             "type": "string",
             "enum": [
               "PREPARING",
-              "READY_FOR_PICKUP"
+              "READY_FOR_PICKUP",
+              "CANCELLED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STORE_CLOSED",
+              "STOCK_UNAVAILABLE",
+              "TECHNICAL_ISSUE",
+              "OTHER"
             ]
           }
         },
@@ -12342,6 +12597,13 @@
           },
           "outcomeConfirmed": {
             "type": "boolean"
+          },
+          "confirmNondelivery": {
+            "type": "boolean"
+          },
+          "evidenceReference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,120}$"
           }
         },
         "required": [

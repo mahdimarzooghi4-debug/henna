@@ -104,8 +104,18 @@ export default function Workforce(){
   }catch(e){if(e instanceof AccessError&&[401,403].includes(e.status)){clear();await refresh();}else setShipping(s=>({...s,[order.orderId]:"وضعیت ارسال در دسترس نیست"}));}
  }
  const disabled=busy||pending;
+ async function logout(){
+  if(disabled||lock.current)return;
+  lock.current=true;setBusy(true);setNotice("");
+  try{
+   const response=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});
+   if(response.status===204||response.status===401){clear();window.location.assign("/auth?returnTo=%2Fadmin%2Fworkforce");return;}
+   setNotice("خروج تأیید نشد؛ دوباره تلاش کنید.");
+  }catch{setNotice("خروج تأیید نشد؛ دوباره تلاش کنید.");}
+  finally{lock.current=false;setBusy(false);}
+ }
  return <main className={styles.main} dir="rtl">
-  <header className={styles.header}><div><img src="/hana-logo.png" alt="حنا"/><h1>مدیریت حنا</h1><p>همکاران، کاربران و درخواست‌های همکاری</p></div><Link href="/">بازگشت به حنا</Link></header>
+  <header className={styles.header}><div><img src="/hana-logo.png" alt="حنا"/><h1>مدیریت حنا</h1><p>همکاران، کاربران و درخواست‌های همکاری</p></div><div className={styles.actions}><Link href="/">بازگشت به حنا</Link>{caps&&<button disabled={disabled} onClick={()=>void logout()}>خروج از حساب</button>}</div></header>
   {loading?<p role="status">در حال دریافت اطلاعات…</p>:!caps?<section className={styles.card}><p role="alert">{error||"دسترسی مدیریتی فعال نیست."}</p><Link href="/auth?returnTo=%2Fadmin%2Fworkforce">ورود به حساب کاربری</Link></section>:<>
    <nav className={styles.nav} aria-label="دسترسی‌های شما">{caps.admin&&<Link href="/admin/operations">عملیات مدیریت</Link>}{caps.support&&<Link href="/support">پشتیبانی سفارش‌ها</Link>}{caps.admin&&<a href="#staff">مدیریت کارکنان</a>}{caps.support&&<a href="#leads">درخواست‌های همکاری</a>}{caps.operations&&<a href="#orders">عملیات سفارش‌ها</a>}{caps.finance&&<a href="#finance">امور مالی</a>}</nav>
    <div className={styles.actions}><button disabled={busy||pending} onClick={()=>void refresh()}>به‌روزرسانی</button>{pending&&<button disabled={busy} onClick={()=>void mutate("",{})}>تکرار همان درخواست</button>}</div>

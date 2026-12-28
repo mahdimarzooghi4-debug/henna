@@ -41,6 +41,12 @@ S['SupportShippingRead']=obj({
     'orderId':uuid,'orderState':enum('PAID','PREPARING','READY_FOR_PICKUP','COLLECTED','CANCELLED','UNKNOWN'),
     'shippingState':enum('PICKUP','UNVERIFIED','NOT_RECORDED','NOT_CONFIRMED','UNAVAILABLE','RECEIVED','PROMISED','SEARCHING_COURIER','COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF','DELIVERED','CANCELLED','FAILED')
 })
+S['BuyerCourierTrackingRead']=obj({
+    'orderId':uuid,
+    'state':enum('DISABLED','NOT_ACTIVE','UNAVAILABLE','AVAILABLE'),
+    'missionStatus':{'anyOf':[enum('COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF'),{'type':'null'}]},
+    'location':{'anyOf':[obj({'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'accuracyMeters':{'anyOf':[{'type':'number','minimum':0},{'type':'null'}]},'observedAtUtc':utc}),{'type':'null'}]}
+})
 S['MonoSellerProductPackagingProfile']=obj({
     'Id':uuid,'SellerId':uuid,'ProductId':uuid,'ShipmentModel':enum('BAG_BASED'),
     'BagCount':{'type':'integer','format':'int32','minimum':1},'LoadClass':enum('S','M','L'),
@@ -83,7 +89,7 @@ command('CREATE_QUOTE',{'sellerId':uuid,'addressId':uuid,'purchaseType':enum('PE
 command('PLACE_ORDER',{'quoteId':uuid,'creditGrantId':{'anyOf':[uuid,{'type':'null'}]},'unavailableDisposition':enum('KEEP','REMOVE'),'confirmUnavailable':boolean,'creditAmountRial':integer(),'walletAmountRial':integer()},ref('Order'),('creditGrantId','confirmUnavailable','creditAmountRial','walletAmountRial'))
 for action in ('CANCEL_ORDER','CONFIRM_PICKUP'):
     command(action,{'orderId':uuid,'expectedVersion':version},ref('Order'))
-command('SELLER_ORDER_STATE',{'orderId':uuid,'expectedVersion':version,'state':enum('PREPARING','READY_FOR_PICKUP')},ref('Order'),permission='Active seller of order')
+command('SELLER_ORDER_STATE',{'orderId':uuid,'expectedVersion':version,'state':enum('PREPARING','READY_FOR_PICKUP','CANCELLED'),'reason':enum('STORE_CLOSED','STOCK_UNAVAILABLE','TECHNICAL_ISSUE','OTHER')},ref('Order'),('reason',),permission='Active seller of order; cancellation requires reason and pre-collection pickup')
 command('CREATE_PROGRAM',{'name':text(120),'fundingReference':text(),'fundedRial':integer(1),'expiresAtUtc':utc,'categoryIds':arr(uuid,minItems=1,maxItems=100,uniqueItems=True),'organizationId':{'anyOf':[uuid,{'type':'null'}]}},ref('CreditProgram'),('organizationId',),'FINANCE or ADMIN')
 scores=obj({k:integer(0,3) for k in ('health','hardship','age','size','care','education')})
 beneficiary=obj({'accountId':uuid,'householdKey':uuid,'geographicFactor':{'type':'number','exclusiveMinimum':0},'scores':scores})
@@ -104,7 +110,7 @@ command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
 command('PUBLISH_MONTHLY_REPORT',{'year':integer(1300,1500),'month':integer(1,12)},ref('MonthlyImpactReport'),permission='FINANCE or ADMIN; closed Persian month, derived actual records')
 command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
-command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':boolean},ref('SupportTicket'),('outcomeConfirmed',),permission='SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once')
+command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':boolean,'confirmNondelivery':boolean,'evidenceReference':{'type':'string','pattern':'^[A-Za-z0-9._:-]{1,120}$'}},ref('SupportTicket'),('outcomeConfirmed','confirmNondelivery','evidenceReference'),permission='SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds')
 command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
 command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY')},ref('OrganizationMembership'),permission='ADMIN')
 command('REVOKE_ORGANIZATION_MEMBER',{'membershipId':uuid},ref('OrganizationMembership'),permission='ADMIN')
@@ -151,6 +157,7 @@ for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT, OPERATIONS or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTrackingRead'),'Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}

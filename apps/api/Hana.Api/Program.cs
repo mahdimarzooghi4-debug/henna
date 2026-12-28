@@ -59,6 +59,9 @@ builder.Services.AddSingleton<IExternalLogisticsProvider,
 builder.Services.Configure<MonoLogisticsOptions>(
     builder.Configuration.GetSection(MonoLogisticsOptions.SectionName));
 builder.Services.AddSingleton<IMonoLogisticsReadClient, MonoLogisticsClient>();
+// Separate read-only capability; the buyer endpoint still requires an explicit default-off gate.
+builder.Services.AddSingleton<IMonoCourierLocationReadClient, MonoLogisticsClient>();
+builder.Services.AddSingleton(TimeProvider.System);
 var otpKeyConfigured = false;
 try
 {
@@ -160,6 +163,7 @@ if (hasCommerceDb)
     builder.Services.AddScoped<IMonoDeliveryCorrelationStore, MonoDeliveryCorrelationStore>();
     builder.Services.AddScoped<MonoSellerBranchMappingService>();
     builder.Services.AddScoped<MonoDeliveryStatusReader>();
+    builder.Services.AddScoped<MonoCourierLocationReader>();
     if (Guid.TryParse(builder.Configuration["Commerce:AutomationAccountId"], out var automationAccount) && automationAccount != Guid.Empty)
         builder.Services.AddHostedService(services => new CommerceAutomation(
             services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<IClock>(),

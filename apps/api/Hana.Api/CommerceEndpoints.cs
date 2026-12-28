@@ -158,7 +158,7 @@ internal static class CommerceEndpoints
   var commerce=services.GetRequiredService<CommerceService>();
   var order=await commerce.BuyerOrderShippingAsync(actor,id,ct);
   var shippingState=order.IsPickup?"PICKUP":"UNVERIFIED";
-  if(!order.IsPickup&&app.Configuration.GetValue<bool>("MonoLogistics:BuyerOrderStatusEnabled")) {
+  if(!order.IsPickup&&!order.Terminal&&app.Configuration.GetValue<bool>("MonoLogistics:BuyerOrderStatusEnabled")) {
    try {
     var status=await services.GetRequiredService<MonoDeliveryStatusReader>().InspectAsync(id,ct);
     shippingState=status.ProviderStatus switch {
@@ -177,6 +177,39 @@ internal static class CommerceEndpoints
   }
   return Results.Ok(new{orderId=order.OrderId,orderState=order.OrderState,shippingState});
  });
+ // Buyer-only precise location. Never accept a mission id or peer coordinates from the browser.
+ rest.MapGet("/orders/{id:guid}/tracking",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  if(id==Guid.Empty||http.Request.Query.Count!=0)return Results.BadRequest();
+  var actor=(Guid)http.Items["CommerceActor"]!;
+  var db=services.GetRequiredService<HanaCommerceDbContext>();
+  var order=await BuyerCourierTrackingScope.ReadAsync(db,actor,id,ct);
+  if(!order.Active)
+   return Results.Ok(new BuyerCourierTrackingRead(id,"NOT_ACTIVE",null,null));
+  if(!app.Configuration.GetValue<bool>("MonoLogistics:BuyerCourierTrackingEnabled"))
+   return Results.Ok(new BuyerCourierTrackingRead(id,"DISABLED",null,null));
+  MonoActiveCourierTracking? snapshot;
+  try {
+   snapshot=await services.GetRequiredService<MonoCourierLocationReader>().ReadTrackingAsync(id,ct);
+  } catch(MonoDeliveryCorrelationException error) when(!ct.IsCancellationRequested) {
+   snapshot=null;
+   if(error.Code!="CORRELATION_NOT_FOUND")return Results.Ok(new BuyerCourierTrackingRead(id,"UNAVAILABLE",null,null));
+  } catch(MonoLogisticsException) when(!ct.IsCancellationRequested) {
+   return Results.Ok(new BuyerCourierTrackingRead(id,"UNAVAILABLE",null,null));
+  }
+  // Do not release location if the buyer/order/session changed while the provider was read.
+  var current=await BuyerCourierTrackingScope.ReadAsync(db,actor,id,ct);
+  if(current!=order)return Results.Conflict();
+  var header=http.Request.Headers.Authorization.ToString();
+  var currentActor=await services.GetRequiredService<AuthSessionService>().ResolveAccountAsync(header[7..],ct);
+  if(currentActor!=actor)return Results.Unauthorized();
+  if(snapshot is null)return Results.Ok(new BuyerCourierTrackingRead(id,"NOT_ACTIVE",null,null));
+  var location=snapshot.Location;
+  if(location is null||!location.IsValidAt(services.GetRequiredService<TimeProvider>().GetUtcNow()))
+   return Results.Ok(new BuyerCourierTrackingRead(id,"UNAVAILABLE",snapshot.MissionStatus,null));
+  // Deliberate projection: never return provider payloads, identifiers, address, contact or ETA.
+  var point=new BuyerCourierPoint(location.Latitude,location.Longitude,location.AccuracyMeters,location.ObservedAt.ToUniversalTime());
+  return Results.Ok(new BuyerCourierTrackingRead(id,"AVAILABLE",snapshot.MissionStatus,point));
+ });
  rest.MapGet("/orders/{id:guid}",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct,view:"BUYER");
   return Results.Ok(JsonSerializer.SerializeToElement(result).GetProperty("items")[0]);
@@ -185,3 +218,6 @@ internal static class CommerceEndpoints
 
  }
 }
+
+internal sealed record BuyerCourierPoint(double Latitude,double Longitude,double? AccuracyMeters,DateTimeOffset ObservedAtUtc);
+internal sealed record BuyerCourierTrackingRead(Guid OrderId,string State,string? MissionStatus,BuyerCourierPoint? Location);

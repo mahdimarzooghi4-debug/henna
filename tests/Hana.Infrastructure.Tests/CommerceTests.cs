@@ -7,6 +7,8 @@ using Hana.Infrastructure.Commerce;
 using Hana.Infrastructure.CreditLearning;
 using Hana.Infrastructure.Geography;
 using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.External;
+using Microsoft.Extensions.Options;
 using Hana.Infrastructure.Seller;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -41,6 +43,95 @@ public sealed class CommerceTests
   Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,50,51,0,0,0));
   Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,-1,0));
   Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,10,91));
+ }
+ [Fact] public void CouponAllocationIsStableExactAndCannotRefundDiscountAsCash() {
+  var a=Guid.Parse("00000000-0000-0000-0000-000000000001");
+  var b=Guid.Parse("00000000-0000-0000-0000-000000000002");
+  var c=Guid.Parse("00000000-0000-0000-0000-000000000003");
+  var lines=new BuyerCouponAllocation.EligibleLine[]{new(b,10,true),new(c,100,false),new(a,10,true)};
+  var allocated=BuyerCouponAllocation.Allocate(lines,3);
+  Assert.Equal(3L,allocated.Sum(l=>l.DiscountRial));
+  Assert.Equal(2L,allocated.Single(l=>l.Id==a).DiscountRial);
+  Assert.Equal(1L,allocated.Single(l=>l.Id==b).DiscountRial);
+  Assert.Equal(0L,allocated.Single(l=>l.Id==c).DiscountRial);
+  Assert.Equal(allocated.OrderBy(l=>l.Id).ToArray(),BuyerCouponAllocation.Allocate(lines.Reverse().ToArray(),3).OrderBy(l=>l.Id).ToArray());
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.Allocate(lines,21));
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.Allocate(new[]{lines[0],lines[0]},1));
+  Assert.Equal(long.MaxValue,BuyerCouponAllocation.Allocate(new[]{new BuyerCouponAllocation.EligibleLine(a,long.MaxValue,true)},long.MaxValue)[0].DiscountRial);
+  var refund=Enumerable.Range(0,3).Sum(n=>BuyerCouponAllocation.RefundableNet(10,3,3,n,1));
+  Assert.Equal(7L,refund);
+  Assert.Equal(0L,BuyerCouponAllocation.RefundableNet(10,10,1,0,1));
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.RefundableNet(10,3,3,3,1));
+ }
+ [Fact] public async Task CouponConsumptionIsTransactionalAndNeverRestored() {
+  var connection=Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb");if(string.IsNullOrWhiteSpace(connection))return;
+  var database="coupon_test_"+Guid.NewGuid().ToString("N");
+  await using(var adminConnection=new NpgsqlConnection(connection)){await adminConnection.OpenAsync();await using var create=new NpgsqlCommand("CREATE DATABASE "+database,adminConnection);await create.ExecuteNonQueryAsync();}
+  await using var db=Context(new NpgsqlConnectionStringBuilder(connection){Database=database}.ConnectionString);
+  await db.Database.MigrateAsync();
+  var now=DateTimeOffset.UtcNow;var buyerId=Guid.NewGuid();var sellerId=Guid.NewGuid();
+  var offerId=Guid.NewGuid();var productId=Guid.NewGuid();var quoteId=Guid.NewGuid();var orderId=Guid.NewGuid();
+  var approval=new ApprovedCouponQuote(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),buyerId,sellerId,quoteId,100,new[]{productId},"CI-approved-funding-fixture-only",now.AddMinutes(5));
+  var address=new BuyerAddress(Guid.NewGuid(),buyerId,Guid.NewGuid(),"CI",35,51);
+  var quote=new Quote(quoteId,buyerId,sellerId,address.Id,"PERSONAL","PICKUP",new(){new(offerId,productId,1,1000,1)},new(),1000,now.AddMinutes(5),true,address,1);
+  var order=new Order(orderId,buyerId,sellerId,"PERSONAL","PICKUP",address,new(){new(Guid.NewGuid(),offerId,productId,1,1000,900,0,0,"CI")},900,900,0,null,"PAID","NONE",1,now,null,null);
+  async Task Seed(bool placed,bool exactQuote=true) {
+   db.Documents.Add(new(){Id=approval.Id,OwnerId=buyerId,Kind="COUPON_APPROVED_QUOTE",Body=JsonSerializer.Serialize(approval),Revision=1});
+   db.Documents.Add(new(){Id=quoteId,OwnerId=buyerId,Kind="QUOTE",Body=JsonSerializer.Serialize(quote with{Used=placed}),Revision=1});
+   if(placed) {
+    db.Documents.Add(new(){Id=orderId,OwnerId=buyerId,Kind="ORDER",Body=JsonSerializer.Serialize(order),Revision=1});
+    var commandId=Guid.NewGuid();
+    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=commandId,ResourceId=orderId,Event="MONEY_TRANSFER",Body=JsonSerializer.Serialize(new{debitAccount="BUYER_CASH:"+buyerId,creditAccount="ORDER_CASH:"+orderId,amountRial=900,currency="IRR",fundKind="CASH"}),CreatedAtUtc=now});
+    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=buyerId,CommandId=commandId,ResourceId=commandId,Event="PLACE_ORDER",Body=JsonSerializer.Serialize(new{input=new{quoteId=exactQuote?quoteId:Guid.NewGuid()},result=order}),CreatedAtUtc=now});
+    db.Receipts.Add(new(){ActorId=buyerId,CommandId=commandId,Fingerprint="CI-placement-fixture",ResultJson=JsonSerializer.Serialize(order),CreatedAtUtc=now});
+   }
+   await db.SaveChangesAsync();
+  }
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(false);
+   Assert.Equal("COUPON_PLACEMENT_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now))).Message);
+   await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true,false);
+   Assert.Equal("COUPON_PLACEMENT_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now))).Message);
+   await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true);
+   var used=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now);
+   Assert.Equal(approval.CouponInstanceId,used.CouponInstanceId);
+   await tx.RollbackAsync(); // placing order and consuming code both abort
+  }
+  db.ChangeTracker.Clear();
+  Assert.False(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true);
+   var used=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now);
+   Assert.Equal(orderId,used.OrderId);
+   await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   var stored=await db.Documents.SingleAsync(d=>d.Id==orderId);
+   stored.Body=JsonSerializer.Serialize(order with{State="CANCELLED",RefundState="REFUNDED",Version=2});
+   stored.Revision++;
+   await db.SaveChangesAsync();
+   var replay=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now.AddMinutes(10));
+   Assert.Equal(100L,replay.DiscountRial);
+   Assert.Equal("COUPON_ALREADY_CONSUMED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,Guid.NewGuid(),now.AddMinutes(10)))).Message);
+   await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();
+  var immutable=await db.Documents.SingleAsync(d=>d.Id==approval.CouponInstanceId);
+  Assert.Equal("COUPON_CONSUMPTION",immutable.Kind);
+  db.Documents.Remove(immutable);
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
  }
  [Fact] public void SnapshotMatchesModel() {
   using var db=Context("Host=localhost;Database=check");var snapshot=db.GetService<IMigrationsAssembly>().ModelSnapshot!;
@@ -306,10 +397,33 @@ public sealed class CommerceTests
  var orderId=order.GetProperty("Id").GetGuid();await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"CANCEL_ORDER",new{orderId,expectedVersion=1}));
  var cancelKey=Guid.NewGuid();await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);
  var credit=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.SingleAsync(d=>d.Id==creditId)).Body)!;Assert.Equal(10000,credit.AvailableRial);
+ // Store-initiated cancellation uses the same atomic refund transaction, but not a customer authorization.
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var sellerCancelQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var sellerCancelOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=sellerCancelQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ var sellerCancelId=sellerCancelOrder.GetProperty("Id").GetGuid();
+ var sellerCancellation=new{orderId=sellerCancelId,expectedVersion=1,state="CANCELLED",reason="STORE_CLOSED"};
+ var cancelOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"SELLER_ORDER_STATE",sellerCancellation));
+ await Assert.ThrowsAsync<ArgumentException>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId=sellerCancelId,expectedVersion=1,state="CANCELLED"}));
+ var sellerCancelKey=Guid.NewGuid();
+ var sellerCancelled=await Command(seller,"SELLER_ORDER_STATE",sellerCancellation,sellerCancelKey);
+ Assert.Equal("CANCELLED",sellerCancelled.GetProperty("State").GetString());
+ Assert.Equal("SELLER",sellerCancelled.GetProperty("CancelledBy").GetString());
+ Assert.Equal("STORE_CLOSED",sellerCancelled.GetProperty("CancellationReason").GetString());
+ Assert.Equal("REFUNDED",sellerCancelled.GetProperty("RefundState").GetString());
+ Assert.True(JsonElement.DeepEquals(sellerCancelled,await Command(seller,"SELLER_ORDER_STATE",sellerCancellation,sellerCancelKey)));
+ Assert.Equal("CANCEL_CUTOFF_PASSED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId=sellerCancelId,expectedVersion=2,state="CANCELLED",reason="STORE_CLOSED"}))).Message);
+ Assert.Equal("CANCEL_CUTOFF_PASSED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId=sellerCancelId,expectedVersion=2}))).Message);
+ Assert.Equal(cancelOffer.Stock+1,JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!.Stock);
+ Assert.Equal(10000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
+ var sellerCancelledNotifications=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==buyer).ToListAsync()).Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!);
+ Assert.Single(sellerCancelledNotifications,n=>n.ResourceId==sellerCancelId&&n.Code=="SELLER_ORDER_CANCELLED");
  // New paid pickup, then confirmed receipt and support-approved damage.
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});order=await Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});orderId=order.GetProperty("Id").GetGuid();
  var sellerStateKey=Guid.NewGuid();var sellerStateInput=new{orderId,expectedVersion=1,state="PREPARING"};await Command(seller,"SELLER_ORDER_STATE",sellerStateInput,sellerStateKey);await Command(seller,"SELLER_ORDER_STATE",sellerStateInput,sellerStateKey);await Command(seller,"SELLER_ORDER_STATE",new{orderId,expectedVersion=2,state="READY_FOR_PICKUP"});await Command(buyer,"CONFIRM_PICKUP",new{orderId,expectedVersion=3});
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=4}));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId,expectedVersion=4,state="CANCELLED",reason="OTHER"}));
  var image=await Command(buyer,"SAVE_EVIDENCE",new{contentType="image/png",contentBase64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII="});
  var evidenceId=image.GetProperty("evidenceId").GetGuid();
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.EvidenceAsync(stranger,evidenceId,default));
@@ -461,6 +575,84 @@ public sealed class CommerceTests
  Assert.Equal(orderId,buyerShippingBody.GetProperty("orderId").GetGuid());
  Assert.Equal("PICKUP",buyerShippingBody.GetProperty("shippingState").GetString());
  Assert.Equal(3,buyerShippingBody.EnumerateObject().Count());
+
+ // Buyer tracking tests exercise the real HTTP entry point, session resolution,
+ // PostgreSQL exact-order/mission scope and actual Mono transport over a local
+ // synthetic handler. No dispatch, provider credential or external network.
+ var deliveryId=Guid.NewGuid();
+ var original=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==orderId)).Body)!;
+ var trackingOrder=original with{Id=deliveryId,FulfillmentMode="DELIVERY",State="PAID",RefundState="NONE",Version=1,ReceivedAtUtc=null,HandoffAtUtc=null};
+ var trackingDoc=new CommerceDocument{Id=deliveryId,OwnerId=buyer,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(trackingOrder)};
+ const string trackingRequest="drq_2e23456789abcdef0123456789abcdef";
+ const string trackingMission="mis_2e23456789abcdef0123456789abcdef";
+ var trackingCorrelation=new MonoDeliveryCorrelation{OrderId=deliveryId,IdempotencyKey=MonoDeliveryCorrelationStore.CreateIdempotencyKey(deliveryId),State=MonoDeliveryCorrelationStates.MissionLinked,DeliveryRequestId=trackingRequest,MissionId=trackingMission,RequestFingerprint=new string('a',64),PreparedAtUtc=DateTimeOffset.UtcNow,UpdatedAtUtc=DateTimeOffset.UtcNow,Revision=3};
+ db.Documents.Add(trackingDoc);db.MonoDeliveryCorrelations.Add(trackingCorrelation);await db.SaveChangesAsync();
+ var trackingPath="/api/v1/orders/"+deliveryId+"/tracking";
+ using(var disabled=await customer.GetAsync(trackingPath)){
+  Assert.Equal(HttpStatusCode.OK,disabled.StatusCode);Assert.True(disabled.Headers.CacheControl?.NoStore==true);
+  Assert.Equal("DISABLED",(await disabled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ }
+ int providerCalls=0,locationCalls=0,ageSeconds=1;
+ string providerStage="IN_TRANSIT",providerReference=deliveryId.ToString("N");bool trackingPointUnavailable=false,providerError=false,cancelDuringRead=false;
+ using var fakeTransport=new HttpClient(new TrackingHttpHandler(async request=>{
+  providerCalls++;Assert.Equal(HttpMethod.Get,request.Method);
+  Assert.Equal("synthetic-key",Assert.Single(request.Headers.GetValues("X-Mono-API-Key")));
+  if(request.RequestUri!.AbsolutePath=="/v1/delivery-requests/"+trackingRequest)
+   return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{delivery_request_id=trackingRequest,external_reference=providerReference,status="RECEIVED",created_at=DateTimeOffset.UtcNow.AddMinutes(-1),mission_id=trackingMission,mission_status=providerStage})};
+  Assert.Equal("/v1/missions/"+trackingMission+"/courier-location",request.RequestUri.AbsolutePath);locationCalls++;
+  if(cancelDuringRead){
+   await using var racing=Context(connection);
+   var cancelledBody=JsonSerializer.Serialize(trackingOrder with{State="CANCELLED",Version=2});
+   await racing.Documents.Where(d=>d.Id==deliveryId).ExecuteUpdateAsync(u=>u.SetProperty(d=>d.Body,cancelledBody).SetProperty(d=>d.Revision,2));
+  }
+  if(providerError)return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable){Content=JsonContent.Create(new{error=new{code="PROVIDER_UNAVAILABLE"}})};
+  if(trackingPointUnavailable)return new HttpResponseMessage(HttpStatusCode.NotFound){Content=JsonContent.Create(new{error=new{code="COURIER_LOCATION_UNAVAILABLE"}})};
+  return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{latitude=35.7,longitude=51.4,accuracy_meters=12,observed_at=DateTimeOffset.UtcNow.AddSeconds(-ageSeconds),courier_phone="not-disclosed",courier_name="not-disclosed"})};
+ }));
+ using var trackingFactory=factory.WithWebHostBuilder(b=>{
+  b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["MonoLogistics:BuyerCourierTrackingEnabled"]="true"}));
+  b.ConfigureServices(services=>{
+   services.RemoveAll<IMonoCourierLocationReadClient>();
+   services.AddSingleton<IMonoCourierLocationReadClient>(new MonoLogisticsClient(fakeTransport,Options.Create(new MonoLogisticsOptions{Enabled=true,BaseUrl="https://mono-tracking.invalid",ApiKey="synthetic-key"})));
+  });
+ });
+ using var trackingBuyer=trackingFactory.CreateClient();using var trackingOther=trackingFactory.CreateClient();using var trackingAnonymous=trackingFactory.CreateClient();
+ trackingBuyer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[buyer]);
+ trackingOther.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[stranger]);
+ Assert.Equal(HttpStatusCode.Unauthorized,(await trackingAnonymous.GetAsync(trackingPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await trackingOther.GetAsync(trackingPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.BadRequest,(await trackingBuyer.GetAsync(trackingPath+"?missionId=foreign")).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await trackingBuyer.GetAsync("/api/v1/orders/"+Guid.NewGuid()+"/tracking")).StatusCode);
+ var pickupTracking=await trackingBuyer.GetAsync("/api/v1/orders/"+orderId+"/tracking");
+ Assert.Equal("NOT_ACTIVE",(await pickupTracking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ Assert.Equal(0,providerCalls);
+ async Task<JsonElement> Tracking(){
+  using var response=await trackingBuyer.GetAsync(trackingPath);
+  Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl?.NoStore==true);
+  var body=await response.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal(deliveryId,body.GetProperty("orderId").GetGuid());Assert.Equal(4,body.EnumerateObject().Count());
+  Assert.DoesNotContain("not-disclosed",body.GetRawText(),StringComparison.Ordinal);Assert.DoesNotContain(trackingMission,body.GetRawText(),StringComparison.Ordinal);
+  return body;
+ }
+ var live=await Tracking();Assert.Equal("AVAILABLE",live.GetProperty("state").GetString());
+ Assert.Equal("IN_TRANSIT",live.GetProperty("missionStatus").GetString());
+ Assert.Equal(35.7,live.GetProperty("location").GetProperty("latitude").GetDouble());
+ Assert.Equal(4,live.GetProperty("location").EnumerateObject().Count());Assert.Equal(2,providerCalls);
+ for(int i=0;i<3;i++){
+  if(i==0){ageSeconds=61;}else if(i==1){ageSeconds=-1;}else{ageSeconds=1;trackingPointUnavailable=true;}
+  var hidden=await Tracking();Assert.Equal("UNAVAILABLE",hidden.GetProperty("state").GetString());Assert.Equal(JsonValueKind.Null,hidden.GetProperty("location").ValueKind);
+ }
+ trackingPointUnavailable=false;providerError=true;Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());providerError=false;
+ providerStage="DELIVERED";var beforeLocation=locationCalls;Assert.Equal("NOT_ACTIVE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
+ providerStage="IN_TRANSIT";providerReference=Guid.NewGuid().ToString("N");Assert.Equal("UNAVAILABLE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeLocation,locationCalls);
+ providerReference=deliveryId.ToString("N");cancelDuringRead=true;
+ Assert.Equal(HttpStatusCode.Conflict,(await trackingBuyer.GetAsync(trackingPath)).StatusCode);
+ var beforeTerminal=providerCalls;Assert.Equal("NOT_ACTIVE",(await Tracking()).GetProperty("state").GetString());Assert.Equal(beforeTerminal,providerCalls);
+ // Synthetic fixture cleanup before checking the real commerce ledger.
+ db.ChangeTracker.Clear();
+ await db.MonoDeliveryCorrelations.Where(d=>d.OrderId==deliveryId).ExecuteDeleteAsync();
+ await db.Documents.Where(d=>d.Id==deliveryId).ExecuteDeleteAsync();
+
  Assert.Equal(HttpStatusCode.NotFound,(await Post(other,"OPEN_TICKET",new{orderId,subject="CI",message="Foreign order"})).StatusCode);
  var linkedTicket=await Post(customer,"OPEN_TICKET",new{orderId,subject="CI",message="Exact order"});
  Assert.Equal(HttpStatusCode.OK,linkedTicket.StatusCode);
@@ -544,6 +736,63 @@ public sealed class CommerceTests
  Assert.Equal("CUSTOMER_UNAVAILABLE_VERIFIED",(await unavailable.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("incident").GetProperty("State").GetString());
  var sellerIncidents=await storeClient.GetAsync("/api/v1/seller/incidents?page=1");Assert.Equal(HttpStatusCode.OK,sellerIncidents.StatusCode);Assert.Contains((await sellerIncidents.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),x=>x.GetProperty("Id").GetGuid()==incidentId);
  Assert.Equal(HttpStatusCode.OK,(await other.GetAsync("/api/v1/evidence/"+evidenceId)).StatusCode);
+ // The exact HTTP routes test customer-visible seller cancellation and reviewed non-delivery.
+ // Production still has no delivery placement/handoff write. This isolated fixture explicitly
+ // simulates the future provider's verified persisted handoff without adding a production bypass.
+ using(var cancelledRead=await customer.GetAsync("/api/v1/orders/"+sellerCancelId)) {
+  Assert.Equal(HttpStatusCode.OK,cancelledRead.StatusCode);
+  var cancelledBody=await cancelledRead.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal("SELLER",cancelledBody.GetProperty("CancelledBy").GetString());
+  Assert.Equal("STORE_CLOSED",cancelledBody.GetProperty("CancellationReason").GetString());
+ }
+ var ndOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=4,expectedVersion=ndOffer.Version})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(customer,"SET_CART_ITEM",new{productId=product,quantity=1})).StatusCode);
+ var ndQuoteResponse=await Post(customer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ Assert.Equal(HttpStatusCode.OK,ndQuoteResponse.StatusCode);
+ var ndQuote=await ndQuoteResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var ndOrderResponse=await Post(customer,"PLACE_ORDER",new{quoteId=ndQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ Assert.Equal(HttpStatusCode.OK,ndOrderResponse.StatusCode);
+ var ndOrder=await ndOrderResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var ndOrderId=ndOrder.GetProperty("Id").GetGuid();
+ var ndTicket=await Post(customer,"OPEN_TICKET",new{orderId=ndOrderId,subject="CI non-delivery",message="Missing delivery"});
+ Assert.Equal(HttpStatusCode.OK,ndTicket.StatusCode);
+ var ndTicketId=(await ndTicket.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var ndPath="/api/v1/support/tickets/"+ndTicketId+"/reply";
+ var ndReview=new{reply="CI confirmed non-delivery",outcomeConfirmed=true,confirmNondelivery=true,evidenceReference="CI-MONO-EVIDENCE"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,ndPath,ndReview)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,ndPath,ndReview)).StatusCode);
+ db.ChangeTracker.Clear();
+ var simulated=await db.Documents.SingleAsync(d=>d.Id==ndOrderId);
+ var persistedNd=JsonSerializer.Deserialize<Order>(simulated.Body)!;
+ simulated.Body=JsonSerializer.Serialize(persistedNd with{FulfillmentMode="DELIVERY",HandoffAtUtc=persistedNd.CreatedAtUtc});
+ await db.SaveChangesAsync();
+ db.ChangeTracker.Clear();
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,"/api/v1/orders/"+ndOrderId+"/cancel",new{expectedVersion=1})).StatusCode);
+ var ndReviewKey=Guid.NewGuid();
+ var ndConfirmed=await PostPath(other,ndPath,ndReview,ndReviewKey);
+ Assert.True(ndConfirmed.StatusCode==HttpStatusCode.OK,await ndConfirmed.Content.ReadAsStringAsync());
+ Assert.Equal("NONDELIVERY_CONFIRMED",(await ndConfirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Resolution").GetString());
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(other,ndPath,ndReview,ndReviewKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,ndPath,ndReview)).StatusCode);
+ var ndFinal=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==ndOrderId)).Body)!;
+ Assert.Equal("NONDELIVERY_CONFIRMED",ndFinal.DeliveryResolution);
+ Assert.Equal("REFUNDED",ndFinal.RefundState);
+ Assert.Equal("PAID",ndFinal.State); // no fabricated pre-handoff cancellation or receipt
+ Assert.False((await BuyerCourierTrackingScope.ReadAsync(db,buyer,ndOrderId,CancellationToken.None)).Active);
+ Assert.True((await service.BuyerOrderShippingAsync(buyer,ndOrderId,CancellationToken.None)).Terminal);
+ var beforeResolvedProviderCalls=providerCalls;
+ var resolvedTracking=await trackingBuyer.GetAsync("/api/v1/orders/"+ndOrderId+"/tracking");
+ Assert.Equal(HttpStatusCode.OK,resolvedTracking.StatusCode);
+ var resolvedTrackingBody=await resolvedTracking.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("NOT_ACTIVE",resolvedTrackingBody.GetProperty("state").GetString());
+ Assert.Equal(JsonValueKind.Null,resolvedTrackingBody.GetProperty("location").ValueKind);
+ Assert.Equal(JsonValueKind.Null,resolvedTrackingBody.GetProperty("missionStatus").ValueKind);
+ Assert.Equal(beforeResolvedProviderCalls,providerCalls);
+ Assert.Null(ndFinal.ReceivedAtUtc);
+ Assert.Equal(3,JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!.Stock);
+ Assert.Equal(2,await db.Journal.AsNoTracking().CountAsync(j=>j.ResourceId==ndOrderId&&j.Event=="MONEY_TRANSFER"));
+ Assert.Equal(10000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
  var currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=1,expectedVersion=currentOffer.Version})).StatusCode);
  var p2=await Post(operatorClient,"CREATE_PROGRAM",new{name="Race CI",fundingReference="race-approved",fundedRial=4000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category}});Assert.Equal(HttpStatusCode.OK,p2.StatusCode);
@@ -871,6 +1120,9 @@ public sealed class CommerceTests
 
  }
  private static HanaCommerceDbContext Context(string connection)=>new(new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(connection,p=>p.MigrationsHistoryTable("__EFMigrationsHistory","commerce")).Options);
+ private sealed class TrackingHttpHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send):HttpMessageHandler {
+  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>send(request);
+ }
  private sealed class Clock:IClock {public DateTimeOffset UtcNow{get;set;}}
  private sealed class FixedRuntimeProfileProvider(Guid proposalId,AllocationWeightProfile profile)
   : IAllocationRuntimeProfileProvider

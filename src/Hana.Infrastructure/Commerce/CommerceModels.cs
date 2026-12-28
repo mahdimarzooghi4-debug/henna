@@ -12,7 +12,7 @@ public sealed record OrderItem(Guid Id,Guid OfferId,Guid ProductId,int Quantity,
 public sealed record Order(Guid Id,Guid BuyerId,Guid SellerId,string PurchaseType,string FulfillmentMode,
     BuyerAddress Address,List<OrderItem> Items,long TotalRial,long CashPaidRial,long CreditPaidRial,
     Guid? CreditGrantId,string State,string RefundState,int Version,DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? ReceivedAtUtc,DateTimeOffset? HandoffAtUtc);
+    DateTimeOffset? ReceivedAtUtc,DateTimeOffset? HandoffAtUtc,string? CancelledBy=null,string? CancellationReason=null,string? DeliveryResolution=null);
 public sealed record CashWallet(Guid AccountId,long BalanceRial);
 public sealed record CreditGrant(Guid Id,Guid AccountId,Guid ProgramId,long GrantedRial,long AvailableRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? HouseholdKey=null);
 public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null);
@@ -22,7 +22,7 @@ public sealed record Incident(Guid Id,Guid OrderId,Guid OrderItemId,Guid BuyerId
 public sealed record Settlement(Guid Id,Guid OrderId,Guid SellerId,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,string FeeVersion,long NetRial,string State,DateTimeOffset CreatedAtUtc);
 public sealed record FeePolicy(Guid Id,string Version,long FixedInvoiceFeeRial,string ApprovalReference);
 public sealed record Withdrawal(Guid Id,Guid BuyerId,long AmountRial,string IbanVerificationRequestReference,string State,DateTimeOffset RequestedAtUtc,DateTimeOffset DueAtUtc,bool SlaEscalated=false);
-public sealed record SupportTicket(Guid Id,Guid AccountId,string Subject,string Message,string State,DateTimeOffset CreatedAtUtc,string? Reply,Guid? OrderId=null,DateTimeOffset? OutcomeSmsQueuedAtUtc=null);
+public sealed record SupportTicket(Guid Id,Guid AccountId,string Subject,string Message,string State,DateTimeOffset CreatedAtUtc,string? Reply,Guid? OrderId=null,DateTimeOffset? OutcomeSmsQueuedAtUtc=null,string? Resolution=null);
 public sealed class CommerceConflict(string code) : Exception(code);
 public sealed class CommerceForbidden : Exception;
 public sealed class CommerceMissing : Exception;

@@ -37,6 +37,12 @@ async function main() {
   if (mode === "conflict") {res.statusCode=409;return res.end(JSON.stringify({error:"CART_VERSION_CHANGED",privateDetail:"SECRET"}));}
   if (mode === "broken") return res.end(JSON.stringify({items:[{Id:"invalid"}],page:1,pageSize:20}));
   if (mode === "large") return res.end(JSON.stringify({value:"x".repeat(513000)}));
+  const trackingRoute=req.url.match(/^\/api\/v1\/orders\/([^/]+)\/tracking$/);
+  if(trackingRoute&&trackingRoute[1].toLowerCase()===ORDER_ID){
+   assert.equal(req.method,"GET");assert.equal(req.headers["idempotency-key"],undefined);
+   const payload={orderId:mode==="mismatched-tracking"?OTHER_ORDER_ID:ORDER_ID,state:"AVAILABLE",missionStatus:"IN_TRANSIT",location:{latitude:35.7,longitude:51.4,accuracyMeters:null,observedAtUtc:new Date(Date.now()-(mode==="stale-tracking"?61000:1000)).toISOString()}};
+   return res.end(JSON.stringify(mode==="extra-tracking"?{...payload,courierPhone:"PRIVATE_FIXTURE"}:payload));
+  }
   const orderRoute = req.url.match(/^\/api\/v1\/orders\/([^/]+)(?:\/(cancel|pickup-confirmation))?$/);
   if (orderRoute && orderRoute[1].toLowerCase() === ORDER_ID) {
    const action = orderRoute[2];
@@ -157,6 +163,18 @@ async function main() {
   if(action) {assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),command);}
   mode="ok";
  }
+ const trackingPath=orderPath+"/tracking";
+ const beforeTracking=calls.length;
+ assert.equal((await fetch(base+"/api/buyer/commerce/"+trackingPath)).status,401);
+ assert.equal((await get(trackingPath+"?missionId=foreign")).status,400);
+ assert.equal(calls.length,beforeTracking);
+ const tracking=await get(trackingPath);assert.equal(tracking.status,200);assert.equal(tracking.headers.get("cache-control"),"no-store");
+ const projected=await tracking.json();assert.equal(projected.id,ORDER_ID);assert.equal(projected.location.latitude,35.7);
+ for(const variant of ["mismatched-tracking","stale-tracking","extra-tracking"]){
+  mode=variant;const blocked=await get(trackingPath);assert.equal(blocked.status,503);assert.equal(blocked.headers.get("cache-control"),"no-store");
+  const body=await blocked.text();assert.equal(body.includes(OTHER_ORDER_ID),false);assert.equal(body.includes("PRIVATE_FIXTURE"),false);
+ }
+ mode="ok";
  const marked=await supportPost(`notifications/${ID}/read`,{});
  assert.equal(marked.status,200);
  assert.equal((await marked.json()).read,true);

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,sellerCancellationLabels,buyerDeliveryActive,buyerOrderPending,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerLiveTracking } from "./buyer-live-tracking";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
   clearWebCommerceIntent,
@@ -83,7 +84,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     })();
     return () => {abort.abort();reading.current?.abort();actor.current=null;};
   }, [id,load]);
-  const deliveryOrder=!!id&&orders?.[0]?.fulfillmentMode==="DELIVERY";
+  const deliveryOrder=!!id&&buyerDeliveryActive(orders?.[0]);
   useEffect(()=>{
     setShipping(null);if(!deliveryOrder||!id)return;
     const abort=new AbortController();let pending=false;
@@ -91,6 +92,31 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     void read();const timer=setInterval(()=>void read(),15000);
     return()=>{abort.abort();clearInterval(timer);};
   },[deliveryOrder,id]);
+  const pendingOrder=!!id&&buyerOrderPending(orders?.[0]);
+  useEffect(()=>{
+    if(!pendingOrder||!id)return;
+    const abort=new AbortController();let pending=false;
+    const refresh=async()=>{
+      if(pending||document.hidden||lock.current||intent.current||!actor.current)return;
+      pending=true;const owner=actor.current,visit=scope.current;
+      const current=()=>!abort.signal.aborted&&scope.current===visit&&actor.current===owner&&!lock.current&&!intent.current;
+      try{
+        const before=await resolveBuyerAccount(abort.signal);
+        if(!current())return;
+        if(before!==owner){setOrders(null);setShipping(null);setError(new BuyerCommerceError(401));return;}
+        const fresh=exactOrder(await buyerGet<BuyerOrder>("orders/"+id,abort.signal),id);
+        const after=await resolveBuyerAccount(abort.signal);
+        if(!current())return;
+        if(after!==owner){setOrders(null);setShipping(null);setError(new BuyerCommerceError(401));return;}
+        setOrders(prior=>prior?.[0]&&prior[0].version<=fresh.version?[fresh]:prior);
+        if(fresh.state!=="READY_FOR_PICKUP")setReceived(false);
+        if(!buyerDeliveryActive(fresh))setShipping(null);
+      }catch(e){if(current()&&e instanceof BuyerCommerceError&&[401,403,404].includes(e.status)){setOrders(null);setShipping(null);setError(e);}}
+      finally{pending=false;}
+    };
+    const timer=setInterval(()=>void refresh(),15000);
+    return()=>{abort.abort();clearInterval(timer);};
+  },[pendingOrder,id]);
   async function change(action?: "cancel" | "pickup-confirmation") {
     const visit = scope.current,accountId=actor.current;
     const visible = orders?.[0];
@@ -137,9 +163,10 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
     {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
-      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
+      {id&&orders[0]&&buyerDeliveryActive(orders[0])&&(!shipping||!["DELIVERED","CANCELLED","FAILED"].includes(shipping.shippingState))&&<BuyerLiveTracking orderId={orders[0].id} key={orders[0].id}/>}
+      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{o.deliveryResolution==="NONDELIVERY_CONFIRMED"?"عدم تحویل سفارش تأیید شد":o.state==="CANCELLED"&&o.cancelledBy==="SELLER"?"لغو شده توسط فروشگاه":stateText[o.state]}</h2>{o.cancelledBy==="SELLER"&&o.cancellationReason&&<p>{sellerCancellationLabels[o.cancellationReason as keyof typeof sellerCancellationLabels]}</p>}<p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
         {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
-          {o.fulfillmentMode==="DELIVERY"&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
+          {buyerDeliveryActive(o)&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
           {<Link href={"/account?orderId="+o.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>}
           {o.fulfillmentMode==="PICKUP"&&!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={blocked || busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
           {o.fulfillmentMode==="PICKUP"&&o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={blocked || busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={blocked || busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}

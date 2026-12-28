@@ -25,6 +25,8 @@ type Load<T> =
 
 const notificationLabels: Record<string, string> = {
   SELLER_ORDER_STATE: "وضعیت سفارش شما تغییر کرد.",
+  NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",
+  SELLER_ORDER_CANCELLED: "فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET: "پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT: "نتیجه بررسی گزارش مشکل شما ثبت شد.",
   VERIFY_UNAVAILABILITY: "نتیجه بررسی مراجعه مرجوعی ثبت شد.",
@@ -282,7 +284,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
                       timeStyle: "short",
                     }).format(new Date(item.createdAtUtc))}
                   </small>
-                  {item.code === "SELLER_ORDER_STATE" && commerceId(item.resourceId) && (
+                  {["SELLER_ORDER_STATE","SELLER_ORDER_CANCELLED","NONDELIVERY_CONFIRMED"].includes(item.code) && commerceId(item.resourceId) && (
                     <Link className="auth-card__secondary" href={`/orders/${item.resourceId}`}>
                       مشاهدهٔ سفارش
                     </Link>
@@ -313,7 +315,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
         </article>
 
         <article className="buyer-account__panel" id="support">
-          <h2>تماس با پشتیبانی</h2>{orderId&&!pending&&<p>پیگیری سفارش <bdi>{orderId}</bdi></p>}{pending?.path==="tickets"&&<p>در حال پیگیری درخواست قبلی؛ شناسه سفارش قبلی همراه همان درخواست باقی می‌ماند.</p>}
+          <h2>تماس با پشتیبانی</h2>{orderId&&!pending&&<p>پیگیری سفارش <bdi>{orderId}</bdi></p>}{orderId&&!pending&&<div className="commerce-actions">{["تأخیر یا نرسیدن سفارش","عدم حضور هنگام تحویل","مشکل پرداخت یا وضعیت نامشخص"].map(label=><button type="button" key={label} className="commerce-button commerce-button--secondary" onClick={()=>setSubject(label)}>{label}</button>)}</div>}{pending?.path==="tickets"&&<p>در حال پیگیری درخواست قبلی؛ شناسه سفارش قبلی همراه همان درخواست باقی می‌ماند.</p>}
           <label className="field">
             <span className="field__label">عنوان</span>
             <input className="field__input" maxLength={120}
