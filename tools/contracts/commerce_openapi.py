@@ -53,7 +53,7 @@ S['MonoSellerProductPackagingProfile']=obj({
     'TemperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
     'Version':{'type':'integer','format':'int32','minimum':1,'maximum':2147483647},'UpdatedAtUtc':utc
 })
-comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer()})
+comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer(),'distanceMeters':integer(0,4999),'pickupAvailable':boolean,'deliveryAvailable':{'const':False},'substitutes':arr(ref('SubstituteProposal'),maxItems=300)})
 commands={}
 def command(action,fields,response,optional=(),permission='Authenticated owner'):
     S[action+'Input']=obj(fields,optional)
@@ -75,10 +75,12 @@ command('SAVE_MONO_PACKAGING_PROFILE',{
 ('estimatedWeightKg','fragile','liquid','keepUpright','packageCount','estimatedVolumeM3','temperatureClass'),
 permission='Active seller with own published good offer')
 command('SET_CART_ITEM',{'productId':uuid,'quantity':integer(0,999),'expectedVersion':integer(0,2147483647)},ref('Cart'),('expectedVersion',))
-command('COMPARE_CART',{},arr(comparison))
+command('COMPARE_CART',{'addressId':uuid},arr(comparison),('addressId',))
+command('SAVE_SUBSTITUTION_GROUP',{'groupId':uuid,'productIds':arr(uuid,minItems=2,maxItems=50,uniqueItems=True),'packLabel':text(120),'reviewReference':text(),'expectedVersion':integer(0,2147483646),'active':boolean},ref('SubstitutionGroup'),permission='ADMIN; reviewed same product type and pack')
+command('REPLACE_CART_ITEM',{'sellerId':uuid,'addressId':uuid,'originalProductId':uuid,'offerId':uuid,'expectedVersion':integer(0,2147483646),'expectedPriceRial':integer(1),'expectedOfferVersion':version,'expectedPackLabel':text(120)},ref('Cart'))
 command('SAVE_ADDRESS',{'addressId':uuid,'cityId':uuid,'text':text(1000),'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180}},ref('BuyerAddress'))
 command('CREATE_QUOTE',{'sellerId':uuid,'addressId':uuid,'purchaseType':enum('PERSONAL','LEGAL'),'fulfillmentMode':enum('PICKUP')},ref('Quote'))
-command('PLACE_ORDER',{'quoteId':uuid,'creditGrantId':{'anyOf':[uuid,{'type':'null'}]},'unavailableDisposition':enum('KEEP','REMOVE'),'confirmUnavailable':boolean},ref('Order'),('creditGrantId','confirmUnavailable'))
+command('PLACE_ORDER',{'quoteId':uuid,'creditGrantId':{'anyOf':[uuid,{'type':'null'}]},'unavailableDisposition':enum('KEEP','REMOVE'),'confirmUnavailable':boolean,'creditAmountRial':integer(),'walletAmountRial':integer()},ref('Order'),('creditGrantId','confirmUnavailable','creditAmountRial','walletAmountRial'))
 for action in ('CANCEL_ORDER','CONFIRM_PICKUP'):
     command(action,{'orderId':uuid,'expectedVersion':version},ref('Order'))
 command('SELLER_ORDER_STATE',{'orderId':uuid,'expectedVersion':version,'state':enum('PREPARING','READY_FOR_PICKUP')},ref('Order'),permission='Active seller of order')
@@ -100,7 +102,7 @@ command('BUILD_SETTLEMENTS',{},arr(ref('Settlement')),permission='FINANCE or ADM
 command('REQUEST_WITHDRAWAL',{'amountRial':integer(1),'ibanVerificationRequestReference':text()},ref('Withdrawal'))
 command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
-command('OPEN_TICKET',{'subject':text(120),'message':text(2000)},ref('SupportTicket'))
+command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
 command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000)},ref('SupportTicket'),permission='SUPPORT or ADMIN')
 command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
 command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY')},ref('OrganizationMembership'),permission='ADMIN')
@@ -135,15 +137,16 @@ for path,action,key in re.findall(r'\("(/[^"]+)","([A-Z_]+)"(?:,"([a-zA-Z]+)")?\
         params=[{'name':'id','in':'path','required':True,'schema':uuid}]
     response,permission=commands[action]
     paths.setdefault('/api/v1'+path,{})['post']=operation('post',response,permission+'; alias of '+action+'. A supplied body ID must match the route ID.',fields,params)
-resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink'}
+resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink','SUBSTITUTION_GROUP':'SubstitutionGroup'}
 page={'name':'page','in':'query','schema':integer(1,10000)}
 def envelope(model): return obj({'items':arr(ref(model)),'page':integer(1),'pageSize':{'const':20}})
 for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
     if kind not in resource_models: continue
     paths.setdefault('/api/v1'+path,{})['get']=operation('get',envelope(resource_models[kind]),'Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.',parameters=[page])
-paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Buyer, current seller or authorized support/admin; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
-paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Current cart availability; not a price/stock reservation.')}
+paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/content/{slug}']={'get':operation('get',ref('PublicCommerceContent'),'Only explicitly published content.',parameters=[{'name':'slug','in':'path','required':True,'schema':text(100)}],public=True)}
