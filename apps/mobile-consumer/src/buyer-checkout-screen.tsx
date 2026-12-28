@@ -12,11 +12,11 @@ import { FigmaIcon } from "./figma-icon";
 import { pendingCommerceStore } from "./native-pending-commerce.ts";
 import { requestNativeAddressCoordinates } from "./native-device-location.ts";
 import { NativeCoordinateMapPicker } from "./native-coordinate-map-picker.tsx";
-import { BuyerBnplCheckoutGate } from "./buyer-bnpl-checkout-gate";
+import { checkoutMoney } from "../../../packages/buyer-commerce/contracts.ts";
 const rtl={textAlign:"right",writingDirection:"rtl",fontFamily:"Estedad_400Regular"} as const;
 const orderState={PAID:"ثبت و پرداخت شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت حضوری",COLLECTED:"دریافت شده",CANCELLED:"لغو شده"};
 const rial=(v:number)=>new Intl.NumberFormat("fa-IR").format(v)+" ریال";
-const toman=(v:number)=>new Intl.NumberFormat("fa-IR").format(Math.round(v/10))+" تومان";
+const toman=checkoutMoney;
 /** Comparison geometry from draft 723:34; operational checkout controls extend that frame. */
 export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,onCart,onAccount}:{onOrder:(id:string)=>void;onHome:()=>void;onOrders:()=>void;onCart:()=>void;onAccount:()=>void;api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void}) {
  const [state,setState]=useState(initialNativeCheckoutState),[now,setNow]=useState(Date.now),[sortMode,setSortMode]=useState<"CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST">("CHEAPEST"),[acceptedTerms,setAcceptedTerms]=useState(false);
@@ -71,10 +71,10 @@ export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,
     </View>;})}
     {q&&<View style={styles.card}><Text style={styles.cardTitle}>خلاصه فاکتور خرید</Text><View style={styles.rule}/>{q.items.map(i=><View key={i.productId} style={styles.invoiceRow}><Text style={styles.invoiceValue}>{toman(i.quantity*i.unitPriceRial)}</Text><Text style={styles.invoiceLabel}>{name(i.productId)}</Text></View>)}<View style={styles.invoiceRow}><Text style={styles.invoiceValue}>{toman(0)}</Text><Text style={styles.invoiceLabel}>هزینه ارسال</Text></View><View style={styles.invoiceRow}><Text style={[styles.invoiceValue,{color:"#b5523b"}]}>{toman(0)}</Text><Text style={styles.invoiceLabel}>تخفیف حنا</Text></View><View style={styles.rule}/><View style={styles.priceRow}><Text style={styles.finalPrice}>{toman(q.itemsTotalRial)}</Text><Text style={styles.finalLabel}>مبلغ قابل پرداخت:</Text></View><Text accessibilityLiveRegion="polite" style={styles.expiryText}>{Date.parse(q.expiresAtUtc)>now?"اعتبار پیش‌فاکتور: "+new Intl.NumberFormat("fa-IR").format(Math.ceil((Date.parse(q.expiresAtUtc)-now)/1000))+" ثانیه":"پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید."}</Text>
      {state.purchaseType==="PERSONAL"&&<>{button("بدون اعتبار حمایتی",()=>controller.review({creditId:""}),locked,state.creditId==="")}{amounts.credits.map(c=><View key={c.id}>{button("اعتبار حمایتی: "+rial(c.availableRial),()=>controller.review({creditId:c.id}),locked,state.creditId===c.id)}</View>)}</>}
-     <View style={styles.paymentPlate}><View style={styles.paymentMethod}><Text style={styles.paymentText}>درگاه پرداخت فعلاً غیرفعال است</Text><View style={styles.radio}/></View><Text style={styles.paymentLabel}>شیوه پرداخت</Text></View>
-     <Text style={styles.text}>سهم اعتبار حمایتی: {toman(amounts.credit)}</Text><Text style={styles.text}>مبلغ نقدی لازم: {toman(amounts.cash)}</Text><Text style={styles.text}>موجودی کیف پول نقدی: {toman(data.balanceRial)}</Text>
-     {amounts.cash>data.balanceRial&&<Text accessibilityRole="alert" style={styles.text}>موجودی کافی نیست؛ درگاه هنوز فعال نشده است.</Text>}
-     <BuyerBnplCheckoutGate/>
+     <Text style={styles.text}>کد تخفیف و کالابرگ فعلاً قابل استفاده نیستند.</Text>
+     {state.creditId!==""&&<TextInput accessibilityLabel="مبلغ اعتبار حمایتی (تومان)" placeholder={toman(amounts.creditLimit)} keyboardType="number-pad" editable={!locked} value={state.requestedCredit===null?"":String(state.requestedCredit/10)} onChangeText={v=>controller.review({requestedCredit:v===""?null:/^[0-9]+$/.test(normalizeDigits(v))?Number(normalizeDigits(v))*10:Number.NaN,requestedWallet:null})} style={styles.input}/>}
+     <Text style={styles.text}>سهم اعتبار حمایتی: {toman(amounts.credit)}</Text><Text style={styles.text}>موجودی کیف پول نقدی: {toman(data.balanceRial)}</Text><TextInput accessibilityLabel="مبلغ از کیف پول (تومان)" placeholder={toman(amounts.cash)} keyboardType="number-pad" editable={!locked} value={state.requestedWallet===null?"":String(state.requestedWallet/10)} onChangeText={v=>controller.review({requestedWallet:v===""?null:/^[0-9]+$/.test(normalizeDigits(v))?Number(normalizeDigits(v))*10:Number.NaN})} style={styles.input}/><Text style={styles.text}>سهم کیف پول: {toman(amounts.cash)}</Text><Text style={styles.text}>پرداخت اعتباری (BNPL): در دسترس نیست</Text><Text style={styles.text}>مانده برای درگاه: {toman(amounts.gateway)}</Text>
+     {(!amounts.valid||amounts.gateway>0)&&<Text accessibilityRole="alert" style={styles.text}>{!amounts.valid?"مبالغ انتخابی معتبر نیستند.":"مانده پرداخت نشده؛ درگاه هنوز فعال نیست."}</Text>}
      <View style={styles.termsPlate}><Text style={styles.termsText}>قوانین خرید و شرایط مقایسه قیمت حنا را می‌پذیرم.</Text>{button(acceptedTerms?"✓":"○",()=>setAcceptedTerms(v=>!v),locked,acceptedTerms)}</View>
      {q.unavailable.length>0&&<><Text style={styles.text}>اقلام ناموجود: {q.unavailable.map(i=>name(i.productId)).join("، ")}</Text>{button("در سبد بمانند",()=>controller.review({disposition:"KEEP"}),locked,state.disposition==="KEEP")}{button("بعد از خرید از سبد حذف شوند",()=>controller.review({disposition:"REMOVE"}),locked,state.disposition==="REMOVE")}{button("خرید فقط اقلام موجود را تأیید می‌کنم",()=>controller.review({confirmed:!state.confirmed}),locked,state.confirmed)}</>}
     </View>}

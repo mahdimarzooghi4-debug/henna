@@ -33,6 +33,15 @@ public sealed class CommerceTests
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35.04497m,51m));
   Assert.Equal(0d,BuyerNearbyStores.DistanceMeters(35m,51m,35m,51m));
  }
+ [Fact] public void OrderedPaymentPlanUsesExactRialAndNeverOverAllocates() {
+  var plan=BuyerPaymentPlan.Calculate(5000000,200000,1000000,500000,800000,2000000);
+  Assert.Equal(500000L,plan.GatewayRial);
+  Assert.Equal(plan.TotalRial,plan.DiscountRial+plan.KalabargRial+plan.SupportRial+plan.WalletRial+plan.BnplRial+plan.GatewayRial);
+  Assert.Equal(0L,BuyerPaymentPlan.Calculate(long.MaxValue,0,0,long.MaxValue,0,0).GatewayRial);
+  Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,50,51,0,0,0));
+  Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,-1,0));
+  Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,10,91));
+ }
  [Fact] public void SnapshotMatchesModel() {
   using var db=Context("Host=localhost;Database=check");var snapshot=db.GetService<IMigrationsAssembly>().ModelSnapshot!;
   var prior=db.GetService<IModelRuntimeInitializer>().Initialize(snapshot.Model,true);
@@ -254,6 +263,14 @@ public sealed class CommerceTests
   promotedAllocation.GetProperty("unallocatedRial").GetInt64());
 
  var q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ // Requests claiming unavailable payment sources cannot change funds, stock or order state.
+ var creditBefore=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial;
+ var quoteBefore=q.GetProperty("Id").GetGuid();
+ Assert.Equal("KALABARG_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",kalabargAmountRial=100}))).Message);
+ Assert.Equal("BNPL_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",bnplAmountRial=100}))).Message);
+ Assert.Equal("DISCOUNT_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",discountCode="UNVERIFIED"}))).Message);
+ Assert.Equal("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",creditAmountRial=100,walletAmountRial=0}))).Message);
+ Assert.Equal(creditBefore,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
  var key=Guid.NewGuid();var input=new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true};
  var publishedProduct=await catalog.Products.SingleAsync(p=>p.Id==product);publishedProduct.State=PublicationStates.Draft;await catalog.SaveChangesAsync();
  Assert.Empty(JsonSerializer.SerializeToElement(

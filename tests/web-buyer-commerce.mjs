@@ -83,3 +83,13 @@ test("comparison only admits bounded nearby stores, explicit unavailable items a
  assert.equal(parseCommerce("comparison","GET",[{...x,deliveryAvailable:true}]),null);
  assert.equal(parseCommerce("comparison","GET",[{...x,unavailable:[]}]),null);
 });
+
+test("mixed internal payment split uses exact amounts, does not turn a residual into confirmed gateway payment",async()=>{
+ const {buyerPaymentSplit,checkoutMoney}=await import("../packages/buyer-commerce/contracts.ts");
+ assert.deepEqual(buyerPaymentSplit(5000000,1000000,2000000,700000,1000000),{credit:700000,cash:1000000,gateway:3300000,valid:true});
+ assert.equal(buyerPaymentSplit(100,60,60,50,60).valid,false);
+ assert.equal(buyerPaymentSplit(100,60,60,-1,null).valid,false);
+ assert.equal(buyerPaymentSplit(100,60,60,null,null).gateway,0);
+ assert.match(checkoutMoney(1000),/تومان/);
+ assert.match(checkoutMoney(1001),/ریال/);
+});

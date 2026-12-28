@@ -384,11 +384,29 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct)||product.CategoryId!=offer.CategoryId)throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
    productNames[item.ProductId]=product.Name;actual.Add((item,offer));
   }
+  // External sources are provider-gated; the caller cannot certify funds or a discount.
+  // Nonzero requests fail before any mutation until real adapters and ledger reconciliation exist.
+  if(OptionalText(x,"discountCode",120) is {Length:>0}||x.TryGetProperty("discountRial",out _))throw new CommerceConflict("DISCOUNT_UNAVAILABLE");
+  if(x.TryGetProperty("kalabargAmountRial",out _)&&Money(x,"kalabargAmountRial",true)>0)throw new CommerceConflict("KALABARG_UNAVAILABLE");
+  if(x.TryGetProperty("bnplAmountRial",out _)&&Money(x,"bnplAmountRial",true)>0)throw new CommerceConflict("BNPL_UNAVAILABLE");
   CreditGrant? grant=null;long credit=0;
-  if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){grant=await Get<CreditGrant>(creditId.GetGuid(),"CREDIT",ct);if(grant.AccountId!=actor)throw new CommerceForbidden();if(q.PurchaseType!="PERSONAL"||grant.ExpiresAtUtc<=clock.UtcNow||actual.Any(i=>!grant.CategoryIds.Contains(i.Offer.CategoryId)))throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");credit=Math.Min(grant.AvailableRial,q.ItemsTotalRial);}
-  var cash=q.ItemsTotalRial-credit;var wallet=await Wallet(actor,ct);if(wallet.Wallet.BalanceRial<cash)throw new CommerceConflict("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED");
+  if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){
+   grant=await Get<CreditGrant>(creditId.GetGuid(),"CREDIT",ct);if(grant.AccountId!=actor)throw new CommerceForbidden();
+   if(q.PurchaseType!="PERSONAL"||grant.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
+   var eligible=actual.Where(i=>grant.CategoryIds.Contains(i.Offer.CategoryId)).Sum(i=>checked(i.Item.UnitPriceRial*i.Item.Quantity));
+   if(eligible==0)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
+   var maximum=Math.Min(grant.AvailableRial,eligible);
+   credit=x.TryGetProperty("creditAmountRial",out _)?Money(x,"creditAmountRial",true):maximum;
+   if(credit>maximum)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
+  } else if(x.TryGetProperty("creditAmountRial",out _)&&Money(x,"creditAmountRial",true)>0)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
+  var wallet=await Wallet(actor,ct);var remainingAfterCredit=q.ItemsTotalRial-credit;
+  var cash=x.TryGetProperty("walletAmountRial",out _)?Money(x,"walletAmountRial",true):Math.Min(remainingAfterCredit,wallet.Wallet.BalanceRial);
+  if(cash>wallet.Wallet.BalanceRial)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");
+  var plan=BuyerPaymentPlan.Calculate(q.ItemsTotalRial,0,0,credit,cash,0);
+  if(plan.GatewayRial!=0)throw new CommerceConflict("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED");
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
-  var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=Math.Min(remaining,value);remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
+  var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
+  if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
   var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null);
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,"HOUSEHOLD_CREDIT:"+grant?.Id,"ORDER_CREDIT:"+order.Id,credit,"SUPPORT");
   await Put(order.Id,actor,"ORDER",order,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
