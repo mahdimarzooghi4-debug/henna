@@ -47,6 +47,7 @@ public sealed class MonoDeliveryStatusReader(
             correlation.DeliveryRequestId, cancellationToken);
         if (detail.DeliveryRequestId != correlation.DeliveryRequestId
             || detail.ExternalReference != orderId.ToString("N")
+            || (correlation.MissionId is not null && detail.MissionId != correlation.MissionId)
             || !detail.HasValidQuoteAndPromise())
             throw new MonoLogisticsException(
                 System.Net.HttpStatusCode.BadGateway, "INVALID_PROVIDER_RESPONSE");

@@ -644,7 +644,7 @@ export function SupportCommerceView() {
         </div>
       </section>
 
-      {state.kind === "ready" && <SupportTickets />}
+      {state.kind === "ready" && <SupportTickets onLookupOrder={id=>shipping.current?.openOrder(id)} />}
     </main>
   );
 }

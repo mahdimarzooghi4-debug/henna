@@ -137,6 +137,13 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
       or "COLLECTED" or "CANCELLED" ? order.State : "UNKNOWN";
   return new(orderId,state,order.FulfillmentMode=="PICKUP");
  }
+ public async Task<SupportOrderShipping> BuyerOrderShippingAsync(Guid actor,Guid orderId,CancellationToken ct) {
+  var stored=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==orderId&&d.Kind=="ORDER"&&d.OwnerId==actor,ct)??throw new CommerceMissing();
+  var order=JsonSerializer.Deserialize<Order>(stored.Body)??throw new CommerceMissing();
+  if(order.Id!=orderId||order.BuyerId!=actor)throw new CommerceMissing();
+  var state=order.State is "PAID" or "PREPARING" or "READY_FOR_PICKUP" or "COLLECTED" or "CANCELLED"?order.State:"UNKNOWN";
+  return new(orderId,state,order.FulfillmentMode=="PICKUP");
+ }
  private async Task<object> SetPermission(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var target=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==target,ct))throw new CommerceMissing();var permission=Text(x,"permission");if(permission is not("FINANCE" or "SUPPORT"))throw new ArgumentException("Permission.");
   var active=x.GetProperty("active").GetBoolean();var prior=(await All<CommerceStaffPermission>("PERMISSION",ct)).SingleOrDefault(p=>p.AccountId==target&&p.Permission==permission);var p=new CommerceStaffPermission(prior?.Id??Guid.NewGuid(),target,permission,active);await Put(p.Id,target,"PERMISSION",p,ct);return p;
@@ -420,6 +427,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  }
  private async Task<object> Cancel(Guid actor,JsonElement x,CancellationToken ct) {
   var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);if(o.State is "COLLECTED" or "CANCELLED"||o.HandoffAtUtc!=null)throw new CommerceConflict("CANCEL_CUTOFF_PASSED");
+  // Read-only provider status cannot atomically cancel a live mission or authorize a refund.
+  if(o.FulfillmentMode!="PICKUP")throw new CommerceConflict("DELIVERY_CANCELLATION_UNVERIFIED");
   await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);foreach(var item in o.Items){var offer=await Get<Offer>(item.OfferId,"OFFER",ct);await Put(offer.Id,offer.SellerId,"OFFER",offer with{Stock=checked(offer.Stock+item.Quantity),Version=checked(offer.Version+1)},ct);}
   o=o with{State="CANCELLED",RefundState="REFUNDED",Version=checked(o.Version+1)};await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;
  }
@@ -502,7 +511,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<object> CancelWithdrawal(Guid actor,JsonElement x,CancellationToken ct) {
   var w=await Get<Withdrawal>(Id(x,"withdrawalId"),"WITHDRAWAL",ct);if(w.BuyerId!=actor)throw new CommerceForbidden();if(w.State!="OWNERSHIP_VERIFICATION_PENDING")throw new CommerceConflict("WITHDRAWAL_STATE_INVALID");var wallet=await Wallet(actor,ct);await SetWallet(actor,checked(wallet.Wallet.BalanceRial+w.AmountRial),ct);Transfer(w.Id,"WITHDRAWAL_HOLD:"+w.Id,"BUYER_CASH:"+actor,w.AmountRial,"CASH");w=w with{State="CANCELLED"};await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
  }
- private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {var t=new SupportTicket(Guid.NewGuid(),actor,Text(x,"subject",120),Text(x,"message",2000),"OPEN",clock.UtcNow,null);await Put(t.Id,actor,"TICKET",t,ct);return t;}
+ private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
+  var t=new SupportTicket(Guid.NewGuid(),actor,Text(x,"subject",120),Text(x,"message",2000),"OPEN",clock.UtcNow,null,orderId);await Put(t.Id,actor,"TICKET",t,ct);return t;}
  private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {await Permission(actor,"SUPPORT",ct);var t=await Get<SupportTicket>(Id(x,"ticketId"),"TICKET",ct);t=t with{State="ANSWERED",Reply=Text(x,"reply",2000)};await Put(t.Id,t.AccountId,"TICKET",t,ct);return t;}
  private async Task<object> CreateOrganization(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"));await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;

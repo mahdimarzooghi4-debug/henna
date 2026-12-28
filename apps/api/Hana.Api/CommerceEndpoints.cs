@@ -116,8 +116,35 @@ internal static class CommerceEndpoints
   return Results.Ok(new{orderId=order.OrderId,orderState=order.OrderState,shippingState});
  });
 
+ // The authenticated buyer can inspect only their exact order and its linked
+ // provider mission. No provider payload, address, courier identity or promise is invented.
+ rest.MapGet("/orders/{id:guid}/shipping",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  if(id==Guid.Empty)return Results.BadRequest();
+  var actor=(Guid)http.Items["CommerceActor"]!;
+  var commerce=services.GetRequiredService<CommerceService>();
+  var order=await commerce.BuyerOrderShippingAsync(actor,id,ct);
+  var shippingState=order.IsPickup?"PICKUP":"UNVERIFIED";
+  if(!order.IsPickup&&app.Configuration.GetValue<bool>("MonoLogistics:BuyerOrderStatusEnabled")) {
+   try {
+    var status=await services.GetRequiredService<MonoDeliveryStatusReader>().InspectAsync(id,ct);
+    shippingState=status.ProviderStatus switch {
+     null=>"NOT_CONFIRMED",
+     _ when status.MissionStatus is "PROMISED" or "SEARCHING_COURIER" or "COURIER_ASSIGNED"
+        or "ARRIVED_PICKUP" or "HANDED_TO_COURIER" or "PICKED_UP" or "IN_TRANSIT"
+        or "ARRIVED_DROPOFF" or "DELIVERED" or "CANCELLED" or "FAILED"=>status.MissionStatus!,
+     "RECEIVED" when status.MissionStatus is null=>"RECEIVED",
+     _=>"UNAVAILABLE"
+    };
+   } catch(MonoDeliveryCorrelationException error) when(!ct.IsCancellationRequested) {
+    shippingState=error.Code=="CORRELATION_NOT_FOUND"?"NOT_RECORDED":"UNAVAILABLE";
+   } catch(MonoLogisticsException) when(!ct.IsCancellationRequested) {shippingState="UNAVAILABLE";}
+   var current=await commerce.BuyerOrderShippingAsync(actor,id,ct);
+   if(current!=order)return Results.Conflict();
+  }
+  return Results.Ok(new{orderId=order.OrderId,orderState=order.OrderState,shippingState});
+ });
  rest.MapGet("/orders/{id:guid}",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
-  var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct);
+  var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct,view:"BUYER");
   return Results.Ok(JsonSerializer.SerializeToElement(result).GetProperty("items")[0]);
  });
  rest.MapGet("/carts/current/comparison",async(Guid? addressId,HttpContext http,IServiceProvider services,CancellationToken ct)=>Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().ComparisonAsync((Guid)http.Items["CommerceActor"]!,addressId,ct))));

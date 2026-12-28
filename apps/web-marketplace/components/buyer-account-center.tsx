@@ -36,7 +36,7 @@ function errorMessage(error: unknown) {
     : "دریافت اطلاعات حساب تأیید نشد.";
 }
 
-export function BuyerAccountCenter() {
+export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
   const [notificationPage, setNotificationPage] = useState(1);
   const [ticketPage, setTicketPage] = useState(1);
   const [notifications, setNotifications] =
@@ -175,7 +175,7 @@ export function BuyerAccountCenter() {
     void mutate(
       commerceIntent(null, "tickets", {
         subject: cleanSubject,
-        message: cleanMessage,
+        message: cleanMessage,...(orderId?{orderId}:{}),
       }),
       "تیکت برای پشتیبانی حنا ثبت شد.",
     );
@@ -307,8 +307,8 @@ export function BuyerAccountCenter() {
           </div>
         </article>
 
-        <article className="buyer-account__panel">
-          <h2>تماس با پشتیبانی</h2>
+        <article className="buyer-account__panel" id="support">
+          <h2>تماس با پشتیبانی</h2>{orderId&&!pending&&<p>پیگیری سفارش <bdi>{orderId}</bdi></p>}{pending?.path==="tickets"&&<p>در حال پیگیری درخواست قبلی؛ شناسه سفارش قبلی همراه همان درخواست باقی می‌ماند.</p>}
           <label className="field">
             <span className="field__label">عنوان</span>
             <input className="field__input" maxLength={120}

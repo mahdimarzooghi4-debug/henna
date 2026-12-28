@@ -31,7 +31,7 @@ function failure(error: unknown) {
   return error instanceof Error ? error.message : "پاسخ سرور تأیید نشد.";
 }
 
-export function SupportTickets() {
+export function SupportTickets({onLookupOrder}:{onLookupOrder?:(id:string)=>void}={}) {
   const [page, setPage] = useState(1);
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [replies, setReplies] = useState<Record<string, string>>({});
@@ -209,7 +209,7 @@ export function SupportTickets() {
           <article className="support-ticket" key={ticket.id}>
             <div className="seller-commerce__card-head">
               <div>
-                <strong>{ticket.subject}</strong>
+                <strong>{ticket.subject}</strong>{ticket.orderId&&onLookupOrder&&<button type="button" onClick={()=>onLookupOrder(ticket.orderId!)}>پیگیری ارسال همین سفارش</button>}
                 <p>{staffTime(ticket.createdAtUtc)}</p>
               </div>
               <span className="seller-commerce__state">

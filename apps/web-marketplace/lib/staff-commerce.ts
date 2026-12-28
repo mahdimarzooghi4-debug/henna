@@ -119,6 +119,7 @@ export type StaffNotification = {
 
 export type StaffTicket = {
   id: string;
+  orderId?:string;
   subject: string;
   message: string;
   state: "OPEN" | "ANSWERED";
@@ -270,6 +271,7 @@ const ticket = (value: unknown): StaffTicket => {
   if (!["OPEN", "ANSWERED"].includes(String(data.State))) throw Error();
   return {
     id: id(data.Id),
+    ...(data.OrderId==null?{}:{orderId:id(data.OrderId)}),
     subject: text(data.Subject, 120),
     message: text(data.Message, 2000),
     state: data.State as StaffTicket["state"],
