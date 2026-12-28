@@ -1,7 +1,8 @@
 /** Figma WEB buyer homepage frame 190:4: full-page content + image/render audit. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3047";
@@ -30,6 +31,33 @@ async function serve(){
   await new Promise(r=>setTimeout(r,1000));
  }
  throw Error("Next did not start: "+logs);
+}
+// These URLs are immutable only because the digest is tied to their bytes.
+async function assertOptimizedAssets() {
+ const root="apps/web-marketplace/public/landing";
+ const assets=readdirSync(root+"/optimized");
+ assert.ok(assets.length>=23,"Missing optimized landing artwork");
+ let originalBytes=0,optimizedBytes=0;
+ for(const name of assets){
+  const match=/^(.+)-([0-9a-f]{12})\.webp$/.exec(name);
+  assert.ok(match,"Non-content-addressed image in immutable route: "+name);
+  const bytes=readFileSync(root+"/optimized/"+name);
+  assert.equal(bytes.subarray(0,4).toString(),"RIFF");
+  assert.equal(bytes.subarray(8,12).toString(),"WEBP");
+  assert.equal(createHash("sha256").update(bytes).digest("hex").slice(0,12),match[2]);
+  const png=readFileSync(root+"/"+match[1]+".png");
+  assert.ok(bytes.length<png.length,"Optimized image larger than original: "+name);
+  originalBytes+=png.length;optimizedBytes+=bytes.length;
+  const response=await fetch(base+"/landing/optimized/"+name);
+  assert.equal(response.status,200,name);
+  assert.match(response.headers.get("content-type")??"",/^image\/webp/);
+  const cache=response.headers.get("cache-control")??"";
+  assert.match(cache,/max-age=31536000/);
+  assert.match(cache,/immutable/);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+ }
+ assert.ok(optimizedBytes<originalBytes*0.25,"Expected substantial reduction in transfer bytes");
+ console.log("OPTIMIZED_LANDING_ASSETS "+JSON.stringify({count:assets.length,originalBytes,optimizedBytes}));
 }
 async function measure(page,width,label,strict){
  await page.setViewportSize({width,height:900});
@@ -101,6 +129,10 @@ async function measure(page,width,label,strict){
    naturalWidth:img.naturalWidth,width:Math.round(img.getBoundingClientRect().width)})));
  if(strict){
   assert.ok(result.images.length>=13,"Homepage images missing from DOM");
+  assert.ok(result.images.filter(x=>x.src?.includes("/landing/optimized/")).length>=14,
+   "Homepage must use optimized photo bytes");
+  assert.ok(!result.images.some(x=>x.src?.includes("/landing/")&&x.src?.endsWith(".png")),
+   "Landing must not request the old large PNG images");
   assert.equal(result.images.every(x=>x.ok),true,"Missing homepage images: "+JSON.stringify(result.images.filter(x=>!x.ok)));
  }
  const file="henna-home-"+(label==="local"?"local":"public")+"-"+width+".jpg";
@@ -111,6 +143,7 @@ async function measure(page,width,label,strict){
 }
 try{
  await serve();
+ await assertOptimizedAssets();
  browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:1440,height:900},locale:"fa-IR"});
  const audits=[];

@@ -11,9 +11,9 @@ import {
 } from "../lib/landing-preview-products";
 
 const gallery = [
-  { src: "/landing/product-detail-main.png", alt: "پنیر سفید ایرانی ممتاز" },
-  { src: "/landing/product-detail-flatbread.png", alt: "پنیر روی نان محلی" },
-  { src: "/landing/product-detail-cheese.png", alt: "نمای نزدیک پنیر سفید" },
+  { src: "/landing/optimized/product-detail-main-c2c9571d29bb.webp", alt: "پنیر سفید ایرانی ممتاز" },
+  { src: "/landing/optimized/product-detail-flatbread-d4616b90eae5.webp", alt: "پنیر روی نان محلی" },
+  { src: "/landing/optimized/product-detail-cheese-d108c3069607.webp", alt: "نمای نزدیک پنیر سفید" },
 ] as const;
 
 export function FigmaProductDetailPreview() {

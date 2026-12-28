@@ -161,7 +161,7 @@ export function FigmaCheckoutPreview() {
             <p className={styles.description}>سفارش را از فروشگاه انتخاب‌شده دریافت می‌کنید. نشانی و زمان واقعی دریافت در نسخه نمایشی تأیید نشده‌اند.</p>
           </div> : <div className={styles.courierFields} data-testid="preview-courier-fields">
             <button type="button" className={styles.map} onClick={() => setNotice("موقعیت نمونه روی نقشه انتخاب شد.")} aria-label="تغییر موقعیت روی نقشه">
-              <img src="/landing/checkout-map.png" alt="" />
+              <img src="/landing/optimized/checkout-map-07f2583ad5a0.webp" alt="" />
             </button>
             <label className={styles.inputLabel}>آدرس دقیق پستی<input defaultValue="آدرس نمونه" /></label>
             <div className={styles.inputGrid}>
