@@ -124,12 +124,35 @@ function storage(): Storage | null {
   }
 }
 
+// Keep each verified account independent. The former global record is
+// migrated only if its own v2 account binding proves the current owner;
+// unknown legacy records are quarantined without replay or deletion.
+function accountKey(store:Storage,accountId:string){
+  const scoped=key+"."+accountId.toLowerCase(),legacy=store.getItem(key);
+  if(legacy!==null){
+    let value:Record<string,unknown>|null=null;
+    try{value=row(JSON.parse(legacy));}catch{/* quarantine malformed legacy record */}
+    if(value?.version===2&&commerceId(value.accountId)&&value.accountId.toLowerCase()===accountId.toLowerCase()){
+      const prior=store.getItem(scoped);
+      if(prior!==null&&prior!==legacy)throw Error("Multiple unresolved records for the same verified account.");
+      if(prior===null)store.setItem(scoped,legacy);
+      if(store.getItem(key)===legacy)store.removeItem(key);
+    }
+  }
+  return scoped;
+}
+export function legacyBuyerPendingQuarantined():boolean {
+  const store=storage();if(!store)return false;
+  const raw=store.getItem(key);if(!raw)return false;
+  try{const x=row(JSON.parse(raw));return !x||x.version!==2||!commerceId(x.accountId);}
+  catch{return true;}
+}
 export function restoreWebCommerceIntent(scope: WebPendingScope, accountId?: string):
   CommerceIntent | null {
   const store=storage();
   if (!store || !commerceId(accountId)) throw Error("Checkout account unavailable.");
   if (!store) return null;
-  return parse(store.getItem(key),scope,accountId);
+  return parse(store.getItem(accountKey(store,accountId)),scope,accountId);
 }
 
 export function persistWebCommerceIntent(
@@ -147,7 +170,7 @@ export function persistWebCommerceIntent(
     throw Error("Pending commerce intent is invalid.");
   const store=storage();
   if (!store) throw Error("Pending commerce storage unavailable.");
-  const existing=store.getItem(key);
+  const scoped=accountKey(store,accountId),existing=store.getItem(scoped);
   if (existing !== null) {
     const restored=parse(existing,scope,accountId);
     if (!restored || restored.key!==intent.key ||
@@ -159,20 +182,20 @@ export function persistWebCommerceIntent(
     version:2,scope,path:intent.path,body:intent.body,key:intent.key,accountId:accountId.toLowerCase(),
   });
   if(record.length>maxStored)throw Error("Pending commerce state is too large.");
-  store.setItem(key,record);
+  store.setItem(scoped,record);
 }
 
 export function clearWebCommerceIntent(expectedKey: string, accountId?: string) {
   if(!commerceId(expectedKey))return false;
   const store=storage();
-  if(!store)return false;
-  const raw=store.getItem(key);
+  if(!store||!commerceId(accountId))return false;
+  const scoped=accountKey(store,accountId),raw=store.getItem(scoped);
   if(raw===null)return true;
   let parsed:unknown;
   try{parsed=JSON.parse(raw);}catch{return false;}
   const x=row(parsed);
   if(!x||x.key!==expectedKey)return false;
   if (x.version !== 2 || !commerceId(accountId) || !commerceId(x.accountId) || x.accountId.toLowerCase() !== accountId.toLowerCase()) return false;
-  store.removeItem(key);
+  store.removeItem(scoped);
   return true;
 }

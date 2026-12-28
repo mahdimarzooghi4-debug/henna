@@ -87,7 +87,7 @@ async function main(){
  assert.equal(quoteAttempts,1);
  currentCheckoutAccount=B;
  await page.reload();
- await page.getByRole("alert").filter({hasText:"هیچ درخواست خریدی ارسال نمی‌شود"}).waitFor();
+ await page.getByRole("button",{name:"انتخاب این فروشگاه"}).waitFor();
  assert.equal(await page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"}).count(),0);
  assert.equal(quoteAttempts,1);
  currentCheckoutAccount=A;

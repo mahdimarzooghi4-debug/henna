@@ -27,9 +27,9 @@ export type PendingCommerceRoute = {
 };
 
 export interface PendingTextStore {
-  read(): Promise<string | null>;
-  write(value: string): Promise<void>;
-  remove(): Promise<void>;
+  read(accountId?:string): Promise<string | null>;
+  write(value: string,accountId?:string): Promise<void>;
+  remove(accountId?:string): Promise<void>;
 }
 
 export interface PendingPhotoStore {
@@ -126,6 +126,26 @@ function parseStored(raw: string | null): StoredPending | null {
   };
 }
 
+export interface PendingKeyStore{get(key:string):Promise<string|null>;set(key:string,value:string):Promise<void>;remove(key:string):Promise<void>;}
+export function accountScopedPendingTextStore(storage:PendingKeyStore,legacyKey:string):PendingTextStore{
+  const path=(accountId?:string)=>{if(!commerceId(accountId))throw Error("Pending account not verified.");return legacyKey+"."+accountId.toLowerCase();};
+  return{
+    async read(accountId){
+      if(!commerceId(accountId))return null;
+      const key=path(accountId);let scoped=await storage.get(key);
+      const legacy=await storage.get(legacyKey);const parsed=parseStored(legacy);
+      if(parsed?.accountId===accountId.toLowerCase()){
+        if(scoped!==null&&scoped!==legacy)throw Error("Multiple unresolved records for the same verified account.");
+        if(scoped===null){await storage.set(key,legacy!);scoped=legacy;}
+        if(await storage.get(legacyKey)===legacy)await storage.remove(legacyKey);
+      }
+      return scoped;
+    },
+    write:(value,accountId)=>storage.set(path(accountId),value),
+    remove:accountId=>storage.remove(path(accountId)),
+  };
+}
+
 function orderFromPath(path: string): string | null {
   const match = /^orders\/([0-9a-f-]+)\//i.exec(path);
   return match && commerceId(match[1]) ? match[1].toLowerCase() : null;
@@ -134,9 +154,9 @@ function orderFromPath(path: string): string | null {
 export class MobilePendingCommerceStore {
   private readonly text: PendingTextStore;
   private readonly photos: PendingPhotoStore;
-  private readonly resolveAccount?:()=>Promise<string>;
+  private readonly resolveAccount?:()=>Promise<string|null>;
   private queue:Promise<unknown>=Promise.resolve();
-  constructor(text: PendingTextStore, photos: PendingPhotoStore,resolveAccount?:()=>Promise<string>) {
+  constructor(text: PendingTextStore, photos: PendingPhotoStore,resolveAccount?:()=>Promise<string|null>) {
     this.text=text;
     this.photos=photos;this.resolveAccount=resolveAccount;
   }
@@ -144,16 +164,17 @@ export class MobilePendingCommerceStore {
   private serialize<T>(action:()=>Promise<T>):Promise<T>{
     const execution=this.queue.then(action,action);this.queue=execution.catch(()=>{});return execution;
   }
-  private async account():Promise<string|undefined>{
+  private async account(required=true):Promise<string|undefined>{
     if(!this.resolveAccount)return undefined;
-    const id=await this.resolveAccount();if(!commerceId(id))throw Error("Pending account not verified.");return id.toLowerCase();
+    const id=await this.resolveAccount();if(id===null&&!required)return undefined;if(!commerceId(id))throw Error("Pending account not verified.");return id.toLowerCase();
   }
   private async stored(account?:string): Promise<StoredPending | null> {
-    const raw=await this.text.read();
+    const scopedAccount=this.resolveAccount?(account??await this.account(false)):undefined;if(this.resolveAccount&&!scopedAccount)return null;
+    const raw=await this.text.read(scopedAccount);
     if(raw===null)return null;
     const parsed=parseStored(raw);
     if(!parsed)throw Error("Pending commerce state is invalid.");
-    if(this.resolveAccount&&parsed.accountId!==(account??await this.account()))throw Error("Pending commerce belongs to a different or unverified account.");
+    if(this.resolveAccount&&parsed.accountId!==scopedAccount)throw Error("Pending commerce belongs to a different or unverified account.");
     return parsed;
   }
 
@@ -214,7 +235,7 @@ export class MobilePendingCommerceStore {
       const existing=await this.stored(accountId);
       if(existing){
         if(existing.key!==record.key||JSON.stringify(existing)!==JSON.stringify(record))throw Error("Another pending commerce intent must be resolved first.");
-      }else await this.text.write(JSON.stringify(record));
+      }else await this.text.write(JSON.stringify(record),accountId);
       return accountId;
     });
   }
@@ -223,7 +244,7 @@ export class MobilePendingCommerceStore {
       if(!commerceId(expectedKey))throw Error("Invalid prior intent key.");
       const accountId=await this.account(),existing=await this.stored(accountId);
       if(!existing||existing.key!==expectedKey)throw Error("Prior pending intent changed.");
-      await this.text.write(JSON.stringify(this.record(scope,intent,incident,accountId)));
+      await this.text.write(JSON.stringify(this.record(scope,intent,incident,accountId)),accountId);
     });
   }
 
@@ -253,10 +274,10 @@ export class MobilePendingCommerceStore {
   async clear(expectedKey:string):Promise<boolean>{
     return this.serialize(async()=>{
       if(!commerceId(expectedKey))return false;
-      const stored=await this.stored();
+      const accountId=await this.account();const stored=await this.stored(accountId);
       if(!stored)return true;
       if(stored.key!==expectedKey)return false;
-      await this.text.remove();
+      await this.text.remove(stored.accountId);
       if(stored.incident?.photoUri){try{await this.photos.remove(stored.incident.photoUri);}catch{/* startup cleanup handles local orphan */}}
       return true;
     });

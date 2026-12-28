@@ -7,7 +7,7 @@ import { parseBuyerProduct } from "../lib/buyer-catalog";
 import {
   clearWebCommerceIntent,
   persistWebCommerceIntent,
-  restoreWebCommerceIntent,
+  restoreWebCommerceIntent,legacyBuyerPendingQuarantined,
 } from "../lib/web-pending-commerce";
 export function BuyerCartView() {
   const [cart, setCart] = useState<BuyerCart | null>(null), [error, setError] = useState<Error | null>(null), [names, setNames] = useState<Record<string, string>>({});
@@ -19,7 +19,7 @@ export function BuyerCartView() {
       if(actor.current&&actor.current!==account)throw new BuyerCommerceError(503,"CHECKOUT_ACCOUNT_CHANGED");
       const restored=restoreWebCommerceIntent("cart",account);
       actor.current=account;intent.current=restored;
-      if(restored)setMessage("درخواست تأییدنشدهٔ سبد از قبل بازیابی شد؛ پیش از تغییر تازه همان درخواست را بررسی کنید.");
+      if(restored)setMessage("درخواست تأییدنشدهٔ سبد از قبل بازیابی شد؛ پیش از تغییر تازه همان درخواست را بررسی کنید.");else if(legacyBuyerPendingQuarantined())setMessage("درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه سفارش یا کیف پول را بررسی کنید.");
       setCart(await buyerGet<BuyerCart>("cart"));
     }catch(e){setError(e instanceof Error?e:new BuyerCommerceError(503));setMessage("وضعیت حساب یا درخواست قبلی قابل تأیید نیست.");}
   },[]);
