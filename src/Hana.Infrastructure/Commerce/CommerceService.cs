@@ -69,7 +69,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
    var receiver=action=="SELLER_ORDER_STATE"?changed.BuyerId:changed.SellerId;
-   await Notify(receiver,action,changed.Id,ct);
+   await Notify(receiver,action=="SELLER_ORDER_STATE"&&changed.State=="CANCELLED"?"SELLER_ORDER_CANCELLED":action,changed.Id,ct);
    if(action=="PLACE_ORDER")QueueCustomerSmsIntent("PURCHASE_THANK_YOU",changed.Id,changed.BuyerId);
   }
   if(result is SupportTicket ticket && action=="REPLY_TICKET")await Notify(ticket.AccountId,action,ticket.Id,ct);
@@ -437,14 +437,37 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   if(credit>0&&o.CreditGrantId is Guid grantId){var g=await Get<CreditGrant>(grantId,"CREDIT",ct);await Put(g.Id,o.BuyerId,"CREDIT",g with{AvailableRial=checked(g.AvailableRial+credit)},ct);}
  }
  private async Task<object> Cancel(Guid actor,JsonElement x,CancellationToken ct) {
-  var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);if(o.State is "COLLECTED" or "CANCELLED"||o.HandoffAtUtc!=null)throw new CommerceConflict("CANCEL_CUTOFF_PASSED");
-  // Read-only provider status cannot atomically cancel a live mission or authorize a refund.
+  var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);
+  return await CancelBeforeCollection(o,"BUYER",null,ct);
+ }
+ private async Task<Order> CancelBeforeCollection(Order o,string by,string? reason,CancellationToken ct) {
+  if(o.State is not("PAID" or "PREPARING" or "READY_FOR_PICKUP")||o.HandoffAtUtc!=null||o.ReceivedAtUtc!=null)
+   throw new CommerceConflict("CANCEL_CUTOFF_PASSED");
+  // Only PICKUP is operational. A read-only Mono status cannot atomically cancel a real delivery.
   if(o.FulfillmentMode!="PICKUP")throw new CommerceConflict("DELIVERY_CANCELLATION_UNVERIFIED");
-  await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);foreach(var item in o.Items){var offer=await Get<Offer>(item.OfferId,"OFFER",ct);await Put(offer.Id,offer.SellerId,"OFFER",offer with{Stock=checked(offer.Stock+item.Quantity),Version=checked(offer.Version+1)},ct);}
-  o=o with{State="CANCELLED",RefundState="REFUNDED",Version=checked(o.Version+1)};await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;
+  if(o.RefundState!="NONE"||o.Items.Any(item=>item.RefundedQuantity!=0))
+   throw new CommerceConflict("ORDER_ALREADY_REFUNDED");
+  await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);
+  foreach(var item in o.Items){
+   var offer=await Get<Offer>(item.OfferId,"OFFER",ct);
+   if(offer.SellerId!=o.SellerId||offer.ProductId!=item.ProductId)throw new CommerceConflict("ORDER_OFFER_CHANGED");
+   await Put(offer.Id,offer.SellerId,"OFFER",offer with{Stock=checked(offer.Stock+item.Quantity),Version=checked(offer.Version+1)},ct);
+  }
+  o=o with{State="CANCELLED",RefundState="REFUNDED",Version=checked(o.Version+1),CancelledBy=by,CancellationReason=reason};
+  await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;
  }
  private async Task<object> SellerState(Guid actor,JsonElement x,CancellationToken ct) {
-  await Seller(actor,ct);var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.SellerId!=actor)throw new CommerceForbidden();Version(o,x);var target=Text(x,"state");if(!(o.State=="PAID"&&target=="PREPARING"||o.State=="PREPARING"&&target=="READY_FOR_PICKUP"))throw new CommerceConflict("ORDER_TRANSITION_INVALID");o=o with{State=target,Version=checked(o.Version+1)};await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;
+  await Seller(actor,ct);var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);
+  if(o.SellerId!=actor)throw new CommerceForbidden();Version(o,x);var target=Text(x,"state");
+  if(target=="CANCELLED"){
+   var reason=Text(x,"reason",40);
+   if(reason is not("STORE_CLOSED" or "STOCK_UNAVAILABLE" or "TECHNICAL_ISSUE" or "OTHER"))
+    throw new ArgumentException("Cancellation reason.");
+   return await CancelBeforeCollection(o,"SELLER",reason,ct);
+  }
+  if(x.TryGetProperty("reason",out _))throw new ArgumentException("Unexpected cancellation reason.");
+  if(!(o.State=="PAID"&&target=="PREPARING"||o.State=="PREPARING"&&target=="READY_FOR_PICKUP"))throw new CommerceConflict("ORDER_TRANSITION_INVALID");
+  o=o with{State=target,Version=checked(o.Version+1)};await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;
  }
  private async Task<object> ConfirmPickup(Guid actor,JsonElement x,CancellationToken ct) {
   var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);if(o.State!="READY_FOR_PICKUP"||o.FulfillmentMode!="PICKUP")throw new CommerceConflict("ORDER_TRANSITION_INVALID");o=o with{State="COLLECTED",ReceivedAtUtc=clock.UtcNow,Version=checked(o.Version+1)};await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;

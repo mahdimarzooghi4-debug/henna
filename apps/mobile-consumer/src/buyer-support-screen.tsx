@@ -16,6 +16,7 @@ import { colors } from "./theme";
 
 const labels:Record<string,string>={
   SELLER_ORDER_STATE:"وضعیت سفارش شما تغییر کرد.",
+  SELLER_ORDER_CANCELLED:"فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET:"پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT:"نتیجه بررسی گزارش مشکل شما ثبت شد.",
   VERIFY_UNAVAILABILITY:"نتیجه بررسی مراجعه مرجوعی ثبت شد.",

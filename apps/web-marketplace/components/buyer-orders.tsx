@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,sellerCancellationLabels,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
   clearWebCommerceIntent,
@@ -137,7 +137,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
     {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
-      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateText[o.state]}</h2><p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
+      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{o.state==="CANCELLED"&&o.cancelledBy==="SELLER"?"لغو شده توسط فروشگاه":stateText[o.state]}</h2>{o.cancelledBy==="SELLER"&&o.cancellationReason&&<p>{sellerCancellationLabels[o.cancellationReason as keyof typeof sellerCancellationLabels]}</p>}<p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
         {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
           {o.fulfillmentMode==="DELIVERY"&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
           {<Link href={"/account?orderId="+o.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>}

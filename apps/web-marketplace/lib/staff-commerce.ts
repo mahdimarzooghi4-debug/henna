@@ -45,6 +45,9 @@ export type StaffOrder = {
   id: string;
   state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED";
   refundState: string;
+  fulfillmentMode?: "PICKUP"|"DELIVERY"|null;
+  cancelledBy?: "BUYER"|"SELLER"|null;
+  cancellationReason?: string|null;
   version: number;
   totalRial: number;
   createdAtUtc: string;
@@ -176,6 +179,9 @@ const order = (value: unknown): StaffOrder => {
     id: id(data.Id),
     state: data.State as StaffOrder["state"],
     refundState: text(data.RefundState, 30),
+    ...(data.FulfillmentMode==="PICKUP"||data.FulfillmentMode==="DELIVERY"?{fulfillmentMode:data.FulfillmentMode}:{}),
+    ...(data.CancelledBy==="BUYER"||data.CancelledBy==="SELLER"?{cancelledBy:data.CancelledBy}:{}),
+    ...(typeof data.CancellationReason==="string"&&["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(data.CancellationReason)?{cancellationReason:data.CancellationReason}:{}),
     version: integer(data.Version, 1),
     totalRial,
     createdAtUtc: time(data.CreatedAtUtc),

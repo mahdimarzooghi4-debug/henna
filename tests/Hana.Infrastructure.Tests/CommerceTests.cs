@@ -306,10 +306,33 @@ public sealed class CommerceTests
  var orderId=order.GetProperty("Id").GetGuid();await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"CANCEL_ORDER",new{orderId,expectedVersion=1}));
  var cancelKey=Guid.NewGuid();await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);
  var credit=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.SingleAsync(d=>d.Id==creditId)).Body)!;Assert.Equal(10000,credit.AvailableRial);
+ // Store-initiated cancellation uses the same atomic refund transaction, but not a customer authorization.
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var sellerCancelQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var sellerCancelOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=sellerCancelQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ var sellerCancelId=sellerCancelOrder.GetProperty("Id").GetGuid();
+ var sellerCancellation=new{orderId=sellerCancelId,expectedVersion=1,state="CANCELLED",reason="STORE_CLOSED"};
+ var cancelOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"SELLER_ORDER_STATE",sellerCancellation));
+ await Assert.ThrowsAsync<ArgumentException>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId=sellerCancelId,expectedVersion=1,state="CANCELLED"}));
+ var sellerCancelKey=Guid.NewGuid();
+ var sellerCancelled=await Command(seller,"SELLER_ORDER_STATE",sellerCancellation,sellerCancelKey);
+ Assert.Equal("CANCELLED",sellerCancelled.GetProperty("State").GetString());
+ Assert.Equal("SELLER",sellerCancelled.GetProperty("CancelledBy").GetString());
+ Assert.Equal("STORE_CLOSED",sellerCancelled.GetProperty("CancellationReason").GetString());
+ Assert.Equal("REFUNDED",sellerCancelled.GetProperty("RefundState").GetString());
+ Assert.True(JsonElement.DeepEquals(sellerCancelled,await Command(seller,"SELLER_ORDER_STATE",sellerCancellation,sellerCancelKey)));
+ Assert.Equal("CANCEL_CUTOFF_PASSED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId=sellerCancelId,expectedVersion=2,state="CANCELLED",reason="STORE_CLOSED"}))).Message);
+ Assert.Equal("CANCEL_CUTOFF_PASSED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId=sellerCancelId,expectedVersion=2}))).Message);
+ Assert.Equal(cancelOffer.Stock+1,JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!.Stock);
+ Assert.Equal(10000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
+ var sellerCancelledNotifications=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==buyer).ToListAsync()).Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!);
+ Assert.Single(sellerCancelledNotifications,n=>n.ResourceId==sellerCancelId&&n.Code=="SELLER_ORDER_CANCELLED");
  // New paid pickup, then confirmed receipt and support-approved damage.
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});order=await Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});orderId=order.GetProperty("Id").GetGuid();
  var sellerStateKey=Guid.NewGuid();var sellerStateInput=new{orderId,expectedVersion=1,state="PREPARING"};await Command(seller,"SELLER_ORDER_STATE",sellerStateInput,sellerStateKey);await Command(seller,"SELLER_ORDER_STATE",sellerStateInput,sellerStateKey);await Command(seller,"SELLER_ORDER_STATE",new{orderId,expectedVersion=2,state="READY_FOR_PICKUP"});await Command(buyer,"CONFIRM_PICKUP",new{orderId,expectedVersion=3});
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=4}));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(seller,"SELLER_ORDER_STATE",new{orderId,expectedVersion=4,state="CANCELLED",reason="OTHER"}));
  var image=await Command(buyer,"SAVE_EVIDENCE",new{contentType="image/png",contentBase64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII="});
  var evidenceId=image.GetProperty("evidenceId").GetGuid();
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.EvidenceAsync(stranger,evidenceId,default));

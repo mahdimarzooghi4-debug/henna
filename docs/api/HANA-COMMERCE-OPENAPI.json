@@ -837,7 +837,7 @@
     },
     "/api/v1/commerce/commands/SELLER_ORDER_STATE": {
       "post": {
-        "description": "Active seller of order; persisted idempotency, all monetary values in IRR.",
+        "description": "Active seller of order; cancellation requires reason and pre-collection pickup; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -4617,7 +4617,7 @@
     },
     "/api/v1/seller/orders/{id}/state": {
       "post": {
-        "description": "Active seller of order; alias of SELLER_ORDER_STATE. A supplied body ID must match the route ID.",
+        "description": "Active seller of order; cancellation requires reason and pre-collection pickup; alias of SELLER_ORDER_STATE. A supplied body ID must match the route ID.",
         "security": [
           {
             "session": []
@@ -4697,7 +4697,17 @@
                     "type": "string",
                     "enum": [
                       "PREPARING",
-                      "READY_FOR_PICKUP"
+                      "READY_FOR_PICKUP",
+                      "CANCELLED"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "STORE_CLOSED",
+                      "STOCK_UNAVAILABLE",
+                      "TECHNICAL_ISSUE",
+                      "OTHER"
                     ]
                   }
                 },
@@ -8576,6 +8586,26 @@
                 "type": "null"
               }
             ]
+          },
+          "CancelledBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CancellationReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8595,7 +8625,9 @@
           "Version",
           "CreatedAtUtc",
           "ReceivedAtUtc",
-          "HandoffAtUtc"
+          "HandoffAtUtc",
+          "CancelledBy",
+          "CancellationReason"
         ]
       },
       "PublicOrder": {
@@ -8689,6 +8721,26 @@
                 "type": "null"
               }
             ]
+          },
+          "cancelledBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancellationReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8708,7 +8760,9 @@
           "version",
           "createdAtUtc",
           "receivedAtUtc",
-          "handoffAtUtc"
+          "handoffAtUtc",
+          "cancelledBy",
+          "cancellationReason"
         ]
       },
       "CashWallet": {
@@ -10992,7 +11046,17 @@
             "type": "string",
             "enum": [
               "PREPARING",
-              "READY_FOR_PICKUP"
+              "READY_FOR_PICKUP",
+              "CANCELLED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STORE_CLOSED",
+              "STOCK_UNAVAILABLE",
+              "TECHNICAL_ISSUE",
+              "OTHER"
             ]
           }
         },

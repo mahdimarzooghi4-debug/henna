@@ -25,6 +25,7 @@ type Load<T> =
 
 const notificationLabels: Record<string, string> = {
   SELLER_ORDER_STATE: "وضعیت سفارش شما تغییر کرد.",
+  SELLER_ORDER_CANCELLED: "فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET: "پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT: "نتیجه بررسی گزارش مشکل شما ثبت شد.",
   VERIFY_UNAVAILABILITY: "نتیجه بررسی مراجعه مرجوعی ثبت شد.",
@@ -282,7 +283,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
                       timeStyle: "short",
                     }).format(new Date(item.createdAtUtc))}
                   </small>
-                  {item.code === "SELLER_ORDER_STATE" && commerceId(item.resourceId) && (
+                  {["SELLER_ORDER_STATE","SELLER_ORDER_CANCELLED"].includes(item.code) && commerceId(item.resourceId) && (
                     <Link className="auth-card__secondary" href={`/orders/${item.resourceId}`}>
                       مشاهدهٔ سفارش
                     </Link>

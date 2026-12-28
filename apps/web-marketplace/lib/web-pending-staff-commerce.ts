@@ -59,9 +59,9 @@ function validIntent(path: string, body: unknown) {
 
   const order = /^orders\/([0-9a-f-]+)\/state$/i.exec(path);
   if (order && commerceId(order[1]))
-    return exactKeys(value, ["expectedVersion", "state"]) &&
-      integer(value.expectedVersion, 1, 2147483647) &&
-      ["PREPARING", "READY_FOR_PICKUP"].includes(String(value.state));
+    return integer(value.expectedVersion, 1, 2147483647) &&
+      (exactKeys(value, ["expectedVersion", "state"]) && ["PREPARING", "READY_FOR_PICKUP"].includes(String(value.state)) ||
+       exactKeys(value, ["expectedVersion", "state","reason"]) && value.state==="CANCELLED" && ["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(String(value.reason)));
 
   const returned = /^returns\/([0-9a-f-]+)\/(contact|visit)$/i.exec(path);
   if (returned && commerceId(returned[1]))

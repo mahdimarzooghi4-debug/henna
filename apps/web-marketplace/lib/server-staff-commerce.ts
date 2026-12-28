@@ -344,6 +344,7 @@ export async function forwardStaffCommerce(
         (!result || typeof result !== "object" || !("id" in result) ||
           !commerceId(result.id) || result.id.toLowerCase() !== segments[1].toLowerCase()))
       return failure(503);
+    if(scope==="seller"&&method==="POST"&&segments[0]==="orders"&&segments[2]==="state"&&body){const command=JSON.parse(body) as {state?:unknown;reason?:unknown};if(command.state==="CANCELLED"&&(!result||typeof result!=="object"||!("state" in result)||result.state!=="CANCELLED"||!("refundState" in result)||result.refundState!=="REFUNDED"||!("cancelledBy" in result)||result.cancelledBy!=="SELLER"||!("cancellationReason" in result)||result.cancellationReason!==command.reason))return failure(503);}
     if (packagingCommand && !matchesMonoPackagingCommand(result as StaffMonoPackagingProfile, packagingCommand))
       return failure(503);
     return NextResponse.json(result, { headers: noStore });
