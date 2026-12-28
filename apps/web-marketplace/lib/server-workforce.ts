@@ -1,0 +1,80 @@
+import { NextRequest,NextResponse } from "next/server";
+import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "./server-auth";
+import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,row,uuid,validPermissionList} from "./workforce-contract";
+const fail=(status:number)=>NextResponse.json({message:({
+  400:"اطلاعات واردشده معتبر نیست.",401:"برای ادامه وارد حساب کاربری شوید.",403:"دسترسی لازم را ندارید.",
+  404:"موردی پیدا نشد.",409:"اطلاعات تغییر کرده است؛ دوباره بررسی کنید.",429:"تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
+  503:"ارتباط با سامانه برقرار نشد؛ دوباره تلاش کنید."
+} as Record<number,string>)[status]||"درخواست انجام نشد."},{status,headers:noStore});
+async function jsonBound(source:Request|Response,max:number){
+ if(!source.body)throw Error();
+ const reader=source.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let size=0,text="";
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error();}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode()) as unknown;}
+ finally{reader.releaseLock();}
+}
+const allowedStatus=(status:number)=>[400,401,403,404,409,429].includes(status)?status:503;
+export async function forwardCooperation(request:NextRequest){
+ if(!isSameOrigin(request))return fail(403);
+ if(request.nextUrl.searchParams.size!==0||!request.headers.get("content-type")?.startsWith("application/json"))return fail(400);
+ const key=request.headers.get("Idempotency-Key");if(!uuid(key))return fail(400);
+ let input;try{input=parseLeadInput(await jsonBound(request,4096));if(!input)return fail(400);}catch{return fail(400);}
+ const target=hanaAuthApiUrl("/api/v1/cooperation-requests");if(!target)return fail(503);
+ try{
+  const result=await fetch(target,{method:"POST",body:JSON.stringify(input),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json","Idempotency-Key":key,Accept:"application/json"}});
+  if(!result.ok)return fail(allowedStatus(result.status));
+  const parsed=row(await jsonBound(result,1024));
+  return result.status===202&&parsed?.accepted===true?NextResponse.json({accepted:true},{status:202,headers:noStore}):fail(503);
+ }catch{return fail(503);}
+}
+const version=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;
+const reference=(v:unknown)=>typeof v==="string"&&v.trim().length>0&&v.length<=1000&&!/[\x00-\x1f\x7f]/.test(v);
+function page(request:NextRequest){
+ if(!request.nextUrl.searchParams.size)return 1;
+ const value=request.nextUrl.searchParams.get("page");
+ return request.nextUrl.searchParams.size===1&&value&&/^[1-9][0-9]{0,4}$/.test(value)&&Number(value)<=10000?Number(value):null;
+}
+function list(raw:unknown,p:number,parser:(v:unknown)=>unknown){
+ const r=row(raw);if(!r||r.page!==p||r.pageSize!==20||!Array.isArray(r.items)||r.items.length>20)return null;
+ const items=r.items.map(parser);return items.every(Boolean)?{items,page:p,pageSize:20}:null;
+}
+export async function forwardWorkforce(request:NextRequest,path:string[],method:"GET"|"POST"){
+ const token=request.cookies.get(sessionCookieName)?.value;if(!token||!accessTokenPattern.test(token))return fail(401);
+ if(path.length!==1)return fail(404);
+ const kind=path[0];
+ let upstream="",body:string|undefined,key:string|undefined,expectedActor:string|undefined,requestBody:Record<string,unknown>|null=null,p=1,parse:(r:unknown)=>unknown=()=>null;
+ if(method==="GET"){
+  if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
+  else if(["staff","organization-leads","orders","stores"].includes(kind)){
+   const n=page(request);if(n===null)return fail(400);p=n;
+   upstream="/api/v1/workforce/"+kind+"?page="+p;
+   parse=raw=>list(raw,p,kind==="staff"?parseStaffListItem:kind==="organization-leads"?parseLead:kind==="stores"?parseOpsStore:parseOpsOrder);
+  }else return fail(404);
+ }else{
+  if(!isSameOrigin(request))return fail(403);
+  if(request.nextUrl.searchParams.size!==0||!request.headers.get("content-type")?.startsWith("application/json"))return fail(400);
+  try{requestBody=row(await jsonBound(request,8192));if(!requestBody)return fail(400);}catch{return fail(400);}
+  const x=requestBody;
+  if(kind==="find-account"&&exact(x,["mobile"])&&mobile(x.mobile)){
+   body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-account";parse=parseStaff;
+  }else{
+   const candidate=request.headers.get("Idempotency-Key"),actor=request.headers.get("X-Hana-Expected-Actor");if(!uuid(candidate)||!uuid(actor))return fail(400);key=candidate;expectedActor=actor;
+   if(kind==="set-access"&&exact(x,["accountId","expectedPermissions","permissions"])&&uuid(x.accountId)&&validPermissionList(x.expectedPermissions)&&validPermissionList(x.permissions)){
+    upstream="/api/v1/commerce/commands/SET_WORKFORCE_ACCESS";parse=raw=>{const r=row(raw);return r&&r.accountId===x.accountId&&validPermissionList(r.permissions)&&JSON.stringify([...r.permissions].sort())===JSON.stringify([...(x.permissions as string[])].sort())?{accountId:r.accountId,permissions:r.permissions}:null;};
+   }else if(kind==="lead-status"&&exact(x,["leadId","expectedVersion","status"])&&uuid(x.leadId)&&version(x.expectedVersion)&&Object.hasOwn(leadLabels,String(x.status))){
+    upstream="/api/v1/commerce/commands/UPDATE_ORGANIZATION_LEAD";parse=raw=>{const r=row(raw);return r&&r.leadId===x.leadId&&r.status===x.status&&r.version===Number(x.expectedVersion)+1?{leadId:r.leadId,status:r.status,version:r.version}:null;};
+   }else if(kind==="create-organization"&&exact(x,["leadId","expectedVersion","registrationReference"])&&uuid(x.leadId)&&version(x.expectedVersion)&&reference(x.registrationReference)){
+    upstream="/api/v1/commerce/commands/CREATE_ORGANIZATION_FROM_LEAD";parse=raw=>{const r=row(raw);return r&&r.leadId===x.leadId&&uuid(r.organizationId)&&r.version===Number(x.expectedVersion)+1?{leadId:r.leadId,organizationId:r.organizationId,version:r.version}:null;};
+   }else if(kind==="appoint-manager"&&exact(x,["organizationId","accountId"])&&uuid(x.organizationId)&&uuid(x.accountId)){
+    upstream="/api/v1/commerce/commands/GRANT_ORGANIZATION_MEMBER";x.role="MANAGER";parse=raw=>{const r=row(raw);return r&&r.OrganizationId===x.organizationId&&r.AccountId===x.accountId&&r.Role==="MANAGER"&&uuid(r.Id)?{membershipId:r.Id,organizationId:r.OrganizationId,accountId:r.AccountId}:null;};
+   }else return fail(400);
+   body=JSON.stringify(x);
+  }
+ }
+ const target=hanaAuthApiUrl(upstream);if(!target)return fail(503);
+ try{
+  const result=await fetch(target,{method,body,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Accept:"application/json",Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{}),...(key?{"Idempotency-Key":key,"X-Hana-Expected-Actor":expectedActor!}:{})}});
+  if(result.status!==200)return fail(allowedStatus(result.status));
+  const parsed=parse(await jsonBound(result,256*1024));
+  return parsed?NextResponse.json(parsed,{headers:noStore}):fail(503);
+ }catch{return fail(503);}
+}

@@ -1,0 +1,135 @@
+"use client";
+import Link from "next/link";
+import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+import {type Capabilities,type Lead,type OpsOrder,type OpsStore,type Staff,type StaffListItem,type Permission,type LeadStatus,permissionLabels,permissions,leadLabels,mobile,parseCapabilities,parseLead,parseStaff,parseStaffListItem,parseOpsOrder,parseOpsStore,row} from "../../../lib/workforce-contract";
+import {adminRial,adminTime,parseAdminClientResourceList,type AdminSettlement,type AdminWithdrawal} from "../../../lib/admin-operations";
+import styles from "./page.module.css";
+
+class AccessError extends Error{constructor(public status:number,message:string){super(message);}}
+async function read(path:string,signal?:AbortSignal):Promise<unknown>{
+ const response=await fetch(path,{cache:"no-store",credentials:"same-origin",redirect:"error",signal});
+ const value=await response.json().catch(()=>null);
+ if(!response.ok)throw new AccessError(response.status,value?.message||"دریافت اطلاعات ناموفق بود.");
+ return value;
+}
+const base="/api/admin/workforce/";
+const showTime=(value:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
+const showCount=(value:number)=>new Intl.NumberFormat("fa-IR").format(value);
+const typeLabel={SUPPORTIVE:"حمایتی",COMMERCIAL:"تجاری / خرید سازمانی"};
+const orderLabels:Record<string,string>={PAID:"ثبت‌شده",PREPARING:"آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت",COLLECTED:"تحویل‌شده",CANCELLED:"لغوشده"};
+const shippingLabels:Record<string,string>={PICKUP:"دریافت حضوری",UNVERIFIED:"وضعیت ارسال در دسترس نیست",NOT_CONFIRMED:"ارسال تأیید نشده",NOT_RECORDED:"ارسال ثبت نشده",RECEIVED:"درخواست ارسال ثبت شد",PROMISED:"در انتظار پیک",SEARCHING_COURIER:"جستجوی پیک",COURIER_ASSIGNED:"پیک تعیین شد",ARRIVED_PICKUP:"پیک به فروشگاه رسید",HANDED_TO_COURIER:"تحویل به پیک",PICKED_UP:"تحویل به پیک",IN_TRANSIT:"در حال ارسال",ARRIVED_DROPOFF:"پیک به مقصد رسید",DELIVERED:"تحویل شد",CANCELLED:"لغوشده",FAILED:"ناموفق",UNAVAILABLE:"وضعیت ارسال در دسترس نیست"};
+type Intent={accountId:string,path:string,body:string,key:string};
+export default function Workforce(){
+ const [caps,setCaps]=useState<Capabilities|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(true);
+ const [staff,setStaff]=useState<StaffListItem[]>([]),[staffPage,setStaffPage]=useState(1),[leads,setLeads]=useState<Lead[]>([]),[leadPage,setLeadPage]=useState(1),[orders,setOrders]=useState<OpsOrder[]>([]),[orderPage,setOrderPage]=useState(1);
+ const [stores,setStores]=useState<OpsStore[]>([]),[storePage,setStorePage]=useState(1);
+ const [settlements,setSettlements]=useState<AdminSettlement[]>([]),[withdrawals,setWithdrawals]=useState<AdminWithdrawal[]>([]);
+ const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[pending,setPending]=useState(false);
+ const [phone,setPhone]=useState(""),[selected,setSelected]=useState<Staff|null>(null),[chosen,setChosen]=useState<Permission[]>([]),[unverified,setUnverified]=useState(false);
+ const [managerPhone,setManagerPhone]=useState(""),[manager,setManager]=useState<Staff|null>(null),[organizationId,setOrganizationId]=useState("");
+ const [references,setReferences]=useState<Record<string,string>>({}),[shipping,setShipping]=useState<Record<string,string>>({});
+ const lock=useRef(false),intent=useRef<Intent|null>(null);
+ const clear=()=>{setStaff([]);setLeads([]);setOrders([]);setStores([]);setSettlements([]);setWithdrawals([]);setSelected(null);setManager(null);setShipping({});setCaps(null);};
+ function parseList<T,>(value:unknown,p:number,parser:(v:unknown)=>T|null):T[]{
+  const r=row(value);if(!r||r.page!==p||!Array.isArray(r.items))throw Error("پاسخ سامانه قابل تأیید نیست.");
+  const items=r.items.map(parser);if(items.some(x=>x===null))throw Error("پاسخ سامانه قابل تأیید نیست.");return items as T[];
+ }
+ const refresh=useCallback(async(signal?:AbortSignal)=>{
+  try{
+   const next=parseCapabilities(await read(base+"capabilities",signal));if(!next)throw Error("وضعیت دسترسی قابل تأیید نیست.");
+   if(signal?.aborted)return;setCaps(next);setError("");
+   if(intent.current&&next.accountId!==intent.current.accountId){intent.current=null;setPending(false);setSelected(null);setManager(null);}
+   const results=await Promise.all([
+    next.admin?read(base+"staff?page="+staffPage,signal):null,
+    next.support?read(base+"organization-leads?page="+leadPage,signal):null,
+    next.operations?read(base+"orders?page="+orderPage,signal):null,
+    next.finance?read("/api/admin/operations/settlements?page=1",signal):null,
+    next.finance?read("/api/admin/operations/withdrawals?page=1",signal):null,
+    next.operations?read(base+"stores?page="+storePage,signal):null
+   ]);
+   if(signal?.aborted)return;
+   setStaff(results[0]?parseList(results[0],staffPage,parseStaffListItem):[]);
+   setLeads(results[1]?parseList(results[1],leadPage,parseLead):[]);
+   setOrders(results[2]?parseList(results[2],orderPage,parseOpsOrder):[]);
+   setStores(results[5]?parseList(results[5],storePage,parseOpsStore):[]);
+   const settlements=next.finance?parseAdminClientResourceList("settlements",results[3]):[];
+   const withdrawals=next.finance?parseAdminClientResourceList("withdrawals",results[4]):[];
+   if(!settlements||!withdrawals)throw Error("پاسخ مالی قابل تأیید نیست.");
+   setSettlements(settlements as AdminSettlement[]);setWithdrawals(withdrawals as AdminWithdrawal[]);
+  }catch(e){if(signal?.aborted)return;clear();setError(e instanceof Error?e.message:"خطا در دریافت اطلاعات.");}
+  finally{if(!signal?.aborted)setLoading(false);}
+ },[staffPage,leadPage,orderPage,storePage]);
+ useEffect(()=>{const controller=new AbortController();void refresh(controller.signal);return()=>controller.abort();},[refresh]);
+ async function lookup(e:FormEvent,managerLookup=false){
+  e.preventDefault();const normalized=mobile(managerLookup?managerPhone:phone);if(!normalized){setNotice("شماره موبایل معتبر وارد کنید.");return;}
+  if(lock.current||intent.current||!caps?.admin)return;lock.current=true;setBusy(true);setNotice("");
+  try{
+   const response=await fetch(base+"find-account",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({mobile:normalized})});
+   const data=await response.json().catch(()=>null);if(!response.ok)throw new AccessError(response.status,data?.message||"حساب پیدا نشد.");
+   const account=parseStaff(data);if(!account)throw Error("پاسخ حساب قابل تأیید نیست.");
+   if(managerLookup)setManager(account);else{setSelected(account);setChosen(account.permissions);setUnverified(false);}
+  }catch(e){if(managerLookup)setManager(null);else setSelected(null);if(e instanceof AccessError&&[401,403].includes(e.status)){clear();await refresh();}setNotice(e instanceof Error?e.message:"جست‌وجو ناموفق بود.");}
+  finally{lock.current=false;setBusy(false);}
+ }
+ async function mutate(path:string,value:unknown){
+  if(lock.current||!caps)return;
+  if(!intent.current)intent.current={accountId:caps.accountId,path,body:JSON.stringify(value),key:crypto.randomUUID()};
+  const current=intent.current;if(current.accountId!==caps.accountId){intent.current=null;setPending(false);return;}
+  lock.current=true;setBusy(true);setPending(true);setNotice("");
+  try{
+   // Re-check actor and current permission before retry; never replay an
+   // intent under a different signed-in account after a tab/session switch.
+   const live=parseCapabilities(await read(base+"capabilities"));
+   if(!live||live.accountId!==current.accountId){intent.current=null;setPending(false);clear();setError("حساب تغییر کرده است. دوباره وارد شوید.");return;}
+   const response=await fetch(base+current.path,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json","Idempotency-Key":current.key,"X-Hana-Expected-Actor":current.accountId},body:current.body});
+   const data=await response.json().catch(()=>null);
+   if(response.status===200&&data&&typeof data==="object"){
+    intent.current=null;setPending(false);setNotice("تغییر ثبت شد.");setSelected(null);setManager(null);
+    if(current.path==="create-organization"&&typeof data.organizationId==="string")setOrganizationId(data.organizationId);
+    await refresh();
+   }else if([400,401,403,404,409,429].includes(response.status)){
+    intent.current=null;setPending(false);setSelected(null);setManager(null);await refresh();setNotice(data?.message||"درخواست انجام نشد.");
+   }else setNotice("نتیجه قطعی نیست؛ فقط همین درخواست را تکرار کنید.");
+  }catch(e){
+   if(e instanceof AccessError&&[401,403].includes(e.status)){intent.current=null;setPending(false);clear();setError("دسترسی معتبر نیست.");}
+   else setNotice("نتیجه قطعی نیست؛ فقط همین درخواست را تکرار کنید.");
+  }finally{lock.current=false;setBusy(false);}
+ }
+ async function ship(order:OpsOrder){
+  if(!caps?.operations)return;
+  try{
+   const result=row(await read("/api/support/commerce/orders/"+order.orderId+"/shipping"));
+   if(!result||result.orderId!==order.orderId||typeof result.shippingState!=="string")throw Error();
+   setShipping(s=>({...s,[order.orderId]:shippingLabels[String(result.shippingState)]||"وضعیت ارسال در دسترس نیست"}));
+  }catch(e){if(e instanceof AccessError&&[401,403].includes(e.status)){clear();await refresh();}else setShipping(s=>({...s,[order.orderId]:"وضعیت ارسال در دسترس نیست"}));}
+ }
+ const disabled=busy||pending;
+ return <main className={styles.main} dir="rtl">
+  <header className={styles.header}><div><img src="/hana-logo.png" alt="حنا"/><h1>مدیریت حنا</h1><p>همکاران، کاربران و درخواست‌های همکاری</p></div><Link href="/">بازگشت به حنا</Link></header>
+  {loading?<p role="status">در حال دریافت اطلاعات…</p>:!caps?<section className={styles.card}><p role="alert">{error||"دسترسی مدیریتی فعال نیست."}</p><Link href="/auth?returnTo=%2Fadmin%2Fworkforce">ورود به حساب کاربری</Link></section>:<>
+   <nav className={styles.nav} aria-label="دسترسی‌های شما">{caps.admin&&<Link href="/admin/operations">عملیات مدیریت</Link>}{caps.support&&<Link href="/support">پشتیبانی سفارش‌ها</Link>}{caps.admin&&<a href="#staff">مدیریت کارکنان</a>}{caps.support&&<a href="#leads">درخواست‌های همکاری</a>}{caps.operations&&<a href="#orders">عملیات سفارش‌ها</a>}{caps.finance&&<a href="#finance">امور مالی</a>}</nav>
+   <div className={styles.actions}><button disabled={busy||pending} onClick={()=>void refresh()}>به‌روزرسانی</button>{pending&&<button disabled={busy} onClick={()=>void mutate("",{})}>تکرار همان درخواست</button>}</div>
+   {notice&&<p role="status" className={styles.notice}>{notice}</p>}
+   {caps.admin&&<section className={styles.card} id="staff"><h2>مدیریت کارکنان</h2><p>کارمند ابتدا با شماره موبایل خودش وارد حنا می‌شود. سپس مدیر دسترسی تخصصی را تعیین می‌کند.</p>
+    <form className={styles.form} onSubmit={lookup}><label>شماره موبایل تأییدشده<input value={phone} maxLength={11} inputMode="tel" dir="ltr" onChange={e=>{setPhone(e.target.value);setSelected(null);}} required/></label><button disabled={disabled}>جست‌وجو</button></form>
+    {selected&&<div className={styles.inner}><b>{unverified?"شماره موبایل هنوز تأیید نشده است":"حساب تأیید شد"}</b>{selected.administrator?<p>این حساب مدیر کل است؛ از اینجا قابل تغییر نیست.</p>:<><fieldset disabled={disabled||unverified} className={styles.checks}><legend>سطح دسترسی</legend>{permissions.map(p=><label key={p}><input type="checkbox" checked={chosen.includes(p)} onChange={e=>setChosen(c=>e.target.checked?[...c,p]:c.filter(x=>x!==p))}/>{permissionLabels[p]}</label>)}</fieldset><button disabled={disabled||unverified} onClick={()=>void mutate("set-access",{accountId:selected.accountId,expectedPermissions:selected.permissions,permissions:chosen})}>ذخیره دسترسی‌ها</button><button className={styles.danger} disabled={disabled||selected.permissions.length===0} onClick={()=>{if(window.confirm("تمام دسترسی‌های کاری این حساب لغو شود؟"))void mutate("set-access",{accountId:selected.accountId,expectedPermissions:selected.permissions,permissions:[]});}}>غیرفعال‌کردن دسترسی کاری</button></>}</div>}
+    <h3>فهرست کارکنان</h3>{staff.length===0?<p>کارمندی ثبت نشده است.</p>:staff.map(item=><div className={styles.listrow} key={item.accountId}><span dir="ltr">{item.mobileMasked}</span><span>{item.permissions.map(p=>permissionLabels[p]).join("، ")||"غیرفعال"}</span><button disabled={disabled||item.administrator} onClick={()=>{setSelected(item);setChosen(item.permissions);setUnverified(!item.verified);setNotice("");}}>ویرایش</button></div>)}
+    <Pager page={staffPage} count={staff.length} set={setStaffPage} disabled={disabled}/>
+   </section>}
+   {caps.support&&<section className={styles.card} id="leads"><h2>درخواست‌های همکاری</h2><p>پیگیری درخواست‌های سازمانی (حمایتی یا تجاری)</p>{leads.length===0?<p>درخواستی ثبت نشده است.</p>:leads.map(lead=><article className={styles.inner} key={lead.id}><div className={styles.title}><h3>{lead.organizationName}</h3><span className={styles.badge}>{leadLabels[lead.status]}</span></div><div className={styles.detail}><span>{typeLabel[lead.cooperationType]}</span><span>{showCount(lead.coveredPeople)} نفر</span><span>{lead.representativeName}</span><span dir="ltr">{lead.representativeMobile}</span><span>{showTime(lead.updatedAtUtc)}</span></div><div className={styles.actions}>
+    {lead.status==="NEW"&&<button disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"FOLLOW_UP" satisfies LeadStatus})}>شروع پیگیری</button>}
+    {lead.status==="FOLLOW_UP"&&<button disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"AGREED" satisfies LeadStatus})}>ثبت توافق</button>}
+    {["NEW","FOLLOW_UP"].includes(lead.status)&&<button className={styles.danger} disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"REJECTED" satisfies LeadStatus})}>رد درخواست</button>}
+    {caps.admin&&lead.status==="AGREED"&&!lead.organizationId&&<><label>مرجع قرارداد یا توافق<input value={references[lead.id]||""} onChange={e=>setReferences(r=>({...r,[lead.id]:e.target.value}))} maxLength={1000}/></label><button disabled={disabled||!references[lead.id]?.trim()} onClick={()=>void mutate("create-organization",{leadId:lead.id,expectedVersion:lead.version,registrationReference:references[lead.id]})}>ایجاد سازمان</button></>}
+    {caps.admin&&lead.organizationId&&<button disabled={disabled} onClick={()=>{setOrganizationId(lead.organizationId!);setManager(null);}}>تعیین مدیر سازمان</button>}
+   </div></article>)}<Pager page={leadPage} count={leads.length} set={setLeadPage} disabled={disabled}/>
+    {caps.admin&&organizationId&&<div className={styles.inner}><h3>تعیین مدیر سازمان</h3><p>مدیر سازمان باید ابتدا با موبایل خودش وارد حنا شده باشد.</p><form className={styles.form} onSubmit={e=>void lookup(e,true)}><label>شماره موبایل مدیر<input value={managerPhone} onChange={e=>{setManagerPhone(e.target.value);setManager(null);}} dir="ltr" inputMode="tel" required maxLength={11}/></label><button disabled={disabled}>جست‌وجو</button></form>{manager&&<><p>حساب مدیر تأیید شد.</p><button disabled={disabled} onClick={()=>void mutate("appoint-manager",{organizationId,accountId:manager.accountId})}>ثبت دسترسی مدیر سازمان</button></>}</div>}
+   </section>}
+   {caps.operations&&<section className={styles.card} id="orders"><h2>عملیات سفارش‌ها</h2><h3>فروشگاه‌ها</h3>{stores.length?stores.map(store=><div className={styles.listrow} key={store.sellerId}><span>{store.name}</span><span className={styles.badge}>{store.active?"فعال":"غیرفعال"}</span></div>):<p>فروشگاهی ثبت نشده است.</p>}<Pager page={storePage} count={stores.length} set={setStorePage} disabled={disabled}/><h3>سفارش‌ها</h3>{orders.length===0?<p>سفارشی وجود ندارد.</p>:orders.map(order=><article className={styles.inner} key={order.orderId}><div className={styles.title}><b>سفارش <bdi dir="ltr">{order.orderId.slice(0,8)}</bdi></b><span>{orderLabels[order.orderState]||"در حال بررسی"}</span></div><p>{order.fulfillmentMode==="PICKUP"?"دریافت حضوری":"ارسال سفارش"}</p><button disabled={busy} onClick={()=>void ship(order)}>بررسی وضعیت ارسال</button>{shipping[order.orderId]&&<p role="status">{shipping[order.orderId]}</p>}</article>)}<Pager page={orderPage} count={orders.length} set={setOrderPage} disabled={disabled}/></section>}
+   {caps.finance&&<section className={styles.card} id="finance"><h2>امور مالی</h2><h3>تسویه‌ها</h3>{settlements.length?settlements.map(s=><p key={s.id}>{adminRial(s.netRial)} — {s.state}</p>):<p>تسویه‌ای ثبت نشده است.</p>}<h3>برداشت‌ها</h3>{withdrawals.length?withdrawals.map(w=><p key={w.id}>{adminRial(w.amountRial)} — {adminTime(w.dueAtUtc)} — {w.state}</p>):<p>درخواست برداشتی ثبت نشده است.</p>}</section>}
+  </>}
+ </main>;
+}
+function Pager({page,count,set,disabled}:{page:number,count:number,set:(p:number)=>void,disabled:boolean}){
+ return <div className={styles.actions}><button disabled={disabled||page===1} onClick={()=>set(page-1)}>قبلی</button><span>صفحه {showCount(page)}</span><button disabled={disabled||count<20||page>=10000} onClick={()=>set(page+1)}>بعدی</button></div>;
+}

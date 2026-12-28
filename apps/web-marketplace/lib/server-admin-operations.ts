@@ -63,7 +63,7 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
   const x=raw as Record<string,unknown>;
   if(action==="SET_STAFF_PERMISSION")
-    return adminOperationId(x.accountId)&&["FINANCE","SUPPORT"].includes(String(x.permission))&&
+    return adminOperationId(x.accountId)&&["FINANCE","SUPPORT","OPERATIONS"].includes(String(x.permission))&&
       typeof x.active==="boolean"
       ? {accountId:x.accountId,permission:x.permission,active:x.active}:null;
   if(action==="LINK_HOUSEHOLD"){

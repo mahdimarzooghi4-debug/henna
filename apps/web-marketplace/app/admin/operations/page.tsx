@@ -84,7 +84,7 @@ export default function AdminOperationsPage(){
   const [pendingIntent,setPendingIntent]=useState<AdminOperationIntent|null>(null);
 
   const [staffAccount,setStaffAccount]=useState("");
-  const [staffPermission,setStaffPermission]=useState<"FINANCE"|"SUPPORT">("SUPPORT");
+  const [staffPermission,setStaffPermission]=useState<"FINANCE"|"SUPPORT"|"OPERATIONS">("SUPPORT");
   const [staffActive,setStaffActive]=useState(true);
 
 
@@ -394,7 +394,7 @@ export default function AdminOperationsPage(){
         <div>
           <img src="/hana-logo.png" alt="حنا" className="support-panel__logo"/>
           <p className="seller-panel__eyebrow">کنسول داخلی حنا</p>
-          <h1>عملیات ادمین</h1>
+          <h1>عملیات ادمین</h1><Link href="/admin/workforce">مدیریت کاربران و درخواست‌های همکاری</Link>
           <p>این صفحه فقط عملیات داخلی موجود را به backend واقعی وصل می‌کند؛ انتقال بانکی، پیامک و لجستیک خارجی در این کنسول جعل نمی‌شوند.</p>
         </div>
         <div className="admin-ops__header-actions">
@@ -496,8 +496,8 @@ export default function AdminOperationsPage(){
             <input className="field__input" placeholder="UUID حساب"
               value={staffAccount} onChange={e=>setStaffAccount(e.target.value)}/>
             <select className="field__input" value={staffPermission}
-              onChange={e=>setStaffPermission(e.target.value as "FINANCE"|"SUPPORT")}>
-              <option value="SUPPORT">SUPPORT</option><option value="FINANCE">FINANCE</option>
+              onChange={e=>setStaffPermission(e.target.value as "FINANCE"|"SUPPORT"|"OPERATIONS")}>
+              <option value="SUPPORT">SUPPORT</option><option value="OPERATIONS">عملیات</option><option value="FINANCE">FINANCE</option>
             </select>
             <label className="admin-ops__check"><input type="checkbox"
               checked={staffActive} onChange={e=>setStaffActive(e.target.checked)}/>فعال</label>

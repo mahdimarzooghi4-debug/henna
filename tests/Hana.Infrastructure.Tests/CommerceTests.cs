@@ -74,7 +74,7 @@ public sealed class CommerceTests
  await identity.Database.MigrateAsync();await sellers.Database.MigrateAsync();await catalog.Database.MigrateAsync();await geo.Database.MigrateAsync();
  var province=Guid.NewGuid();var city=Guid.NewGuid();
  var clock=new Clock{UtcNow=DateTimeOffset.UtcNow};var admin=Guid.NewGuid();var seller=Guid.NewGuid();var buyer=Guid.NewGuid();var stranger=Guid.NewGuid();
- foreach(var account in new[]{admin,seller,buyer,stranger})identity.Accounts.Add(new(){Id=account,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow});
+ foreach(var account in new[]{admin,seller,buyer,stranger})identity.Accounts.Add(new(){Id=account,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});
  identity.RoleAssignments.Add(new(){AccountId=admin,Role=HanaRoles.Admin,GrantedAtUtc=clock.UtcNow});identity.RoleAssignments.Add(new(){AccountId=seller,Role=HanaRoles.Seller,GrantedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
  // Isolated approved seller receipt: no application bypass in production.
  sellers.RegistrationDrafts.Add(new(){AccountId=seller,StoreName="CI",OwnerName="CI",Phone=identity.Accounts.Local.Single(a=>a.Id==seller).NormalizedPhone,City="CI",Address="CI",PostalCode="1234567890",UpdatedAtUtc=clock.UtcNow});await sellers.SaveChangesAsync();
@@ -478,6 +478,58 @@ public sealed class CommerceTests
  foreach(var nonSupport in new[]{customer,storeClient,other})
   Assert.Equal(HttpStatusCode.Forbidden,(await nonSupport.GetAsync(supportShippingPath)).StatusCode);
  var grantSupport=await Post(operatorClient,"SET_STAFF_PERMISSION",new{accountId=stranger,permission="SUPPORT",active=true});Assert.Equal(HttpStatusCode.OK,grantSupport.StatusCode);
+ // Cooperation requests are anonymous leads, not account registration. Exact
+ // replay, duplicate payload, rate bounds and current role checks are exercised
+ // through the real HTTP entry points and disposable PostgreSQL.
+ var leadKey=Guid.NewGuid();var mobile="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9");
+ var leadInput=new{organizationName="CI commercial lead",cooperationType="COMMERCIAL",coveredPeople=100,representativeName="CI representative",representativeMobile=mobile};
+ var accountCount=await identity.Accounts.AsNoTracking().CountAsync();
+ using var leadAccepted=await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput,leadKey);
+ Assert.Equal(HttpStatusCode.Accepted,leadAccepted.StatusCode);
+ Assert.True(leadAccepted.Headers.CacheControl?.NoStore==true);
+ var acceptedBody=await leadAccepted.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.True(acceptedBody.GetProperty("accepted").GetBoolean());Assert.Single(acceptedBody.EnumerateObject());
+ Assert.Equal(HttpStatusCode.Accepted,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput,leadKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput with{coveredPeople=101},leadKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Accepted,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput)).StatusCode);
+ Assert.Equal(HttpStatusCode.BadRequest,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput with{representativeMobile="123"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Accepted,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput with{organizationName="CI second"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Accepted,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput with{organizationName="CI third"})).StatusCode);
+ Assert.Equal(HttpStatusCode.TooManyRequests,(await PostPath(anonymous,"/api/v1/cooperation-requests",leadInput with{organizationName="CI fourth"})).StatusCode);
+ Assert.Equal(accountCount,await identity.Accounts.AsNoTracking().CountAsync());
+ Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Id==leadKey&&d.Kind=="ORGANIZATION_LEAD").ToListAsync());
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/api/v1/workforce/organization-leads")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await storeClient.GetAsync("/api/v1/workforce/organization-leads")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/workforce/organization-leads")).StatusCode);
+ var supportLeadPage=await other.GetAsync("/api/v1/workforce/organization-leads");Assert.Equal(HttpStatusCode.OK,supportLeadPage.StatusCode);
+ Assert.Contains((await supportLeadPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),l=>l.GetProperty("id").GetGuid()==leadKey);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",new{leadId=leadKey,expectedVersion=1,registrationReference="CI agreement"})).StatusCode);
+ var statusKey=Guid.NewGuid();var followup=new{leadId=leadKey,expectedVersion=1,status="FOLLOW_UP"};
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",new{leadId=leadKey,expectedVersion=2,status="AGREED"})).StatusCode);
+ var orgFromLead=new{leadId=leadKey,expectedVersion=3,registrationReference="CI agreement"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead)).StatusCode);
+ var orgFromLeadResponse=await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead);Assert.Equal(HttpStatusCode.OK,orgFromLeadResponse.StatusCode);
+ var orgFromLeadId=(await orgFromLeadResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("organizationId").GetGuid();
+ Assert.False(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="MEMBERSHIP"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{OrganizationId=orgFromLeadId}))));
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"FINANCE"}})).StatusCode);
+ var opsGrant=new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"OPERATIONS"}};
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",opsGrant)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/organization-leads")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"BUILD_SETTLEMENTS",new{})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await other.GetAsync(supportShippingPath)).StatusCode);
+ var ordersForOps=await other.GetAsync("/api/v1/workforce/orders");Assert.Equal(HttpStatusCode.OK,ordersForOps.StatusCode);
+ Assert.All((await ordersForOps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),o=>Assert.Equal(4,o.EnumerateObject().Count()));
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"OPERATIONS"},permissions=Array.Empty<string>()})).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/orders")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/capabilities")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(supportShippingPath)).StatusCode);
+ // Restore prior fixture's SUPPORT access for the existing incident tests.
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=Array.Empty<string>(),permissions=new[]{"SUPPORT"}})).StatusCode);
  using var supportShipping=await other.GetAsync(supportShippingPath);
  Assert.Equal(HttpStatusCode.OK,supportShipping.StatusCode);
  Assert.True(supportShipping.Headers.CacheControl?.NoStore==true);
@@ -724,6 +776,14 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,managerResponse.StatusCode);
  var beneficiaryResponse=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=buyer,role="BENEFICIARY"});
  Assert.Equal(HttpStatusCode.OK,beneficiaryResponse.StatusCode);
+ var rosterPath="/api/v1/organization/"+organizationId+"/roster";
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(rosterPath)).StatusCode);
+ var managerRoster=await other.GetAsync(rosterPath);Assert.Equal(HttpStatusCode.OK,managerRoster.StatusCode);
+ var rosterBody=await managerRoster.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(organizationId,rosterBody.GetProperty("organizationId").GetGuid());
+ Assert.Equal(2,rosterBody.GetProperty("items").GetArrayLength());
+ Assert.All(rosterBody.GetProperty("items").EnumerateArray(),m=>Assert.Equal(4,m.EnumerateObject().Count()));
+ Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/organization/"+Guid.NewGuid()+"/roster")).StatusCode);
  var orgProgram=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI organization program",fundingReference="private-funding-ref",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId});
  Assert.Equal(HttpStatusCode.OK,orgProgram.StatusCode);
  var organizationDashboard=await other.GetAsync("/api/v1/organization/dashboard");
@@ -779,6 +839,7 @@ public sealed class CommerceTests
  Assert.Equal(foreignProgramId,Assert.Single(remainingOrganization.GetProperty("programs").EnumerateArray()).GetProperty("id").GetGuid());
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=additionalMembershipId})).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/organization/dashboard")).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(rosterPath)).StatusCode);
 
  // Public offers must disappear when the seller loses activation; cached mutation replay must also fail.
  var savedOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;

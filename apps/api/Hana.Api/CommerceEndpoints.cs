@@ -7,6 +7,17 @@ namespace Hana.Api;
 internal static class CommerceEndpoints
 {
  internal static void MapCommerce(this WebApplication app,bool configured) {
+ app.MapPost("/api/v1/cooperation-requests",async(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  http.Response.Headers.CacheControl="no-store";
+  if(!http.Request.IsHttps&&!app.Environment.IsDevelopment())return Results.StatusCode(503);
+  if(!configured)return Results.StatusCode(503);
+  if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var key)||key==Guid.Empty)return Results.BadRequest();
+  try{await services.GetRequiredService<CommerceService>().SubmitOrganizationLeadAsync(key,input,ct);
+   return Results.Accepted(value:new{accepted=true});}
+  catch(CommerceConflict e){return e.Message=="LEAD_RATE_LIMITED"?Results.StatusCode(429):Results.Conflict();}
+  catch(Exception e)when(e is ArgumentException or FormatException or InvalidOperationException or OverflowException){return Results.BadRequest();}
+  catch(Exception)when(!ct.IsCancellationRequested){return Results.StatusCode(503);}
+ }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
  app.MapGet("/api/v1/social/reports",async(HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   http.Response.Headers.CacheControl="no-store";if(!configured)return Results.StatusCode(503);
   try{return Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().PublicMonthlyReports(ct)));}
@@ -32,7 +43,10 @@ internal static class CommerceEndpoints
  if(!http.Request.IsHttps&&!app.Environment.IsDevelopment())return Results.StatusCode(503);
  var header=http.Request.Headers.Authorization.ToString();if(!header.StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase)||!SessionTokenCodec.TryComputeDigest(header[7..],out _))return Results.Unauthorized();
  if(!configured)return Results.StatusCode(503);
- try {var actor=await http.RequestServices.GetRequiredService<AuthSessionService>().ResolveAccountAsync(header[7..],http.RequestAborted);if(actor==null)return Results.Unauthorized();http.Items["CommerceActor"]=actor.Value;return await next(context);}
+ try {var actor=await http.RequestServices.GetRequiredService<AuthSessionService>().ResolveAccountAsync(header[7..],http.RequestAborted);if(actor==null)return Results.Unauthorized();
+  if(http.Request.Headers.TryGetValue("X-Hana-Expected-Actor",out var expectedActor)&&
+     (!Guid.TryParse(expectedActor.ToString(),out var wanted)||wanted!=actor.Value))return Results.Conflict();
+  http.Items["CommerceActor"]=actor.Value;return await next(context);}
  catch(CommerceForbidden){return Results.StatusCode(403);}catch(CommerceMissing){return Results.NotFound();}
  catch(CommerceConflict e){return e.Message=="COMMAND_RATE_LIMITED"?Results.Json(new{error=e.Message},statusCode:429):Results.Conflict(new{error=e.Message});}
  catch(Exception e) when(e is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException){return Results.BadRequest(new{error="INVALID_COMMERCE_INPUT"});}
@@ -81,6 +95,21 @@ internal static class CommerceEndpoints
    var view=path.StartsWith("/me/",StringComparison.Ordinal)||path=="/carts/current"||path=="/orders"?"BUYER":path.StartsWith("/seller/",StringComparison.Ordinal)?"SELLER":path.StartsWith("/support/",StringComparison.Ordinal)?"SUPPORT":null;
    rest.MapGet(path,(int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,resourceKind,null,page??1,ct,view));
  }
+ // Workforce reads are scoped separately from generic admin resources.
+ rest.MapGet("/workforce/capabilities",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().WorkforceCapabilitiesAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapGet("/workforce/staff",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().WorkforceStaffAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapPost("/workforce/find-account",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().FindVerifiedWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
+ rest.MapGet("/workforce/organization-leads",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationLeadsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/workforce/orders",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/workforce/stores",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OperationsStoresAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/organization/{id:guid}/roster",(Guid id,int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationRosterAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().OrganizationDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/seller/report",(HttpContext http,IServiceProvider services,CancellationToken ct)=>

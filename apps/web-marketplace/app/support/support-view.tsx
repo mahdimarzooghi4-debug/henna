@@ -428,7 +428,7 @@ export function SupportCommerceView() {
         <div>
           <img className="support-panel__logo" src="/hana-logo.png" alt="حنا" />
           <p className="seller-panel__eyebrow">پشتیبانی عملیاتی حنا</p>
-          <h1>بررسی گزارش آسیب و کسری</h1>
+          <h1>بررسی گزارش آسیب و کسری</h1><a href="/admin/workforce#leads">درخواست‌های همکاری</a>
           <p>
             گزارش‌ها و تصاویر خصوصی فقط با مجوز SUPPORT خوانده می‌شوند.
             تصمیم نهایی و بازپرداخت توسط backend تراکنشی حنا اعمال می‌شود.

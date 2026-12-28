@@ -673,6 +673,14 @@ jobs:
         run: node tests/web-admin-sellers-browser.mjs
       - name: Browser test internal admin operations console
         run: node tests/web-admin-operations-browser.mjs
+      - name: Test organization cooperation and workforce browser controls
+        run: node tests/web-workforce-browser.mjs
+      - name: Retain workforce visual review
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-workforce-cooperation-visuals
+          path: artifacts/henna-workforce
+
       - name: Browser test approved buyer login and seller form across two tabs
         run: node tests/web-frontend-browser-smoke.mjs
       - name: Browser test administrative allocation proposal review

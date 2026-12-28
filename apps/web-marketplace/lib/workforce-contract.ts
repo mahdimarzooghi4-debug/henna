@@ -1,0 +1,58 @@
+export type Permission="SUPPORT"|"OPERATIONS"|"FINANCE";
+export const permissions:Permission[]=["SUPPORT","OPERATIONS","FINANCE"];
+export const permissionLabels:Record<Permission,string>={SUPPORT:"پشتیبانی",OPERATIONS:"عملیات",FINANCE:"امور مالی"};
+export type LeadStatus="NEW"|"FOLLOW_UP"|"AGREED"|"REJECTED";
+export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"در حال پیگیری",AGREED:"توافق‌شده",REJECTED:"ردشده"};
+export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
+export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null};
+export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean};
+export type Staff={accountId:string,permissions:Permission[],administrator:boolean};
+export type StaffListItem=Staff&{mobileMasked:string,verified:boolean};
+export type OpsOrder={orderId:string,sellerId:string,orderState:string,fulfillmentMode:string};
+export const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+export const digits=(s:string)=>s.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d.charCodeAt(0)>=0x6f0?0x6f0:0x660)));
+export const mobile=(s:unknown)=>typeof s==="string"&&/^09[0-9]{9}$/.test(digits(s.trim()))?digits(s.trim()):null;
+export const row=(x:unknown):Record<string,unknown>|null=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:null;
+export const exact=(r:Record<string,unknown>,keys:string[])=>Object.keys(r).length===keys.length&&keys.every(k=>Object.hasOwn(r,k));
+const clean=(x:unknown,n:number)=>typeof x==="string"&&x.trim()&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x)?x.trim():null;
+export const validPermissionList=(value:unknown):value is Permission[]=>Array.isArray(value)&&value.length<=permissions.length&&value.every(v=>permissions.includes(v))&&new Set(value).size===value.length;
+export function parseLeadInput(input:unknown):LeadInput|null{
+ const r=row(input); if(!r||!exact(r,["organizationName","cooperationType","coveredPeople","representativeName","representativeMobile"]))return null;
+ const organizationName=clean(r.organizationName,200),representativeName=clean(r.representativeName,120),representativeMobile=mobile(r.representativeMobile);
+ if(!organizationName||!representativeName||!representativeMobile||!(r.cooperationType==="SUPPORTIVE"||r.cooperationType==="COMMERCIAL")||typeof r.coveredPeople!=="number"||!Number.isSafeInteger(r.coveredPeople)||r.coveredPeople<1||r.coveredPeople>100000000)return null;
+ return {organizationName,representativeName,representativeMobile,cooperationType:r.cooperationType,coveredPeople:r.coveredPeople};
+}
+const date=(v:unknown):v is string=>typeof v==="string"&&v.length<51&&Number.isFinite(Date.parse(v));
+export function parseLead(input:unknown):Lead|null{
+ const r=row(input);if(!r)return null;
+ const lead=parseLeadInput({organizationName:r.organizationName,cooperationType:r.cooperationType,coveredPeople:r.coveredPeople,representativeName:r.representativeName,representativeMobile:r.representativeMobile});
+ if(!lead||!uuid(r.id)||!Object.hasOwn(leadLabels,String(r.status))||typeof r.version!=="number"||!Number.isSafeInteger(r.version)||r.version<1||!date(r.createdAtUtc)||!date(r.updatedAtUtc)||!(r.organizationId===null||uuid(r.organizationId)))return null;
+ return {...lead,id:r.id,status:r.status as LeadStatus,version:r.version,createdAtUtc:r.createdAtUtc,updatedAtUtc:r.updatedAtUtc,organizationId:r.organizationId};
+}
+export function parseCapabilities(input:unknown):Capabilities|null{
+ const r=row(input);if(!r||!uuid(r.accountId)||typeof r.admin!=="boolean"||typeof r.support!=="boolean"||typeof r.operations!=="boolean"||typeof r.finance!=="boolean")return null;
+ return {accountId:r.accountId,admin:r.admin,support:r.support,operations:r.operations,finance:r.finance};
+}
+export function parseStaff(input:unknown):Staff|null{
+ const r=row(input);return r&&uuid(r.accountId)&&validPermissionList(r.permissions)&&typeof r.administrator==="boolean"?{accountId:r.accountId,permissions:r.permissions,administrator:r.administrator}:null;
+}
+export function parseStaffListItem(input:unknown):StaffListItem|null{
+ const r=row(input),staff=parseStaff(input);
+ return r&&staff&&typeof r.mobileMasked==="string"&&/^09[0-9]••••[0-9]{4}$/.test(r.mobileMasked)&&typeof r.verified==="boolean"?{...staff,mobileMasked:r.mobileMasked,verified:r.verified}:null;
+}
+export function parseOpsOrder(input:unknown):OpsOrder|null{
+ const r=row(input); return r&&uuid(r.orderId)&&uuid(r.sellerId)&&typeof r.orderState==="string"&&r.orderState.length<=48&&typeof r.fulfillmentMode==="string"&&r.fulfillmentMode.length<=48?{orderId:r.orderId,sellerId:r.sellerId,orderState:r.orderState,fulfillmentMode:r.fulfillmentMode}:null;
+}
+
+export type OpsStore={sellerId:string,name:string,active:boolean};
+export function parseOpsStore(input:unknown):OpsStore|null{
+ const r=row(input);return r&&uuid(r.sellerId)&&typeof r.name==="string"&&r.name.length<=500&&typeof r.active==="boolean"?{sellerId:r.sellerId,name:r.name,active:r.active}:null;
+}
+export type RosterItem={membershipId:string,role:"MANAGER"|"BENEFICIARY",mobileMasked:string,verified:boolean};
+export function parseRoster(input:unknown,organizationId:string,page:number):RosterItem[]|null{
+ const r=row(input);if(!r||r.organizationId!==organizationId||r.page!==page||r.pageSize!==20||!Array.isArray(r.items)||r.items.length>20)return null;
+ const result:RosterItem[]=[];
+ for(const raw of r.items){const m=row(raw);if(!m||!uuid(m.membershipId)||!(m.role==="MANAGER"||m.role==="BENEFICIARY")||typeof m.mobileMasked!=="string"||!/^09[0-9]••••[0-9]{4}$/.test(m.mobileMasked)||typeof m.verified!=="boolean")return null;
+ result.push({membershipId:m.membershipId,role:m.role,mobileMasked:m.mobileMasked,verified:m.verified});}
+ return result;
+}

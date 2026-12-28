@@ -13,7 +13,7 @@ using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
 namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup);
-public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
+public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
  IAllocationRuntimeProfileProvider allocationRuntimeProfile)
 {
@@ -22,9 +22,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER"};
+  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
-  var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET"};
+  var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
@@ -63,6 +63,9 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    "DELETE_EVIDENCE"=>await DeleteEvidence(actor,input,ct),
    "LINK_HOUSEHOLD"=>await LinkHousehold(actor,input,ct),
    "SET_STAFF_PERMISSION"=>await SetPermission(actor,input,ct),
+   "SET_WORKFORCE_ACCESS"=>await SetWorkforceAccess(actor,input,ct),
+   "UPDATE_ORGANIZATION_LEAD"=>await UpdateOrganizationLead(actor,input,ct),
+   "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
    "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
    "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct),
@@ -76,7 +79,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=command,Event=action,Body=JsonSerializer.Serialize(new{input=action=="SAVE_EVIDENCE"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action=="SAVE_EVIDENCE"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);return JsonSerializer.Deserialize<JsonElement>(json);
  }
  // Transactional intent, never a sent receipt. No unnecessary recipient data or
@@ -133,13 +136,14 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  }
  private async Task<bool> HasPermission(Guid actor,string permission,CancellationToken ct) {
   if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct))return true;
+  if(!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==actor&&a.PhoneVerifiedAtUtc!=null,ct))return false;
   var selector=JsonSerializer.Serialize(new{Permission=permission,Active=true});
   return await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="PERMISSION"&&d.OwnerId==actor&&EF.Functions.JsonContains(d.Body,selector),ct);
  }
  private async Task Permission(Guid actor,string permission,CancellationToken ct) {if(!await HasPermission(actor,permission,ct))throw new CommerceForbidden();}
  public async Task<SupportOrderShipping> SupportOrderShippingAsync(
      Guid actor, Guid orderId, CancellationToken ct) {
-  await Permission(actor,"SUPPORT",ct);
+  if(!await HasPermission(actor,"SUPPORT",ct)&&!await HasPermission(actor,"OPERATIONS",ct))throw new CommerceForbidden();
   var stored=await db.Documents.AsNoTracking().SingleOrDefaultAsync(
       d=>d.Id==orderId&&d.Kind=="ORDER",ct)??throw new CommerceMissing();
   var order=JsonSerializer.Deserialize<Order>(stored.Body)??throw new CommerceMissing();
@@ -156,8 +160,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
   return new(orderId,state,order.FulfillmentMode=="PICKUP");
  }
  private async Task<object> SetPermission(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var target=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==target,ct))throw new CommerceMissing();var permission=Text(x,"permission");if(permission is not("FINANCE" or "SUPPORT"))throw new ArgumentException("Permission.");
-  var active=x.GetProperty("active").GetBoolean();var prior=(await All<CommerceStaffPermission>("PERMISSION",ct)).SingleOrDefault(p=>p.AccountId==target&&p.Permission==permission);var p=new CommerceStaffPermission(prior?.Id??Guid.NewGuid(),target,permission,active);await Put(p.Id,target,"PERMISSION",p,ct);return p;
+  await Admin(actor,ct);var target=Id(x,"accountId");var active=x.GetProperty("active").GetBoolean();await VerifiedStaffTarget(target,ct,active);var permission=Text(x,"permission");if(!WorkforcePermissions.Contains(permission))throw new ArgumentException("Permission.");
+  var prior=(await All<CommerceStaffPermission>("PERMISSION",ct)).SingleOrDefault(p=>p.AccountId==target&&p.Permission==permission);var p=new CommerceStaffPermission(prior?.Id??Guid.NewGuid(),target,permission,active);await Put(p.Id,target,"PERMISSION",p,ct);return p;
  }
  private async Task Seller(Guid actor,CancellationToken ct) {
   if(!await roles.HasRoleAsync(actor,HanaRoles.Seller,ct)||
@@ -536,7 +540,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  }
  private async Task<object> GrantMembership(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var orgId=Id(x,"organizationId");await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);var account=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
-  var role=Text(x,"role");if(role is not("MANAGER" or "BENEFICIARY"))throw new ArgumentException("Organization role.");var old=(await All<OrganizationMembership>("MEMBERSHIP",ct)).SingleOrDefault(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role==role);
+  var role=Text(x,"role");if(role is not("MANAGER" or "BENEFICIARY"))throw new ArgumentException("Organization role.");
+  if(role=="MANAGER"&&!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==account&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceConflict("MANAGER_PHONE_NOT_VERIFIED");var old=(await All<OrganizationMembership>("MEMBERSHIP",ct)).SingleOrDefault(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role==role);
   var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role);await Put(m.Id,account,"MEMBERSHIP",m,ct);return m;
  }
  private async Task<object> RevokeMembership(Guid actor,JsonElement x,CancellationToken ct) {
@@ -569,6 +574,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    .Select(s=>s.ApplicationAccountId).ToArrayAsync(ct);
  }
  public async Task<object> OrganizationDashboardAsync(Guid actor,CancellationToken ct=default) {
+  if(!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==actor&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceForbidden();
   // Read membership, programs and counts from one database snapshot. Each new
   // request resolves membership again; no authorization or tenant data cache.
   await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
@@ -902,7 +908,8 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
    await sellers.SellerActivations.AnyAsync(s=>s.ApplicationAccountId==actor,ct)&&
    !await sellers.SellerSuspensions.AnyAsync(s=>s.ApplicationAccountId==actor&&s.RestoredAtUtc==null,ct);
   var memberships=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==actor).ToListAsync(ct);
-  var organizations=memberships.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!).Where(m=>m.Role=="MANAGER").Select(m=>m.OrganizationId).ToArray();
+  var verified=await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==actor&&a.PhoneVerifiedAtUtc!=null,ct);
+  var organizations=memberships.Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!).Where(m=>verified&&m.Role=="MANAGER").Select(m=>m.OrganizationId).ToArray();
   if(!admin&&kind!="OFFER") {
    if(kind=="ORDER"||kind=="INCIDENT")query=query.Where(d=>d.OwnerId==actor||sellerAccess&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{SellerId=actor})));
    else if(kind=="ORGANIZATION")query=query.Where(d=>d.OwnerId==actor||organizations.Contains(d.Id));

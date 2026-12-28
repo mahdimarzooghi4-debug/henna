@@ -60,7 +60,7 @@ export type AdminAudit = {
 export type AdminPermission = {
   id: string;
   accountId: string;
-  permission: "FINANCE" | "SUPPORT";
+  permission: "FINANCE" | "SUPPORT" | "OPERATIONS";
   active: boolean;
 };
 export type AdminContent = {
@@ -204,7 +204,7 @@ const parseAudit = (value: unknown): AdminAudit | null => {
 const parsePermission = (value: unknown): AdminPermission | null => {
   const x = row(value);
   return x && adminOperationId(x.Id) && adminOperationId(x.AccountId) &&
-    ["FINANCE","SUPPORT"].includes(String(x.Permission)) &&
+    ["FINANCE","SUPPORT","OPERATIONS"].includes(String(x.Permission)) &&
     typeof x.Active === "boolean"
     ? { id:x.Id, accountId:x.AccountId,
       permission:x.Permission as AdminPermission["permission"],

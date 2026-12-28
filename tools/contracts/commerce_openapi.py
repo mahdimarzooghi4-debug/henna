@@ -108,7 +108,11 @@ command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':bo
 command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
 command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY')},ref('OrganizationMembership'),permission='ADMIN')
 command('REVOKE_ORGANIZATION_MEMBER',{'membershipId':uuid},ref('OrganizationMembership'),permission='ADMIN')
-command('SET_STAFF_PERMISSION',{'accountId':uuid,'permission':enum('FINANCE','SUPPORT'),'active':boolean},ref('CommerceStaffPermission'),permission='ADMIN')
+command('SET_STAFF_PERMISSION',{'accountId':uuid,'permission':enum('FINANCE','SUPPORT','OPERATIONS'),'active':boolean},ref('CommerceStaffPermission'),permission='ADMIN')
+staff_permissions=arr(enum('FINANCE','OPERATIONS','SUPPORT'),maxItems=3,uniqueItems=True)
+command('SET_WORKFORCE_ACCESS',{'accountId':uuid,'expectedPermissions':staff_permissions,'permissions':staff_permissions},obj({'accountId':uuid,'permissions':staff_permissions}),permission='ADMIN; target is verified non-admin account, expected active grants checked')
+command('UPDATE_ORGANIZATION_LEAD',{'leadId':uuid,'expectedVersion':version,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED')},obj({'leadId':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version}),permission='SUPPORT or ADMIN; recorded allowed state transition')
+command('CREATE_ORGANIZATION_FROM_LEAD',{'leadId':uuid,'expectedVersion':version,'registrationReference':text(1000)},obj({'leadId':uuid,'organizationId':uuid,'version':version}),permission='ADMIN; agreed lead only; no automatic role/member grant')
 command('SAVE_CONTENT',{'slug':{'type':'string','maxLength':100,'pattern':'^[a-z0-9]+(?:-[a-z0-9]+)*$'},'title':text(200),'text':text(10000),'expectedVersion':integer(0,2147483647)},ref('CommerceContent'),permission='ADMIN')
 command('PUBLISH_CONTENT',{'contentId':uuid,'published':boolean,'expectedVersion':version},ref('CommerceContent'),permission='ADMIN')
 command('READ_NOTIFICATION',{'notificationId':uuid},ref('CommerceNotification'))
@@ -145,7 +149,7 @@ for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
     if kind not in resource_models: continue
     paths.setdefault('/api/v1'+path,{})['get']=operation('get',envelope(resource_models[kind]),'Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.',parameters=[page])
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
-paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT, OPERATIONS or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
@@ -157,6 +161,25 @@ paths['/api/v1/social/reports']={'get':operation('get',obj({'items':arr(ref('Mon
 paths['/api/v1/content/{slug}']={'get':operation('get',ref('PublicCommerceContent'),'Only explicitly published content.',parameters=[{'name':'slug','in':'path','required':True,'schema':text(100)}],public=True)}
 paths['/api/v1/organization/dashboard']={'get':operation('get',ref('OrganizationDashboard'),'Organization manager only. No beneficiary identities, funding references or unrelated organization data are returned.')}
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}
+S['LeadIntake']=obj({'organizationName':text(200),'cooperationType':enum('SUPPORTIVE','COMMERCIAL'),'coveredPeople':integer(1,100000000),'representativeName':text(120),'representativeMobile':text(11)})
+S['OrganizationLeadRead']=obj({**S['LeadIntake']['properties'],'id':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version,'createdAtUtc':utc,'updatedAtUtc':utc,'organizationId':{'anyOf':[uuid,{'type':'null'}]}})
+S['WorkforceStaff']=obj({'accountId':uuid,'permissions':staff_permissions,'administrator':boolean})
+S['WorkforceStaffList']=obj({**S['WorkforceStaff']['properties'],'mobileMasked':text(11),'verified':boolean})
+S['WorkforceOrder']=obj({'orderId':uuid,'sellerId':uuid,'orderState':text(48),'fulfillmentMode':text(48)})
+public_intake=operation('post',obj({'accepted':{'const':True}}),'Anonymous contact request; no OTP, account or membership; persistent rate limits; exact retries accepted, no status disclosure.',ref('LeadIntake'),public=True)
+public_intake['responses']['202']=public_intake['responses'].pop('200')
+paths['/api/v1/cooperation-requests']={'post':public_intake}
+paths['/api/v1/workforce/capabilities']={'get':operation('get',obj({'accountId':uuid,'admin':boolean,'support':boolean,'operations':boolean,'finance':boolean}),'Current scoped workforce capability flags; no customer identity details.')}
+paths['/api/v1/workforce/staff']={'get':operation('get',envelope('WorkforceStaffList'),'ADMIN only; masked staff accounts, active grants.',parameters=[page])}
+lookup=operation('post',ref('WorkforceStaff'),'ADMIN only; exact verified mobile lookup; no public account search.',obj({'mobile':text(11)}))
+lookup['parameters']=[]
+paths['/api/v1/workforce/find-account']={'post':lookup}
+paths['/api/v1/workforce/organization-leads']={'get':operation('get',envelope('OrganizationLeadRead'),'SUPPORT or ADMIN; private contact request list.',parameters=[page])}
+paths['/api/v1/workforce/orders']={'get':operation('get',envelope('WorkforceOrder'),'OPERATIONS or ADMIN; status-only order projection, no financial or contact data.',parameters=[page])}
+S['WorkforceStore']=obj({'sellerId':uuid,'name':text(500),'active':boolean})
+paths['/api/v1/workforce/stores']={'get':operation('get',envelope('WorkforceStore'),'OPERATIONS or ADMIN; store identity and activation status only.',parameters=[page])}
+S['OrganizationRosterItem']=obj({'membershipId':uuid,'role':enum('MANAGER','BENEFICIARY'),'mobileMasked':text(11),'verified':boolean})
+paths['/api/v1/organization/{id}/roster']={'get':operation('get',obj({'organizationId':uuid,'items':arr(ref('OrganizationRosterItem')),'page':integer(1),'pageSize':{'const':20}}),'Current verified manager of exact organization only; masked membership list without account identifiers or financial information.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid},page])}
 paths['/api/v1/evidence/{id}']={'get':operation('get',{},'Private evidence download; owner, current SUPPORT or active seller of the referenced incident. no-store, attachment, nosniff, CSP sandbox.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/evidence/{id}']['get']['responses']['200']['content']={mime:{'schema':{'type':'string','format':'binary'}} for mime in ('image/png','image/jpeg','image/webp')}
 # Resources expose heterogeneous aggregates; summary and audit have distinct envelopes.

@@ -169,7 +169,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
         <div className="organization-portal__header-actions">
           <a className="auth-card__secondary" href="/organization/programs">فهرست طرح‌ها</a>
           <a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a>
-          <a className="auth-card__secondary" href="/organization/reports">گزارش‌ها</a>
+          <a className="auth-card__secondary" href="/organization/reports">گزارش‌ها</a><a className="auth-card__secondary" href="/organization/roster">افراد سازمان</a>
           <a className="auth-card__secondary" href="/account">
             اعلان‌ها و پشتیبانی
           </a>

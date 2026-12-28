@@ -80,7 +80,7 @@ function validActionBody(action: string, body: unknown) {
   if (action === "SET_STAFF_PERMISSION")
     return exactKeys(value, ["accountId", "permission", "active"]) &&
       adminOperationId(value.accountId) &&
-      ["FINANCE", "SUPPORT"].includes(String(value.permission)) &&
+      ["FINANCE", "SUPPORT", "OPERATIONS"].includes(String(value.permission)) &&
       typeof value.active === "boolean";
 
   if (action === "SAVE_CONTENT")

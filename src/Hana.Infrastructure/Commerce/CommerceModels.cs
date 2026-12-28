@@ -28,7 +28,7 @@ public sealed class CommerceForbidden : Exception;
 public sealed class CommerceMissing : Exception;
 public sealed record CommerceNotification(Guid Id,Guid AccountId,string Code,Guid ResourceId,DateTimeOffset CreatedAtUtc,bool Read);
 public sealed record CommerceContent(Guid Id,string Slug,string Title,string Text,bool Published,int Version);
-public sealed record CommerceOrganization(Guid Id,string Name,string RegistrationReference);
+public sealed record CommerceOrganization(Guid Id,string Name,string RegistrationReference,string? CooperationType=null,Guid? CooperationLeadId=null);
 public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid AccountId,string Role);
 public sealed record CommerceStaffPermission(Guid Id,Guid AccountId,string Permission,bool Active);
 public sealed record CommerceHouseholdLink(Guid Id,Guid AccountId,Guid HouseholdKey,string EvidenceReference);

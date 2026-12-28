@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdirSync} from "node:fs";
+import {chromium} from "playwright";
+import {assertResponsivePanel} from "./responsive-panel-test.mjs";
+const base="http://127.0.0.1:3086",ACCOUNT="70000000-0000-4000-8000-000000000001",STAFF="70000000-0000-4000-8000-000000000002",LEAD="70000000-0000-4000-8000-000000000003";
+let browser,web,logs="";
+const json=(value,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(value)});
+const paged=items=>({items,page:1,pageSize:20});
+try{
+ web=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3086","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"}});
+ web.stdout.on("data",d=>logs+=d);web.stderr.on("data",d=>logs+=d);
+ let ready=false;for(let i=0;i<60;i++){try{if((await fetch(base+"/cooperation")).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,500));}
+ assert.ok(ready,logs);browser=await chromium.launch({headless:true,...(process.env.HANA_BROWSER_EXECUTABLE?{executablePath:process.env.HANA_BROWSER_EXECUTABLE,args:["--no-sandbox"]}:{})});
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on("pageerror",error=>errors.push(String(error)));
+ mkdirSync("artifacts/henna-workforce",{recursive:true});
+ let first=null,attempts=0;
+ await page.route("**/api/cooperation",async route=>{
+  const request=route.request();const intent={body:request.postData(),key:request.headers()["idempotency-key"]};
+  assert.ok(intent.key);assert.equal(request.headers()["authorization"],undefined);
+  assert.deepEqual(request.postDataJSON(),{organizationName:"شرکت نمونه",representativeName:"نماینده نمونه",representativeMobile:"09123456789",cooperationType:"COMMERCIAL",coveredPeople:50});
+  attempts++;if(attempts===1){first=intent;return route.fulfill(json({message:"نامشخص"},503));}
+  assert.deepEqual(intent,first);return route.fulfill(json({accepted:true},202));
+ });
+ await page.goto(base+"/cooperation");await page.getByRole("heading",{name:"همکاری سازمانی",exact:true}).waitFor();await assertResponsivePanel(page);
+ await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/cooperation-desktop.png",fullPage:true});
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:"artifacts/henna-workforce/cooperation-mobile.png",fullPage:true});
+ await page.getByLabel("نام سازمان یا شرکت").fill("شرکت نمونه");
+ await page.getByLabel("تعداد افراد تحت پوشش").fill("۵۰");await page.getByLabel("نام و نام خانوادگی نماینده").fill("نماینده نمونه");await page.getByLabel("شماره موبایل نماینده").fill("۰۹۱۲۳۴۵۶۷۸۹");
+ await page.getByRole("button",{name:"ثبت درخواست همکاری"}).click();
+ await page.getByRole("button",{name:"تلاش دوباره"}).click();
+ await page.getByRole("heading",{name:"درخواست شما ثبت شد"}).waitFor();assert.equal(attempts,2);
+ let admin=true,active=["SUPPORT"],leadStatus="NEW",leadVersion=1,writeAttempts=0,writeIntent=null;
+ await page.route("**/api/admin/workforce/**",async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname.split("/").at(-1);
+  if(path==="capabilities")return route.fulfill(json({accountId:ACCOUNT,admin,support:true,operations:admin,finance:admin}));
+  if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",permissions:active}])));
+  if(path==="organization-leads")return route.fulfill(json(paged([{id:LEAD,organizationName:"شرکت نمونه",cooperationType:"COMMERCIAL",coveredPeople:50,representativeName:"نماینده نمونه",representativeMobile:"09123456789",status:leadStatus,version:leadVersion,createdAtUtc:"2026-12-28T12:00:00Z",updatedAtUtc:"2026-12-28T12:00:00Z",organizationId:null}])));
+  if(path==="orders"||path==="stores")return route.fulfill(json(paged([])));
+  if(path==="find-account")return route.fulfill(json({accountId:STAFF,administrator:false,permissions:active}));
+  if(path==="set-access"){const now={key:request.headers()["idempotency-key"],body:request.postData()};
+   assert.equal(request.headers()["x-hana-expected-actor"],ACCOUNT);writeAttempts++;
+   if(writeAttempts===1){writeIntent=now;return route.fulfill(json({message:"unknown"},503));}
+   assert.deepEqual(now,writeIntent);active=request.postDataJSON().permissions;return route.fulfill(json({accountId:STAFF,permissions:active}));}
+  if(path==="lead-status"){assert.equal(request.postDataJSON().leadId,LEAD);leadStatus=request.postDataJSON().status;leadVersion++;return route.fulfill(json({leadId:LEAD,status:leadStatus,version:leadVersion}));}
+  throw Error("Unexpected workforce route "+path);
+ });
+ await page.route("**/api/admin/operations/**",route=>route.fulfill(json([])));
+ await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/workforce");
+ await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("شرکت نمونه",{exact:true}).waitFor();await assertResponsivePanel(page);
+ await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/workforce-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"ویرایش",exact:true}).click();
+ await page.getByLabel("عملیات",{exact:true}).check();
+ await page.getByRole("button",{name:"ذخیره دسترسی‌ها"}).click();
+ await page.getByRole("button",{name:"تکرار همان درخواست"}).click();
+ await page.getByText("تغییر ثبت شد.",{exact:true}).waitFor();assert.equal(writeAttempts,2);
+ admin=false;await page.reload();await page.getByText("شرکت نمونه",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"مدیریت کارکنان"}).count(),0);
+ await page.getByRole("button",{name:"شروع پیگیری"}).click();
+ await page.getByRole("button",{name:"ثبت توافق"}).click();
+ await page.getByText("توافق‌شده",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"ایجاد سازمان"}).count(),0);
+ assert.deepEqual(errors,[]);
+ console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
+}finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}
