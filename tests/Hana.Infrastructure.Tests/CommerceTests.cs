@@ -42,6 +42,25 @@ public sealed class CommerceTests
   Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,-1,0));
   Assert.Throws<CommerceConflict>(()=>BuyerPaymentPlan.Calculate(100,0,0,0,10,91));
  }
+ [Fact] public void CouponAllocationIsStableExactAndCannotRefundDiscountAsCash() {
+  var a=Guid.Parse("00000000-0000-0000-0000-000000000001");
+  var b=Guid.Parse("00000000-0000-0000-0000-000000000002");
+  var c=Guid.Parse("00000000-0000-0000-0000-000000000003");
+  var lines=new BuyerCouponAllocation.EligibleLine[]{new(b,10,true),new(c,100,false),new(a,10,true)};
+  var allocated=BuyerCouponAllocation.Allocate(lines,3);
+  Assert.Equal(3L,allocated.Sum(l=>l.DiscountRial));
+  Assert.Equal(2L,allocated.Single(l=>l.Id==a).DiscountRial);
+  Assert.Equal(1L,allocated.Single(l=>l.Id==b).DiscountRial);
+  Assert.Equal(0L,allocated.Single(l=>l.Id==c).DiscountRial);
+  Assert.Equal(allocated.OrderBy(l=>l.Id).ToArray(),BuyerCouponAllocation.Allocate(lines.Reverse().ToArray(),3).OrderBy(l=>l.Id).ToArray());
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.Allocate(lines,21));
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.Allocate(new[]{lines[0],lines[0]},1));
+  Assert.Equal(long.MaxValue,BuyerCouponAllocation.Allocate(new[]{new BuyerCouponAllocation.EligibleLine(a,long.MaxValue,true)},long.MaxValue)[0].DiscountRial);
+  var refund=Enumerable.Range(0,3).Sum(n=>BuyerCouponAllocation.RefundableNet(10,3,3,n,1));
+  Assert.Equal(7L,refund);
+  Assert.Equal(0L,BuyerCouponAllocation.RefundableNet(10,10,1,0,1));
+  Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.RefundableNet(10,3,3,3,1));
+ }
  [Fact] public void SnapshotMatchesModel() {
   using var db=Context("Host=localhost;Database=check");var snapshot=db.GetService<IMigrationsAssembly>().ModelSnapshot!;
   var prior=db.GetService<IModelRuntimeInitializer>().Initialize(snapshot.Model,true);
@@ -515,6 +534,49 @@ public sealed class CommerceTests
  Assert.Equal("CUSTOMER_UNAVAILABLE_VERIFIED",(await unavailable.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("incident").GetProperty("State").GetString());
  var sellerIncidents=await storeClient.GetAsync("/api/v1/seller/incidents?page=1");Assert.Equal(HttpStatusCode.OK,sellerIncidents.StatusCode);Assert.Contains((await sellerIncidents.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),x=>x.GetProperty("Id").GetGuid()==incidentId);
  Assert.Equal(HttpStatusCode.OK,(await other.GetAsync("/api/v1/evidence/"+evidenceId)).StatusCode);
+ // The exact HTTP routes test customer-visible seller cancellation and reviewed non-delivery.
+ // Production still has no delivery placement/handoff write. This isolated fixture explicitly
+ // simulates the future provider's verified persisted handoff without adding a production bypass.
+ using(var cancelledRead=await customer.GetAsync("/api/v1/orders/"+sellerCancelId)) {
+  Assert.Equal(HttpStatusCode.OK,cancelledRead.StatusCode);
+  var cancelledBody=await cancelledRead.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal("SELLER",cancelledBody.GetProperty("CancelledBy").GetString());
+  Assert.Equal("STORE_CLOSED",cancelledBody.GetProperty("CancellationReason").GetString());
+ }
+ var ndOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=4,expectedVersion=ndOffer.Version});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var ndQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var ndOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=ndQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"});
+ var ndOrderId=ndOrder.GetProperty("Id").GetGuid();
+ var ndTicket=await Post(customer,"OPEN_TICKET",new{orderId=ndOrderId,subject="CI non-delivery",message="Missing delivery"});
+ Assert.Equal(HttpStatusCode.OK,ndTicket.StatusCode);
+ var ndTicketId=(await ndTicket.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var ndPath="/api/v1/support/tickets/"+ndTicketId+"/reply";
+ var ndReview=new{reply="CI confirmed non-delivery",outcomeConfirmed=true,confirmNondelivery=true,evidenceReference="CI-MONO-EVIDENCE"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,ndPath,ndReview)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,ndPath,ndReview)).StatusCode);
+ db.ChangeTracker.Clear();
+ var simulated=await db.Documents.SingleAsync(d=>d.Id==ndOrderId);
+ var persistedNd=JsonSerializer.Deserialize<Order>(simulated.Body)!;
+ simulated.Body=JsonSerializer.Serialize(persistedNd with{FulfillmentMode="DELIVERY",HandoffAtUtc=clock.UtcNow.AddMinutes(-1)});
+ await db.SaveChangesAsync();
+ db.ChangeTracker.Clear();
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,"/api/v1/orders/"+ndOrderId+"/cancel",new{expectedVersion=1})).StatusCode);
+ var ndReviewKey=Guid.NewGuid();
+ var ndConfirmed=await PostPath(other,ndPath,ndReview,ndReviewKey);
+ Assert.Equal(HttpStatusCode.OK,ndConfirmed.StatusCode);
+ Assert.Equal("NONDELIVERY_CONFIRMED",(await ndConfirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Resolution").GetString());
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(other,ndPath,ndReview,ndReviewKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,ndPath,ndReview)).StatusCode);
+ var ndFinal=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==ndOrderId)).Body)!;
+ Assert.Equal("NONDELIVERY_CONFIRMED",ndFinal.DeliveryResolution);
+ Assert.Equal("REFUNDED",ndFinal.RefundState);
+ Assert.Equal("PAID",ndFinal.State); // no fabricated pre-handoff cancellation or receipt
+ Assert.Null(ndFinal.ReceivedAtUtc);
+ Assert.Equal(3,JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!.Stock);
+ Assert.Equal(2,await db.Journal.AsNoTracking().CountAsync(j=>j.ResourceId==ndOrderId&&j.Event=="MONEY_TRANSFER"));
+ Assert.Equal(10000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
  var currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=1,expectedVersion=currentOffer.Version})).StatusCode);
  var p2=await Post(operatorClient,"CREATE_PROGRAM",new{name="Race CI",fundingReference="race-approved",fundedRial=4000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category}});Assert.Equal(HttpStatusCode.OK,p2.StatusCode);

@@ -345,6 +345,7 @@ export async function forwardStaffCommerce(
           !commerceId(result.id) || result.id.toLowerCase() !== segments[1].toLowerCase()))
       return failure(503);
     if(scope==="seller"&&method==="POST"&&segments[0]==="orders"&&segments[2]==="state"&&body){const command=JSON.parse(body) as {state?:unknown;reason?:unknown};if(command.state==="CANCELLED"&&(!result||typeof result!=="object"||!("state" in result)||result.state!=="CANCELLED"||!("refundState" in result)||result.refundState!=="REFUNDED"||!("cancelledBy" in result)||result.cancelledBy!=="SELLER"||!("cancellationReason" in result)||result.cancellationReason!==command.reason))return failure(503);}
+    if(scope==="support"&&method==="POST"&&segments[0]==="tickets"&&segments[2]==="reply"&&body){const command=JSON.parse(body) as {confirmNondelivery?:unknown};if(command.confirmNondelivery===true&&(!result||typeof result!=="object"||!("id" in result)||result.id!==segments[1]||!("resolution" in result)||result.resolution!=="NONDELIVERY_CONFIRMED"))return failure(503);}
     if (packagingCommand && !matchesMonoPackagingCommand(result as StaffMonoPackagingProfile, packagingCommand))
       return failure(503);
     return NextResponse.json(result, { headers: noStore });

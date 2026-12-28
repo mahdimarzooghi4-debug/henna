@@ -459,6 +459,7 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<object> SellerState(Guid actor,JsonElement x,CancellationToken ct) {
   await Seller(actor,ct);var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);
   if(o.SellerId!=actor)throw new CommerceForbidden();Version(o,x);var target=Text(x,"state");
+  if(o.DeliveryResolution!=null)throw new CommerceConflict("ORDER_TRANSITION_INVALID");
   if(target=="CANCELLED"){
    var reason=Text(x,"reason",40);
    if(reason is not("STORE_CLOSED" or "STOCK_UNAVAILABLE" or "TECHNICAL_ISSUE" or "OTHER"))
@@ -550,9 +551,53 @@ public sealed class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContex
  private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {await Permission(actor,"SUPPORT",ct);var t=await Get<SupportTicket>(Id(x,"ticketId"),"TICKET",ct);
   var reply=Text(x,"reply",2000);var confirmed=OptionalBoolean(x,"outcomeConfirmed")==true;
   if(confirmed&&t.OutcomeSmsQueuedAtUtc is not null)throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
+  var nondelivery=OptionalBoolean(x,"confirmNondelivery")==true;
+  if(nondelivery) {
+   if(!confirmed||t.OrderId is not Guid orderId)throw new CommerceConflict("NONDELIVERY_REVIEW_REQUIRED");
+   var evidence=Text(x,"evidenceReference",120);
+   if(!System.Text.RegularExpressions.Regex.IsMatch(evidence,@"^[A-Za-z0-9._:-]{1,120}$"))
+    throw new ArgumentException("Opaque evidence reference required.");
+   await ConfirmNonDelivery(t,orderId,ct);
+   t=t with{Resolution="NONDELIVERY_CONFIRMED"};
+  } else if(x.TryGetProperty("evidenceReference",out _))throw new ArgumentException("Unexpected evidence.");
   t=t with{State="ANSWERED",Reply=reply,OutcomeSmsQueuedAtUtc=confirmed?clock.UtcNow:t.OutcomeSmsQueuedAtUtc};
   await Put(t.Id,t.AccountId,"TICKET",t,ct);
   if(confirmed)QueueCustomerSmsIntent("SUPPORT_OUTCOME",t.Id,t.AccountId);return t;
+ }
+ // The support review can only use an authoritative *persisted* handoff.
+ // No HTTP command in this pilot fabricates that handoff or a delivery payment.
+ // The support evidence reference is audit metadata, not a financial amount.
+ private async Task ConfirmNonDelivery(SupportTicket ticket,Guid orderId,CancellationToken ct) {
+  var o=await Get<Order>(orderId,"ORDER",ct);
+  if(o.BuyerId!=ticket.AccountId||o.FulfillmentMode!="DELIVERY"||o.HandoffAtUtc is null||o.HandoffAtUtc>clock.UtcNow||
+     o.ReceivedAtUtc is not null||o.State is "COLLECTED" or "CANCELLED"||
+     o.DeliveryResolution is not null||o.RefundState!="NONE"||
+     o.Items.Any(i=>i.RefundedQuantity!=0))
+   throw new CommerceConflict("NONDELIVERY_NOT_ELIGIBLE");
+  if((await All<Settlement>("SETTLEMENT",ct)).Any(x=>x.OrderId==orderId))
+   throw new CommerceConflict("SETTLEMENT_ALREADY_PREPARED");
+  // Refund only a fully internal, provably posted purchase. External PSP/BNPL/
+  // Kalabarg/provider reversals must be reconciled via their own adapters.
+  if(o.CashPaidRial<0||o.CreditPaidRial<0||o.TotalRial<=0||
+     (decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||
+     o.CreditPaidRial>0&&o.CreditGrantId is null)
+   throw new CommerceConflict("NONDELIVERY_FUNDING_UNVERIFIED");
+  var transfers=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==orderId&&j.Event=="MONEY_TRANSFER").ToListAsync(ct);
+  bool HasExact(string debit,string credit,long amount,string kind) {
+   var matches=transfers.Select(j=>JsonSerializer.Deserialize<JsonElement>(j.Body))
+     .Where(j=>j.GetProperty("debitAccount").GetString()==debit&&j.GetProperty("creditAccount").GetString()==credit&&
+       j.GetProperty("fundKind").GetString()==kind&&j.GetProperty("currency").GetString()=="IRR").ToArray();
+   return amount==0?matches.Length==0:matches.Length==1&&matches[0].GetProperty("amountRial").GetInt64()==amount;
+  }
+  if(transfers.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||
+     !HasExact("BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
+     !HasExact("HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
+   throw new CommerceConflict("NONDELIVERY_FUNDING_UNVERIFIED");
+  await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);
+  o=o with{DeliveryResolution="NONDELIVERY_CONFIRMED",RefundState="REFUNDED",Version=checked(o.Version+1)};
+  await Put(o.Id,o.BuyerId,"ORDER",o,ct);
+  await Notify(o.BuyerId,"NONDELIVERY_CONFIRMED",o.Id,ct);
+  // No stock restoration: goods were handed to a courier and physical return is unverified.
  }
  private async Task<object> CreateOrganization(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"));await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;

@@ -286,7 +286,7 @@ export function SellerCommerceOperations() {
         {orders.kind === "ready" && orders.items.length === 0 &&
           <p className="seller-commerce__empty">سفارشی در این صفحه نیست.</p>}
         {orders.kind === "ready" && orders.items.map(order => {
-          const next = order.state === "PAID" ? "PREPARING" :
+          const next = order.deliveryResolution?null:order.state === "PAID" ? "PREPARING" :
             order.state === "PREPARING" ? "READY_FOR_PICKUP" : null;
           const path = `orders/${order.id}/state`;
           return (
@@ -297,7 +297,7 @@ export function SellerCommerceOperations() {
                   <p>{staffTime(order.createdAtUtc)}</p>
                 </div>
                 <span className="seller-commerce__state">
-                  {orderStateLabel[order.state]}
+                  {order.deliveryResolution?"عدم تحویل تأیید شد":orderStateLabel[order.state]}
                 </span>
               </div>
               <dl className="seller-commerce__facts">

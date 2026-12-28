@@ -48,6 +48,7 @@ export type StaffOrder = {
   fulfillmentMode?: "PICKUP"|"DELIVERY"|null;
   cancelledBy?: "BUYER"|"SELLER"|null;
   cancellationReason?: string|null;
+  deliveryResolution?:"NONDELIVERY_CONFIRMED";
   version: number;
   totalRial: number;
   createdAtUtc: string;
@@ -123,6 +124,7 @@ export type StaffNotification = {
 export type StaffTicket = {
   id: string;
   orderId?:string;
+  resolution?:"NONDELIVERY_CONFIRMED";
   subject: string;
   message: string;
   state: "OPEN" | "ANSWERED";
@@ -181,6 +183,7 @@ const order = (value: unknown): StaffOrder => {
     refundState: text(data.RefundState, 30),
     ...(data.FulfillmentMode==="PICKUP"||data.FulfillmentMode==="DELIVERY"?{fulfillmentMode:data.FulfillmentMode}:{}),
     ...(data.CancelledBy==="BUYER"||data.CancelledBy==="SELLER"?{cancelledBy:data.CancelledBy}:{}),
+    ...(data.DeliveryResolution==="NONDELIVERY_CONFIRMED"?{deliveryResolution:"NONDELIVERY_CONFIRMED" as const}:{}),
     ...(typeof data.CancellationReason==="string"&&["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(data.CancellationReason)?{cancellationReason:data.CancellationReason}:{}),
     version: integer(data.Version, 1),
     totalRial,
@@ -278,6 +281,7 @@ const ticket = (value: unknown): StaffTicket => {
   return {
     id: id(data.Id),
     ...(data.OrderId==null?{}:{orderId:id(data.OrderId)}),
+    ...(data.Resolution==="NONDELIVERY_CONFIRMED"?{resolution:"NONDELIVERY_CONFIRMED" as const}:{}),
     subject: text(data.Subject, 120),
     message: text(data.Message, 2000),
     state: data.State as StaffTicket["state"],

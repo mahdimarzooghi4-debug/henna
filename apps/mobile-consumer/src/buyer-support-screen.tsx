@@ -16,6 +16,7 @@ import { colors } from "./theme";
 
 const labels:Record<string,string>={
   SELLER_ORDER_STATE:"وضعیت سفارش شما تغییر کرد.",
+  NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",
   SELLER_ORDER_CANCELLED:"فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET:"پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT:"نتیجه بررسی گزارش مشکل شما ثبت شد.",
@@ -150,7 +151,7 @@ export function BuyerSupportScreen({
             <View style={styles.card}>
               <Text style={styles.cardTitle} accessibilityRole="header">
                 تماس با پشتیبانی
-              </Text>{orderId&&!state.intent&&<Text style={styles.text}>پیگیری سفارش {orderId}</Text>}{state.intent?.path==="tickets"&&<Text style={styles.text}>شناسه سفارش درخواست قبلی بدون تغییر باقی می‌ماند.</Text>}
+              </Text>{orderId&&!state.intent&&<Text style={styles.text}>پیگیری سفارش {orderId}</Text>}{orderId&&!state.intent&&["تأخیر یا نرسیدن سفارش","عدم حضور هنگام تحویل","مشکل پرداخت یا وضعیت نامشخص"].map(label=><Pressable key={label} accessibilityRole="button" onPress={()=>controller.edit({subject:label})} style={styles.primary}><Text style={styles.cardTitle}>{label}</Text></Pressable>)}{state.intent?.path==="tickets"&&<Text style={styles.text}>شناسه سفارش درخواست قبلی بدون تغییر باقی می‌ماند.</Text>}
               <TextInput accessibilityLabel="عنوان تیکت"
                 style={styles.input}
                 maxLength={120}

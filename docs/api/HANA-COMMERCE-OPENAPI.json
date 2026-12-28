@@ -2091,7 +2091,7 @@
     },
     "/api/v1/commerce/commands/REPLY_TICKET": {
       "post": {
-        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; persisted idempotency, all monetary values in IRR.",
+        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -5574,7 +5574,7 @@
     },
     "/api/v1/support/tickets/{id}/reply": {
       "post": {
-        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; alias of REPLY_TICKET. A supplied body ID must match the route ID.",
+        "description": "SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds; alias of REPLY_TICKET. A supplied body ID must match the route ID.",
         "security": [
           {
             "session": []
@@ -5651,6 +5651,13 @@
                   },
                   "outcomeConfirmed": {
                     "type": "boolean"
+                  },
+                  "confirmNondelivery": {
+                    "type": "boolean"
+                  },
+                  "evidenceReference": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,120}$"
                   }
                 },
                 "required": [
@@ -8606,6 +8613,16 @@
                 "type": "null"
               }
             ]
+          },
+          "DeliveryResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8627,7 +8644,8 @@
           "ReceivedAtUtc",
           "HandoffAtUtc",
           "CancelledBy",
-          "CancellationReason"
+          "CancellationReason",
+          "DeliveryResolution"
         ]
       },
       "PublicOrder": {
@@ -8741,6 +8759,16 @@
                 "type": "null"
               }
             ]
+          },
+          "deliveryResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8762,7 +8790,8 @@
           "receivedAtUtc",
           "handoffAtUtc",
           "cancelledBy",
-          "cancellationReason"
+          "cancellationReason",
+          "deliveryResolution"
         ]
       },
       "CashWallet": {
@@ -9606,6 +9635,16 @@
                 "type": "null"
               }
             ]
+          },
+          "Resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9617,7 +9656,8 @@
           "CreatedAtUtc",
           "Reply",
           "OrderId",
-          "OutcomeSmsQueuedAtUtc"
+          "OutcomeSmsQueuedAtUtc",
+          "Resolution"
         ]
       },
       "PublicSupportTicket": {
@@ -9677,6 +9717,16 @@
                 "type": "null"
               }
             ]
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9688,7 +9738,8 @@
           "createdAtUtc",
           "reply",
           "orderId",
-          "outcomeSmsQueuedAtUtc"
+          "outcomeSmsQueuedAtUtc",
+          "resolution"
         ]
       },
       "CommerceNotification": {
@@ -11503,6 +11554,13 @@
           },
           "outcomeConfirmed": {
             "type": "boolean"
+          },
+          "confirmNondelivery": {
+            "type": "boolean"
+          },
+          "evidenceReference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,120}$"
           }
         },
         "required": [
