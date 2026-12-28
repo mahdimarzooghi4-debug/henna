@@ -58,8 +58,8 @@ export class NativeCheckoutController {
  private async begin(path:string,input:object){if(this.locked||this.state.busy||this.state.intent||this.state.order)return;this.emit({intent:mobileCommerceIntent(path,input,this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;this.locked=true;const epoch=++this.epoch,intent=this.state.intent;this.emit({busy:true,message:""});
   try {
-   await this.pending?.save("checkout",intent);
-   const result=await this.api.post(intent);
+   const expectedAccount=await this.pending?.save("checkout",intent);
+   const result=await this.api.post(intent,expectedAccount);
    try{await this.pending?.clear(intent.key);}catch{}
    if(!this.active||epoch!==this.epoch)return;
    if(intent.path==="quotes"){const quote=result as BuyerQuote;this.emit({quote,creditId:"",requestedCredit:null,requestedWallet:null,confirmed:false,disposition:quote.unavailable.length?"":"KEEP",intent:null});}
@@ -68,7 +68,7 @@ export class NativeCheckoutController {
    else{const address=result as BuyerAddress;this.emit({data:this.state.data?{...this.state.data,addresses:[address,...this.state.data.addresses.filter(a=>a.id!==address.id)]}:null,addressId:address.id,intent:null,quote:null,message:"نشانی ذخیره شد.",sellerId:""});}
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
-   const pendingResult=checkoutRetryableStatus(error.status);
+   const pendingResult=checkoutRetryableStatus(error.status)||error.status===401;
    if(!pendingResult)try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch)this.emit({message:error.status===429?checkoutThrottleMessage:error.message,...(!pendingResult?{intent:null}:{}),...(error.status===401?{error,data:null,order:null}: {})});
   }

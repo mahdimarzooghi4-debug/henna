@@ -93,8 +93,8 @@ export class NativeIncidentsController {
   }
   this.locked=true;const epoch=++this.epoch;this.emit({busy:true,message:"",error:null});let next=false,reload=false;
   try{
-   await this.pending?.save("incidents",intent,this.context());
-   const result=await this.api.post<BuyerEvidence|BuyerIncident>(intent);
+   const expectedAccount=await this.pending?.save("incidents",intent,this.context());
+   const result=await this.api.post<BuyerEvidence|BuyerIncident>(intent,expectedAccount);
    if(!this.active||epoch!==this.epoch)return;
    if(intent.path==="evidence"){
     const d=this.snapshot;
@@ -127,28 +127,28 @@ export class NativeIncidentsController {
    const cleanupPath=/^evidence\/[0-9a-f-]+\/discard$/i.test(intent.path);
    const evidenceId=this.reportEvidenceId(intent);
    let moved=false;
-   if(error.status!==503&&evidenceId){
+   if(![401,429,503].includes(error.status)&&evidenceId){
     try{
      moved=await this.moveToCleanup(intent,evidenceId,
       "ثبت گزارش تأیید نشد؛ مدرک بدون گزارش برای پاک‌سازی امن نگه داشته شد.");
      next=moved&&error.status!==401;
     }catch{}
    }
-   if(error.status!==503&&!moved&&!(cleanupPath&&error.status===401))
+   if(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401))
     try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch){
-    const photoReset=error.status!==503&&!moved&&
+    const photoReset=![401,429,503].includes(error.status)&&!moved&&
       (intent.path==="evidence"||cleanupPath&&error.status!==401)
      ?{draft:{...this.state.draft,photo:null}}:{};
     this.emit({message:moved
        ?"ثبت گزارش تأیید نشد؛ مدرک بدون گزارش برای پاک‌سازی امن نگه داشته شد."
        :error.message,
      returnConsent:null,
-     ...(error.status!==503&&!moved&&!(cleanupPath&&error.status===401)
+     ...(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401)
        ?{intent:null}:{}),...photoReset,
      ...(error.status===401?{error,order:null,incidents:null,
        ...(moved||cleanupPath?{}:{draft:blankDraft()})}: {})});
-    if(error.status!==503&&!moved&&!(cleanupPath&&error.status===401))
+    if(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401))
      this.snapshot=null;
     reload=error.status===409&&!moved&&!cleanupPath;
    }

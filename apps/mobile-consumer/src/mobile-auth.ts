@@ -159,7 +159,7 @@ export class MobileAuthClient {
     if (!response) return { status: "unavailable" };
     if (response.status === 401) {
       try {
-        await this.store.remove();
+        if(await this.store.read()===bearer)await this.store.remove();
         return { status: "guest" };
       } catch {
         return { status: "unavailable" };

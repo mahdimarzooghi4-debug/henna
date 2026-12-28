@@ -42,7 +42,7 @@ import { validateOtpEntry } from "./src/otp-form-input";
 import {
   shouldRecheckOnForeground, type MobileAuthView,
 } from "./src/session-foreground";
-import { pendingCommerceStore } from "./src/native-pending-commerce";
+import { pendingCommerceStore,configurePendingCommerceAccountResolver } from "./src/native-pending-commerce";
 
 type FormStatus = "idle" | "invalid" | "loading" | "unavailable" | "limited";
 type ViewState = MobileAuthView;
@@ -85,7 +85,8 @@ const tokenStore = {
  write: (token: string) => SecureStore.setItemAsync(tokenKey, token, secureOptions),
  remove: () => SecureStore.deleteItemAsync(tokenKey, secureOptions),
 };
-const commerce = new MobileCommerceClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,tokenStore,fetch,__DEV__);
+const commerce = new MobileCommerceClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,tokenStore,fetch,__DEV__,true);
+configurePendingCommerceAccountResolver(()=>commerce.currentAccount());
 const auth = new MobileAuthClient(
   process.env.EXPO_PUBLIC_HANA_API_BASE_URL,
   tokenStore,
@@ -682,6 +683,14 @@ export default function App() {
     await SecureStore.deleteItemAsync(previewSessionKey, secureOptions).catch(() => {});
     setIsPreviewSession(false);
     setIsSignedIn(true);
+    try{
+      const pending=await pendingCommerceStore.route();
+      if(pending){
+        if(pending.selectedOrderId)setSelectedOrder(pending.selectedOrderId);
+        if(pending.incidentOrderId){setIncidentOrder(pending.incidentOrderId);incidentReturn.current="orders";}
+        setScreen(pending.screen);return;
+      }
+    }catch{Alert.alert("درخواست قبلی","یک درخواست تأییدنشده به حساب دیگری وابسته است یا حساب قابل تأیید نیست. برای بازیابی، با همان حساب وارد شوید.");setScreen("browse");return;}
     setScreen(authReturn.current);
   }, []);
 

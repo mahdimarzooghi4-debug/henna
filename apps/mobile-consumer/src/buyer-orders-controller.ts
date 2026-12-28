@@ -34,8 +34,8 @@ export class NativeOrdersController {
  consent(received:boolean){if(!this.state.busy&&!this.state.intent&&!this.locked&&this.state.order?.state==="READY_FOR_PICKUP")this.emit({received});}
  async change(action:"cancel"|"pickup-confirmation"){const s=this.state,o=s.order;if(!o||o.fulfillmentMode!=="PICKUP"||s.busy||s.intent||this.locked||s.error)return;if(action==="cancel"&&!["PAID","PREPARING","READY_FOR_PICKUP"].includes(o.state))return;if(action==="pickup-confirmation"&&(o.state!=="READY_FOR_PICKUP"||!s.received))return;this.emit({intent:mobileCommerceIntent(`orders/${o.id}/${action}`,{expectedVersion:o.version},this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;this.locked=true;const epoch=++this.epoch,intent=this.state.intent;this.emit({busy:true,error:null,message:""});let reload=false;try{
-   await this.pending?.save("orders",intent);
-   const order=await this.api.post<BuyerOrder>(intent);
+   const expectedAccount=await this.pending?.save("orders",intent);
+   const order=await this.api.post<BuyerOrder>(intent,expectedAccount);
    const expected=intent.path.split("/")[1];if(!commerceId(order.id)||order.id.toLowerCase()!==expected.toLowerCase())throw new BuyerCommerceError(503);
    try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch)this.emit({order,intent:null,received:false,message:order.state==="CANCELLED"?"لغو سفارش در سرور تأیید شد.":"دریافت سفارش در سرور تأیید شد."});

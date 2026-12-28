@@ -62,8 +62,12 @@ const photoStore: PendingPhotoStore = {
   },
 };
 
-export const pendingCommerceStore =
-  new MobilePendingCommerceStore(textStore, photoStore);
+let accountResolver:(()=>Promise<string>)|undefined;
+export function configurePendingCommerceAccountResolver(resolver:()=>Promise<string>){accountResolver=resolver;}
+export const pendingCommerceStore=new MobilePendingCommerceStore(textStore,photoStore,async()=>{
+  if(!accountResolver)throw Error("Pending account not configured.");
+  return accountResolver();
+});
 
 export async function persistIncidentPhoto(
   sourceUri: string,

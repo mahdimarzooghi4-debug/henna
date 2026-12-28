@@ -161,8 +161,8 @@ export class NativeWalletController{
     this.emit({busy:true,error:null,message:""});
     let reload=false;
     try{
-      await this.pending?.save("wallet",intent);
-      await this.api.post<BuyerWithdrawal>(intent);
+      const expectedAccount=await this.pending?.save("wallet",intent);
+      await this.api.post<BuyerWithdrawal>(intent,expectedAccount);
       try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
@@ -177,14 +177,14 @@ export class NativeWalletController{
     }catch(error){
       const normalized=error instanceof BuyerCommerceError
         ?error:new BuyerCommerceError(503);
-      if(normalized.status!==503)
+      if(![401,429,503].includes(normalized.status))
         try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
           message:normalized.status===503
             ?"نتیجه عملیات مالی قطعی نیست؛ همان درخواست را برای تکرار امن دوباره بزنید."
             :normalized.message,
-          ...(normalized.status!==503?{intent:null}:{}),
+          ...(![401,429,503].includes(normalized.status)?{intent:null}:{}),
           ...(normalized.status===401
             ?{error:normalized,wallet:null,withdrawals:null}:{})
         });

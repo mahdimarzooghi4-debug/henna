@@ -101,3 +101,33 @@ test("native buyer notifications and support use only owner routes",async()=>{
  assert.equal(s.calls[3].url,
   "https://api.henna.test/api/v1/support/tickets");
 });
+
+test("production native transport binds exact account to same bearer and never posts a switched intent",async()=>{
+ const OTHER="60000000-0000-4000-8000-000000000002";let current=token,account=OTHER,calls=[];
+ const store={read:async()=>current,write:async v=>{current=v;},remove:async()=>{current=null;}};
+ const client=new MobileCommerceClient("https://api.henna.test",store,async(url,o)=>{
+  calls.push({url,method:o.method,authorization:o.headers.Authorization});
+  if(url.endsWith("/auth/session"))return json({accountId:account});
+  return json(cart);
+ },false,true);
+ const intent=mobileCommerceIntent("cart-items",{productId:ID,quantity:2,expectedVersion:1},ID);
+ await assert.rejects(client.post(intent),e=>e.code==="CHECKOUT_ACCOUNT_REQUIRED");
+ assert.equal(calls.length,0);
+ await assert.rejects(client.post(intent,ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+ assert.equal(calls.length,1);assert.equal(calls[0].method,"GET");
+ account=ID;assert.equal(await client.currentAccount(),ID);
+ await client.post(intent,ID);assert.equal(calls.at(-1).method,"POST");
+ assert.equal(calls.at(-1).authorization,calls.at(-2).authorization);
+});
+
+test("bound transport refuses token switch during identity verification",async()=>{
+ let current=token,posts=0;const changed="hn1_"+Buffer.alloc(32,9).toString("base64url");
+ const store={read:async()=>current,write:async v=>{current=v;},remove:async()=>{current=null;}};
+ const client=new MobileCommerceClient("https://api.henna.test",store,async(url,o)=>{
+  if(url.endsWith("/auth/session")){current=changed;return json({accountId:ID});}
+  posts++;return json(cart);
+ },false,true);
+ const intent=mobileCommerceIntent("cart-items",{productId:ID,quantity:2,expectedVersion:1},ID);
+ await assert.rejects(client.post(intent,ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+ assert.equal(posts,0);
+});

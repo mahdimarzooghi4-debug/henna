@@ -37,17 +37,17 @@ export class NativeCartController {
   async retry() {
     if(this.locked||!this.state.intent)return;this.locked=true;const epoch=++this.epoch;const intent=this.state.intent;this.emit({busy:true,message:""});
     try {
-      await this.pending?.save("cart",intent);
-      const cart=await this.api.post<BuyerCart>(intent);
+      const expectedAccount=await this.pending?.save("cart",intent);
+      const cart=await this.api.post<BuyerCart>(intent,expectedAccount);
       try{await this.pending?.clear(intent.key);}catch{}
       if(!this.active||epoch!==this.epoch)return;
       this.emit({intent:null,message:"سبد به‌روز شد."});await this.show(cart,epoch);
     }
     catch(e){
       const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
-      if(error.status!==503)try{await this.pending?.clear(intent.key);}catch{}
+      if(![401,429,503].includes(error.status))try{await this.pending?.clear(intent.key);}catch{}
       if(!this.active||epoch!==this.epoch)return;
-      this.emit({message:error.message,...(error.status!==503?{intent:null}:{}),...(error.status===401?{cart:null,error}: {})});
+      this.emit({message:error.message,...(![401,429,503].includes(error.status)?{intent:null}:{}),...(error.status===401?{cart:null,error}: {})});
       if(error.code==="CART_VERSION_CHANGED"){this.locked=false;await this.refresh();}
     }
     finally{this.locked=false;if(this.active&&epoch===this.epoch)this.emit({busy:false});}
