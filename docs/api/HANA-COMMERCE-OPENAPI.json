@@ -70,6 +70,134 @@
         }
       }
     },
+    "/api/v1/commerce/commands/SAVE_SERVICE_LISTING": {
+      "post": {
+        "description": "Active SERVICE/BOTH SELLER; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAVE_SERVICE_LISTINGInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SAVE_MONO_PACKAGING_PROFILE": {
+      "post": {
+        "description": "Active seller with own published good offer; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAVE_MONO_PACKAGING_PROFILEInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SET_CART_ITEM": {
       "post": {
         "description": "Authenticated owner; persisted idempotency, all monetary values in IRR.",
@@ -188,6 +316,25 @@
                         "type": "integer",
                         "format": "int64",
                         "minimum": 0
+                      },
+                      "distanceMeters": {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 0,
+                        "maximum": 4999
+                      },
+                      "pickupAvailable": {
+                        "type": "boolean"
+                      },
+                      "deliveryAvailable": {
+                        "const": false
+                      },
+                      "substitutes": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/SubstituteProposal"
+                        },
+                        "maxItems": 300
                       }
                     },
                     "required": [
@@ -195,7 +342,11 @@
                       "sellerId",
                       "available",
                       "unavailable",
-                      "itemsTotalRial"
+                      "itemsTotalRial",
+                      "distanceMeters",
+                      "pickupAvailable",
+                      "deliveryAvailable",
+                      "substitutes"
                     ]
                   }
                 }
@@ -230,6 +381,134 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/COMPARE_CARTInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SAVE_SUBSTITUTION_GROUP": {
+      "post": {
+        "description": "ADMIN; reviewed same product type and pack; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubstitutionGroup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAVE_SUBSTITUTION_GROUPInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/REPLACE_CART_ITEM": {
+      "post": {
+        "description": "Authenticated owner; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/REPLACE_CART_ITEMInput"
               }
             }
           }
@@ -2349,6 +2628,83 @@
         }
       }
     },
+    "/api/v1/commerce/commands/DELETE_EVIDENCE": {
+      "post": {
+        "description": "Authenticated owner; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "evidenceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "evidenceId",
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DELETE_EVIDENCEInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/carts/current/items": {
       "post": {
         "description": "Authenticated owner; alias of SET_CART_ITEM. A supplied body ID must match the route ID.",
@@ -2428,6 +2784,120 @@
                 "required": [
                   "productId",
                   "quantity"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/carts/current/substitution": {
+      "post": {
+        "description": "Authenticated owner; alias of REPLACE_CART_ITEM. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sellerId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "addressId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "originalProductId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "offerId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  },
+                  "expectedPriceRial": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "expectedOfferVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "expectedPackLabel": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "sellerId",
+                  "addressId",
+                  "originalProductId",
+                  "offerId",
+                  "expectedVersion",
+                  "expectedPriceRial",
+                  "expectedOfferVersion",
+                  "expectedPackLabel"
                 ]
               }
             }
@@ -2611,6 +3081,16 @@
                   },
                   "confirmUnavailable": {
                     "type": "boolean"
+                  },
+                  "creditAmountRial": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  },
+                  "walletAmountRial": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -3039,6 +3519,432 @@
         }
       }
     },
+    "/api/v1/seller/service-listings": {
+      "post": {
+        "description": "Active SERVICE/BOTH SELLER; alias of SAVE_SERVICE_LISTING. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "listingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "priceRial": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "availabilityNote": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "listingId",
+                  "productId",
+                  "priceRial",
+                  "availabilityNote",
+                  "expectedVersion"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ServiceListing"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/seller/mono-packaging-profiles": {
+      "post": {
+        "description": "Active seller with own published good offer; alias of SAVE_MONO_PACKAGING_PROFILE. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "shipmentModel": {
+                    "type": "string",
+                    "enum": [
+                      "BAG_BASED"
+                    ]
+                  },
+                  "bagCount": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "loadClass": {
+                    "type": "string",
+                    "enum": [
+                      "S",
+                      "M",
+                      "L"
+                    ]
+                  },
+                  "estimatedWeightKg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fragile": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "liquid": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "keepUpright": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "packageCount": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "estimatedVolumeM3": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "temperatureClass": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "AMBIENT",
+                          "CHILLED",
+                          "FROZEN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "productId",
+                  "shipmentModel",
+                  "bagCount",
+                  "loadClass",
+                  "expectedVersion"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/me/withdrawals": {
       "post": {
         "description": "Authenticated owner; alias of REQUEST_WITHDRAWAL. A supplied body ID must match the route ID.",
@@ -3372,6 +4278,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 2000
+                  },
+                  "orderId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -4488,6 +5405,99 @@
         }
       }
     },
+    "/api/v1/me/evidence/{id}/discard": {
+      "post": {
+        "description": "Authenticated owner; alias of DELETE_EVIDENCE. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "evidenceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "evidenceId",
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/support/tickets/{id}/reply": {
       "post": {
         "description": "SUPPORT or ADMIN; alias of REPLY_TICKET. A supplied body ID must match the route ID.",
@@ -5337,7 +6347,7 @@
     },
     "/api/v1/orders/{id}": {
       "get": {
-        "description": "Buyer, current seller or authorized support/admin; other users receive 404.",
+        "description": "Exact authenticated buyer owner; other users receive 404.",
         "security": [
           {
             "session": []
@@ -5443,15 +6453,78 @@
         }
       }
     },
-    "/api/v1/carts/current/comparison": {
+    "/api/v1/orders/{id}/shipping": {
       "get": {
-        "description": "Current cart availability; not a price/stock reservation.",
+        "description": "Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.",
         "security": [
           {
             "session": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportShippingRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/carts/current/comparison": {
+      "get": {
+        "description": "Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "addressId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -5487,6 +6560,25 @@
                         "type": "integer",
                         "format": "int64",
                         "minimum": 0
+                      },
+                      "distanceMeters": {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 0,
+                        "maximum": 4999
+                      },
+                      "pickupAvailable": {
+                        "type": "boolean"
+                      },
+                      "deliveryAvailable": {
+                        "const": false
+                      },
+                      "substitutes": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/SubstituteProposal"
+                        },
+                        "maxItems": 300
                       }
                     },
                     "required": [
@@ -5494,7 +6586,11 @@
                       "sellerId",
                       "available",
                       "unavailable",
-                      "itemsTotalRial"
+                      "itemsTotalRial",
+                      "distanceMeters",
+                      "pickupAvailable",
+                      "deliveryAvailable",
+                      "substitutes"
                     ]
                   }
                 }
@@ -5561,6 +6657,86 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/PublicOffer"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/service-listings": {
+      "get": {
+        "description": "Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicServiceListing"
                       }
                     },
                     "page": {
@@ -5700,6 +6876,50 @@
         }
       }
     },
+    "/api/v1/seller/report": {
+      "get": {
+        "description": "Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerOperationalReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/evidence/{id}": {
       "get": {
         "description": "Private evidence download; owner, current SUPPORT or active seller of the referenced incident. no-store, attachment, nosniff, CSP sandbox.",
@@ -5804,6 +7024,7 @@
                 "PERMISSION",
                 "FEE_VERSION",
                 "HOUSEHOLD",
+                "SUBSTITUTION_GROUP",
                 "AUDIT",
                 "SUMMARY",
                 "INTEGRITY"
@@ -6341,6 +7562,30 @@
                       ]
                     },
                     {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SubstitutionGroup"
+                          }
+                        },
+                        "page": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "pageSize": {
+                          "const": 20
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize"
+                      ]
+                    },
+                    {
                       "$ref": "#/components/schemas/OperationalSummary"
                     },
                     {
@@ -6349,854 +7594,6 @@
                     {
                       "$ref": "#/components/schemas/CommerceIntegrity"
                     }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        }
-      }
-    },
-    "/api/v1/seller/report": {
-      "get": {
-        "description": "Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SellerOperationalReport"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        }
-      }
-    },
-    "/api/v1/commerce/commands/DELETE_EVIDENCE": {
-      "post": {
-        "description": "Authenticated owner; persisted idempotency, all monetary values in IRR.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "evidenceId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "deleted": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "evidenceId",
-                    "deleted"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DELETE_EVIDENCEInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/me/evidence/{id}/discard": {
-      "post": {
-        "description": "Authenticated owner; alias of DELETE_EVIDENCE. A supplied body ID must match the route ID.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "evidenceId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "deleted": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "evidenceId",
-                    "deleted"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "evidenceId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": []
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/commerce/commands/SAVE_SERVICE_LISTING": {
-      "post": {
-        "description": "Active SERVICE/BOTH SELLER; persisted idempotency, all monetary values in IRR.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServiceListing"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SAVE_SERVICE_LISTINGInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/seller/service-listings": {
-      "post": {
-        "description": "Active SERVICE/BOTH SELLER; alias of SAVE_SERVICE_LISTING. A supplied body ID must match the route ID.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServiceListing"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "listingId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "productId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "priceRial": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 1
-                  },
-                  "availabilityNote": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "expectedVersion": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0,
-                    "maximum": 2147483647
-                  }
-                },
-                "required": [
-                  "listingId",
-                  "productId",
-                  "priceRial",
-                  "availabilityNote",
-                  "expectedVersion"
-                ]
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "description": "Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1,
-              "maximum": 10000
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ServiceListing"
-                      }
-                    },
-                    "page": {
-                      "type": "integer",
-                      "format": "int64",
-                      "minimum": 1
-                    },
-                    "pageSize": {
-                      "const": 20
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "page",
-                    "pageSize"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        }
-      }
-    },
-    "/api/v1/service-listings": {
-      "get": {
-        "description": "Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.",
-        "security": [],
-        "parameters": [
-          {
-            "name": "productId",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1,
-              "maximum": 10000
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PublicServiceListing"
-                      }
-                    },
-                    "page": {
-                      "type": "integer",
-                      "format": "int64",
-                      "minimum": 1
-                    },
-                    "pageSize": {
-                      "const": 20
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "page",
-                    "pageSize"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        }
-      }
-    },
-    "/api/v1/commerce/commands/SAVE_MONO_PACKAGING_PROFILE": {
-      "post": {
-        "description": "Active seller with own published good offer; persisted idempotency, all monetary values in IRR.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SAVE_MONO_PACKAGING_PROFILEInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/seller/mono-packaging-profiles": {
-      "post": {
-        "description": "Active seller with own published good offer; alias of SAVE_MONO_PACKAGING_PROFILE. A supplied body ID must match the route ID.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "productId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "shipmentModel": {
-                    "type": "string",
-                    "enum": [
-                      "BAG_BASED"
-                    ]
-                  },
-                  "bagCount": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 1
-                  },
-                  "loadClass": {
-                    "type": "string",
-                    "enum": [
-                      "S",
-                      "M",
-                      "L"
-                    ]
-                  },
-                  "estimatedWeightKg": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "fragile": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "liquid": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "keepUpright": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "packageCount": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "format": "int64",
-                        "minimum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "estimatedVolumeM3": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "exclusiveMinimum": 0
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "temperatureClass": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "AMBIENT",
-                          "CHILLED",
-                          "FROZEN"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "expectedVersion": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0,
-                    "maximum": 2147483647
-                  }
-                },
-                "required": [
-                  "productId",
-                  "shipmentModel",
-                  "bagCount",
-                  "loadClass",
-                  "expectedVersion"
-                ]
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "description": "Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1,
-              "maximum": 10000
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/MonoSellerProductPackagingProfile"
-                      }
-                    },
-                    "page": {
-                      "type": "integer",
-                      "format": "int64",
-                      "minimum": 1
-                    },
-                    "pageSize": {
-                      "const": 20
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "page",
-                    "pageSize"
                   ]
                 }
               }
@@ -7329,6 +7726,102 @@
           "categoryId",
           "priceRial",
           "stock",
+          "version",
+          "published",
+          "storeName"
+        ]
+      },
+      "ServiceListing": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "SellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ProductId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "CategoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "PriceRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "AvailabilityNote": {
+            "type": "string"
+          },
+          "Version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "Published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "Id",
+          "SellerId",
+          "ProductId",
+          "CategoryId",
+          "PriceRial",
+          "AvailabilityNote",
+          "Version",
+          "Published"
+        ]
+      },
+      "PublicServiceListing": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "priceRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "availabilityNote": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "storeName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "sellerId",
+          "productId",
+          "categoryId",
+          "priceRial",
+          "availabilityNote",
           "version",
           "published",
           "storeName"
@@ -7606,6 +8099,27 @@
           },
           "Used": {
             "type": "boolean"
+          },
+          "AddressSnapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyerAddress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CartVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7619,7 +8133,9 @@
           "Unavailable",
           "ItemsTotalRial",
           "ExpiresAtUtc",
-          "Used"
+          "Used",
+          "AddressSnapshot",
+          "CartVersion"
         ]
       },
       "PublicQuote": {
@@ -7670,6 +8186,27 @@
           },
           "used": {
             "type": "boolean"
+          },
+          "addressSnapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicBuyerAddress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cartVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7683,7 +8220,9 @@
           "unavailable",
           "itemsTotalRial",
           "expiresAtUtc",
-          "used"
+          "used",
+          "addressSnapshot",
+          "cartVersion"
         ]
       },
       "OrderItem": {
@@ -8846,6 +9385,17 @@
                 "type": "null"
               }
             ]
+          },
+          "OrderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8855,7 +9405,8 @@
           "Message",
           "State",
           "CreatedAtUtc",
-          "Reply"
+          "Reply",
+          "OrderId"
         ]
       },
       "PublicSupportTicket": {
@@ -8892,6 +9443,17 @@
                 "type": "null"
               }
             ]
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8901,7 +9463,8 @@
           "message",
           "state",
           "createdAtUtc",
-          "reply"
+          "reply",
+          "orderId"
         ]
       },
       "CommerceNotification": {
@@ -9306,6 +9869,326 @@
           "createdAtUtc"
         ]
       },
+      "SubstitutionGroup": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "PackLabel": {
+            "type": "string"
+          },
+          "ReviewReference": {
+            "type": "string"
+          },
+          "Version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "Active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "Id",
+          "ProductIds",
+          "PackLabel",
+          "ReviewReference",
+          "Version",
+          "Active"
+        ]
+      },
+      "PublicSubstitutionGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "packLabel": {
+            "type": "string"
+          },
+          "reviewReference": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "productIds",
+          "packLabel",
+          "reviewReference",
+          "version",
+          "active"
+        ]
+      },
+      "SubstituteProposal": {
+        "type": "object",
+        "properties": {
+          "OriginalProductId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "Candidate": {
+            "$ref": "#/components/schemas/QuoteItem"
+          },
+          "ProductName": {
+            "type": "string"
+          },
+          "UnitName": {
+            "type": "string"
+          },
+          "PackLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "OriginalProductId",
+          "Candidate",
+          "ProductName",
+          "UnitName",
+          "PackLabel"
+        ]
+      },
+      "PublicSubstituteProposal": {
+        "type": "object",
+        "properties": {
+          "originalProductId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/PublicQuoteItem"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitName": {
+            "type": "string"
+          },
+          "packLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "originalProductId",
+          "candidate",
+          "productName",
+          "unitName",
+          "packLabel"
+        ]
+      },
+      "SupportShippingRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderState": {
+            "type": "string",
+            "enum": [
+              "PAID",
+              "PREPARING",
+              "READY_FOR_PICKUP",
+              "COLLECTED",
+              "CANCELLED",
+              "UNKNOWN"
+            ]
+          },
+          "shippingState": {
+            "type": "string",
+            "enum": [
+              "PICKUP",
+              "UNVERIFIED",
+              "NOT_RECORDED",
+              "NOT_CONFIRMED",
+              "UNAVAILABLE",
+              "RECEIVED",
+              "PROMISED",
+              "SEARCHING_COURIER",
+              "COURIER_ASSIGNED",
+              "ARRIVED_PICKUP",
+              "HANDED_TO_COURIER",
+              "PICKED_UP",
+              "IN_TRANSIT",
+              "ARRIVED_DROPOFF",
+              "DELIVERED",
+              "CANCELLED",
+              "FAILED"
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderState",
+          "shippingState"
+        ]
+      },
+      "MonoSellerProductPackagingProfile": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "SellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ProductId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ShipmentModel": {
+            "type": "string",
+            "enum": [
+              "BAG_BASED"
+            ]
+          },
+          "BagCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "LoadClass": {
+            "type": "string",
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          },
+          "EstimatedWeightKg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Fragile": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "KeepUpright": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "PackageCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "EstimatedVolumeM3": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TemperatureClass": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "AMBIENT",
+                  "CHILLED",
+                  "FROZEN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "UpdatedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "Id",
+          "SellerId",
+          "ProductId",
+          "ShipmentModel",
+          "BagCount",
+          "LoadClass",
+          "EstimatedWeightKg",
+          "Fragile",
+          "Liquid",
+          "KeepUpright",
+          "PackageCount",
+          "EstimatedVolumeM3",
+          "TemperatureClass",
+          "Version",
+          "UpdatedAtUtc"
+        ]
+      },
       "SAVE_OFFERInput": {
         "type": "object",
         "properties": {
@@ -9343,6 +10226,162 @@
           "expectedVersion"
         ]
       },
+      "SAVE_SERVICE_LISTINGInput": {
+        "type": "object",
+        "properties": {
+          "listingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "priceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "availabilityNote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "listingId",
+          "productId",
+          "priceRial",
+          "availabilityNote",
+          "expectedVersion"
+        ]
+      },
+      "SAVE_MONO_PACKAGING_PROFILEInput": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shipmentModel": {
+            "type": "string",
+            "enum": [
+              "BAG_BASED"
+            ]
+          },
+          "bagCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "loadClass": {
+            "type": "string",
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          },
+          "estimatedWeightKg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fragile": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keepUpright": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "packageCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedVolumeM3": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperatureClass": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "AMBIENT",
+                  "CHILLED",
+                  "FROZEN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "productId",
+          "shipmentModel",
+          "bagCount",
+          "loadClass",
+          "expectedVersion"
+        ]
+      },
       "SET_CART_ITEMInput": {
         "type": "object",
         "properties": {
@@ -9370,8 +10409,112 @@
       },
       "COMPARE_CARTInput": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
         "required": []
+      },
+      "SAVE_SUBSTITUTION_GROUPInput": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 2,
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "packLabel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "reviewReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "groupId",
+          "productIds",
+          "packLabel",
+          "reviewReference",
+          "expectedVersion",
+          "active"
+        ]
+      },
+      "REPLACE_CART_ITEMInput": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "addressId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalProductId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "expectedPriceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "expectedOfferVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "expectedPackLabel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "sellerId",
+          "addressId",
+          "originalProductId",
+          "offerId",
+          "expectedVersion",
+          "expectedPriceRial",
+          "expectedOfferVersion",
+          "expectedPackLabel"
+        ]
       },
       "SAVE_ADDRESSInput": {
         "type": "object",
@@ -9467,6 +10610,16 @@
           },
           "confirmUnavailable": {
             "type": "boolean"
+          },
+          "creditAmountRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "walletAmountRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         },
         "required": [
@@ -9923,6 +11076,17 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10118,6 +11282,18 @@
           "contentBase64"
         ]
       },
+      "DELETE_EVIDENCEInput": {
+        "type": "object",
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "evidenceId"
+        ]
+      },
       "OperationalSummary": {
         "type": "object",
         "properties": {
@@ -10159,6 +11335,108 @@
           "openIncidents",
           "preparedSettlements",
           "grossRial"
+        ]
+      },
+      "SellerOperationalReport": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "preparing": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "readyForPickup": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "collected": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "openIncidents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "incidentRefundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "preparedSettlements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementGrossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementRefundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementPenaltyRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementNetRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "financeReviewRequired": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "orders",
+          "paid",
+          "preparing",
+          "readyForPickup",
+          "collected",
+          "cancelled",
+          "grossRial",
+          "openIncidents",
+          "incidentRefundRial",
+          "preparedSettlements",
+          "settlementGrossRial",
+          "settlementRefundRial",
+          "settlementPenaltyRial",
+          "settlementFeeRial",
+          "settlementNetRial",
+          "financeReviewRequired"
         ]
       },
       "AuditPage": {
@@ -10215,363 +11493,6 @@
         "required": [
           "items",
           "page"
-        ]
-      },
-      "OrganizationDashboard": {
-        "type": "object",
-        "properties": {
-          "organizations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
-                },
-                "managerCount": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
-                },
-                "beneficiaryCount": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
-                },
-                "programCount": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "managerCount",
-                "beneficiaryCount",
-                "programCount"
-              ]
-            }
-          },
-          "programs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "organizationId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "fundedRial": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
-                },
-                "unallocatedRial": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 0
-                },
-                "expiresAtUtc": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "UTC timestamp with zero offset."
-                },
-                "categoryCount": {
-                  "type": "integer",
-                  "format": "int64",
-                  "minimum": 1,
-                  "maximum": 100
-                }
-              },
-              "required": [
-                "id",
-                "organizationId",
-                "name",
-                "fundedRial",
-                "unallocatedRial",
-                "expiresAtUtc",
-                "categoryCount"
-              ]
-            }
-          },
-          "unreadNotifications": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "openTickets": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "organizations",
-          "programs",
-          "unreadNotifications",
-          "openTickets"
-        ]
-      },
-      "SellerOperationalReport": {
-        "type": "object",
-        "properties": {
-          "orders": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "paid": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "preparing": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "readyForPickup": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "collected": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "cancelled": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "grossRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "openIncidents": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "incidentRefundRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "preparedSettlements": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "settlementGrossRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "settlementRefundRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "settlementPenaltyRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "settlementFeeRial": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          },
-          "settlementNetRial": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "financeReviewRequired": {
-            "type": "integer",
-            "minimum": 0,
-            "format": "int64"
-          }
-        },
-        "required": [
-          "orders",
-          "paid",
-          "preparing",
-          "readyForPickup",
-          "collected",
-          "cancelled",
-          "grossRial",
-          "openIncidents",
-          "incidentRefundRial",
-          "preparedSettlements",
-          "settlementGrossRial",
-          "settlementRefundRial",
-          "settlementPenaltyRial",
-          "settlementFeeRial",
-          "settlementNetRial",
-          "financeReviewRequired"
-        ]
-      },
-      "DELETE_EVIDENCEInput": {
-        "type": "object",
-        "properties": {
-          "evidenceId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "evidenceId"
-        ]
-      },
-      "ServiceListing": {
-        "type": "object",
-        "properties": {
-          "Id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "SellerId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ProductId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "CategoryId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "PriceRial": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "AvailabilityNote": {
-            "type": "string"
-          },
-          "Version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "Published": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "Id",
-          "SellerId",
-          "ProductId",
-          "CategoryId",
-          "PriceRial",
-          "AvailabilityNote",
-          "Version",
-          "Published"
-        ]
-      },
-      "PublicServiceListing": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "sellerId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "productId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "categoryId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "priceRial": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "availabilityNote": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "published": {
-            "type": "boolean"
-          },
-          "storeName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          }
-        },
-        "required": [
-          "id",
-          "sellerId",
-          "productId",
-          "categoryId",
-          "priceRial",
-          "availabilityNote",
-          "version",
-          "published",
-          "storeName"
-        ]
-      },
-      "SAVE_SERVICE_LISTINGInput": {
-        "type": "object",
-        "properties": {
-          "listingId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "productId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "priceRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "availabilityNote": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          },
-          "expectedVersion": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 2147483647
-          }
-        },
-        "required": [
-          "listingId",
-          "productId",
-          "priceRial",
-          "availabilityNote",
-          "expectedVersion"
         ]
       },
       "CommerceIntegrityViolation": {
@@ -10692,314 +11613,115 @@
           "counts"
         ]
       },
-      "SupportShippingRead": {
+      "OrganizationDashboard": {
         "type": "object",
         "properties": {
-          "orderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "orderState": {
-            "type": "string",
-            "enum": [
-              "PAID",
-              "PREPARING",
-              "READY_FOR_PICKUP",
-              "COLLECTED",
-              "CANCELLED",
-              "UNKNOWN"
-            ]
-          },
-          "shippingState": {
-            "type": "string",
-            "enum": [
-              "PICKUP",
-              "UNVERIFIED",
-              "NOT_RECORDED",
-              "NOT_CONFIRMED",
-              "UNAVAILABLE",
-              "RECEIVED",
-              "PROMISED",
-              "SEARCHING_COURIER",
-              "COURIER_ASSIGNED",
-              "ARRIVED_PICKUP",
-              "HANDED_TO_COURIER",
-              "PICKED_UP",
-              "IN_TRANSIT",
-              "ARRIVED_DROPOFF",
-              "DELIVERED",
-              "CANCELLED",
-              "FAILED"
-            ]
-          }
-        },
-        "required": [
-          "orderId",
-          "orderState",
-          "shippingState"
-        ]
-      },
-      "MonoSellerProductPackagingProfile": {
-        "type": "object",
-        "properties": {
-          "Id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "SellerId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ProductId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ShipmentModel": {
-            "type": "string",
-            "enum": [
-              "BAG_BASED"
-            ]
-          },
-          "BagCount": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 1
-          },
-          "LoadClass": {
-            "type": "string",
-            "enum": [
-              "S",
-              "M",
-              "L"
-            ]
-          },
-          "EstimatedWeightKg": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
+          "organizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "managerCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "beneficiaryCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "programCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
               },
-              {
-                "type": "null"
-              }
-            ]
+              "required": [
+                "id",
+                "name",
+                "managerCount",
+                "beneficiaryCount",
+                "programCount"
+              ]
+            }
           },
-          "Fragile": {
-            "anyOf": [
-              {
-                "type": "boolean"
+          "programs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "organizationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "fundedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "unallocatedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "expiresAtUtc": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "UTC timestamp with zero offset."
+                },
+                "categoryCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 100
+                }
               },
-              {
-                "type": "null"
-              }
-            ]
+              "required": [
+                "id",
+                "organizationId",
+                "name",
+                "fundedRial",
+                "unallocatedRial",
+                "expiresAtUtc",
+                "categoryCount"
+              ]
+            }
           },
-          "Liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "KeepUpright": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "PackageCount": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int32",
-                "minimum": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "EstimatedVolumeM3": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "TemperatureClass": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "AMBIENT",
-                  "CHILLED",
-                  "FROZEN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "Version": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "UpdatedAtUtc": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp with zero offset."
-          }
-        },
-        "required": [
-          "Id",
-          "SellerId",
-          "ProductId",
-          "ShipmentModel",
-          "BagCount",
-          "LoadClass",
-          "EstimatedWeightKg",
-          "Fragile",
-          "Liquid",
-          "KeepUpright",
-          "PackageCount",
-          "EstimatedVolumeM3",
-          "TemperatureClass",
-          "Version",
-          "UpdatedAtUtc"
-        ]
-      },
-      "SAVE_MONO_PACKAGING_PROFILEInput": {
-        "type": "object",
-        "properties": {
-          "productId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "shipmentModel": {
-            "type": "string",
-            "enum": [
-              "BAG_BASED"
-            ]
-          },
-          "bagCount": {
+          "unreadNotifications": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1
+            "minimum": 0
           },
-          "loadClass": {
-            "type": "string",
-            "enum": [
-              "S",
-              "M",
-              "L"
-            ]
-          },
-          "estimatedWeightKg": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "fragile": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "keepUpright": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "packageCount": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64",
-                "minimum": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "estimatedVolumeM3": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "temperatureClass": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "AMBIENT",
-                  "CHILLED",
-                  "FROZEN"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "expectedVersion": {
+          "openTickets": {
             "type": "integer",
             "format": "int64",
-            "minimum": 0,
-            "maximum": 2147483647
+            "minimum": 0
           }
         },
         "required": [
-          "productId",
-          "shipmentModel",
-          "bagCount",
-          "loadClass",
-          "expectedVersion"
+          "organizations",
+          "programs",
+          "unreadNotifications",
+          "openTickets"
         ]
       }
     }
