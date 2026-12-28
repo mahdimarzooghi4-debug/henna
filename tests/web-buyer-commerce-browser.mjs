@@ -155,7 +155,8 @@ async function main(){
  mismatchedDetail=false;await retryRead.click();await page.getByRole("heading",{name:"دریافت شده"}).waitFor();
  // Real exact-order tracking layout with CI-only tile flag and synthetic same-origin raster responses.
  order={...order,fulfillmentMode:"DELIVERY",state:"PAID",refundState:"NONE",version:5};
- await page.bringToFront();await page.reload();assert.equal(await page.evaluate(()=>document.hidden),false);
+ // Checkout recovery deliberately fast-forwarded the browser clock; restore wall-time for strict live-point freshness.
+ await page.clock.setSystemTime(new Date());await page.bringToFront();await page.reload();assert.equal(await page.evaluate(()=>document.hidden),false);
  const trackingExternalBefore=requests.filter(u=>u.includes("tile.openstreetmap.org")).length;
  const tracking=page.getByTestId("buyer-live-tracking");try{await tracking.getByText("موقعیت به‌روز",{exact:true}).waitFor();await tracking.getByText("پیک در مسیر شماست",{exact:true}).waitFor();}catch(e){console.error("Tracking synthetic browser diagnosis",JSON.stringify({trackingReads,trackingTileReads,errors,recent:requests.slice(-18),body:(await page.locator("body").innerText()).slice(0,2000),hidden:await page.evaluate(()=>document.hidden)}));throw e;}
  assert.equal(await tracking.getByRole("link",{name:"تماس با پیک"}).count(),0);
