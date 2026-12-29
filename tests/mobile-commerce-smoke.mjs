@@ -143,3 +143,17 @@ test("native tracking reads exact current buyer order only; stale, other order, 
  }
  const changed=setup(async(_url,_options,store)=>{await store.write("hn1_"+Buffer.alloc(32,9).toString("base64url"));return json(payload);});await assert.rejects(changed.client.tracking(ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
 });
+test("native account addresses and credit cards use same bounded buyer endpoints and strip private fields",async()=>{
+ const rawCredit={Id:ID,ProgramId:ID,GrantedRial:2000,AvailableRial:1000,ExpiresAtUtc:"2027-01-01T00:00:00Z",CategoryIds:[ID],AccountId:"PRIVATE",HouseholdKey:"PRIVATE"};
+ const rawAddress={Id:ID,CityId:ID,Text:"نشانی آزمون",Latitude:35,Longitude:51,BuyerId:"PRIVATE"};
+ const s=setup(url=>json({items:[url.includes("credits")?rawCredit:rawAddress],page:2,pageSize:20}));
+ assert.deepEqual(await s.client.addresses(2),[{id:ID,cityId:ID,text:"نشانی آزمون",latitude:35,longitude:51}]);
+ assert.deepEqual(await s.client.creditCards(2),[{id:ID,programId:ID,grantedRial:2000,availableRial:1000,expiresAtUtc:rawCredit.ExpiresAtUtc,categoryIds:[ID]}]);
+ assert.ok(s.calls.every(call=>call.options.headers.Authorization==="Bearer "+token&&call.options.method==="GET"));
+ assert.throws(()=>s.client.creditCards(10000),e=>e.status===400);
+ assert.throws(()=>s.client.addresses(0),e=>e.status===400);
+ const mixed=setup(()=>json({items:[{...rawCredit,id:ID}],page:2,pageSize:20}));
+ await assert.rejects(mixed.client.creditCards(2),e=>e.status===503);
+ const guest=setup(()=>{throw Error("must not fetch");},null);
+ await assert.rejects(guest.client.creditCards(),e=>e.status===401);assert.equal(guest.calls.length,0);
+});

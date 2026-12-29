@@ -104,3 +104,23 @@ test("social reports contain only published bounded aggregate data",async()=>{
  assert.equal(parseBuyerImpactReports({items:[{...raw,PublishedAtUtc:raw.StartUtc}]}),null);
  assert.deepEqual(parseBuyerImpactReports({items:[]}),[]);
 });
+test("web/native share checkout eligibility, exact amounts, partial confirmation and address coordinates",async()=>{
+ const {buyerCheckoutPolicy,buyerAddressPoint}=await import("../packages/buyer-commerce/contracts.ts");
+ const id="60000000-0000-4000-8000-000000000001",other="60000000-0000-4000-8000-000000000002",now=Date.parse("2026-12-29T00:00:00Z");
+ const quote={id,sellerId:id,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[{productId:id,quantity:2,unitPriceRial:1000},{productId:other,quantity:1,unitPriceRial:3000}],itemsTotalRial:5000,unavailable:[{productId:other,quantity:1}],used:false,expiresAtUtc:"2027-01-01T00:00:00Z"};
+ const base={quote,purchaseType:"PERSONAL",credits:[{id,availableRial:4000,expiresAtUtc:quote.expiresAtUtc,categoryIds:[id]}],products:{[id]:{categoryId:id},[other]:{categoryId:other}},balanceRial:3000,creditId:id,requestedCredit:null,requestedWallet:null,disposition:"KEEP",confirmed:true,now};
+ const valid=buyerCheckoutPolicy(base);assert.equal(valid.credit,2000);assert.equal(valid.cash,3000);assert.equal(valid.canPlace,true);
+ for(const patch of [{confirmed:false},{disposition:"OTHER"},{purchaseType:"LEGAL"},{requestedCredit:3000},{balanceRial:2999},{now:Date.parse(quote.expiresAtUtc)},{creditId:other}])assert.equal(buyerCheckoutPolicy({...base,...patch}).canPlace,false);
+ for(const pair of [["",""],[" ","51"],["91","51"],["35","Infinity"]])assert.equal(buyerAddressPoint(...pair),null);
+ assert.deepEqual(buyerAddressPoint("0","0"),{latitude:0,longitude:0});
+ assert.deepEqual(buyerAddressPoint("35.7","51.3"),{latitude:35.7,longitude:51.3});
+});
+test("credit cards normalize real PascalCase domain document and canonical web DTO identically",async()=>{
+ const {parseBuyerCreditsPage}=await import("../packages/buyer-commerce/credit-cards.ts");
+ const id="60000000-0000-4000-8000-000000000001";
+ const raw={Id:id,ProgramId:id,GrantedRial:2000,AvailableRial:1000,ExpiresAtUtc:"2027-01-01T00:00:00Z",CategoryIds:[id],AccountId:"PRIVATE"};
+ const p=parseBuyerCreditsPage({items:[raw],page:1,pageSize:20},1);assert.ok(p);assert.equal(JSON.stringify(p).includes("PRIVATE"),false);
+ assert.deepEqual(parseBuyerCreditsPage(p,1),p);
+ assert.equal(parseBuyerCreditsPage({items:[{...raw,AvailableRial:3000}],page:1,pageSize:20},1),null);
+ assert.equal(parseBuyerCreditsPage({items:[raw],page:2,pageSize:20},1),null);
+});

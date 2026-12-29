@@ -142,6 +142,26 @@ export function buyerPaymentSplit(total:number,eligibleCredit:number,walletBalan
  if(!Number.isSafeInteger(cash)||cash<0||cash>Math.min(walletBalance,remaining))return {credit,cash:0,gateway:remaining,valid:false};
  return {credit,cash,gateway:remaining-cash,valid:true};
 }
+/** Web and native use one checkout policy; the server remains the final authority. */
+export function buyerCheckoutPolicy(input:{
+ quote:BuyerQuote|null; purchaseType:"PERSONAL"|"LEGAL";credits:readonly BuyerCredit[];
+ products:Readonly<Record<string,{categoryId:string}>>;balanceRial:number;
+ creditId:string;requestedCredit:number|null;requestedWallet:number|null;
+ disposition:string;confirmed:boolean;now:number;
+}){
+ const {quote:q,purchaseType,credits,products,balanceRial,creditId,requestedCredit,requestedWallet,disposition,confirmed,now}=input;
+ const eligible=purchaseType==="PERSONAL"&&q?credits.filter(c=>c.availableRial>0&&Date.parse(c.expiresAtUtc)>now&&q.items.some(i=>products[i.productId]&&c.categoryIds.includes(products[i.productId].categoryId))):[];
+ const selected=eligible.find(c=>c.id===creditId);
+ const creditLimit=q&&selected?Math.min(selected.availableRial,q.items.reduce((n,i)=>n+(products[i.productId]&&selected.categoryIds.includes(products[i.productId].categoryId)?i.quantity*i.unitPriceRial:0),0)):0;
+ const split=buyerPaymentSplit(q?.itemsTotalRial??0,creditLimit,balanceRial,requestedCredit,requestedWallet);
+ const canPlace=!!q&&q.purchaseType===purchaseType&&!q.used&&Date.parse(q.expiresAtUtc)>now&&split.valid&&split.gateway===0&&["KEEP","REMOVE"].includes(disposition)&&(!q.unavailable.length||confirmed)&&(!creditId||!!selected);
+ return {...split,credits:eligible,creditLimit,canPlace,selectedCredit:selected};
+}
+export function buyerAddressPoint(latitude:string,longitude:string){
+ if(!latitude.trim()||!longitude.trim())return null;
+ const lat=Number(latitude),lon=Number(longitude);
+ return Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180?{latitude:lat,longitude:lon}:null;
+}
 export function checkoutMoney(rialAmount:number){
  const isExactToman=rialAmount%10===0;
  return new Intl.NumberFormat("fa-IR").format(isExactToman?rialAmount/10:rialAmount)+(isExactToman?" تومان":" ریال");

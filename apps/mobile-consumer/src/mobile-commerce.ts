@@ -1,3 +1,4 @@
+import { parseBuyerCreditsPage,type BuyerCredit as BuyerCreditCard } from "../../../packages/buyer-commerce/credit-cards.ts";
 import { safeApiBaseUrl } from "./api-base.ts";
 import type { TokenStore } from "./mobile-auth.ts";
 import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal } from "../../../packages/buyer-commerce/contracts.ts";
@@ -89,7 +90,7 @@ export class MobileCommerceClient {
         throw new BuyerCommerceError([400,403,404,409,429].includes(r.status) ? r.status : 503, code);
       }
       if (r.status !== 200 || !r.headers.get("content-type")?.includes("application/json")) throw new BuyerCommerceError(503);
-      const result = path==="impact-reports"?parseBuyerImpactReports(x):productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
+      const result = path==="credit-cards"?parseBuyerCreditsPage(x,page)?.items??null:path==="impact-reports"?parseBuyerImpactReports(x):productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
       if (result === null) throw new BuyerCommerceError(503);
       const exactOrder=/^orders\/([^/]+)(?:\/(?:cancel|pickup-confirmation|shipping|tracking))?$/.exec(path);
       if(exactOrder&&(!result||typeof result!=="object"||!("id" in result)||!commerceId(result.id)||result.id.toLowerCase()!==exactOrder[1].toLowerCase()))throw new BuyerCommerceError(503);
@@ -102,6 +103,14 @@ export class MobileCommerceClient {
   comparison(addressId:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
     if(!commerceId(addressId))throw new BuyerCommerceError(400);
     return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
+  }
+  addresses(page=1):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerAddress[]> {
+    if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);
+    return this.send("addresses","/me/addresses?page="+page,"GET",undefined,page) as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerAddress[]>;
+  }
+  creditCards(page=1):Promise<BuyerCreditCard[]> {
+    if(!Number.isInteger(page)||page<1||page>9999)throw new BuyerCommerceError(400);
+    return this.send("credit-cards","/me/credits?page="+page,"GET",undefined,page) as Promise<BuyerCreditCard[]>;
   }
   cart(): Promise<BuyerCart> { return this.read("cart"); }
   shipping(id:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerShipping>{return this.read("orders/"+id+"/shipping");}

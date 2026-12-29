@@ -1,4 +1,4 @@
-import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId,buyerPaymentSplit, type BuyerCart, type BuyerComparison, type SubstituteProposal, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId,buyerCheckoutPolicy, type BuyerCart, type BuyerComparison, type SubstituteProposal, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
 import { mobileCommerceIntent, type MobileCommerceClient, type MobileCommerceIntent } from "./mobile-commerce.ts";
 import type { MobileCatalogClient, CatalogProduct } from "./mobile-catalog.ts";
 import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
@@ -6,11 +6,8 @@ export type NativeCheckoutData={cart:BuyerCart;comparisons:BuyerComparison[];add
 export type NativeCheckoutState={data:NativeCheckoutData|null;error:BuyerCommerceError|null;busy:boolean;intent:MobileCommerceIntent|null;sellerId:string;addressId:string;purchaseType:"PERSONAL"|"LEGAL";quote:BuyerQuote|null;creditId:string;requestedCredit:number|null;requestedWallet:number|null;disposition:""|"KEEP"|"REMOVE";confirmed:boolean;order:BuyerOrder|null;message:string};
 export const initialNativeCheckoutState=():NativeCheckoutState=>({data:null,error:null,busy:false,intent:null,sellerId:"",addressId:"",purchaseType:"PERSONAL",quote:null,creditId:"",requestedCredit:null,requestedWallet:null,disposition:"",confirmed:false,order:null,message:""});
 export function nativeCheckoutAmounts(s:NativeCheckoutState,now:number) {
- const q=s.quote;const credits=s.purchaseType==="PERSONAL"&&q&&s.data?s.data.credits.filter(c=>c.availableRial>0&&Date.parse(c.expiresAtUtc)>now&&q.items.some(i=>s.data!.products[i.productId]&&c.categoryIds.includes(s.data!.products[i.productId].categoryId))):[];
- const selected=credits.find(c=>c.id===s.creditId);
- const creditLimit=q&&selected&&s.data?Math.min(selected.availableRial,q.items.reduce((n,i)=>n+(s.data!.products[i.productId]&&selected.categoryIds.includes(s.data!.products[i.productId].categoryId)?i.quantity*i.unitPriceRial:0),0)):0;
- const {credit,cash,gateway,valid}=buyerPaymentSplit(q?.itemsTotalRial??0,creditLimit,s.data?.balanceRial??0,s.requestedCredit,s.requestedWallet);
- return {credits,credit,cash,gateway,valid,creditLimit,canPlace:!!q&&!q.used&&Date.parse(q.expiresAtUtc)>now&&!s.busy&&!s.intent&&!s.error&&!!s.data&&valid&&gateway===0&&!!s.disposition&&(!q.unavailable.length||s.confirmed)&&(!s.creditId||credits.some(c=>c.id===s.creditId))};
+ const policy=buyerCheckoutPolicy({quote:s.quote,purchaseType:s.purchaseType,credits:s.data?.credits??[],products:s.data?.products??{},balanceRial:s.data?.balanceRial??0,creditId:s.creditId,requestedCredit:s.requestedCredit,requestedWallet:s.requestedWallet,disposition:s.disposition,confirmed:s.confirmed,now});
+ return {...policy,canPlace:policy.canPlace&&!s.busy&&!s.intent&&!s.error&&!!s.data};
 }
 export class NativeCheckoutController {
  private active=false;private epoch=0;private locked=false;private state=initialNativeCheckoutState();

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceId, commerceIntent, buyerPaymentSplit, checkoutMoney, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type SubstituteProposal, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceId, commerceIntent, buyerCheckoutPolicy, buyerAddressPoint, checkoutMoney, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type SubstituteProposal, type CommerceIntent } from "../lib/buyer-commerce";
 import { parseBuyerProduct, type BuyerProduct } from "../lib/buyer-catalog";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import { CoordinateMapPicker } from "./coordinate-map-picker";
@@ -124,7 +124,7 @@ export function BuyerCheckout() {
   function chooseSubstitute(c:BuyerComparison,s:SubstituteProposal){if(!data||!addressId)return;void run("substitution",{sellerId:c.sellerId,addressId,originalProductId:s.originalProductId,offerId:s.candidate.offerId,expectedVersion:data.cart.version,expectedPriceRial:s.candidate.unitPriceRial,expectedOfferVersion:s.candidate.offerVersion,expectedPackLabel:s.packLabel},receiveSubstitution);}
   function receiveQuote(x: unknown) { const q = x as BuyerQuote; setRequestedCredit(null);setRequestedWallet(null);setCreditId("");setQuote(q); setDisposition(q.unavailable.length ? "" : "KEEP"); setConfirmed(false); setNow(Date.now()); }
   function placeOrder() {
-    if (!quote||!splitValid||gateway>0) return;
+    if (!quote||!policy.canPlace) return;
     void run("orders", { quoteId: quote.id, creditGrantId: creditId || null, unavailableDisposition: disposition, confirmUnavailable: confirmed, creditAmountRial:creditAmount,walletAmountRial:cashAmount }, x => window.location.assign("/orders/" + (x as BuyerOrder).id));
   }
   async function retryPending() {
@@ -139,19 +139,12 @@ export function BuyerCheckout() {
   }
   const name = (id: string) => products[id]?.name ?? "نام کالا در دسترس نیست";
   const expirySeconds = quote ? Math.max(0, Math.ceil((Date.parse(quote.expiresAtUtc) - now) / 1000)) : 0;
-  const eligibleCredits = data?.credits.filter(c => c.availableRial > 0 && Date.parse(c.expiresAtUtc) > now && quote && quote.items.some(i => products[i.productId] && c.categoryIds.includes(products[i.productId].categoryId))) ?? [];
-  const selectedCredit = eligibleCredits.find(c => c.id === creditId);
-  const creditLimit=quote&&purchaseType==="PERSONAL"&&selectedCredit?Math.min(selectedCredit.availableRial,quote.items.reduce((n,i)=>n+(products[i.productId]&&selectedCredit.categoryIds.includes(products[i.productId].categoryId)?i.quantity*i.unitPriceRial:0),0)):0;
-  const {credit:creditAmount,cash:cashAmount,gateway,valid:splitValid}=buyerPaymentSplit(quote?.itemsTotalRial??0,creditLimit,data?.balanceRial??0,requestedCredit,requestedWallet);
+  const policy=buyerCheckoutPolicy({quote,purchaseType,credits:data?.credits??[],products,balanceRial:data?.balanceRial??0,creditId,requestedCredit,requestedWallet,disposition,confirmed,now});
+  const {credits:eligibleCredits,selectedCredit,creditLimit,credit:creditAmount,cash:cashAmount,gateway,valid:splitValid}=policy;
   const parseAmount=(raw:string)=>raw===""?null:/^[0-9]+$/.test(raw)?Number(raw)*10:Number.NaN;
   const locked = busy || intent.current !== null;
-  const addressValid = city && addressText.trim() && latitude.trim() && longitude.trim() && Number.isFinite(Number(latitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number.isFinite(Number(longitude)) && Number(longitude) >= -180 && Number(longitude) <= 180;
-  const mapPoint: MapPoint | null =
-    Number.isFinite(Number(latitude)) && Number(latitude) >= -90 &&
-    Number(latitude) <= 90 && Number.isFinite(Number(longitude)) &&
-    Number(longitude) >= -180 && Number(longitude) <= 180
-      ? { latitude: Number(latitude), longitude: Number(longitude) }
-      : null;
+  const mapPoint:MapPoint|null=buyerAddressPoint(latitude,longitude);
+  const addressValid=!!city&&!!addressText.trim()&&!!mapPoint;
   return <main className="commerce-main" dir="rtl" data-node-id="723:2"><p className="commerce-eyebrow">خرید از حنا</p><h1>مقایسهٔ پیشنهادهای فروشندگان</h1><p className="commerce-muted">برای خرید، یک فروشگاه و نشانی را انتخاب کنید.</p><p className="commerce-notice">هر سفارش از یک فروشگاه است. فعلاً فقط دریافت حضوری فعال است؛ مقایسه و پیش‌فاکتور، موجودی را رزرو نمی‌کنند.</p>
     {identityBlocked ? <p role="alert">{identityBlocked}</p> : error ? <BuyerCommerceStatus error={error} returnTo="/checkout" retry={() => void load()}/> : !data ? <p role="status">در حال دریافت سبد و پیشنهادها…</p> : <>
       <div className="commerce-comparison-layout"><section className="commerce-card"><h2>اقلام سبد مرجع</h2>{data.cart.items.length === 0 ? <p>سبد شما خالی است.</p> : data.cart.items.map(i => <p key={i.productId}>{name(i.productId)} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)}</p>)}</section><section className="commerce-card"><h2>قواعد خرید</h2><p>اقلام ناموجود فقط با تصمیم شما از سبد حذف می‌شوند.</p><p>اعتبار حمایتی برای خرید شخصی و دسته‌های مجاز قابل استفاده است.</p></section></div>
@@ -171,7 +164,7 @@ export function BuyerCheckout() {
         <label>مبلغ از کیف پول (تومان)<input type="number" min={0} step={1} dir="ltr" max={Math.floor(Math.min(data.balanceRial,quote.itemsTotalRial-creditAmount)/10)} disabled={locked} placeholder={checkoutMoney(cashAmount)} value={requestedWallet===null?"":requestedWallet/10} onChange={e=>setRequestedWallet(parseAmount(e.target.value))}/></label>
         <p>سهم کیف پول: {checkoutMoney(cashAmount)}</p><p>پرداخت اعتباری (BNPL): در دسترس نیست</p><p>مانده برای درگاه: {checkoutMoney(gateway)}</p>{(!splitValid||gateway>0)&&<p role="alert">{!splitValid?"مبالغ انتخابی معتبر نیستند.":"مانده پرداخت نشده؛ درگاه هنوز فعال نیست."}</p>}
         {quote.unavailable.length > 0 && <fieldset disabled={locked}><legend>اقلام ناموجود</legend><p>{quote.unavailable.map(i => name(i.productId)).join("، ")}</p><label><input type="radio" name="unavailable" checked={disposition === "KEEP"} onChange={() => setDisposition("KEEP")}/>در سبد بمانند</label><label><input type="radio" name="unavailable" checked={disposition === "REMOVE"} onChange={() => setDisposition("REMOVE")}/>بعد از خرید از سبد حذف شوند</label><label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>خرید فقط اقلام موجود را تأیید می‌کنم</label></fieldset>}
-        <button className="commerce-button" disabled={locked || quote.used || expirySeconds === 0 || (!splitValid||gateway>0) || !disposition || quote.unavailable.length > 0 && !confirmed || !!creditId && !selectedCredit} onClick={placeOrder}>ثبت سفارش و کسر مبلغ</button>
+        <button className="commerce-button" disabled={locked || !policy.canPlace} onClick={placeOrder}>ثبت سفارش و کسر مبلغ</button>
       </section>}
       {message && <p className="commerce-notice" role="alert">{message}</p>}{intent.current && <section className="commerce-card"><p>نتیجه درخواست قبلی هنوز تأیید نشده است. برای جلوگیری از ثبت دوباره، همان درخواست را بررسی کنید.</p><button className="commerce-button" disabled={busy} onClick={() => void retryPending()}>بررسی نتیجه درخواست قبلی</button><Link href="/orders" className="commerce-button commerce-button--secondary">سفارش‌های من</Link></section>}
     </>}

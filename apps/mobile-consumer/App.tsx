@@ -30,6 +30,7 @@ import { BuyerCheckoutScreen } from "./src/buyer-checkout-screen";
 import { BuyerCartScreen } from "./src/buyer-cart-screen";
 import { colors, space } from "./src/theme";
 import { buyerPreviewLoginAllowed, offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
+import {BuyerAccountLists} from "./src/buyer-account-lists";
 import { BuyerBrowseScreen } from "./src/buyer-browse-screen";
 import {
   parseBuyerLink, type BuyerLinkEvent, type BuyerLinkRoute,
@@ -576,7 +577,7 @@ const blankBrowseLink: BuyerLinkRoute = {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet"|"social">("auth");
+  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet"|"social"|"addresses"|"credits">("auth");
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [isPreviewSession, setIsPreviewSession] = useState(false);
   const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
@@ -587,7 +588,7 @@ export default function App() {
   const [supportOrder,setSupportOrder]=useState<string|null>(null);
   const [incidentOrder,setIncidentOrder]=useState<string|null>(null);
   const incidentReturn=useRef<"browse"|"orders">("browse");
-  const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet">("browse");
+  const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet"|"addresses"|"credits">("browse");
   // Defer starting public HTTP until getInitialURL settles. A cold detail
   // link must not first fetch page 1 and briefly paint unrelated content.
   const [link, setLink] = useState<BuyerLinkEvent | null>(null);
@@ -772,7 +773,7 @@ export default function App() {
             onIssues={()=>{setIncidentOrder(null);incidentReturn.current="browse";setScreen("incidents");}}
             onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
             onSupport={()=>{setSupportOrder(null);setScreen("support");}} onSocial={()=>setScreen("social")}
-            onWallet={()=>setScreen("wallet")}
+            onWallet={()=>setScreen("wallet")} onAddresses={()=>setScreen("addresses")} onCredits={()=>setScreen("credits")}
             onCart={(id,quantity=1) => {
               if (isPreviewSession) {
                 Alert.alert("نسخهٔ آزمایشی", "ورود بدون پیامک فقط برای مرور کاتالوگ است. ثبت سبد و سفارش به نشست واقعی خریدار نیاز دارد.");
@@ -787,6 +788,7 @@ export default function App() {
           {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
             onBack={()=>{if(supportOrder){setSelectedOrder(supportOrder);setScreen("orders");}else setScreen("browse");}}
             onLogin={()=>{authReturn.current="support";setScreen("auth");}} />}
+          {(screen==="addresses"||screen==="credits")&&<BuyerAccountLists key={screen} kind={screen} api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current=screen;setScreen("auth");}} onCheckout={()=>setScreen("checkout")}/>}
           {screen==="social"&&<BuyerSocialReportsScreen api={commerce} onBack={()=>setScreen("browse")}/>}
           {screen === "wallet" && <BuyerWalletScreen api={commerce}
             onBack={()=>setScreen("browse")}

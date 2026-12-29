@@ -12,13 +12,13 @@ import { FigmaIcon } from "./figma-icon";
 import { pendingCommerceStore } from "./native-pending-commerce.ts";
 import { requestNativeAddressCoordinates } from "./native-device-location.ts";
 import { NativeCoordinateMapPicker } from "./native-coordinate-map-picker.tsx";
-import { checkoutMoney } from "../../../packages/buyer-commerce/contracts.ts";
+import { checkoutMoney,buyerAddressPoint } from "../../../packages/buyer-commerce/contracts.ts";
 const rtl={textAlign:"right",writingDirection:"rtl",fontFamily:"Estedad_400Regular"} as const;
 const orderState={PAID:"ثبت و پرداخت شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت حضوری",COLLECTED:"دریافت شده",CANCELLED:"لغو شده"};
 const toman=checkoutMoney;
 /** Comparison geometry from draft 723:34; operational checkout controls extend that frame. */
 export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,onCart,onAccount}:{onOrder:(id:string)=>void;onHome:()=>void;onOrders:()=>void;onCart:()=>void;onAccount:()=>void;api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void}) {
- const [state,setState]=useState(initialNativeCheckoutState),[now,setNow]=useState(Date.now),[sortMode,setSortMode]=useState<"CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST">("CHEAPEST"),[acceptedQuoteId,setAcceptedQuoteId]=useState<string|null>(null);
+ const [state,setState]=useState(initialNativeCheckoutState),[now,setNow]=useState(Date.now),[sortMode,setSortMode]=useState<"CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST">("CHEAPEST");
  const [controller]=useState(()=>new NativeCheckoutController(api,new MobileCatalogClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,fetch,__DEV__),Crypto.randomUUID,setState,Date.now,pendingCommerceStore));
  const [geo]=useState(()=>new MobileGeographyClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,fetch,__DEV__));
  const [addressForm,setAddressForm]=useState(false),[provinces,setProvinces]=useState<GeographyProvince[]>([]),[cities,setCities]=useState<GeographyCity[]>([]),[province,setProvince]=useState(""),[city,setCity]=useState(""),[addressText,setAddressText]=useState(""),[latitude,setLatitude]=useState(""),[longitude,setLongitude]=useState(""),[geoError,setGeoError]=useState("");
@@ -28,15 +28,12 @@ export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,
  useEffect(()=>{if(!addressForm)return;let active=true;void geo.provinces().then(r=>{if(!active)return;if(r.status==="ok")setProvinces(r.data);else setGeoError("فهرست استان‌ها دریافت نشد؛ فرم را ببندید و دوباره باز کنید.");});return()=>{active=false;};},[geo,addressForm]);
  useEffect(()=>{setCities([]);setCity("");if(!province)return;let active=true;void geo.cities(province).then(r=>{if(!active)return;if(r.status==="ok")setCities(r.data);else setGeoError("فهرست شهرها دریافت نشد؛ استان را دوباره انتخاب کنید.");});return()=>{active=false;};},[geo,province]);
  const locked=state.busy||!!state.intent||locationBusy,amounts=nativeCheckoutAmounts(state,now),q=state.quote,data=state.data;
- const acceptedTerms=!!q&&acceptedQuoteId===q.id;
  const comparisons=[...(data?.comparisons??[])].sort((a,b)=>sortMode==="NEAREST"?(a.distanceMeters-b.distanceMeters):sortMode==="COMPLETE"?(b.available.length-a.available.length)||(a.itemsTotalRial-b.itemsTotalRial):(a.itemsTotalRial-b.itemsTotalRial));
  const name=(id:string)=>data?.products[id]?.name??"نام کالا فعلاً دریافت نشد";
  const button=(label:string,run:()=>void,disabled=false,selected=false,primary=false,visible=label)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={run} style={[styles.button,selected&&styles.selected,primary&&styles.selectButton,disabled&&{opacity:0.5}]}><Text style={[styles.buttonText,selected&&{color:colors.surface},primary&&styles.selectButtonText]}>{visible}</Text></Pressable>;
  const payButton=(label:string,run:()=>void,disabled:boolean)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={run} style={[styles.payButton,disabled&&{opacity:.5}]}><Text style={styles.payButtonText}>{label}</Text></Pressable>;
- const addressValid=!!city&&!!addressText.trim()&&!!latitude.trim()&&!!longitude.trim()&&Number.isFinite(Number(latitude))&&Math.abs(Number(latitude))<=90&&Number.isFinite(Number(longitude))&&Math.abs(Number(longitude))<=180;
- const mapPoint=latitude.trim()!==""&&longitude.trim()!==""&&Number.isFinite(Number(latitude))&&Math.abs(Number(latitude))<=90&&
-  Number.isFinite(Number(longitude))&&Math.abs(Number(longitude))<=180
-  ?{latitude:Number(latitude),longitude:Number(longitude)}:null;
+ const mapPoint=buyerAddressPoint(latitude,longitude);
+ const addressValid=!!city&&!!addressText.trim()&&!!mapPoint;
  const useCurrentLocation=async()=>{
   if(locationBusy||state.busy||state.intent)return;
   setLocationBusy(true);setLocationNotice("");
@@ -76,7 +73,6 @@ export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,
      <Text style={styles.text}>سهم اعتبار حمایتی: {toman(amounts.credit)}</Text><Text style={styles.text}>موجودی کیف پول نقدی: {toman(data.balanceRial)}</Text><TextInput accessibilityLabel="مبلغ از کیف پول (تومان)" placeholder={toman(amounts.cash)} keyboardType="number-pad" editable={!locked} value={state.requestedWallet===null?"":String(state.requestedWallet/10)} onChangeText={v=>controller.review({requestedWallet:v===""?null:/^[0-9]+$/.test(normalizeDigits(v))?Number(normalizeDigits(v))*10:Number.NaN})} style={styles.input}/><Text style={styles.text}>سهم کیف پول: {toman(amounts.cash)}</Text><Text style={styles.text}>پرداخت اعتباری (BNPL): در دسترس نیست</Text><Text style={styles.text}>مانده برای درگاه: {toman(amounts.gateway)}</Text>
      {button("تغییر فروشگاه",()=>controller.choose({sellerId:""}),locked)}{Date.parse(q.expiresAtUtc)<=now&&button("دریافت پیش‌فاکتور تازه",()=>void controller.quote(),locked)}
      {(!amounts.valid||amounts.gateway>0)&&<Text accessibilityRole="alert" style={styles.text}>{!amounts.valid?"مبالغ انتخابی معتبر نیستند.":"مانده پرداخت نشده؛ درگاه هنوز فعال نیست."}</Text>}
-     <View style={styles.termsPlate}><Text style={styles.termsText}>قوانین خرید و شرایط مقایسه قیمت حنا را می‌پذیرم.</Text>{button(acceptedTerms?"✓":"○",()=>setAcceptedQuoteId(acceptedTerms?null:q.id),locked,acceptedTerms)}</View>
      {q.unavailable.length>0&&<><Text style={styles.text}>اقلام ناموجود: {q.unavailable.map(i=>name(i.productId)).join("، ")}</Text>{button("در سبد بمانند",()=>controller.review({disposition:"KEEP"}),locked,state.disposition==="KEEP")}{button("بعد از خرید از سبد حذف شوند",()=>controller.review({disposition:"REMOVE"}),locked,state.disposition==="REMOVE")}{button("خرید فقط اقلام موجود را تأیید می‌کنم",()=>controller.review({confirmed:!state.confirmed}),locked,state.confirmed)}</>}
     </View>}
    </>}
@@ -84,7 +80,7 @@ export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,
    {button("بازگشت به سبد مرجع",onBack,locked)}
   </View></ScrollView>
   {!state.sellerId&&!q&&!state.order&&<View style={styles.bottomNav}>{([{label:"حساب من",icon:"user",run:onAccount},{label:"سفارش‌ها",icon:"receipt",run:onOrders},{label:"سبد خرید",icon:"cart",run:onCart},{label:"خانه",icon:"home",run:onHome}] as const).map((item,index)=><Pressable key={item.label} accessibilityRole="button" accessibilityLabel={item.label} accessibilityState={{disabled:locked}} disabled={locked} onPress={item.run} style={styles.navItem}><FigmaIcon name={item.icon} size={22} color={index===2?"#b5523b":"#8E8E93"}/><Text style={[styles.navLabel,index===2&&styles.navActive]}>{item.label}</Text></Pressable>)}</View>}
-  {q&&<View style={styles.footer}>{payButton("پرداخت و ثبت نهایی",()=>void controller.place(),!amounts.canPlace||!acceptedTerms)}</View>}
+  {q&&<View style={styles.footer}>{payButton("پرداخت و ثبت نهایی",()=>void controller.place(),!amounts.canPlace)}</View>}
  </SafeAreaView>;
 }
 const styles=StyleSheet.create({
