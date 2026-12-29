@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,sellerCancellationLabels,buyerDeliveryActive,buyerOrderPending,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import detailStyles from "./buyer-order-detail.module.css";
 import { BuyerLiveTracking } from "./buyer-live-tracking";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import {
@@ -160,22 +161,50 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     }
     finally { if (scope.current === visit) { lock.current = false; setBusy(false); } }
   }
-  return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>{id ? "سفارش شما" : "سفارش‌های من"}</h1>
-    {error ? <BuyerCommerceStatus error={error} returnTo={id ? "/orders/" + id : "/orders"} retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
+  const currentOrder=id?orders?.[0]:undefined;
+  const activeDelivery=buyerDeliveryActive(currentOrder);
+  const knownShipping=activeDelivery&&shipping&&["RECEIVED","PROMISED","SEARCHING_COURIER","COURIER_ASSIGNED","ARRIVED_PICKUP","HANDED_TO_COURIER","PICKED_UP","IN_TRANSIT","ARRIVED_DROPOFF","DELIVERED","CANCELLED","FAILED"].includes(shipping.shippingState)?shipping.shippingState:null;
+  const statusHeading=knownShipping==="IN_TRANSIT"?"سفارش شما در راه است":knownShipping==="ARRIVED_DROPOFF"?"پیک به نشانی شما رسید":"سفارش شما";
+  const stateHeading=(o:BuyerOrder)=>o.deliveryResolution==="NONDELIVERY_CONFIRMED"?"عدم تحویل سفارش تأیید شد":o.state==="CANCELLED"&&o.cancelledBy==="SELLER"?"لغو شده توسط فروشگاه":stateText[o.state];
+  const refundMessage=(o:BuyerOrder)=>o.refundState==="REFUNDED"?"مبلغ سفارش به منشأ پرداخت برگشت داده شده است.":"بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است.";
+  if(id) return <main className={`commerce-main ${detailStyles.detail}`} dir="rtl" data-testid="buyer-order-detail">
+    <div className={detailStyles.breadcrumb}><Link href="/orders">سفارش‌های من</Link><span aria-hidden="true"> / </span><span>پیگیری سفارش</span></div>
+    <div className={detailStyles.titleRow}>
+      <div><h1>{statusHeading}</h1>{currentOrder&&<p className={detailStyles.orderMeta}>شناسه سفارش: <bdi dir="ltr">{currentOrder.id}</bdi></p>}</div>
+      {knownShipping&&<span className={detailStyles.statusPill} data-shipping-state={knownShipping} role="status">{knownShipping==="IN_TRANSIT"?"در حال ارسال":shippingLabels[knownShipping]}</span>}
+    </div>
+    {error?<BuyerCommerceStatus error={error} returnTo={"/orders/"+id} retry={()=>void load()}/>:!orders?<p role="status">در حال دریافت سفارش…</p>:currentOrder?<div className={detailStyles.content}>
+      {activeDelivery&&(!shipping||!["DELIVERED","CANCELLED","FAILED"].includes(shipping.shippingState))&&<BuyerLiveTracking orderId={currentOrder.id} key={currentOrder.id}/>}
+      <article className={detailStyles.summary} aria-label="خلاصه سفارش">
+        <div className={detailStyles.summaryHeader}><h2>{stateHeading(currentOrder)}</h2><p>تاریخ ثبت: {new Date(currentOrder.createdAtUtc).toLocaleString("fa-IR")}</p></div>
+        {currentOrder.cancelledBy==="SELLER"&&currentOrder.cancellationReason&&<p className={detailStyles.notice}>{sellerCancellationLabels[currentOrder.cancellationReason as keyof typeof sellerCancellationLabels]}</p>}
+        <div className={detailStyles.summaryGrid}>
+          <div className={detailStyles.items}><h3>اقلام سفارش</h3>{currentOrder.items.map(i=><div className={detailStyles.item} key={i.productId}><div><strong>{i.productName??"قلم سفارش"}</strong><small>تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)}</small></div><b>{checkoutMoney(i.unitPriceRial*i.quantity)}</b></div>)}</div>
+          <div className={detailStyles.payment}><h3>جزئیات پرداخت</h3><div><span>پرداخت نقدی</span><strong>{checkoutMoney(currentOrder.cashPaidRial)}</strong></div><div><span>اعتبار حمایتی</span><strong>{checkoutMoney(currentOrder.creditPaidRial)}</strong></div><div className={detailStyles.total}><span>جمع سفارش</span><strong>{checkoutMoney(currentOrder.totalRial)}</strong></div></div>
+        </div>
+        {currentOrder.refundState!=="NONE"&&<p className={detailStyles.notice}>{refundMessage(currentOrder)}</p>}
+        {activeDelivery&&!knownShipping&&<p className={detailStyles.meta} role="status">{shipping&&Object.hasOwn(shippingLabels,shipping.shippingState)?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
+      </article>
+      {message&&<p role="status" className={detailStyles.notice}>{message}</p>}
+      {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&<label className={detailStyles.pickupConfirm}><input type="checkbox" disabled={blocked||busy||!!intent.current} checked={received} onChange={e=>setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label>}
+      <nav className={detailStyles.actions} aria-label="عملیات این سفارش">
+        {intent.current?<button className="commerce-button" disabled={blocked||busy} onClick={()=>void change()}>بررسی نتیجه درخواست قبلی</button>:<>
+          <button className="commerce-button commerce-button--secondary" disabled={busy} onClick={()=>void load()}>دریافت وضعیت تازه</button>
+          {currentOrder.fulfillmentMode==="PICKUP"&&!["COLLECTED","CANCELLED"].includes(currentOrder.state)&&<button className={`commerce-button commerce-button--secondary ${detailStyles.cancel}`} disabled={blocked||busy} onClick={()=>void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
+          {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&<button className="commerce-button" disabled={blocked||busy||!received} onClick={()=>void change("pickup-confirmation")}>تأیید دریافت حضوری</button>}
+        </>}
+        <Link href={"/account?orderId="+currentOrder.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>
+        {!intent.current&&<Link href="/orders" className={detailStyles.back}>بازگشت به سفارش‌های من</Link>}
+      </nav>
+    </div>:<p role="status">سفارش یافت نشد.</p>}
+  </main>;
+  return <main className="commerce-main" dir="rtl"><p className="commerce-eyebrow">خرید از حنا</p><h1>سفارش‌های من</h1>
+    {error ? <BuyerCommerceStatus error={error} returnTo="/orders" retry={() => void load()}/> : !orders ? <p role="status">در حال دریافت سفارش…</p> : <>
       {orders.length === 0 && <section className="commerce-card"><p>{page === 1 ? "سفارشی ثبت نشده است." : "سفارش دیگری در این صفحه نیست."}</p></section>}
-      {id&&orders[0]&&buyerDeliveryActive(orders[0])&&(!shipping||!["DELIVERED","CANCELLED","FAILED"].includes(shipping.shippingState))&&<BuyerLiveTracking orderId={orders[0].id} key={orders[0].id}/>}
-      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{o.deliveryResolution==="NONDELIVERY_CONFIRMED"?"عدم تحویل سفارش تأیید شد":o.state==="CANCELLED"&&o.cancelledBy==="SELLER"?"لغو شده توسط فروشگاه":stateText[o.state]}</h2>{o.cancelledBy==="SELLER"&&o.cancellationReason&&<p>{sellerCancellationLabels[o.cancellationReason as keyof typeof sellerCancellationLabels]}</p>}<p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{o.refundState === "REFUNDED" ? "مبلغ سفارش به منشأ پرداخت برگشت داده شده است." : "بخشی از مبلغ سفارش به منشأ پرداخت برگشت داده شده است."}</p>}
-        {!id ? <Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link> : <div className="commerce-actions">
-          {buyerDeliveryActive(o)&&<p role="status">{shipping?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
-          {<Link href={"/account?orderId="+o.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>}
-          {o.fulfillmentMode==="PICKUP"&&!["COLLECTED", "CANCELLED"].includes(o.state) && <button className="commerce-button commerce-button--secondary" disabled={blocked || busy || !!intent.current} onClick={() => void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
-          {o.fulfillmentMode==="PICKUP"&&o.state === "READY_FOR_PICKUP" && <div><label><input type="checkbox" disabled={blocked || busy || !!intent.current} checked={received} onChange={e => setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label><button className="commerce-button" disabled={blocked || busy || !!intent.current || !received} onClick={() => void change("pickup-confirmation")}>تأیید دریافت حضوری</button></div>}
-        </div>}
-      </article>)}
-      {!id && <nav className="commerce-actions" aria-label="صفحه‌بندی سفارش‌ها"><button className="commerce-button commerce-button--secondary" disabled={page === 1} onClick={() => setPage(p => p - 1)}>صفحه قبل</button><span>صفحه {new Intl.NumberFormat("fa-IR").format(page)}</span><button className="commerce-button commerce-button--secondary" disabled={orders.length < 20 || page >= 10000} onClick={() => setPage(p => p + 1)}>صفحه بعد</button></nav>}
-      {message && <p role="status" className="commerce-notice">{message}</p>}{intent.current && <button className="commerce-button" disabled={blocked || busy} onClick={() => void change()}>بررسی نتیجه درخواست قبلی</button>}
-      {!intent.current && <button className="commerce-button commerce-button--secondary" disabled={busy} onClick={() => void load()}>دریافت وضعیت تازه</button>}
+      {orders.map(o => <article className="commerce-card" key={o.id}><h2>{stateHeading(o)}</h2>{o.cancelledBy==="SELLER"&&o.cancellationReason&&<p>{sellerCancellationLabels[o.cancellationReason as keyof typeof sellerCancellationLabels]}</p>}<p>تاریخ ثبت: {new Date(o.createdAtUtc).toLocaleString("fa-IR")}</p>{o.items.map(i => <p key={i.productId}>{i.productName ?? "قلم سفارش"} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · {checkoutMoney(i.unitPriceRial * i.quantity)}</p>)}<p>جمع: <strong>{checkoutMoney(o.totalRial)}</strong></p><p>پرداخت نقدی: {checkoutMoney(o.cashPaidRial)} · اعتبار حمایتی: {checkoutMoney(o.creditPaidRial)}</p>{o.refundState !== "NONE" && <p>{refundMessage(o)}</p>}<Link href={"/orders/" + o.id} className="commerce-button">جزئیات سفارش</Link></article>)}
+      <nav className="commerce-actions" aria-label="صفحه‌بندی سفارش‌ها"><button className="commerce-button commerce-button--secondary" disabled={page === 1} onClick={() => setPage(p => p - 1)}>صفحه قبل</button><span>صفحه {new Intl.NumberFormat("fa-IR").format(page)}</span><button className="commerce-button commerce-button--secondary" disabled={orders.length < 20 || page >= 10000} onClick={() => setPage(p => p + 1)}>صفحه بعد</button></nav>
+      <button className="commerce-button commerce-button--secondary" disabled={busy} onClick={() => void load()}>دریافت وضعیت تازه</button>
     </>}
-    {!intent.current && <div className="commerce-actions"><Link className="commerce-button commerce-button--secondary" href="/cart">سبد خرید</Link>{id && <Link className="commerce-button commerce-button--secondary" href="/orders">سفارش‌های من</Link>}</div>}
+    <div className="commerce-actions"><Link className="commerce-button commerce-button--secondary" href="/cart">سبد خرید</Link></div>
   </main>;
 }

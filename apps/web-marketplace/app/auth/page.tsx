@@ -23,7 +23,7 @@ export default async function AuthPage({
     params.returnTo === undefined && params.mode !== "live";
   return (
     <>
-      <LandingHeader />
+      <LandingHeader authFormOwnsSession={!preview} />
       <main className={styles.main} dir="rtl">
         {preview ? <AuthPreviewForm /> : <AuthForm returnTo={returnTo} />}
       </main>

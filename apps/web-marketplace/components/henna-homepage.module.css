@@ -538,3 +538,30 @@
  .page .ctaButtons{width:100%;flex-wrap:wrap;gap:10px}
  .page .ctaButtons>a{flex:1 1 180px;text-align:center;min-height:48px}
 }
+
+/* One account action; neither its label nor SVG can escape the button. */
+.chrome .actions{box-sizing:border-box;min-width:0;gap:12px;align-items:center}
+.chrome .cart,.chrome .login{box-sizing:border-box;flex-shrink:0;justify-content:center;direction:rtl;gap:8px;white-space:nowrap;line-height:1.55}
+.chrome .cart{min-width:128px}
+.chrome .login{min-width:142px}
+.chrome .cart .actionIcon,.chrome .login .actionIcon{display:block;flex:0 0 18px;width:18px;height:18px}
+.chrome .cart span,.chrome .login span{min-width:0}
+.chrome .sellerLink{flex-shrink:0}
+.chrome .divider{flex:0 0 1px}
+@media(min-width:1001px) and (max-width:1199px){
+ .chrome .cart{min-width:108px}.chrome .login{min-width:122px}
+ .chrome .actions{gap:8px}.chrome .sellerLink{flex-shrink:1}
+}
+@media(min-width:641px) and (max-width:1000px){
+ .chrome .cart{min-width:108px}.chrome .login{min-width:122px}.chrome .actions{gap:8px}
+ .chrome .sellerLink{flex-shrink:1;white-space:normal;font-size:12px}
+}
+@media(max-width:640px){
+ .chrome .cart,.chrome .login{min-width:0;flex:0 1 auto;padding:6px 9px;font-size:11px;gap:5px;height:40px}
+ .chrome .cart .actionIcon,.chrome .login .actionIcon{flex-basis:15px;width:15px;height:15px}
+ .chrome .actions{gap:6px}
+}
+@media(max-width:420px){
+ .chrome .actions{gap:4px}
+ .chrome .cart,.chrome .login{min-width:0;flex:1 1 0;white-space:normal;min-height:42px;height:auto;padding:5px 4px;font-size:10px;gap:4px;text-align:center}
+}
