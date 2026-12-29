@@ -15,9 +15,10 @@ namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup,bool Terminal=false);
 public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
- IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null)
+ IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null)
 {
  private Guid transactionActor,transactionCommand;
+ private InvoiceIssuerOptions? InvoiceIssuerProfile=>invoiceIssuer;
  private HanaCommerceDbContext LocalCommerceDb=>db;
  private HanaCatalogDbContext LocalCatalogDb=>catalog;
  private HanaSellerDbContext LocalSellerDb=>sellers;
@@ -442,12 +443,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(cash>wallet.Wallet.BalanceRial)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");
   var plan=BuyerPaymentPlan.Calculate(q.ItemsTotalRial,0,0,credit,cash,0);
   if(plan.GatewayRial!=0)throw new CommerceConflict("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED");
+  var issuer=RequireInvoiceIssuer();
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
   var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
   var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null);
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,"HOUSEHOLD_CREDIT:"+grant?.Id,"ORDER_CREDIT:"+order.Id,credit,"SUPPORT");
-  await Put(order.Id,actor,"ORDER",order,ct);await IssuePurchaseInvoice(order,buyerName,company,store.BusinessName??store.StoreName,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
+  await Put(order.Id,actor,"ORDER",order,ct);await IssuePurchaseInvoice(order,buyerName,company,store,issuer,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
   var cart=await Owned<Cart>(actor,"CART",ct);if(cart!=null){foreach(var item in q.Items){var current=cart.Items.Find(i=>i.ProductId==item.ProductId);if(current!=null){cart.Items.Remove(current);if(current.Quantity>item.Quantity)cart.Items.Add(current with{Quantity=current.Quantity-item.Quantity});}}if(disposition=="REMOVE")cart.Items.RemoveAll(i=>q.Unavailable.Any(u=>u.ProductId==i.ProductId));await Put(cart.Id,actor,"CART",cart with{Version=checked(cart.Version+1)},ct);}return order;
  }
  private static void Version(Order o,JsonElement x) {if(o.Version!=Count(x,"expectedVersion",1,int.MaxValue))throw new CommerceConflict("ORDER_VERSION_CHANGED");}

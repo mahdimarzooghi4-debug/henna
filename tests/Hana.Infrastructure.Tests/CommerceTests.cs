@@ -226,7 +226,7 @@ public sealed class CommerceTests
  draft.ReviewStatus="APPROVED";draft.ReviewReason=null;draft.ReviewedByAccountId=admin;draft.ReviewedAtUtc=clock.UtcNow.AddMinutes(-20);
  draft.ActivatedAtUtc=clock.UtcNow.AddMinutes(-10);draft.ActivatedByAccountId=admin;draft.UpdatedAtUtc=clock.UtcNow.AddMinutes(-10);
  await sellers.SaveChangesAsync();
- var roles=new RoleAuthorizationService(identity,new AuthSessionService(identity,clock));var service=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider());
+ var roles=new RoleAuthorizationService(identity,new AuthSessionService(identity,clock));var service=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider(),invoiceIssuer:new InvoiceIssuerOptions("CI Hana legal issuer"));
  Task<JsonElement> Command(Guid actor,string action,object input,Guid? key=null)=>service.ExecuteAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input));
  var offerId=Guid.NewGuid();
  var initialOfferKey=Guid.NewGuid();var initialOffer=new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=0};
@@ -506,6 +506,10 @@ public sealed class CommerceTests
  await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=oldOffer.Stock,expectedVersion=repricedOffer.Version});
  q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
  input=new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true};
+ var issuerMissingService=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider());
+ Assert.Equal("INVOICE_ISSUER_UNCONFIGURED",(await Assert.ThrowsAsync<CommerceConflict>(()=>issuerMissingService.ExecuteAsync(buyer,Guid.NewGuid(),"PLACE_ORDER",JsonSerializer.SerializeToElement(input)))).Message);
+ Assert.Equal(creditBefore,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
+ Assert.Empty(await db.Documents.AsNoTracking().Where(d=>d.OwnerId==buyer&&d.Kind=="PURCHASE_INVOICE").ToListAsync());
  var order=await Command(buyer,"PLACE_ORDER",input,key);var retry=await Command(buyer,"PLACE_ORDER",input,key);Assert.Equal(order.GetProperty("Id").GetGuid(),retry.GetProperty("Id").GetGuid());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=input.quoteId,creditGrantId=creditId,unavailableDisposition="REMOVE"},key));
  Assert.Equal("CI product",order.GetProperty("Items")[0].GetProperty("ProductName").GetString());
@@ -520,6 +524,13 @@ public sealed class CommerceTests
  Assert.Equal("ISSUED",receiptPersonal.GetProperty("state").GetString());
  Assert.Equal("PERSONAL",receiptPersonal.GetProperty("purchaseType").GetString());
  Assert.Equal("NOT_RECORDED",receiptPersonal.GetProperty("taxRegistrationState").GetString());
+ Assert.Equal("CI Hana legal issuer",receiptPersonal.GetProperty("issuer").GetProperty("legalName").GetString());
+ Assert.Equal(JsonValueKind.Null,receiptPersonal.GetProperty("issuer").GetProperty("stampPngBase64").ValueKind);
+ Assert.Equal("CI",receiptPersonal.GetProperty("seller").GetProperty("name").GetString());
+ Assert.Equal("CI",receiptPersonal.GetProperty("seller").GetProperty("address").GetString());
+ Assert.Equal(JsonValueKind.Null,receiptPersonal.GetProperty("seller").GetProperty("legalNationalId").ValueKind);
+ Assert.DoesNotContain("0013549829",receiptPersonal.GetRawText());
+ Assert.Equal("CI only",receiptPersonal.GetProperty("buyerAddress").GetString());
  Assert.Equal(JsonValueKind.Null,receiptPersonal.GetProperty("company").ValueKind);
  Assert.Equal(order.GetProperty("TotalRial").GetInt64(),receiptPersonal.GetProperty("totalRial").GetInt64());
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.PurchaseInvoiceAsync(stranger,smsOrderId,CancellationToken.None));
@@ -611,7 +622,7 @@ public sealed class CommerceTests
    services.RemoveAll<HanaGeographyDbContext>();services.AddScoped(_=>new HanaGeographyDbContext(new DbContextOptionsBuilder<HanaGeographyDbContext>().UseNpgsql(connection).Options));
    services.RemoveAll<HanaCommerceDbContext>();services.AddScoped(_=>Context(connection));
   });
-  b.UseEnvironment("Development");b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:IdentityDb"]=connection,["ConnectionStrings:CommerceDb"]=connection}));
+  b.UseEnvironment("Development");b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:IdentityDb"]=connection,["ConnectionStrings:CommerceDb"]=connection,["Commerce:InvoiceIssuer:LegalName"]="CI Hana legal issuer"}));
  });
  using var anonymous=factory.CreateClient();using var customer=factory.CreateClient();using var other=factory.CreateClient();using var operatorClient=factory.CreateClient();using var storeClient=factory.CreateClient();
  customer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[buyer]);other.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[stranger]);operatorClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[admin]);storeClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[seller]);
@@ -1368,6 +1379,7 @@ public sealed class CommerceTests
  var actualInvoice=await actualInvoiceResponse.Content.ReadFromJsonAsync<JsonElement>();
  Assert.Equal("ISSUED",actualInvoice.GetProperty("state").GetString());
  Assert.Equal("NOT_RECORDED",actualInvoice.GetProperty("taxRegistrationState").GetString());
+ Assert.Equal("CI Hana legal issuer",actualInvoice.GetProperty("issuer").GetProperty("legalName").GetString());
  Assert.Equal("CI company updated",actualInvoice.GetProperty("company").GetProperty("name").GetString());
  Assert.Equal("10000123456",actualInvoice.GetProperty("company").GetProperty("nationalId").GetString());
  Assert.Equal(legalOrder.GetProperty("TotalRial").GetInt64(),actualInvoice.GetProperty("totalRial").GetInt64());

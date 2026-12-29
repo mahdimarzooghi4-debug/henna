@@ -287,6 +287,8 @@ export const commerceMessages: Record<string, string> = {
   TICKET_ALREADY_OPEN:"برای همین موضوع تیکت بازی دارید؛ گفتگو را در همان تیکت ادامه دهید.",
   TICKET_OUTCOME_ALREADY_RECORDED:"رسیدگی به این تیکت پایان یافته است.",
   TICKET_THREAD_CHANGED:"گفتگو تغییر کرده است؛ دوباره آن را دریافت کنید.",
+  INVOICE_ISSUER_UNCONFIGURED:"نام حقوقی صادرکننده فاکتور هنوز ثبت نشده است.",
+  INVOICE_STAMP_INVALID:"تصویر مهر شرکت معتبر نیست.",
   INVOICE_DATA_UNAVAILABLE:"اطلاعات لازم برای صدور فاکتور تکمیل نشده است.",
   BUYER_NAME_REQUIRED:"ابتدا نام و نام خانوادگی را در اطلاعات حساب ثبت کنید.",
   BUYER_COMPANY_REQUIRED:"ابتدا مشخصات شرکت را در اطلاعات حساب ثبت کنید.",

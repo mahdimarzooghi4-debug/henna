@@ -164,6 +164,11 @@ if (hasCommerceDb)
 {
     builder.Services.AddDbContext<HanaCommerceDbContext>(options => options.UseNpgsql(commerceConnectionString,
         pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "commerce")));
+    var invoiceIssuerName=builder.Configuration["Commerce:InvoiceIssuer:LegalName"];
+    if (!builder.Environment.IsDevelopment() && string.Equals(invoiceIssuerName?.Trim(),"شرکت حنا (آزمایشی)",StringComparison.Ordinal))
+        invoiceIssuerName=null; // Never issue an operational invoice with the preview placeholder.
+    builder.Services.AddSingleton(new InvoiceIssuerOptions(invoiceIssuerName,
+        builder.Configuration["Commerce:InvoiceIssuer:StampPngBase64"]));
     builder.Services.AddScoped<CommerceService>();
     builder.Services.AddScoped<IMonoDeliveryCorrelationStore, MonoDeliveryCorrelationStore>();
     builder.Services.AddScoped<MonoSellerBranchMappingService>();

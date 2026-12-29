@@ -14825,6 +14825,133 @@
               "LEGAL"
             ]
           },
+          "issuer": {
+            "type": "object",
+            "properties": {
+              "legalName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "stampPngBase64": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "legalName",
+              "stampPngBase64"
+            ]
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "applicantType": {
+                "type": "string",
+                "enum": [
+                  "NATURAL",
+                  "LEGAL"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "storeName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "legalNationalId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]{11}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "registrationNumber": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "economicCode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "postalCode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "businessPhone": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "applicantType",
+              "name",
+              "storeName",
+              "legalNationalId",
+              "registrationNumber",
+              "economicCode",
+              "address",
+              "postalCode",
+              "businessPhone"
+            ]
+          },
+          "buyerAddress": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
           "company": {
             "anyOf": [
               {
@@ -14941,6 +15068,9 @@
           "buyerName",
           "sellerName",
           "purchaseType",
+          "issuer",
+          "seller",
+          "buyerAddress",
           "company",
           "items",
           "totalRial",

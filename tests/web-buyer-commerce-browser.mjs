@@ -43,7 +43,7 @@ async function main(){
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
-   if(path==="orders/"+ORDER+"/invoice")return route.fulfill(json({orderId:ORDER,invoiceId:GRANT,number:17,issuedAtUtc:order.createdAtUtc,buyerName:"خریدار آزمایشی",sellerName:"فروشگاه آزمایشی",purchaseType:"PERSONAL",company:null,items:order.items.map(i=>({productName:i.productName,quantity:i.quantity,unitPriceRial:i.unitPriceRial})),totalRial:order.totalRial,cashPaidRial:order.cashPaidRial,creditPaidRial:order.creditPaidRial,state:order.state==="CANCELLED"?"CANCELLED":"ISSUED",taxRegistrationState:"NOT_RECORDED"}));
+   if(path==="orders/"+ORDER+"/invoice")return route.fulfill(json({orderId:ORDER,invoiceId:GRANT,number:17,issuedAtUtc:order.createdAtUtc,buyerName:"خریدار آزمایشی",sellerName:"فروشگاه آزمایشی",purchaseType:"PERSONAL",issuer:{legalName:"شرکت حنا (آزمایشی)",stampPngBase64:null},seller:{applicantType:"NATURAL",name:"فروشنده آزمایشی",storeName:"فروشگاه آزمایشی",legalNationalId:null,registrationNumber:null,economicCode:null,address:"نشانی فروشگاه آزمایشی",postalCode:null,businessPhone:null},buyerAddress:"نشانی آزمایشی مشتری",company:null,items:order.items.map(i=>({productName:i.productName,quantity:i.quantity,unitPriceRial:i.unitPriceRial})),totalRial:order.totalRial,cashPaidRial:order.cashPaidRial,creditPaidRial:order.creditPaidRial,state:order.state==="CANCELLED"?"CANCELLED":"ISSUED",taxRegistrationState:"NOT_RECORDED"}));
    if(path==="orders/"+ORDER+"/shipping")return route.fulfill(json({id:ORDER,orderState:order.state,shippingState:"IN_TRANSIT"}));
    if(path==="orders/"+ORDER+"/tracking"){
     trackingReads++;
@@ -134,8 +134,13 @@ async function main(){
  await page.getByRole("link",{name:"مشاهده و دریافت فاکتور"}).click();
  await page.waitForURL(base+"/orders/"+ORDER+"/invoice");
  const invoiceFrame=page.frameLocator('iframe[title="فاکتور خرید حنا"]');
- await invoiceFrame.getByRole("heading",{name:"حنا | فاکتور خرید"}).waitFor();
- await invoiceFrame.getByText("خریدار: خریدار آزمایشی",{exact:true}).waitFor();
+ await invoiceFrame.getByRole("heading",{name:"فاکتور خرید",exact:true}).waitFor();
+ await invoiceFrame.getByRole("heading",{name:"مشخصات فروشنده"}).waitFor();
+ await invoiceFrame.getByRole("heading",{name:"مشخصات خریدار"}).waitFor();
+ assert.equal(await invoiceFrame.getByRole("img",{name:"حنا",exact:true}).evaluate(i=>i.complete&&i.naturalWidth>0),true);
+ await invoiceFrame.getByText("نام خریدار: خریدار آزمایشی",{exact:true}).waitFor();
+ await invoiceFrame.getByText("صادرکننده: شرکت حنا (آزمایشی)",{exact:true}).waitFor();
+ await invoiceFrame.getByText("مهر شرکت",{exact:true}).waitFor();
  await invoiceFrame.getByText("ثبت در سامانه مؤدیان خارج از حنا انجام می‌شود؛ وضعیت ثبت در حنا تأیید نشده است.",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"چاپ یا ذخیره PDF فاکتور"}).isEnabled(),true);
  await page.getByRole("link",{name:"بازگشت به سفارش"}).click();
