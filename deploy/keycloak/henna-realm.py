@@ -58,7 +58,8 @@ for client, value in secrets.items():
         "directAccessGrantsEnabled":client != "hana-introspection",
         "serviceAccountsEnabled":False, "fullScopeAllowed":True, "redirectUris":[], "webOrigins":[],
         "protocolMappers": mappers if client != "hana-introspection" else [],
-        "defaultClientScopes": [], "optionalClientScopes": [],
+        # Keycloak 25+ maps stable `sub` via the built-in basic scope.
+        "defaultClientScopes": ["basic"] if client != "hana-introspection" else [], "optionalClientScopes": [],
         "attributes": {"use.refresh.tokens":"false"}
     })
 if os.environ.get("HANA_KC_TEST_LOOPBACK") == "true":
