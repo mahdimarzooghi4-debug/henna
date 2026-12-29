@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {SellerCommerceClient,parseSellerPending,sellerAcknowledges} from "../apps/mobile-seller/src/seller-commerce.ts";
+const actor="87b90ef6-415e-4485-8c61-4e9311fa6054",id="adcc2c87-328c-4658-a064-9cacdffdf084",item="550e8400-e29b-41d4-a716-446655440000",key="550e8400-e29b-41d4-a716-446655440001";
+const original="hn1_"+"A".repeat(43),next="hn1_"+"B".repeat(43),api="https://hana.test";
+const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
+function memory(v=null){return{read:async()=>v,write:async x=>{v=x},remove:async()=>{v=null}}}
+const order={Id:id,State:"PREPARING",RefundState:"NONE",Version:2,FulfillmentMode:"PICKUP",TotalRial:60000,CreatedAtUtc:"2026-10-05T11:00:00Z",Items:[{ProductId:item,ProductName:"کالای منتشرشده",Quantity:2,UnitPriceRial:30000,RefundedQuantity:0}]};
+const command={path:"orders/"+id+"/state",body:JSON.stringify({expectedVersion:1,state:"PREPARING"}),key,accountId:actor};
+function mocked(store,pending,route){return new SellerCommerceClient(api,store,pending,async(url,opt)=>{
+ assert.ok(url.startsWith(api+"/api/v1/"));assert.equal(opt.redirect,"error");
+ if(url===api+"/api/v1/auth/session")return response({accountId:actor});
+ if(url===api+"/api/v1/seller/access")return response({sellerAccess:true,sellerPanelEnabled:true,trackingCode:"HNA-0123456789ABCDEF",activatedAtUtc:"2026-10-05T11:00:00Z",storeName:"فروشگاه آزمایشی",businessName:"آزمایشی",offeringType:"GOOD",capabilities:{dashboard:true,orders:true,listings:true,serviceListings:false,inventory:true,pricing:true,settlements:true,reports:true}});
+ return route(url,opt);
+})}
+test("live seller reads scope exact endpoint and page, never false empty",async()=>{
+ const store=memory(original),pending=memory();const client=mocked(store,pending,(url,opt)=>{
+  assert.equal(url,api+"/api/v1/seller/orders?page=2");assert.equal(opt.headers.Authorization,"Bearer "+original);
+  return response({page:2,pageSize:20,items:[order]});
+ });
+ assert.equal((await client.get(actor,"orders",2))[0].id,id);
+ await assert.rejects(client.get(item,"orders",2),/حساب/);
+ const broken=mocked(store,pending,()=>response({page:1,items:[]}));
+ await assert.rejects(broken.get(actor,"orders",2));
+});
+test("durable same-account exact retry across restart, wrong acknowledgement remains pending",async()=>{
+ const store=memory(original),pending=memory();let n=0;
+ const route=async(url,opt)=>{assert.equal(url,api+"/api/v1/seller/"+command.path);assert.equal(opt.headers["Idempotency-Key"],key);assert.equal(opt.body,command.body);assert.deepEqual(parseSellerPending(await pending.read()),command);n++;return n===1?response({},503):n===2?response({...order,Id:item}):response(order);};
+ const c=mocked(store,pending,route);
+ await assert.rejects(c.submit(command));assert.deepEqual(await c.pendingCommand(),command);
+ const resumed=mocked(store,pending,route);
+ await assert.rejects(resumed.submit({...command,key:item}));assert.equal(n,1);
+ await assert.rejects(resumed.submit(command));assert.equal(n,2);assert.deepEqual(await resumed.pendingCommand(),command);
+ assert.equal((await resumed.submit(command)).state,"PREPARING");assert.equal(await pending.read(),null);assert.equal(n,3);
+});
+test("account switch, no verified seller, malformed local command and rejected storage block writes",async()=>{
+ const store=memory(original),pending=memory();let writes=0;const c=new SellerCommerceClient(api,store,pending,async(url,opt)=>{
+  if(url.endsWith("/auth/session"))return response({accountId:item});
+  writes++;return response(order);
+ });
+ await assert.rejects(c.submit(command));assert.equal(writes,0);assert.equal(await pending.read(),null);
+ const noSave={...pending,write:async()=>{throw Error("disk")}};
+ await assert.rejects(mocked(store,noSave,()=>{writes++;return response(order)}).submit(command));assert.equal(writes,0);
+ assert.throws(()=>parseSellerPending(JSON.stringify({...command,path:"../../admin"})));
+ assert.throws(()=>parseSellerPending(JSON.stringify({...command,body:JSON.stringify({expectedVersion:1,state:"COLLECTED"})})));
+});
+test("seller cancellation and offer ack guard exact command and outcome",()=>{
+ const cancel={...command,body:JSON.stringify({expectedVersion:1,state:"CANCELLED",reason:"STORE_CLOSED"})};
+ assert.equal(sellerAcknowledges(cancel,{id,state:"CANCELLED",version:2,cancelledBy:"SELLER",cancellationReason:"STORE_CLOSED"}),true);
+ assert.equal(sellerAcknowledges(cancel,{id,state:"CANCELLED",version:2,cancelledBy:"BUYER",cancellationReason:"STORE_CLOSED"}),false);
+ const offer={...command,path:"offers",body:JSON.stringify({offerId:id,productId:item,priceRial:10000,stock:12,expectedVersion:0})};
+ assert.equal(sellerAcknowledges(offer,{id,productId:item,priceRial:10000,stock:12,version:1}),true);
+ assert.equal(sellerAcknowledges(offer,{id,productId:item,priceRial:10000,stock:13,version:1}),false);
+});

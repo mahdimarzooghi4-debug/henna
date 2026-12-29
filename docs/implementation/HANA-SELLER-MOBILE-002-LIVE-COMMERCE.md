@@ -1,0 +1,32 @@
+# Seller mobile live commerce candidate — 2026-12-29
+
+Based on the approved buyer draft #364 (4aa180e), with a separate seller draft.
+The original native demo remains clearly isolated, and the activated seller app
+now reads real seller data and uses the same REST commands and strict DTO
+validation as the web panel.
+
+- Verified seller session and activation before every private endpoint; scope
+  passed from an authenticated account ID, never demo data. HTTPS only outside
+  local development.
+- Native order/return list, order lines, preparing/ready, seller pickup
+  cancellation with reason and confirmation; return contact/visit commands.
+- Goods and service listing search, create, and versioned price/stock or
+  availability change; public published catalog identities are not seller
+  offers. Prices in Toman, exact API Rials; no fabricated discounts.
+- Reports/dashboard counters, read-only prepared settlements (never paid),
+  notifications and mark-read, ticket open/read with reply.
+- Pending command is stored in the separate seller SecureStore before sending,
+  bound to the account, exact canonical body and idempotency key. Acknowledge
+  exact output; 401/429/5xx or malformed acknowledgement does not clear
+  uncertain commands. A different account must not replay it.
+- Shared seller command validator includes the approved seller cancellation
+  reason enum and packaging contract. All activation, payment, bank and Mono
+  provider boundaries stay unchanged.
+
+Remaining QA and scope: exact-head CI and installed authenticated Android
+scenario, actual Figma/visual capture, seller invoice access, Mono packaging
+native editor, same-ticket followup, tax identifiers for legal sellers, real
+bank/Mono/SMS provider credentials. Seller registration workflow remains web
+with OTP and pending review/activation. Never mark the seller journey complete
+until these internal gaps are closed and tested; provider features remain gated.
+No merge/deploy or actual financial transactions.

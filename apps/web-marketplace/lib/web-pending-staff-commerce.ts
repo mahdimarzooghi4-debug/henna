@@ -53,7 +53,7 @@ export function sellerCommerceIntentArea(
   return pathArea(intent.path);
 }
 
-function validIntent(path: string, body: unknown) {
+export function validSellerCommerceCommand(path: string, body: unknown) {
   const value = row(body);
   if (!value) return false;
 
@@ -122,7 +122,7 @@ function parse(raw: string | null): StaffIntent | null {
   try { body = JSON.parse(value.body); } catch {
     throw Error("Pending seller commerce body is invalid.");
   }
-  if (!validIntent(value.path, body) || JSON.stringify(body) !== value.body)
+  if (!validSellerCommerceCommand(value.path, body) || JSON.stringify(body) !== value.body)
     throw Error("Pending seller commerce body is not canonical.");
 
   return Object.freeze({
@@ -156,7 +156,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
   try { body = JSON.parse(intent.body); } catch {
     throw Error("Pending seller commerce intent is invalid.");
   }
-  if (!validIntent(intent.path, body) || JSON.stringify(body) !== intent.body)
+  if (!validSellerCommerceCommand(intent.path, body) || JSON.stringify(body) !== intent.body)
     throw Error("Pending seller commerce intent is invalid.");
 
   const store = storage();

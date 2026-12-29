@@ -12,7 +12,8 @@ import { MobileAuthClient } from "../mobile-consumer/src/mobile-auth.ts";
 import { normalizeIranianMobile } from "../mobile-consumer/src/phone.ts";
 import { validateOtpEntry } from "../mobile-consumer/src/otp-form-input.ts";
 import { SellerAccessClient, type SellerIdentity } from "./src/seller-access.ts";
-import { SellerOrdersClient, type SellerOrdersResult } from "./src/seller-orders.ts";
+import { SellerCommerceClient } from "./src/seller-commerce.ts";
+import { SellerLiveOperations } from "./src/seller-live-operations.tsx";
 import { figmaIcons } from "./src/figma-icons";
 
 const tokenKey = "hana.seller.session.v1";
@@ -27,20 +28,13 @@ const store = {
 const apiBase = process.env.EXPO_PUBLIC_HANA_API_BASE_URL;
 const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__, "seller");
 const sellerAccess = new SellerAccessClient(apiBase, store, fetch, __DEV__);
-const sellerOrders = new SellerOrdersClient(apiBase, store, fetch, __DEV__);
+const pendingKey="hana.seller.pending-commerce.v1";
+const commerce=new SellerCommerceClient(apiBase,store,{read:()=>SecureStore.getItemAsync(pendingKey,secureOptions),write:raw=>SecureStore.setItemAsync(pendingKey,raw,secureOptions),remove:()=>SecureStore.deleteItemAsync(pendingKey,secureOptions)},fetch,__DEV__);
 const logo = require("../mobile-consumer/assets/figma/logo-badge.png");
 
 type Gate =
   | { kind: "checking" | "guest" | "denied" | "unavailable" | "preview" }
-  | { kind: "ready"; seller: SellerIdentity };
-type Orders = SellerOrdersResult | { kind: "idle" | "loading" };
-const stateLabel: Record<string, string> = {
-  PAID: "پرداخت‌شده",
-  PREPARING: "در حال آماده‌سازی",
-  READY_FOR_PICKUP: "آماده دریافت حضوری",
-  COLLECTED: "تحویل‌شده",
-  CANCELLED: "لغوشده",
-};
+  | { kind: "ready"; seller: SellerIdentity; accountId:string };
 const faNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 const parseFaNumber = (value: string) => Number(value.replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[^0-9]/g, "")) || 0;
 const rtl = { writingDirection: "rtl" as const, textAlign: "right" as const };
@@ -84,16 +78,12 @@ export default function App() {
   const [orderStatusFilter, setOrderStatusFilter] = useState("همه");
   const [productCategoryFilter, setProductCategoryFilter] = useState("همه موارد");
   const [productSearch, setProductSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [reload, setReload] = useState(0);
-  const [orders, setOrders] = useState<Orders>({ kind: "idle" });
   const epoch = useRef(0);
   const pending = useRef(false);
 
   async function refreshGate() {
     const current = ++epoch.current;
     setGate({ kind: "checking" }); // Never show stale private data during revalidation.
-    setOrders({ kind: "idle" });
     // The stage web app always starts on its login screen. Preview entry is an
     // explicit action there; native demo sessions may still be remembered.
     if (sellerPreviewAllowed && Platform.OS !== "web") {
@@ -111,13 +101,13 @@ export default function App() {
     const session = await auth.session();
     if (current !== epoch.current) return;
     if (session.status === "guest") { setGate({ kind: "guest" }); return; }
-    if (session.status === "unavailable") {
+    if (session.status !== "authenticated") {
       setGate({ kind: "unavailable" }); return;
     }
     const access = await sellerAccess.load();
     if (current !== epoch.current) return;
     setGate(access.kind === "ready"
-      ? { kind: "ready", seller: access.seller }
+      ? { kind: "ready", seller: access.seller, accountId:session.accountId }
       : access.kind === "guest" ? { kind: "guest" }
       : access.kind === "denied" ? { kind: "denied" }
       : { kind: "unavailable" });
@@ -133,19 +123,6 @@ export default function App() {
     return () => { epoch.current++; listener.remove(); };
   }, []);
 
-  useEffect(() => {
-    if (gate.kind !== "ready" || tab !== "orders" || !gate.seller.capabilities.orders)
-      return;
-    let live = true;
-    setOrders({ kind: "loading" });
-    void sellerOrders.load(page).then(result => {
-      if (!live) return;
-      if (result.kind === "denied" || result.kind === "unauthorized") {
-        void refreshGate();
-      } else setOrders(result);
-    });
-    return () => { live = false; };
-  }, [gate, tab, page, reload]);
 
   async function sendOtp() {
     if (pending.current) return;
@@ -215,20 +192,17 @@ export default function App() {
     pending.current = true;
     setBusy(true);
     setGate({ kind: "checking" });
-    setOrders({ kind: "idle" });
     try {
       if (gate.kind === "preview") {
         await SecureStore.deleteItemAsync(previewKey, secureOptions);
         setGate({ kind: "guest" });
         setTab("dashboard");
-        setPage(1);
         return;
       }
       const result = await auth.logout();
       setGate(result.status === "signedOut"
         ? { kind: "guest" } : { kind: "unavailable" });
       setTab("dashboard");
-      setPage(1);
     } finally { pending.current = false; setBusy(false); }
   }
 
@@ -266,7 +240,6 @@ export default function App() {
                 setPreviewAction(null);
                 if (isPreview) setPreviewTab(section.tab);
                 else setTab(section.tab);
-                if (section.tab === "orders") setPage(1);
               }}>
               <Text style={styles.accountChevron}>‹</Text>
               <View style={styles.accountLinkContent}>
@@ -306,84 +279,6 @@ export default function App() {
       <Pressable style={styles.outlineAction} onPress={() => setTab("account")}>
         <Text style={styles.outlineActionText}>بازگشت به حساب فروشنده</Text>
       </Pressable>
-    </View>;
-  }
-
-  function dashboard() {
-    if (!seller) return null;
-    return <View style={styles.body}>
-      <Text style={styles.heading}>پیشخوان کسب‌وکار</Text>
-      <View style={styles.panel}>
-        <Text style={styles.kicker}>فروشنده فعال</Text>
-        <Text style={styles.cardTitle}>{seller.storeName}</Text>
-        <Text style={styles.muted}>{seller.businessName}</Text>
-        <Text style={styles.muted}>کد پیگیری: {seller.trackingCode}</Text>
-      </View>
-      <Text style={styles.heading}>آمار عملیاتی</Text>
-      <View style={styles.metrics}>
-        {["سفارش‌های جدید", "در حال انجام", "نیازمند رسیدگی", "کالاها"].map(label =>
-          <View key={label} style={styles.metric}>
-            <Text style={styles.kicker}>{label}</Text>
-            <Text style={styles.metricUnavailable}>—</Text>
-          </View>)}
-      </View>
-      <Text style={styles.hint}>آمار نمونه فیگما نمایش داده نمی‌شود؛ قرارداد آمار تأییدشده هنوز به اپ متصل نیست.</Text>
-      <View style={styles.panel}>
-        <Text style={styles.heading}>دسترسی سریع عملیاتی</Text>
-        <Pressable
-          style={seller.capabilities.orders ? styles.action : styles.actionDisabled}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !seller.capabilities.orders }}
-          disabled={!seller.capabilities.orders}
-          onPress={() => { setTab("orders"); setPage(1); }}
-        >
-          <Text style={styles.actionText}>مشاهده سفارش‌های من</Text>
-        </Pressable>
-        <Text style={styles.hint}>مدیریت کالا، قیمت و موجودی در پنل وب حنا در دسترس است؛ اتصال بومی این عملیات هنوز تکمیل نشده است.</Text>
-      </View>
-    </View>;
-  }
-
-  function ordersPage() {
-    if (!seller) return null;
-    return <View style={styles.body}>
-      <Text style={styles.heading}>سفارش‌های فروشگاه</Text>
-      {!seller.capabilities.orders
-        ? <Text style={styles.error}>سرویس سفارش‌های فروشنده فعال نیست.</Text>
-        : orders.kind === "loading" || orders.kind === "idle"
-          ? <Text style={styles.muted}>در حال دریافت سفارش‌ها…</Text>
-          : orders.kind !== "ready"
-            ? <View style={styles.panel}>
-                <Text style={styles.error}>دریافت سفارش‌ها تأیید نشد. وضعیت نامشخص به معنی فهرست خالی نیست.</Text>
-                <Pressable style={styles.action} onPress={() => setReload(value => value + 1)}>
-                  <Text style={styles.actionText}>تلاش دوباره</Text>
-                </Pressable>
-              </View>
-            : <>
-                {orders.items.length === 0
-                  ? <Text style={styles.muted}>در این صفحه سفارشی ثبت نشده است.</Text>
-                  : orders.items.map(order => <View key={order.id} style={styles.panel}>
-                      <Text style={styles.kicker}>سفارش {order.id}</Text>
-                      <Text style={styles.cardTitle}>{stateLabel[order.state]}</Text>
-                      <Text style={styles.muted}>{faNumber(order.totalRial)} ریال</Text>
-                      <Text style={styles.muted}>{faNumber(order.items.length)} قلم</Text>
-                    </View>)}
-                <View style={styles.pagination}>
-                  <Pressable
-                    style={styles.action}
-                    disabled={page <= 1}
-                    accessibilityState={{ disabled: page <= 1 }}
-                    onPress={() => setPage(value => value - 1)}
-                  ><Text style={styles.actionText}>قبلی</Text></Pressable>
-                  <Text style={styles.muted}>صفحه {faNumber(page)}</Text>
-                  <Pressable
-                    style={styles.action}
-                    disabled={orders.items.length < 20 || page >= 10000}
-                    accessibilityState={{ disabled: orders.items.length < 20 || page >= 10000 }}
-                    onPress={() => setPage(value => value + 1)}
-                  ><Text style={styles.actionText}>بعدی</Text></Pressable>
-                </View>
-              </>}
     </View>;
   }
 
@@ -523,13 +418,13 @@ export default function App() {
         </View>
         {gate.kind === "ready" ? <>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            {tab === "dashboard" ? dashboard() : tab === "orders" ? ordersPage() : tab === "account" ? accountPage(false) : mobileSectionPage(tab)}
+            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? mobileSectionPage(tab) : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>} 
           </ScrollView>
           <View style={styles.bottomNav}>
             <Pressable onPress={() => setTab("dashboard")} style={styles.navItem} accessibilityRole="button">
               <Text style={tab === "dashboard" ? styles.navSelected : styles.navLabel}>پیشخوان</Text>
             </Pressable>
-            <Pressable onPress={() => { setTab("orders"); setPage(1); }} style={styles.navItem} accessibilityRole="button">
+            <Pressable onPress={() => { setTab("orders"); }} style={styles.navItem} accessibilityRole="button">
               <Text style={tab === "orders" ? styles.navSelected : styles.navLabel}>سفارش‌ها</Text>
             </Pressable>
             <Pressable onPress={() => setTab("products")} style={styles.navItem} accessibilityRole="button">
