@@ -6,6 +6,7 @@ import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.Authenticator;
 import org.keycloak.models.*;
+import org.jboss.logging.Logger;
 import org.keycloak.util.JsonSerialization;
 
 import java.io.InputStream;
@@ -16,6 +17,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 public final class HennaOtpProofAuthenticator implements Authenticator {
+    private static final Logger LOG = Logger.getLogger(HennaOtpProofAuthenticator.class);
     private static final Set<String> CLIENTS = Set.of("hana-web", "hana-buyer", "hana-seller");
     private static final Set<String> ROLES = Set.of("hana-customer", "hana-seller",
         "hana-organization-manager", "hana-admin", "hana-support", "hana-operations", "hana-finance");
@@ -28,17 +30,17 @@ public final class HennaOtpProofAuthenticator implements Authenticator {
             var client = context.getAuthenticationSession().getClient();
             if (!"henna".equals(context.getRealm().getName()) ||
                 client == null || client.isPublicClient() || !CLIENTS.contains(client.getClientId())) {
-                deny(context); return;
+                LOG.warn("Henna OTP client gate denied"); deny(context); return;
             }
             var form = context.getHttpRequest().getDecodedFormParameters();
             String account = form.getFirst("username"), proof = form.getFirst("password");
             if (account == null || account.length() != 36 || proof == null ||
-                !PROOF.matcher(proof).matches()) { deny(context); return; }
+                !PROOF.matcher(proof).matches()) { LOG.warn("Henna OTP form rejected"); deny(context); return; }
             UUID accountId = UUID.fromString(account);
             if (!accountId.toString().equals(account)) { deny(context); return; }
 
             var mappedRoles = consumeProof(account, proof);
-            if (mappedRoles == null) { deny(context); return; }
+            if (mappedRoles == null) { LOG.warn("Henna OTP callback denied"); deny(context); return; }
             // Resolve role definitions before mutating a user. An incomplete
             // realm configuration cannot silently grant partial privileges.
             var roleModels = new HashMap<String,RoleModel>();
@@ -73,6 +75,7 @@ public final class HennaOtpProofAuthenticator implements Authenticator {
             context.setUser(user);
             context.success();
         } catch (Exception ignored) {
+            LOG.warn("Henna OTP internal error type: " + ignored.getClass().getSimpleName());
             // Deliberately never log an OTP proof, provider secret or response body.
             deny(context);
         }
@@ -97,7 +100,7 @@ public final class HennaOtpProofAuthenticator implements Authenticator {
                 Map.of("accountId", account, "proof", proof)))).build();
         var result = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream stream = result.body()) {
-            if (result.statusCode() != 200) return null;
+            if (result.statusCode() != 200) { LOG.warn("Henna OTP callback HTTP " + result.statusCode()); return null; }
             byte[] data = stream.readNBytes(8193);
             if (data.length > 8192) return null;
             JsonNode body = JsonSerialization.readValue(data, JsonNode.class);

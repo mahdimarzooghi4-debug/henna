@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Hana.Infrastructure.Tests;
 
@@ -73,6 +74,7 @@ public sealed class KeycloakIdentityTests
         Assert.False(string.IsNullOrWhiteSpace(connection));
         Assert.False(string.IsNullOrWhiteSpace(commerceConnection));
         var sms = new IsolatedSms();
+        var providerLog = new SafeProviderLogger();
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -80,12 +82,15 @@ public sealed class KeycloakIdentityTests
             {
                 services.RemoveAll<IOtpSmsSender>();
                 services.AddSingleton<IOtpSmsSender>(sms);
+                services.AddSingleton<ILogger<KeycloakIdentityClient>>(providerLog);
             });
         });
         using (factory)
         {
             factory.UseKestrel(5089);
             using var client = factory.CreateClient();
+            using var loopback = new HttpClient();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await loopback.PostAsJsonAsync("http://127.0.0.1:5089/api/internal/keycloak/otp-proof",new { accountId=Guid.NewGuid(), proof="synthetic" })).StatusCode);
             var identityOptions = new DbContextOptionsBuilder<HanaIdentityDbContext>()
                 .UseNpgsql(connection).Options;
             var sellerOptions = new DbContextOptionsBuilder<HanaSellerDbContext>()
@@ -108,7 +113,7 @@ public sealed class KeycloakIdentityTests
                 var state = await diagnose.Accounts.Where(a=>a.NormalizedPhone==phone)
                     .Join(diagnose.AuthSessions,a=>a.Id,s=>s.AccountId,(a,s)=>new { s.AuthSource, Consumed=s.RevokedAtUtc!=null })
                     .ToListAsync();
-                Assert.Fail("OTP exchange did not return 200. Proof states: " + JsonSerializer.Serialize(state));
+                Assert.Fail("OTP exchange did not return 200. Proof states: " + JsonSerializer.Serialize(state) + "; Provider: " + string.Join("; ", providerLog.Messages));
             }
             var body = await signIn.Content.ReadFromJsonAsync<JsonElement>();
             Guid accountId = body.GetProperty("accountId").GetGuid();
@@ -246,6 +251,17 @@ public sealed class KeycloakIdentityTests
         http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",value);
         using var disabled=await http.PutAsJsonAsync(baseUrl+"/admin/realms/henna/users/"+Uri.EscapeDataString(subject),new { enabled=false });
         Assert.Equal(HttpStatusCode.NoContent,disabled.StatusCode);
+    }
+
+    private sealed class SafeProviderLogger : ILogger<KeycloakIdentityClient>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState:notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState,Exception?,string> formatter) {
+            if (IsEnabled(logLevel)) Messages.Add(formatter(state, null));
+        }
     }
 
     private sealed class IsolatedSms : IOtpSmsSender

@@ -38,7 +38,7 @@ config = {
     "bruteForceProtected": False, # OTP limits are durably enforced in Henna before proof issuance
     "roles": {"realm": [{"name": role} for role in roles]},
     "authenticationFlows": [{
-        "alias":"henna-otp-proof-flow", "description":"Single-use server proof after verified Henna OTP",
+        "id":"bd3c7c34-5ecc-4bfd-ab73-5f0d7b6f0920", "alias":"henna-otp-proof-flow", "description":"Single-use server proof after verified Henna OTP",
         "providerId":"basic-flow", "topLevel":True, "builtIn":False,
         "authenticationExecutions":[{"authenticator":"henna-otp-proof","authenticatorFlow":False,
                                     "requirement":"REQUIRED","priority":0,"userSetupAllowed":False}]
@@ -53,6 +53,7 @@ for client, value in secrets.items():
     config["clients"].append({
         "clientId":client, "enabled":True, "protocol":"openid-connect", "publicClient":False,
         "clientAuthenticatorType":"client-secret", "secret":value,
+        "authenticationFlowBindingOverrides": {"direct_grant":"bd3c7c34-5ecc-4bfd-ab73-5f0d7b6f0920"} if client != "hana-introspection" else {},
         "standardFlowEnabled":False, "implicitFlowEnabled":False,
         "directAccessGrantsEnabled":client != "hana-introspection",
         "serviceAccountsEnabled":False, "fullScopeAllowed":True, "redirectUris":[], "webOrigins":[],

@@ -52,6 +52,7 @@ jobs:
           cleanup() {
             if [ "$?" != 0 ]; then
               docker logs hana-keycloak-ci 2>&1 | grep -E "ERROR|WARN|invalid_grant|LOGIN_ERROR" | grep -viE "secret|password=|access_token|refresh_token|hn1_" | tail -70 || true
+              docker logs hana-keycloak-ci 2>&1 | grep -oE 'error="(invalid_grant|invalid_client|unauthorized_client|invalid_scope|invalid_request|user_not_found|invalid_user_credentials|resolve_required_actions)"' | tail -20 || true
             fi
             docker rm -f hana-keycloak-ci >/dev/null 2>&1 || true
             rm -rf "$work"

@@ -37,7 +37,14 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options, ILog
             tokenRequest, cancellationToken);
         if (token.StatusCode == HttpStatusCode.BadRequest || token.StatusCode == HttpStatusCode.Unauthorized)
         {
-            logger?.LogWarning("Keycloak OTP exchange rejected with status {Status}.", (int)token.StatusCode);
+            string error = "unknown";
+            try {
+                using var rejection = JsonDocument.Parse(await token.Content.ReadAsStringAsync(cancellationToken));
+                if (TryString(rejection.RootElement, "error", out var returnedError) &&
+                    returnedError is "invalid_grant" or "invalid_client" or "unauthorized_client" or "invalid_scope" or "invalid_request" or "access_denied")
+                    error = returnedError;
+            } catch (JsonException) {}
+            logger?.LogWarning("Keycloak OTP exchange rejected with status {Status}, error {Code}.", (int)token.StatusCode, error);
             return null;
         }
         token.EnsureSuccessStatusCode();
