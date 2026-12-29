@@ -23,8 +23,10 @@ validation as the web panel.
   reason enum and packaging contract. All activation, payment, bank and Mono
   provider boundaries stay unchanged.
 
+- Seller invoice: exact activated seller and immutable sale ownership checked before document read; buyer endpoint remains buyer-only. Both platforms reuse the approved invoice template and export. Local shared-contract and OpenAPI checks passed; C# CI still pending.
+
 Remaining QA and scope: exact-head CI and installed authenticated Android
-scenario, actual Figma/visual capture, seller invoice access, Mono packaging
+scenario, actual Figma/visual capture, Mono packaging
 native editor, same-ticket followup, tax identifiers for legal sellers, real
 bank/Mono/SMS provider credentials. Seller registration workflow remains web
 with OTP and pending review/activation. Never mark the seller journey complete

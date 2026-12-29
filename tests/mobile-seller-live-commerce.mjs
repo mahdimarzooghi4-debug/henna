@@ -52,3 +52,10 @@ test("seller cancellation and offer ack guard exact command and outcome",()=>{
  assert.equal(sellerAcknowledges(offer,{id,productId:item,priceRial:10000,stock:12,version:1}),true);
  assert.equal(sellerAcknowledges(offer,{id,productId:item,priceRial:10000,stock:13,version:1}),false);
 });
+test("seller invoice uses exact seller-only path and rejects a different order",async()=>{
+ const store=memory(original),pending=memory();const invoice={orderId:id,invoiceId:key,number:12,issuedAtUtc:"2026-12-29T10:00:00Z",buyerName:"مشتری نمونه",sellerName:"فروشگاه نمونه",purchaseType:"PERSONAL",issuer:{legalName:"شرکت حنا (آزمایشی)",stampPngBase64:null},seller:{applicantType:"NATURAL",name:"فروشنده نمونه",storeName:"فروشگاه نمونه",legalNationalId:null,registrationNumber:null,economicCode:null,address:"نشانی فروشگاه نمونه",postalCode:"1234567890",businessPhone:"02112345678"},buyerAddress:"نشانی خریدار نمونه",company:null,items:[{productName:"پنیر",quantity:2,unitPriceRial:250000}],totalRial:500000,cashPaidRial:400000,creditPaidRial:100000,state:"ISSUED",taxRegistrationState:"NOT_RECORDED"};
+ let payload=invoice;
+ const client=mocked(store,pending,(url,opt)=>{assert.equal(url,api+"/api/v1/seller/orders/"+id+"/invoice");assert.equal(opt.headers.Authorization,"Bearer "+original);return response(payload);});
+ assert.deepEqual(await client.purchaseInvoice(actor,id),invoice);
+ payload={...invoice,orderId:item};await assert.rejects(client.purchaseInvoice(actor,id));
+});

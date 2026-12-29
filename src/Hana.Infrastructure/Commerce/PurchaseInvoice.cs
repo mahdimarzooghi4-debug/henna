@@ -75,19 +75,28 @@ public sealed partial class CommerceService
     buyer.Name,sellerName.Trim(),order.PurchaseType,company,lines,order.TotalRial,order.CashPaidRial,order.CreditPaidRial,issuer,sellerParty,order.Address.Text);
   await Put(invoice.Id,order.BuyerId,PurchaseInvoiceKind,invoice,ct);
  }
- public async Task<object> PurchaseInvoiceAsync(Guid actor,Guid orderId,CancellationToken ct)
+ public Task<object> PurchaseInvoiceAsync(Guid actor,Guid orderId,CancellationToken ct)
+  => PurchaseInvoiceForPartyAsync(actor,orderId,false,ct);
+ public Task<object> SellerPurchaseInvoiceAsync(Guid actor,Guid orderId,CancellationToken ct)
+  => PurchaseInvoiceForPartyAsync(actor,orderId,true,ct);
+ private async Task<object> PurchaseInvoiceForPartyAsync(Guid actor,Guid orderId,bool sellerView,CancellationToken ct)
  {
   if(orderId==Guid.Empty)throw new CommerceMissing();
-  var orderRow=await LocalCommerceDb.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==orderId&&d.OwnerId==actor&&d.Kind=="ORDER",ct)??throw new CommerceMissing();
+  if(sellerView)await Seller(actor,ct);
+  var orderQuery=LocalCommerceDb.Documents.AsNoTracking().Where(d=>d.Id==orderId&&d.Kind=="ORDER");
+  if(sellerView){var sellerSelector=JsonSerializer.Serialize(new{SellerId=actor});orderQuery=orderQuery.Where(d=>EF.Functions.JsonContains(d.Body,sellerSelector));}
+  else orderQuery=orderQuery.Where(d=>d.OwnerId==actor);
+  var orderRow=await orderQuery.SingleOrDefaultAsync(ct)??throw new CommerceMissing();
   var order=JsonSerializer.Deserialize<Order>(orderRow.Body)??throw new CommerceMissing();
+  if(order.Id!=orderId||orderRow.OwnerId!=order.BuyerId||(sellerView?order.SellerId!=actor:order.BuyerId!=actor))throw new CommerceMissing();
   var selector=JsonSerializer.Serialize(new{OrderId=orderId});
-  var row=await LocalCommerceDb.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==PurchaseInvoiceKind&&d.OwnerId==actor&&
+  var row=await LocalCommerceDb.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==PurchaseInvoiceKind&&d.OwnerId==order.BuyerId&&
    EF.Functions.JsonContains(d.Body,selector),ct)??throw new CommerceMissing();
   var invoice=JsonSerializer.Deserialize<PurchaseInvoice>(row.Body)??throw new CommerceMissing();
-  if(order.Id!=orderId||order.BuyerId!=actor||invoice.Id!=row.Id||invoice.BuyerId!=actor||invoice.OrderId!=orderId||
+  if(invoice.Id!=row.Id||invoice.BuyerId!=order.BuyerId||invoice.OrderId!=orderId||
     invoice.SellerId!=order.SellerId||invoice.PurchaseType!=order.PurchaseType||invoice.TotalRial!=order.TotalRial||
     invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||
-    (invoice.PurchaseType=="LEGAL")!=(invoice.Company!=null)||(invoice.Company!=null&&invoice.Company.AccountId!=actor))
+    (invoice.PurchaseType=="LEGAL")!=(invoice.Company!=null)||(invoice.Company!=null&&invoice.Company.AccountId!=order.BuyerId))
    throw new CommerceMissing();
   if(invoice.Issuer is null||string.IsNullOrWhiteSpace(invoice.Issuer.LegalName)||invoice.Seller is null||string.IsNullOrWhiteSpace(invoice.BuyerAddress))throw new CommerceConflict("INVOICE_ISSUER_UNCONFIGURED");
   // Never claim tax registration took place: it is done outside Hana.

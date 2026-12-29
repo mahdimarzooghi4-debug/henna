@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   StaffCommerceError,
   staffGet,
@@ -316,6 +317,7 @@ export function SellerCommerceOperations() {
                   </li>
                 ))}
               </ul>
+              <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+order.id+"/invoice"}>مشاهده فاکتور</Link>
               {order.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<div className="seller-commerce__actions"><label>علت لغو سفارش<select aria-label="علت لغو سفارش" value={cancelReasons[order.id]??""} disabled={busyPath!==null||pendingIntent!==null} onChange={event=>setCancelReasons(before=>({...before,[order.id]:event.target.value}))}><option value="">انتخاب علت</option><option value="STORE_CLOSED">فروشگاه امکان آماده‌سازی ندارد</option><option value="STOCK_UNAVAILABLE">کالا در دسترس نیست</option><option value="TECHNICAL_ISSUE">مشکل فنی</option><option value="OTHER">سایر</option></select></label><button type="button" className="commerce-button commerce-button--secondary" disabled={!cancelReasons[order.id]||busyPath!==null||pendingIntent!==null} onClick={()=>{if(window.confirm("سفارش لغو می‌شود و مبلغ پرداخت‌شده به مشتری برمی‌گردد. مطمئن هستید؟"))void mutate(path,{expectedVersion:order.version,state:"CANCELLED",reason:cancelReasons[order.id]},"سفارش لغو و بازپرداخت ثبت شد.");}}>لغو سفارش</button></div>}
               {next && (
                 <button type="button" className="primary-button seller-commerce__action"

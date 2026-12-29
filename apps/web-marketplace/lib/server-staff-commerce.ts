@@ -93,6 +93,8 @@ function routeFor(
 ): { upstream: string; parsePath: string; page: number } | null {
   const path = segments.join("/");
   if (method === "GET") {
+    if(scope==="seller" && segments.length===3 && segments[0]==="orders" && commerceId(segments[1]) && segments[2]==="invoice")
+      return {upstream:"/seller/"+path,parsePath:path,page:1};
     if (scope === "seller" && (path === "orders" || path === "returns"))
       return {
         upstream: path === "orders" ? "/seller/orders" : "/seller/incidents",
@@ -212,7 +214,8 @@ export async function forwardStaffCommerce(
   const supportShipping = scope === "support" && method === "GET" &&
     segments.length === 3 && segments[2] === "shipping";
   const ticketThread=scope==="support"&&method==="GET"&&segments[0]==="tickets"&&segments[2]==="messages";
-  const nonPaged = ticketThread || supportShipping || (scope === "seller" && method === "GET" &&
+  const sellerInvoice=scope==="seller"&&method==="GET"&&segments[0]==="orders"&&segments[2]==="invoice";
+  const nonPaged = sellerInvoice || ticketThread || supportShipping || (scope === "seller" && method === "GET" &&
     route.parsePath === "report");
   let page = 1;
   if(ticketThread){

@@ -1,3 +1,4 @@
+import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
 import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
 export { commerceId };
 import { parseMonoPackagingProfile } from "./mono-packaging-contract.ts";
@@ -345,6 +346,8 @@ export function parseStaffCommerce(
   expectedPage = 1,
 ): unknown | null {
   return attempt(() => {
+    if (scope === "seller" && /^orders\/[^/]+\/invoice$/.test(path) && method === "GET")
+      return parsePurchaseInvoice(value,path.split("/")[1]);
     if (scope === "seller" && path === "orders" && method === "GET")
       return page(value, order, expectedPage);
     if (scope === "seller" && path === "returns" && method === "GET")

@@ -83,6 +83,14 @@ export class SellerCommerceClient{
   if(!value)throw new StaffCommerceError(503);return value;
  }
  async product(id:string):Promise<BuyerProduct|null>{if(!commerceId(id))throw new StaffCommerceError(400);const raw=await this.request("/catalog/products/"+id,null);return parseBuyerProduct(raw,id);}
+ async purchaseInvoice(accountId:string,orderId:string){
+  if(!commerceId(orderId)||!commerceId(accountId))throw new StaffCommerceError(400);
+  const path="orders/"+orderId+"/invoice";
+  const parsed=parseStaffCommerce("seller",path,"GET",await this.request("/seller/"+path,await this.tokenFor(accountId)));
+  if(parsed===null)throw new StaffCommerceError(503);
+  return parsed;
+ }
+ async verifyAccount(accountId:string){await this.tokenFor(accountId);}
  async pendingCommand(){return parseSellerPending(await this.pending.read());}
  async submit(command:SellerCommand){
   if(this.submitting)throw new StaffCommerceError(503);this.submitting=true;

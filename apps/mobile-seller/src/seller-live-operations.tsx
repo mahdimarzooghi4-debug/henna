@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Alert,Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import * as Crypto from "expo-crypto";
+import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
 import {StaffCommerceError,type StaffOrder,type StaffIncident,type StaffOffer,type StaffServiceListing,type StaffSettlement,type StaffNotification,type StaffTicket,type StaffReport,type StaffMonoPackagingProfile} from "../../web-marketplace/lib/staff-commerce.ts";
 import type {BuyerProduct,BuyerPage} from "../../web-marketplace/lib/buyer-catalog.ts";
 import type {SellerIdentity} from "./seller-access.ts";
@@ -40,13 +41,14 @@ function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceLis
   },locked||!valid)}
  </View>;
 }
-function OrderCard({row,locked,mutate}:{row:StaffOrder;locked:boolean;mutate:(path:string,body:object)=>void}){
+function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boolean;mutate:(path:string,body:object)=>void;client:SellerCommerceClient;actor:string}){
  const [reason,setReason]=useState("");
  const path="orders/"+row.id+"/state";
  return <View style={styles.card}>
  <Text style={styles.title}>سفارش {row.id.slice(0,8)}</Text>
  {info(row.deliveryResolution?"عدم تحویل تأیید شد":orderLabels[row.state])}{info(time(row.createdAtUtc))}{info("مبلغ سفارش: "+money(row.totalRial))}
  {row.items.map((item,k)=><Text key={item.productId+k} style={styles.text}>{item.productName??"کالای ثبت‌شده"} · {fmt(item.quantity)} × {money(item.unitPriceRial)}</Text>)}
+ <SellerInvoiceButton client={client} actor={actor} orderId={row.id}/>
  {!row.deliveryResolution&&row.state==="PAID"&&button("شروع آماده‌سازی",()=>mutate(path,{expectedVersion:row.version,state:"PREPARING"}),locked)}
  {!row.deliveryResolution&&row.state==="PREPARING"&&button("اعلام آماده دریافت",()=>mutate(path,{expectedVersion:row.version,state:"READY_FOR_PICKUP"}),locked)}
  {!row.deliveryResolution&&row.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<>
@@ -92,7 +94,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  <View style={styles.card}><Text style={styles.title}>آمار فروشگاه</Text>{info("سفارش‌های جدید: "+fmt(report.paid))}{info("در حال آماده‌سازی: "+fmt(report.preparing))}{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("تحویل‌شده: "+fmt(report.collected))}{info("لغو شده: "+fmt(report.cancelled))}{info("گزارش‌های باز: "+fmt(report.openIncidents))}{info("فروش ناخالص: "+money(report.grossRial))}{info("تسویه آماده: "+money(report.settlementNetRial))}</View>
  {section==="dashboard"&&<View style={styles.card}>{button("افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings)}{button("مدیریت موجودی و قیمت",()=>onNavigate("inventory"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
  </>}
- {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate}/>)}
+ {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
  {list&&(mode==="offers"||mode==="service-listings")&&<>
  {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<OfferEditor key={r.id+":"+r.version} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}

@@ -534,6 +534,11 @@ public sealed class CommerceTests
  Assert.Equal(JsonValueKind.Null,receiptPersonal.GetProperty("company").ValueKind);
  Assert.Equal(order.GetProperty("TotalRial").GetInt64(),receiptPersonal.GetProperty("totalRial").GetInt64());
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.PurchaseInvoiceAsync(stranger,smsOrderId,CancellationToken.None));
+ var receiptSeller=JsonSerializer.SerializeToElement(await service.SellerPurchaseInvoiceAsync(seller,smsOrderId,CancellationToken.None));
+ Assert.Equal(receiptPersonal.GetRawText(),receiptSeller.GetRawText());
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.SellerPurchaseInvoiceAsync(stranger,smsOrderId,CancellationToken.None));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>service.SellerPurchaseInvoiceAsync(seller,Guid.NewGuid(),CancellationToken.None));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>service.PurchaseInvoiceAsync(seller,smsOrderId,CancellationToken.None));
 
  var thankYou=Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==smsOrderId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var sms=JsonSerializer.Deserialize<JsonElement>(thankYou.Body);
