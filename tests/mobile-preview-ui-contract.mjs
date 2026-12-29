@@ -32,7 +32,10 @@ test("seller preview never presents itself as authorized shop or shows private o
  assert.match(seller,/این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند/);
  assert.match(seller,/فهرست زیر نمونه است و به تیکت واقعی دسترسی ندارد/);
  assert.match(seller,/SecureStore\.deleteItemAsync\(previewKey/);
- assert.match(seller,/!sellerPreviewAllowed && \(otpStep === "phone"/);
+ // An explicit API origin allows OTP alongside the isolated developer preview.
+ // Offline preview-only builds still hide real OTP controls.
+ assert.match(seller,/\(!sellerPreviewAllowed \|\| !!apiBase\) && \(otpStep === "phone"/);
+ assert.match(seller,/const apiBase = process\.env\.EXPO_PUBLIC_HANA_API_BASE_URL/);
 });
 test("status bar icons use dark content against light surfaces",()=>{
  assert.match(buyer,/<StatusBar barStyle="dark-content" backgroundColor=\{colors\.cream\} translucent=\{false\}/);
