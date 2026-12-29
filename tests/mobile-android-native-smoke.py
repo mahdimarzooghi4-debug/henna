@@ -356,7 +356,13 @@ def main():
     execute("adb", "shell", "input", "keyevent", "4")
     wait_screen("کالاها را در حنا مرور کنید", TERM)
     tap_until_screen("حساب", "حساب کاربری")
-    tap_until_screen("آدرس‌های من", "آدرس‌های من", "اطلاعات فعلاً در دسترس نیست.")
+    # Address management now verifies the buyer account before reading
+    # or mutating saved addresses. A no-SMS preview has no real bearer.
+    ui = tap_until_screen("آدرس‌های من", "آدرس‌های من",
+                          "دریافت نشانی‌ها تأیید نشد.", "ورود به حنا")
+    assert "ثبت نشانی جدید" not in ui and "هنوز نشانی ثبت نکرده‌اید." not in ui, (
+        "Unverified preview must not expose address mutations or claim an empty account"
+    )
     execute("adb", "shell", "input", "keyevent", "4")
     wait_screen("حساب کاربری")
     tap_until_screen("اعتبارهای من", "اعتبارهای من", "اطلاعات فعلاً در دسترس نیست.")
