@@ -17,6 +17,8 @@ public sealed class SellerRegistrationDraft
     public string? NaturalNationalCode { get; set; }
     public string? LegalNationalId { get; set; }
     public string? LegalName { get; set; }
+    public string? LegalRegistrationNumber { get; set; }
+    public string? LegalEconomicCode { get; set; }
     public string? LegalRepresentativeName { get; set; }
     public string? LegalRepresentativePhone { get; set; }
     public string? IdentityStatus { get; set; }

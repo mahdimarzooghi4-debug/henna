@@ -73,3 +73,11 @@ test("seller ticket thread cursors and followup are exact account and ticket sco
  assert.equal((await client.submit(c)).id,id);assert.equal(posted,1);
  assert.equal(await pending.read(),null);
 });
+test("web/native seller price conversion keeps existing odd Rials exactly and enters new prices in Toman",async()=>{
+ const {sellerMoney,sellerPriceRial,sellerPriceText,sellerPriceUnit}=await import("../packages/seller-commerce/money.ts");
+ assert.equal(sellerPriceRial("۱٬۹۰۰"),19000);
+ assert.equal(sellerPriceRial("۱۹۰",1800),1900);
+ assert.equal(sellerPriceRial("۱۸۰۱",1801),1801);
+ assert.equal(sellerPriceText(1801),"1801");assert.equal(sellerPriceUnit(1801),"ریال");
+ assert.equal(sellerMoney(1800),"۱۸۰ تومان");assert.equal(sellerPriceRial("12.5"),null);
+});

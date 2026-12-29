@@ -469,7 +469,7 @@ async function main() {
   assert.equal(await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).count(), 0);
 
   const offerCard = goods.locator(".seller-offer-card").first();
-  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("قیمت، تومان").fill("۱۹۰");
   await offerCard.getByLabel("موجودی").fill("");
   await offerCard.getByRole("button", { name: "ذخیره" }).click();
   await page.getByText("قیمت یا موجودی معتبر نیست.", { exact: true }).waitFor();
@@ -486,7 +486,7 @@ async function main() {
   await useServer.click();
   assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "5");
 
-  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("قیمت، تومان").fill("۱۹۰");
   await offerCard.getByLabel("موجودی").fill("۷");
   await offerCard.getByRole("button", { name: "ذخیره" }).click();
   await page.getByText("نتیجه درخواست هنوز قطعی نیست.", {

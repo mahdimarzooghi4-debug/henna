@@ -27,8 +27,10 @@ validation as the web panel.
 
 - Native Mono packaging editor loads the complete seller profile history by stable product, uses the web complete versioned command shape. Same-ticket messages and explicit follow-up use owner-scoped cursor and account-bound persisted commands in both web and native. No dispatch.
 
+- Optional legal registration number and economic code added to seller onboarding, admin review projection, database migration, and order-time invoice snapshot. Existing legal sellers without submitted values remain unrecorded; no invented identity or fiscal registration. New prices entered in Toman across web/mobile; odd legacy Rial values preserved exactly.
+
 Remaining QA and scope: exact-head CI and installed authenticated Android
-scenario, actual Figma/visual capture, tax identifiers for legal sellers, real
+scenario, actual Figma/visual capture, web seller pending account binding beyond packaging and ticket followup, real
 bank/Mono/SMS provider credentials. Seller registration workflow remains web
 with OTP and pending review/activation. Never mark the seller journey complete
 until these internal gaps are closed and tested; provider features remain gated.

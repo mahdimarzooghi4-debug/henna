@@ -87,6 +87,8 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                     "(completed_step < 2 AND applicant_type IS NULL) OR (completed_step >= 2 AND applicant_type IS NOT NULL)");
                 table.HasCheckConstraint("ck_registration_identity_status",
                     "identity_status IS NULL OR identity_status IN ('VERIFIED', 'RECORDED')");
+                table.HasCheckConstraint("ck_seller_legal_invoice_identifiers",
+                    "(legal_registration_number IS NULL AND legal_economic_code IS NULL) OR (applicant_type = 'LEGAL' AND completed_step >= 3 AND (legal_registration_number IS NULL OR legal_registration_number ~ '^[0-9]{1,20}$') AND (legal_economic_code IS NULL OR legal_economic_code ~ '^[0-9]{1,20}$'))");
                 table.HasCheckConstraint("ck_registration_identity_shape",
                     "(completed_step < 3 AND identity_status IS NULL AND natural_national_code IS NULL AND legal_national_id IS NULL AND legal_name IS NULL AND legal_representative_name IS NULL AND legal_representative_phone IS NULL) OR " +
                     "(completed_step >= 3 AND applicant_type = 'NATURAL' AND identity_status = 'VERIFIED' AND natural_national_code IS NOT NULL AND legal_national_id IS NULL AND legal_name IS NULL AND legal_representative_name IS NULL AND legal_representative_phone IS NULL) OR " +
@@ -143,6 +145,8 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                 .HasMaxLength(11);
             entity.Property(x => x.LegalName).HasColumnName("legal_name")
                 .HasMaxLength(180);
+            entity.Property(x => x.LegalRegistrationNumber).HasColumnName("legal_registration_number").HasMaxLength(20);
+            entity.Property(x => x.LegalEconomicCode).HasColumnName("legal_economic_code").HasMaxLength(20);
             entity.Property(x => x.LegalRepresentativeName)
                 .HasColumnName("legal_representative_name").HasMaxLength(120);
             entity.Property(x => x.LegalRepresentativePhone)

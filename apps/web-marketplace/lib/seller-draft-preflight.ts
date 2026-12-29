@@ -31,6 +31,8 @@ export type SellerPreflight =
     nationalCodeMasked: string | null;
     legalNationalId: string | null;
     legalName: string | null;
+    legalRegistrationNumber: string | null;
+    legalEconomicCode: string | null;
     legalRepresentativeName: string | null;
     legalRepresentativePhone: string | null;
     businessCategoryId: string | null;
@@ -68,6 +70,8 @@ export type SellerPreflight =
     nationalCodeMasked: string | null;
     legalNationalId: string | null;
     legalName: string | null;
+    legalRegistrationNumber: string | null;
+    legalEconomicCode: string | null;
     legalRepresentativeName: string | null;
     legalRepresentativePhone: string | null;
     businessCategoryId: string | null;
@@ -149,6 +153,10 @@ export async function loadSellerDraft(
     const legalNationalId = "legalNationalId" in draft
       ? draft.legalNationalId : null;
     const legalName = "legalName" in draft ? draft.legalName : null;
+    const legalRegistrationNumber="legalRegistrationNumber" in draft?draft.legalRegistrationNumber:null;
+    const legalEconomicCode="legalEconomicCode" in draft?draft.legalEconomicCode:null;
+    if([legalRegistrationNumber,legalEconomicCode].some(v=>v!==null&&(typeof v!=="string"||!/^\d{1,20}$/.test(v))))return {status:"unavailable"};
+    if((completedStep<3||applicantType!=="LEGAL")&&(legalRegistrationNumber!==null||legalEconomicCode!==null))return {status:"unavailable"};
     const legalRepresentativeName = "legalRepresentativeName" in draft
       ? draft.legalRepresentativeName : null;
     const legalRepresentativePhone = "legalRepresentativePhone" in draft
@@ -338,6 +346,8 @@ export async function loadSellerDraft(
         nationalCodeMasked: nationalCodeMasked as string | null,
         legalNationalId: legalNationalId as string | null,
         legalName: legalName as string | null,
+        legalRegistrationNumber:legalRegistrationNumber as string|null,
+        legalEconomicCode:legalEconomicCode as string|null,
         legalRepresentativeName: legalRepresentativeName as string | null,
         legalRepresentativePhone: legalRepresentativePhone as string | null,
         businessCategoryId: businessCategoryId as string | null,
@@ -378,6 +388,8 @@ export async function loadSellerDraft(
       nationalCodeMasked: nationalCodeMasked as string | null,
       legalNationalId: legalNationalId as string | null,
       legalName: legalName as string | null,
+        legalRegistrationNumber:legalRegistrationNumber as string|null,
+        legalEconomicCode:legalEconomicCode as string|null,
       legalRepresentativeName: legalRepresentativeName as string | null,
       legalRepresentativePhone: legalRepresentativePhone as string | null,
       businessCategoryId: businessCategoryId as string | null,

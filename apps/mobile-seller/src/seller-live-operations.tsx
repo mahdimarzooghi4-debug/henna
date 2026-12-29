@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Alert,Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import * as Crypto from "expo-crypto";
+import {sellerMoney as money,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../packages/seller-commerce/money.ts";
 import {SellerTicketThread} from "./seller-ticket-thread.tsx";
 import {SellerPackagingEditor} from "./seller-packaging-editor.tsx";
 import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
@@ -11,7 +12,6 @@ import type {SellerCommerceClient,SellerRead,SellerCommand} from "./seller-comme
 import {validSellerCommerceCommand} from "../../web-marketplace/lib/web-pending-staff-commerce.ts";
 
 const fmt=(n:number)=>new Intl.NumberFormat("fa-IR").format(n);
-const money=(r:number)=>fmt(r%10===0?r/10:r)+(r%10===0?" تومان":" ریال");
 const time=(s:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
 const int=(s:string)=>{const a=s.trim().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660)));if(!/^\d+$/.test(a)&&!/^\d{1,3}(?:[٬,]\d{3})+$/.test(a))return null;const n=Number(a.replace(/[٬,]/g,""));return Number.isSafeInteger(n)?n:null;};
 const orderLabels={PAID:"پرداخت‌شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت",COLLECTED:"تحویل‌شده",CANCELLED:"لغوشده"};
@@ -26,15 +26,15 @@ const info=(s:string)=><Text style={styles.text}>{s}</Text>;
 const input=(label:string,value:string,set:(s:string)=>void,maxLength=120,numeric=false,locked=false)=><TextInput accessibilityLabel={label} placeholder={label} value={value} onChangeText={set} maxLength={maxLength} editable={!locked} keyboardType={numeric?"number-pad":"default"} style={styles.input}/>;
 
 function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
- const [price,setPrice]=useState(row?String(row.priceRial/10):""),[quantity,setQuantity]=useState(row&&"stock" in row?String(row.stock):""),[availability,setAvailability]=useState(row&&"availabilityNote" in row?row.availabilityNote:"");
- const priceToman=int(price),priceRial=priceToman===null?null:priceToman*10,stock=int(quantity);
+ const [price,setPrice]=useState(row?sellerPriceText(row.priceRial):""),[quantity,setQuantity]=useState(row&&"stock" in row?String(row.stock):""),[availability,setAvailability]=useState(row&&"availabilityNote" in row?row.availabilityNote:"");
+ const priceRial=sellerPriceRial(price,row?.priceRial),stock=int(quantity);
  const validPrice=priceRial!==null&&priceRial>0&&Number.isSafeInteger(priceRial);
  const isGood=product.kind==="GOOD";
  const valid=validPrice&&(isGood?stock!==null&&stock<=1000000:availability.trim().length>0);
  return <View style={styles.card}>
   <Text style={styles.title}>{product.name}</Text>
   {row&&info("قیمت فعلی: "+money(row.priceRial))}
-  {input("قیمت (تومان)",price,setPrice,20,true,locked)}
+  {input("قیمت ("+sellerPriceUnit(row?.priceRial)+")",price,setPrice,20,true,locked)}
   {isGood?input("موجودی",quantity,setQuantity,12,true,locked):input("توضیح دسترس‌پذیری",availability,setAvailability,500,false,locked)}
   {button(row?"ذخیره تغییرات":"افزودن به فروشگاه",()=>{
    if(!valid||priceRial===null)return;

@@ -1,5 +1,6 @@
 "use client";
 import {SellerTicketThread} from "./ticket-thread";
+import {sellerMoney as staffRial,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../../packages/seller-commerce/money";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
@@ -12,7 +13,6 @@ import {
   staffGet,
   staffIntent,
   staffPost,
-  staffRial,
   staffTime,
   type StaffIntent,
   type StaffNotification,
@@ -486,7 +486,7 @@ export function SellerBusinessOperations({
   async function saveExisting(offer: StaffOffer) {
     const draft = drafts[offer.id];
     if (!draft || draft.version !== offer.version) return;
-    const priceRial = sellerInteger(draft.price);
+    const priceRial = sellerPriceRial(draft.price,offer.priceRial);
     const stock = sellerInteger(draft.stock);
     if (priceRial === null || priceRial < 1 ||
         stock === null || stock > 1000000) {
@@ -508,7 +508,7 @@ export function SellerBusinessOperations({
 
   async function createOffer() {
     if (!selectedProduct || selectedProduct.kind !== "GOOD") return;
-    const priceRial = sellerInteger(newPrice);
+    const priceRial = sellerPriceRial(newPrice);
     const stock = sellerInteger(newStock);
     if (priceRial === null || priceRial < 1 ||
         stock === null || stock > 1000000) {
@@ -533,7 +533,7 @@ export function SellerBusinessOperations({
   async function saveExistingService(item: StaffServiceListing) {
     const draft = serviceDrafts[item.id];
     if (!draft || draft.version !== item.version) return;
-    const priceRial = sellerInteger(draft.price);
+    const priceRial = sellerPriceRial(draft.price,item.priceRial);
     const availabilityNote = draft.availability.trim();
     if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
@@ -555,7 +555,7 @@ export function SellerBusinessOperations({
 
   async function createServiceListing() {
     if (!selectedService || selectedService.kind !== "SERVICE") return;
-    const priceRial = sellerInteger(servicePrice);
+    const priceRial = sellerPriceRial(servicePrice);
     const availabilityNote = serviceAvailability.trim();
     if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
@@ -724,7 +724,7 @@ export function SellerBusinessOperations({
             <div className="seller-offer-new">
               <strong>{selectedService.name}</strong>
               <label className="field">
-                <span className="field__label">قیمت پایه، ریال</span>
+                <span className="field__label">قیمت پایه، تومان</span>
                 <input className="field__input" inputMode="numeric"
                   value={servicePrice}
                   disabled={serviceFrozen || busyPath !== null}
@@ -764,7 +764,7 @@ export function SellerBusinessOperations({
           {serviceListings.kind === "ready" &&
             serviceListings.items.map(item => {
               const draft = serviceDrafts[item.id] ?? {
-                price: String(item.priceRial),
+                price: sellerPriceText(item.priceRial),
                 availability: item.availabilityNote, version: item.version,
               };
               const changed = draft.version !== item.version;
@@ -782,7 +782,7 @@ export function SellerBusinessOperations({
                     </p>
                   </div>
                   <label className="field">
-                    <span className="field__label">قیمت پایه، ریال</span>
+                    <span className="field__label">قیمت پایه، {sellerPriceUnit(item.priceRial)}</span>
                     <input className="field__input" inputMode="numeric"
                       value={draft.price}
                       disabled={serviceFrozen || busyPath !== null || changed}
@@ -873,7 +873,7 @@ export function SellerBusinessOperations({
             <div className="seller-offer-new">
               <strong>{selectedProduct.name}</strong>
               <label className="field">
-                <span className="field__label">قیمت، ریال</span>
+                <span className="field__label">قیمت، تومان</span>
                 <input className="field__input" inputMode="numeric"
                   value={newPrice}
                   disabled={offerFrozen || busyPath !== null}
@@ -908,7 +908,7 @@ export function SellerBusinessOperations({
             </p>}
           {offers.kind === "ready" && offers.items.map(offer => {
             const draft = drafts[offer.id] ?? {
-              price: String(offer.priceRial), stock: String(offer.stock),
+              price: sellerPriceText(offer.priceRial), stock: String(offer.stock),
               version: offer.version,
             };
             const changed = draft.version !== offer.version;
@@ -923,7 +923,7 @@ export function SellerBusinessOperations({
                   </p>
                 </div>
                 <label className="field">
-                  <span className="field__label">قیمت، ریال</span>
+                  <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
                   <input className="field__input" inputMode="numeric"
                     value={draft.price}
                     disabled={offerFrozen || busyPath !== null || changed}

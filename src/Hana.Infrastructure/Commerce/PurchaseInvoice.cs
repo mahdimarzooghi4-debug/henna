@@ -49,7 +49,7 @@ public sealed partial class CommerceService
   var sellerName=store.BusinessName??store.StoreName;
   var legal=store.ApplicantType=="LEGAL";
   var sellerParty=new PurchaseInvoiceSeller(legal?"LEGAL":"NATURAL",legal?store.LegalName??"":store.OwnerName,
-     sellerName,legal?store.LegalNationalId:null,null,null,store.Address,store.PostalCode,store.BusinessPhone);
+     sellerName,legal?store.LegalNationalId:null,legal?store.LegalRegistrationNumber:null,legal?store.LegalEconomicCode:null,store.Address,store.PostalCode,store.BusinessPhone);
   if(store.AccountId!=order.SellerId||store.ApplicantType is not("NATURAL" or "LEGAL")||
      string.IsNullOrWhiteSpace(sellerParty.Name)||string.IsNullOrWhiteSpace(sellerParty.Address)||
      legal&&(string.IsNullOrWhiteSpace(sellerParty.LegalNationalId)||sellerParty.LegalNationalId.Length!=11||

@@ -504,6 +504,12 @@ export default function AdminSellersPage() {
                   {selectedDetail.applicantType === "LEGAL" ? "حقوقی" : "حقیقی"}
                 </dd></div>
                 <div><dt>احراز هویت</dt><dd>{selectedDetail.identityStatus}</dd></div>
+                {selectedDetail.applicantType==="LEGAL"&&<>
+                  <div><dt>نام حقوقی</dt><dd>{selectedDetail.legalName??"ثبت نشده"}</dd></div>
+                  <div><dt>شناسه ملی شرکت</dt><dd>{selectedDetail.legalNationalId??"ثبت نشده"}</dd></div>
+                  <div><dt>شماره ثبت</dt><dd>{selectedDetail.legalRegistrationNumber??"ثبت نشده"}</dd></div>
+                  <div><dt>کد اقتصادی</dt><dd>{selectedDetail.legalEconomicCode??"ثبت نشده"}</dd></div>
+                </>}
                 <div><dt>نوع ارائه</dt><dd>{offeringLabel[selectedDetail.offeringType]}</dd></div>
                 <div><dt>شماره حساب ثبت‌نام</dt><dd>{selectedDetail.phoneMasked}</dd></div>
                 <div><dt>شماره کسب‌وکار</dt><dd>{selectedDetail.businessPhone}</dd></div>

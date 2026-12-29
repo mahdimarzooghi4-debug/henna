@@ -128,6 +128,7 @@ test("retrying an unavailable preflight only unlocks after authenticated draft o
     nationalCodeMasked: null,
     legalNationalId: null,
     legalName: null,
+      legalRegistrationNumber: null, legalEconomicCode: null,
     legalRepresentativeName: null,
     legalRepresentativePhone: null,
     businessCategoryId: null,

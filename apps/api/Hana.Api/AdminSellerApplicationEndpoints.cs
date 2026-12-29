@@ -131,6 +131,8 @@ internal static class AdminSellerApplicationEndpoints
                         application.NaturalNationalCode),
                     application.LegalNationalId,
                     application.LegalName,
+                    application.LegalRegistrationNumber,
+                    application.LegalEconomicCode,
                     application.LegalRepresentativeName,
                     legalRepresentativePhoneMasked = MaskOptionalPhone(
                         application.LegalRepresentativePhone),

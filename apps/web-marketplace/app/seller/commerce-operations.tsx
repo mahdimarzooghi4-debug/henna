@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {sellerMoney as staffRial} from "../../../../packages/seller-commerce/money";
 import {
   StaffCommerceError,
   staffGet,
   staffIntent,
   staffPost,
-  staffRial,
   staffTime,
   type StaffIncident,
   type StaffIntent,
