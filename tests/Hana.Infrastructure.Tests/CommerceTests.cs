@@ -663,13 +663,13 @@ public sealed class CommerceTests
   Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,catalogPath,catalogProposal)).StatusCode);
   var catalogReply=await PostPath(storeClient,catalogPath,catalogProposal,catalogKey);
   Assert.Equal(HttpStatusCode.OK,catalogReply.StatusCode);
-  var proposal=await catalogReply.Content.ReadFromJsonAsync<JsonElement>();
-  Assert.Equal("OPEN",proposal.GetProperty("State").GetString());
-  Assert.Equal(product,proposal.GetProperty("CatalogProductId").GetGuid());
-  var photoId=proposal.GetProperty("CatalogEvidenceId").GetGuid();var proposalId=proposal.GetProperty("Id").GetGuid();
+  var catalogTicket=await catalogReply.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal("OPEN",catalogTicket.GetProperty("State").GetString());
+  Assert.Equal(product,catalogTicket.GetProperty("CatalogProductId").GetGuid());
+  var photoId=catalogTicket.GetProperty("CatalogEvidenceId").GetGuid();var proposalId=catalogTicket.GetProperty("Id").GetGuid();
   var repeated=await PostPath(storeClient,catalogPath,catalogProposal,catalogKey);
   Assert.Equal(HttpStatusCode.OK,repeated.StatusCode);
-  Assert.True(JsonElement.DeepEquals(proposal,await repeated.Content.ReadFromJsonAsync<JsonElement>()));
+  Assert.True(JsonElement.DeepEquals(catalogTicket,await repeated.Content.ReadFromJsonAsync<JsonElement>()));
   Assert.Equal(catalogProductCount,await catalog.Products.CountAsync());
   Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Id==photoId&&d.OwnerId==seller&&d.Kind=="EVIDENCE").ToListAsync());
   Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Id==proposalId&&d.OwnerId==seller&&d.Kind=="TICKET").ToListAsync());

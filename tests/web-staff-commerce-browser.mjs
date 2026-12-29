@@ -392,6 +392,10 @@ async function main() {
 
   await page.goto(base + "/seller");
   const sellerNav = page.getByRole("navigation",{name:"ناوبری پنل فروشنده"});
+  await sellerNav.waitFor();
+  assert.equal(await sellerNav.locator('[aria-current="location"]').count(),1);
+  assert.equal(await sellerNav.locator('[aria-current="location"]').evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(248, 233, 227)");
+  assert.equal(await sellerNav.locator(".seller-panel__nav-icon").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(181, 82, 59)");
   await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).click();
   await page.waitForURL(base+"/seller#seller-commerce");
   await sellerNav.getByRole("link",{name:"گزارش‌ها",exact:true}).click();

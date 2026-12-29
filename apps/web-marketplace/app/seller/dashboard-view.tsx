@@ -218,7 +218,7 @@ export function SellerDashboardView() {
                 const sectionId=(label==="کالاها و خدمات"||label==="موجودی و دسترس‌پذیری"||label==="قیمت‌گذاری")
                   ? seller.capabilities.inventory?"seller-offers":"seller-service-listings" : sellerSection[label];
                 const current=enabled&&activeNav===label;
-                const itemParts=<><img src={icon} width={18} height={18} alt="" aria-hidden="true"/><span>{label}</span>{!enabled&&<small>متصل نشده</small>}</>;
+                const itemParts=<><span className="seller-panel__nav-icon" aria-hidden="true" style={{maskImage:`url(${icon})`,WebkitMaskImage:`url(${icon})`}}/><span>{label}</span>{!enabled&&<small>متصل نشده</small>}</>;
                 return enabled
                   ? <a key={label} href={`#${sectionId}`} aria-current={current?"location":undefined}
                       onClick={event=>{

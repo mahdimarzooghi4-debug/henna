@@ -48,8 +48,9 @@ jobs:
           printf 'subjectAltName=IP:10.0.2.2\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' > ext.cnf
           openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 1 -sha256 -extfile ext.cnf
           cd "$GITHUB_WORKSPACE"
+          cp apps/mobile-seller/app.json "$RUNNER_TEMP/seller-fixture/prebuild-app.json"
           python3 tests/configure-seller-android-fixture.py "$RUNNER_TEMP/seller-fixture/ca.crt"
-          git diff --exit-code -- apps/mobile-seller/app.json
+          cmp apps/mobile-seller/app.json "$RUNNER_TEMP/seller-fixture/prebuild-app.json"
       - name: Install Expo-pinned NDK
         shell: bash
         run: |
