@@ -31,28 +31,33 @@ type SellerAccess = {
 };
 
 const navigation = [
-  ["داشبورد", true],
-  ["سفارش‌ها", false],
-  ["کالاها و خدمات", false],
-  ["موجودی و دسترس‌پذیری", false],
-  ["قیمت‌گذاری", false],
-  ["محدوده فعالیت", true],
-  ["تسویه‌حساب‌ها", false],
-  ["گزارش‌ها", false],
-  ["اعلان‌ها", false],
-  ["اطلاعات کسب‌وکار", true],
-  ["پشتیبانی", false],
+  ["داشبورد", true, "اصلی", "/admin-assets/list-imgStoreIcon.svg"],
+  ["سفارش‌ها", false, "اصلی", "/landing/icons/shopping-bag.svg"],
+  ["کالاها و خدمات", false, "فروشگاه", "/admin-assets/list-imgFolderIcon.svg"],
+  ["موجودی و دسترس‌پذیری", false, "فروشگاه", "/admin-assets/list-imgClipboardIcon.svg"],
+  ["قیمت‌گذاری", false, "فروشگاه", "/landing/icons/percent.svg"],
+  ["تسویه‌حساب‌ها", false, "مالی", "/landing/icons/credit-card.svg"],
+  ["گزارش‌ها", false, "مالی", "/admin-assets/list-imgFileIcon.svg"],
+  ["اعلان‌ها", false, "حساب و پشتیبانی", "/admin-assets/list-imgMessageIcon.svg"],
+  ["اطلاعات کسب‌وکار", true, "حساب و پشتیبانی", "/admin-assets/list-imgUsersIcon.svg"],
+  ["محدوده فعالیت", true, "حساب و پشتیبانی", "/admin-assets/list-imgSettingsIcon.svg"],
+  ["پشتیبانی", false, "حساب و پشتیبانی", "/admin-assets/list-imgHelpIcon.svg"],
 ] as const;
-
-const sellerSection = {
+type SellerNavLabel = typeof navigation[number][0];
+const sellerSection: Record<SellerNavLabel, string> = {
   "داشبورد": "seller-dashboard",
   "سفارش‌ها": "seller-orders",
+  "کالاها و خدمات": "seller-offers",
+  "موجودی و دسترس‌پذیری": "seller-offers",
+  "قیمت‌گذاری": "seller-offers",
   "تسویه‌حساب‌ها": "seller-settlements",
   "گزارش‌ها": "seller-reports",
   "اعلان‌ها": "seller-notifications",
   "پشتیبانی": "seller-support",
-  "قیمت‌گذاری": "seller-offers",
-} as const;
+  "اطلاعات کسب‌وکار": "seller-profile",
+  "محدوده فعالیت": "seller-activity",
+};
+const groupTitles = ["اصلی", "فروشگاه", "مالی", "حساب و پشتیبانی"] as const;
 
 const capabilityCards = [
   ["سفارش‌ها", "orders"],
@@ -76,6 +81,18 @@ export function SellerDashboardView() {
     | { kind: "denied"; message: string }
   >({ kind: "loading" });
   const [summary,setSummary]=useState<StaffReport|null>(null);
+  const [activeNav,setActiveNav]=useState<SellerNavLabel>("داشبورد");
+  const [navExpanded,setNavExpanded]=useState(false);
+  useEffect(()=>{
+    const syncHash=()=>{
+      const hash=window.location.hash.slice(1);
+      const target=hash==="seller-commerce"?"سفارش‌ها":hash==="seller-business"?"کالاها و خدمات":hash==="seller-service-listings"?"کالاها و خدمات":navigation.find(([label])=>sellerSection[label]===hash)?.[0];
+      setActiveNav(current=>(sellerSection[current]===hash||(current==="سفارش‌ها"&&hash==="seller-commerce")||(hash==="seller-business"&&["کالاها و خدمات","موجودی و دسترس‌پذیری","قیمت‌گذاری","تسویه‌حساب‌ها","گزارش‌ها","اعلان‌ها","پشتیبانی"].includes(current))||(["کالاها و خدمات","موجودی و دسترس‌پذیری","قیمت‌گذاری"].includes(current)&&hash==="seller-service-listings"))?current:(target??"داشبورد"));
+    };
+    syncHash();
+    window.addEventListener("hashchange",syncHash);
+    return()=>window.removeEventListener("hashchange",syncHash);
+  },[]);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
   async function logout(){if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
@@ -156,7 +173,7 @@ export function SellerDashboardView() {
   const seller = state.value;
   const availabilityReady = seller.capabilities.inventory ||
     seller.capabilities.serviceListings;
-  const sellerNavigation = navigation.map(([label, enabled]) => {
+  const sellerNavigation = navigation.map(([label, enabled, group, icon]) => {
     const connected =
       label === "سفارش‌ها" ? seller.capabilities.orders :
       label === "کالاها و خدمات" ? seller.capabilities.listings || seller.capabilities.serviceListings :
@@ -167,50 +184,71 @@ export function SellerDashboardView() {
       label === "اعلان‌ها" || label === "پشتیبانی"
         ? seller.capabilities.orders
         : enabled;
-    return [label, connected] as const;
+    return [label, connected, group, icon] as const;
   });
   return (
     <main className="seller-panel">
-      <aside className="seller-panel__sidebar">
+      <aside className="seller-panel__sidebar seller-panel__sidebar--polished">
         <div className="seller-panel__identity">
-          <img src="/hana-logo.png" alt="حنا" width={73} height={30} style={{objectFit:"contain"}}/>
-          <div>
-            <strong>پنل فروشنده</strong>
-            <p>{seller.businessName}</p>
+          <div className="seller-panel__brand">
+            <img src="/hana-logo.png" alt="حنا" width={104} height={42}/>
+            <span>پنل فروشنده</span>
+            <button type="button" className="seller-panel__menu-toggle"
+              aria-expanded={navExpanded} aria-controls="seller-panel-menu"
+              onClick={()=>setNavExpanded(value=>!value)}>
+              <span aria-hidden="true">☰</span>
+              <span>{navExpanded?"بستن منو":"منو"}</span>
+            </button>
+          </div>
+          <div className="seller-panel__store">
+            <div className="seller-panel__store-icon" aria-hidden="true">
+              <img src="/admin-assets/list-imgStoreIcon.svg" alt="" width={18} height={18}/>
+            </div>
+            <div className="seller-panel__store-text">
+              <strong title={seller.businessName}>{seller.businessName}</strong>
+              <p>{seller.storeName} <span className="seller-panel__live-dot" aria-label="فعال"/></p>
+            </div>
           </div>
         </div>
-
-        <nav className="seller-panel__nav" aria-label="ناوبری پنل فروشنده">
-          {sellerNavigation.map(([label, enabled]) => {
-            if (label === "اطلاعات کسب‌وکار" || label === "محدوده فعالیت")
-              return <a key={label} href={label==="اطلاعات کسب‌وکار"?"#seller-profile":"#seller-activity"} className="seller-panel__nav-item seller-panel__nav-item--active">{label}</a>;
-            const sectionId = label === "کالاها و خدمات" || label === "موجودی و دسترس‌پذیری"
-              ? seller.capabilities.inventory ? "seller-offers" : "seller-service-listings"
-              : sellerSection[label];
-            return enabled
-              ? <a key={label} href={`#${sectionId}`}
-                  onClick={event => {
-                    // A secondary request can still be loading, or its
-                    // section may have been replaced by an actionable error.
-                    if (document.getElementById(sectionId)) return;
-                    const fallback = label === "سفارش‌ها" ? "seller-commerce" : "seller-business";
-                    if (!document.getElementById(fallback)) return;
-                    event.preventDefault();
-                    window.location.hash = fallback;
-                  }}
-                  className="seller-panel__nav-item seller-panel__nav-item--active">
-                  {label}
-                </a>
-              : <span key={label}
-                  className="seller-panel__nav-item seller-panel__nav-item--disabled"
-                  aria-disabled="true">
-                  {label}
-                  <small>متصل نشده</small>
-                </span>;
-          })}
-        </nav>
-        <button type="button" className="seller-panel__nav-item" style={{marginTop:16,color:"#A33E30",width:"100%",textAlign:"right",cursor:"pointer",border:"1px solid #E8CAC3",background:"#F8ECE9",borderRadius:8,fontFamily:"inherit",fontWeight:600}} disabled={logoutBusy} onClick={()=>void logout()}>{logoutBusy?"در حال خروج…":"خروج از حساب"}</button>
-        {logoutError&&<p role="alert">{logoutError}</p>}
+        <div className={`seller-panel__menu-body${navExpanded?" seller-panel__menu-body--expanded":""}`} id="seller-panel-menu">
+          <nav className="seller-panel__nav" aria-label="ناوبری پنل فروشنده">
+            {groupTitles.map(group=><div className="seller-panel__nav-group" key={group}>
+              <p className="seller-panel__nav-heading">{group}</p>
+              {sellerNavigation.filter(item=>item[2]===group).map(([label, enabled, , icon])=>{
+                const sectionId=(label==="کالاها و خدمات"||label==="موجودی و دسترس‌پذیری"||label==="قیمت‌گذاری")
+                  ? seller.capabilities.inventory?"seller-offers":"seller-service-listings" : sellerSection[label];
+                const current=enabled&&activeNav===label;
+                const itemParts=<><img src={icon} width={18} height={18} alt="" aria-hidden="true"/><span>{label}</span>{!enabled&&<small>متصل نشده</small>}</>;
+                return enabled
+                  ? <a key={label} href={`#${sectionId}`} aria-current={current?"location":undefined}
+                      onClick={event=>{
+                        setActiveNav(label);
+                        setNavExpanded(false);
+                        if(document.getElementById(sectionId)||label==="اطلاعات کسب‌وکار"||label==="محدوده فعالیت")return;
+                        const fallback=label==="سفارش‌ها"?"seller-commerce":"seller-business";
+                        if(!document.getElementById(fallback))return;
+                        event.preventDefault();
+                        window.location.hash=fallback;
+                      }} className={`seller-panel__nav-item${current?" seller-panel__nav-item--active":""}`}>
+                      {itemParts}
+                    </a>
+                  : <span key={label} className="seller-panel__nav-item seller-panel__nav-item--disabled"
+                      aria-disabled="true">{itemParts}</span>;
+              })}
+            </div>)}
+          </nav>
+          <div className="seller-panel__exit">
+            <button type="button" className="seller-panel__logout" disabled={logoutBusy}
+              onClick={()=>void logout()}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 17l-5-5 5-5M5 12h12M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4"/>
+              </svg>
+              <span>{logoutBusy?"در حال خروج…":"خروج از حساب"}</span>
+            </button>
+            {logoutError&&<p role="alert">{logoutError}</p>}
+          </div>
+        </div>
       </aside>
 
       <section className="seller-panel__content">

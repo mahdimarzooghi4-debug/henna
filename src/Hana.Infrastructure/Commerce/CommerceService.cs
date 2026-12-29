@@ -36,7 +36,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE")await SellerOffering(actor,"GOOD",ct);
+  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
@@ -47,7 +47,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
-  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE")await SellerOffering(actor,"GOOD",ct);
+  if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
@@ -77,7 +77,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
    "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
-   "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
+   "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
    var receiver=action=="SELLER_ORDER_STATE"?changed.BuyerId:changed.SellerId;
@@ -88,7 +88,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SAVE_EVIDENCE" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -133,7 +133,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(document==null)return new{evidenceId,deleted=true};
   if(document.OwnerId!=actor)throw new CommerceMissing();
   var selector=JsonSerializer.Serialize(new{EvidenceReference=evidenceId.ToString()});
-  if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="INCIDENT"&&EF.Functions.JsonContains(d.Body,selector),ct))
+  if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="INCIDENT"&&EF.Functions.JsonContains(d.Body,selector),ct)||await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="TICKET"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{CatalogEvidenceId=evidenceId})),ct))
    throw new CommerceConflict("EVIDENCE_IN_USE");
   db.Documents.Remove(document);
   return new{evidenceId,deleted=true};
@@ -637,6 +637,25 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(x.EnumerateObject().Count()!=1)throw new ArgumentException("Withdrawal cancel input.");
   var w=await Get<Withdrawal>(Id(x,"withdrawalId"),"WITHDRAWAL",ct);if(w.BuyerId!=actor)throw new CommerceForbidden();if(!WithdrawalPending(w))throw new CommerceConflict("WITHDRAWAL_STATE_INVALID");var wallet=await Wallet(actor,ct);await SetWallet(actor,checked(wallet.Wallet.BalanceRial+w.AmountRial),ct);Transfer(w.Id,"WITHDRAWAL_HOLD:"+w.Id,"BUYER_CASH:"+actor,w.AmountRial,"CASH");w=w with{State="CANCELLED"};await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
  }
+ // New identities and seller-submitted photos remain private support review requests.
+ private async Task<object> SellerCatalogRequest(Guid actor,JsonElement x,CancellationToken ct){
+  if(x.EnumerateObject().Count()!=4||x.EnumerateObject().Any(p=>p.Name is not("productId" or "name" or "details" or "photoBase64")))throw new ArgumentException("Catalog request input.");
+  var name=Text(x,"name",120);var details=Text(x,"details",500);
+  if(name.Any(char.IsControl)||details.Any(char.IsControl))throw new ArgumentException("Catalog request text.");
+  Guid? productId=x.GetProperty("productId").ValueKind==JsonValueKind.Null?null:Id(x,"productId");
+  if(productId is Guid pid){
+   var p=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==pid&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published,ct)??throw new CommerceMissing();
+   name=p.Name;
+  }
+  var bytes=Convert.FromBase64String(Text(x,"photoBase64",55000));
+  if(bytes.Length is <12 or >40000)throw new ArgumentException("Catalog photo size.");
+  try{var decoded=CatalogImageDecodeValidator.Validate(bytes,new(640,640,640*640*4));if(decoded.Integrity.ContentType!="image/jpeg")throw new ArgumentException("Catalog photo format.");}catch(InvalidDataException){throw new ArgumentException("Invalid catalog photo.");}
+  var evidence=new CommerceEvidence(Guid.NewGuid(),actor,"image/jpeg",Convert.ToBase64String(bytes),Convert.ToHexString(SHA256.HashData(bytes)),clock.UtcNow);
+  await Put(evidence.Id,actor,"EVIDENCE",evidence,ct);
+  var subject=productId==null?"درخواست افزودن کالا":"درخواست بررسی تصویر کالا";
+  var ticket=new SupportTicket(Guid.NewGuid(),actor,subject,$"نام کالا: {name} | توضیحات: {details}"+(productId==null?"":" | شناسه کالا: "+productId),"OPEN",clock.UtcNow,null,CatalogEvidenceId:evidence.Id,CatalogProductId:productId);
+  await Put(ticket.Id,actor,"TICKET",ticket,ct);return ticket;
+ }
  private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
   var subject=Text(x,"subject",120);var message=Text(x,"message",2000);
   // A repeated opening for the same unresolved topic/order must not create another ticket.
@@ -1001,9 +1020,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
        !Guid.TryParse(withdrawal.IbanVerificationRequestReference,out var proofId)||proofId==Guid.Empty))
     Bad("WITHDRAWAL_INVALID","WITHDRAWAL",withdrawal.Id);
 
+  var catalogEvidence=(await All<SupportTicket>("TICKET",ct)).Where(t=>t.CatalogEvidenceId!=null).Select(t=>t.CatalogEvidenceId!.Value).ToHashSet();
   var oldOrphanEvidence=evidence.Where(proof=>
    proof.CreatedAtUtc<clock.UtcNow.AddHours(-2)&&
-   !incidents.Any(i=>i.EvidenceReference==proof.Id.ToString())).ToList();
+   !incidents.Any(i=>i.EvidenceReference==proof.Id.ToString())&&!catalogEvidence.Contains(proof.Id)).ToList();
   foreach(var proof in oldOrphanEvidence)
    Bad("ORPHAN_EVIDENCE_STALE","EVIDENCE",proof.Id);
 

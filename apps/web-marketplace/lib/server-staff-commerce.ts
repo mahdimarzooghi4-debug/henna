@@ -1,3 +1,4 @@
+import {validCatalogRequest,catalogRequestAcknowledged} from "../../../packages/seller-commerce/catalog-request.ts";
 import { NextRequest, NextResponse } from "next/server";
 import {
   accessTokenPattern,
@@ -138,6 +139,8 @@ function routeFor(
 
   if (scope === "seller" && path === "mono-packaging-profiles")
     return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
+  if (scope === "seller" && path === "catalog-requests")
+    return { upstream: "/seller/catalog-requests", parsePath: path, page: 1 };
   if (scope === "seller" && path === "offers")
     return { upstream: "/seller/offers", parsePath: path, page: 1 };
   if (scope === "seller" && path === "service-listings")
@@ -245,7 +248,8 @@ export async function forwardStaffCommerce(
   const expectedAccount = request.headers.get("X-Hana-Expected-Account");
   const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
   const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
-  const boundSeller=scope==="seller"&&expectedAccount!==null;
+  const catalogRequest=scope==="seller"&&route.parsePath==="catalog-requests";
+  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest);
   if ((packaging || boundOfferRead || boundTicket || boundSeller) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
@@ -256,10 +260,11 @@ export async function forwardStaffCommerce(
         !request.headers.get("content-type")?.startsWith("application/json"))
       return failure(400);
     try {
-      body = await boundedText(request, 16384);
+      body = await boundedText(request, catalogRequest?65536:16384);
       const parsed: unknown = JSON.parse(body);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         return failure(400);
+      if(catalogRequest&&!validCatalogRequest(parsed))return failure(400);
       const command=parsed as Record<string,unknown>;
       if(boundTicket&&(Object.keys(command).join(",")!=="message"||typeof command.message!=="string"||!command.message.trim()||command.message.length>2000))return failure(400);
       if(scope==="seller"&&segments[0]==="orders"&&segments[2]==="state"&&command.state==="CANCELLED"){
@@ -369,6 +374,7 @@ export async function forwardStaffCommerce(
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);
+    if(catalogRequest){const command=JSON.parse(body??"");if(!validCatalogRequest(command)||!catalogRequestAcknowledged(command,result))return failure(503);}
     if (scope === "seller" && method === "POST" &&
         segments[0] === "orders" && segments[2] === "state" &&
         (!result || typeof result !== "object" || !("id" in result) ||

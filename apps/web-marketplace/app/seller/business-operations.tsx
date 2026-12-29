@@ -1,10 +1,13 @@
 "use client";
+import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
+import {CatalogRequestForm} from "./catalog-request-form";
 import {SellerTicketThread} from "./ticket-thread";
 import {sellerMoney as staffRial,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../../packages/seller-commerce/money";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  catalogImageBrowserPath,
   parseBuyerPage,
   parseBuyerProduct,
   type BuyerProduct,
@@ -131,7 +134,8 @@ function PublishedSellerCatalog({
           aria-pressed={selected === product.id}
           disabled={disabled}
           onClick={() => onSelect(product)}>
-          <strong>{product.name}</strong><small>{name}</small>
+          {kind==="GOOD"&&(catalogImageBrowserPath(product.imageUrl)?<img src={catalogImageBrowserPath(product.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain",background:"#fff",borderRadius:8}}/>:<small>بدون تصویر تأییدشده</small>)}
+          <strong>{product.name}</strong><small>{name} · انتخاب</small>
         </button>)}
       </div> : <p className="form-status" role="status">در این صفحه نتیجه‌ای برای {name} نیست.</p>}
       <nav className="seller-commerce__pager" aria-label={"صفحه‌بندی کاتالوگ " + name}>
@@ -216,6 +220,8 @@ export function SellerBusinessOperations({
   const [notifications, setNotifications] =
     useState<Load<StaffNotification>>({ kind: "idle" });
   const [tickets, setTickets] = useState<Load<StaffTicket>>({ kind: "idle" });
+  const [catalogProducts,setCatalogProducts]=useState<Record<string,BuyerProduct>>({});
+  const [catalogRequestRevision,setCatalogRequestRevision]=useState(0);
   const [productNames, setProductNames] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, OfferDraft>>({});
   const [serviceDrafts, setServiceDrafts] = useState<Record<string, ServiceDraft>>({});
@@ -258,6 +264,7 @@ export function SellerBusinessOperations({
           productId,
           product: await publicProduct(productId, signal),
         })));
+        if (!signal?.aborted) setCatalogProducts(current=>({...current,...Object.fromEntries(resolved.filter(entry=>entry.product).map(entry=>[entry.productId,entry.product!]))}));
         if (!signal?.aborted)
           setProductNames(current => {
             const next = { ...current };
@@ -407,7 +414,8 @@ export function SellerBusinessOperations({
       await loadServiceListings(serviceListingsPage);
       return;
     }
-    if (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) {
+    if (path === "catalog-requests" || path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) {
+      if(path==="catalog-requests")setCatalogRequestRevision(v=>v+1);
       setTicketSubject("");
       setTicketMessage("");
       await loadTickets(ticketsPage);
@@ -476,6 +484,8 @@ export function SellerBusinessOperations({
     setPendingIntent(intent);
     await sendIntent(intent, onSuccess, successMessage);
   }, [actor,pendingIntent, sendIntent]);
+
+  const submitCatalogRequest=(request:import("../../../../packages/seller-commerce/catalog-request").SellerCatalogRequest)=>void mutate<StaffTicket>("catalog-requests",request,async()=>{setCatalogRequestRevision(v=>v+1);await loadTickets(ticketsPage);},"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.");
 
   const retryPending = useCallback(async () => {
     if (!pendingIntent || sellerCommerceIntentArea(pendingIntent) !== "business")
@@ -671,30 +681,7 @@ export function SellerBusinessOperations({
             <p className="form-status">در حال دریافت گزارش…</p>}
           {report.kind === "error" &&
             <p className="form-status form-status--error">{report.message}</p>}
-          {report.kind === "ready" && (
-            <>
-              <div className="seller-report-grid">
-                <article><span>کل سفارش</span><strong>{report.value.orders}</strong></article>
-                <article><span>پرداخت‌شده</span><strong>{report.value.paid}</strong></article>
-                <article><span>آماده‌سازی</span><strong>{report.value.preparing}</strong></article>
-                <article><span>آماده دریافت</span><strong>{report.value.readyForPickup}</strong></article>
-                <article><span>تحویل‌شده</span><strong>{report.value.collected}</strong></article>
-                <article><span>لغوشده</span><strong>{report.value.cancelled}</strong></article>
-                <article><span>فروش ناخالص فعال</span><strong>{staffRial(report.value.grossRial)}</strong></article>
-                <article><span>پرونده باز</span><strong>{report.value.openIncidents}</strong></article>
-                <article><span>بازپرداخت پرونده‌ها</span><strong>{staffRial(report.value.incidentRefundRial)}</strong></article>
-                <article><span>تسویه آماده</span><strong>{report.value.preparedSettlements}</strong></article>
-                <article><span>خالص آماده تسویه</span><strong>{staffRial(report.value.settlementNetRial)}</strong></article>
-                <article><span>نیازمند بررسی مالی</span><strong>{report.value.financeReviewRequired}</strong></article>
-              </div>
-              <dl className="seller-commerce__facts seller-report-breakdown">
-                <div><dt>ناخالص تسویه‌ها</dt><dd>{staffRial(report.value.settlementGrossRial)}</dd></div>
-                <div><dt>بازپرداخت تسویه‌ها</dt><dd>{staffRial(report.value.settlementRefundRial)}</dd></div>
-                <div><dt>جریمه‌ها</dt><dd>{staffRial(report.value.settlementPenaltyRial)}</dd></div>
-                <div><dt>کارمزدها</dt><dd>{staffRial(report.value.settlementFeeRial)}</dd></div>
-              </dl>
-            </>
-          )}
+          {report.kind === "ready" && <SellerFinancialReport report={report.value}/>}
         </section>
       )}
 
@@ -870,8 +857,11 @@ export function SellerBusinessOperations({
               setSelectedProduct(product);
             }} />
 
+          <CatalogRequestForm key={"new:"+catalogRequestRevision} product={null} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>
+          {selectedProduct&&!catalogImageBrowserPath(selectedProduct.imageUrl)&&<CatalogRequestForm key={selectedProduct.id+":"+catalogRequestRevision} product={selectedProduct} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
           {selectedProduct && (
             <div className="seller-offer-new">
+              {catalogImageBrowserPath(selectedProduct.imageUrl)&&<img src={catalogImageBrowserPath(selectedProduct.imageUrl)!} alt="" width={72} height={72} style={{objectFit:"contain"}}/>}
               <strong>{selectedProduct.name}</strong>
               <label className="field">
                 <span className="field__label">قیمت، تومان</span>
@@ -916,10 +906,12 @@ export function SellerBusinessOperations({
             return (
               <article className="seller-offer-card" key={offer.id}>
                 <div>
+                  {catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)&&<img src={catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain"}}/>}
                   <strong>{productNames[offer.productId] ?? "در حال دریافت نام کالا…"}</strong>
                   <p>
                     {offer.published ? "منتشر" : "غیرفعال"}
                   </p>
+                  {catalogProducts[offer.productId]&&!catalogImageBrowserPath(catalogProducts[offer.productId].imageUrl)&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
                 </div>
                 <label className="field">
                   <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
@@ -991,30 +983,7 @@ export function SellerBusinessOperations({
             <p className="seller-commerce__empty">
               هنوز تسویه آماده‌شده‌ای برای این فروشگاه وجود ندارد.
             </p>}
-          {settlements.kind === "ready" && settlements.items.map(item => (
-            <article className="seller-settlement-card" key={item.id}>
-              <div className="seller-commerce__card-head">
-                <div>
-                  <strong>
-                    فاکتور <bdi dir="ltr">{item.orderId.slice(0, 8)}</bdi>
-                  </strong>
-                  <p>{staffTime(item.createdAtUtc)}</p>
-                </div>
-                <span className="seller-commerce__state">
-                  {item.state === "READY_FOR_BANK_TRANSFER"
-                    ? "آماده انتقال بانکی"
-                    : "نیازمند بررسی مالی"}
-                </span>
-              </div>
-              <dl className="seller-commerce__facts">
-                <div><dt>فروش ناخالص</dt><dd>{staffRial(item.grossRial)}</dd></div>
-                <div><dt>بازپرداخت</dt><dd>{staffRial(item.refundRial)}</dd></div>
-                <div><dt>جریمه</dt><dd>{staffRial(item.penaltyRial)}</dd></div>
-                <div><dt>کارمزد</dt><dd>{staffRial(item.fixedFeeRial)}</dd></div>
-                <div><dt>خالص</dt><dd>{staffRial(item.netRial)}</dd></div>
-              </dl>
-            </article>
-          ))}
+          {settlements.kind === "ready" && settlements.items.map(item => <SellerFinancialSettlementCard key={item.id} item={item}/>)}
           <div className="seller-commerce__pager">
             <button type="button"
               disabled={settlementsPage === 1 || busyPath !== null}

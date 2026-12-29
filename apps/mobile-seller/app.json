@@ -9,7 +9,8 @@
     "icon": "./assets/hana-seller-icon-only.png",
     "newArchEnabled": true,
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      ["expo-image-picker", {"photosPermission":"برای پیشنهاد عکس کالا به حنا، عکس موردنظر را انتخاب کنید.","cameraPermission":false,"microphonePermission":false}]
     ],
     "android": {
       "edgeToEdgeEnabled": true,

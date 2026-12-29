@@ -7,6 +7,7 @@ import {
   staffIntent,
   staffPost,
   staffTime,
+  supportEvidenceUrl,
   type StaffIntent,
   type StaffTicket,
 } from "../../lib/staff-commerce";
@@ -243,6 +244,7 @@ export function SupportTickets({onLookupOrder}:{onLookupOrder?:(id:string)=>void
               </span>
             </div>
             {thread?.ticketId!==ticket.id&&<p className="support-ticket__message">{ticket.message}</p>}
+            {ticket.catalogEvidenceId&&<a href={supportEvidenceUrl(ticket.catalogEvidenceId)} target="_blank" rel="noopener noreferrer">مشاهده تصویر پیشنهادی فروشنده</a>}
             {thread?.ticketId!==ticket.id&&ticket.reply && (
               <div className="support-incident__result">
                 <strong>پاسخ ثبت‌شده</strong>

@@ -541,7 +541,7 @@ jobs:
       - name: Test durable web buyer commerce intent recovery
         run: node --experimental-strip-types --test tests/web-pending-commerce.mjs
       - name: Test staff commerce DTOs and frozen retry intents
-        run: node --experimental-strip-types --test tests/web-staff-commerce.mjs
+        run: node --experimental-strip-types --test tests/web-staff-commerce.mjs tests/seller-catalog-review.mjs tests/seller-financial-view.mjs tests/seller-courier.mjs
       - name: Test organization dashboard bounded DTO
         run: node --experimental-strip-types --test tests/web-organization-dashboard-smoke.mjs
       - name: Test admin seller review DTOs and retry intent

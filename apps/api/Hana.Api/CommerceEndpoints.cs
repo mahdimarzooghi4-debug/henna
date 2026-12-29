@@ -66,7 +66,7 @@ internal static class CommerceEndpoints
  }
  foreach(var (path,action) in new (string,string)[]{
   ("/carts/current/items","SET_CART_ITEM"),("/carts/current/substitution","REPLACE_CART_ITEM"),("/quotes","CREATE_QUOTE"),("/orders","PLACE_ORDER"),
-  ("/me/addresses","SAVE_ADDRESS"),("/me/addresses/default","SET_DEFAULT_ADDRESS"),("/me/addresses/remove","DELETE_ADDRESS"),("/seller/offers","SAVE_OFFER"),("/seller/service-listings","SAVE_SERVICE_LISTING"),("/seller/mono-packaging-profiles","SAVE_MONO_PACKAGING_PROFILE"),("/me/withdrawals","REQUEST_WITHDRAWAL"),
+  ("/me/addresses","SAVE_ADDRESS"),("/me/addresses/default","SET_DEFAULT_ADDRESS"),("/me/addresses/remove","DELETE_ADDRESS"),("/seller/offers","SAVE_OFFER"),("/seller/catalog-requests","SELLER_CATALOG_REQUEST"),("/seller/service-listings","SAVE_SERVICE_LISTING"),("/seller/mono-packaging-profiles","SAVE_MONO_PACKAGING_PROFILE"),("/me/withdrawals","REQUEST_WITHDRAWAL"),
   ("/me/profile","SAVE_BUYER_NAME"),("/me/company","SAVE_BUYER_COMPANY"),("/me/evidence","SAVE_EVIDENCE"),("/support/tickets","OPEN_TICKET")}) {
    var commandAction=action;
    rest.MapPost(path,(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>SendCommand(http,services,commandAction,input,ct));
@@ -127,6 +127,7 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().OrganizationRosterAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().OrganizationDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapSellerCourier(app);
  rest.MapGet("/seller/report",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().SellerReportAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/evidence/{id:guid}",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{

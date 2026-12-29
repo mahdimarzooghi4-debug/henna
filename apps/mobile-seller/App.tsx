@@ -13,6 +13,7 @@ import { normalizeIranianMobile } from "../mobile-consumer/src/phone.ts";
 import { validateOtpEntry } from "../mobile-consumer/src/otp-form-input.ts";
 import { SellerAccessClient, type SellerIdentity } from "./src/seller-access.ts";
 import { SellerProfileView } from "./src/seller-profile-view.tsx";
+import { sellerPendingStore } from "./src/seller-pending-store.ts";
 import { SellerCommerceClient } from "./src/seller-commerce.ts";
 import { SellerLiveOperations } from "./src/seller-live-operations.tsx";
 import { figmaIcons } from "./src/figma-icons";
@@ -30,7 +31,7 @@ const apiBase = process.env.EXPO_PUBLIC_HANA_API_BASE_URL;
 const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__, "seller");
 const sellerAccess = new SellerAccessClient(apiBase, store, fetch, __DEV__);
 const pendingKey="hana.seller.pending-commerce.v1";
-const commerce=new SellerCommerceClient(apiBase,store,{read:()=>SecureStore.getItemAsync(pendingKey,secureOptions),write:raw=>SecureStore.setItemAsync(pendingKey,raw,secureOptions),remove:()=>SecureStore.deleteItemAsync(pendingKey,secureOptions)},fetch,__DEV__);
+const commerce=new SellerCommerceClient(apiBase,store,sellerPendingStore(pendingKey,secureOptions),fetch,__DEV__);
 const logo = require("../mobile-consumer/assets/figma/logo-badge.png");
 
 type Gate =

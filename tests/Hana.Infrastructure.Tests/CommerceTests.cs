@@ -652,6 +652,40 @@ public sealed class CommerceTests
   listingId=Guid.NewGuid(),productId=serviceProduct,priceRial=1,
   availabilityNote="bad",expectedVersion=0})).StatusCode);
 
+ // Seller catalog proposals are private support documents, not public catalog mutations.
+ using(var photoSurface=SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(16,16))){
+  photoSurface.Canvas.Clear(SkiaSharp.SKColors.Coral);
+  using var photoImage=photoSurface.Snapshot();using var photoData=photoImage.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg,85);
+  var photoBase64=Convert.ToBase64String(photoData.ToArray());
+  var catalogProposal=new{productId=product,name="CI product",details="Photo of real package",photoBase64};
+  var catalogPath="/api/v1/seller/catalog-requests";var catalogKey=Guid.NewGuid();
+  var catalogProductCount=await catalog.Products.CountAsync();
+  Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,catalogPath,catalogProposal)).StatusCode);
+  var catalogReply=await PostPath(storeClient,catalogPath,catalogProposal,catalogKey);
+  Assert.Equal(HttpStatusCode.OK,catalogReply.StatusCode);
+  var proposal=await catalogReply.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal("OPEN",proposal.GetProperty("State").GetString());
+  Assert.Equal(product,proposal.GetProperty("CatalogProductId").GetGuid());
+  var photoId=proposal.GetProperty("CatalogEvidenceId").GetGuid();var proposalId=proposal.GetProperty("Id").GetGuid();
+  var repeated=await PostPath(storeClient,catalogPath,catalogProposal,catalogKey);
+  Assert.Equal(HttpStatusCode.OK,repeated.StatusCode);
+  Assert.True(JsonElement.DeepEquals(proposal,await repeated.Content.ReadFromJsonAsync<JsonElement>()));
+  Assert.Equal(catalogProductCount,await catalog.Products.CountAsync());
+  Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Id==photoId&&d.OwnerId==seller&&d.Kind=="EVIDENCE").ToListAsync());
+  Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Id==proposalId&&d.OwnerId==seller&&d.Kind=="TICKET").ToListAsync());
+  Assert.Equal(HttpStatusCode.OK,(await storeClient.GetAsync("/api/v1/evidence/"+photoId)).StatusCode);
+  Assert.Equal(HttpStatusCode.OK,(await operatorClient.GetAsync("/api/v1/evidence/"+photoId)).StatusCode);
+  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/evidence/"+photoId)).StatusCode);
+  Assert.Equal(HttpStatusCode.Conflict,(await Post(storeClient,"DELETE_EVIDENCE",new{evidenceId=photoId})).StatusCode);
+  var missingProduct=await PostPath(storeClient,catalogPath,new{productId=(Guid?)null,name="New CI item",details="New reviewed identity",photoBase64});
+  Assert.Equal(HttpStatusCode.OK,missingProduct.StatusCode);
+  Assert.Equal(JsonValueKind.Null,(await missingProduct.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("CatalogProductId").ValueKind);
+  Assert.Equal(catalogProductCount,await catalog.Products.CountAsync());
+  var invalid=await PostPath(storeClient,catalogPath,new{productId=product,name="CI product",details="Invalid image",photoBase64="AAAAAAAABBBBBBBBBBBB"});
+  Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+  Assert.DoesNotContain(photoBase64,(await db.Journal.AsNoTracking().SingleAsync(j=>j.ActorId==seller&&j.CommandId==catalogKey)).Body);
+ }
+
  // Suspension changes SELLER RBAC atomically, keeps activation/history, and
  // removes both goods/services from public browse until explicit reactivation.
  var suspensionKey=Guid.NewGuid();
@@ -741,6 +775,15 @@ public sealed class CommerceTests
  const string trackingMission="mis_2e23456789abcdef0123456789abcdef";
  var trackingCorrelation=new MonoDeliveryCorrelation{OrderId=deliveryId,IdempotencyKey=MonoDeliveryCorrelationStore.CreateIdempotencyKey(deliveryId),State=MonoDeliveryCorrelationStates.MissionLinked,DeliveryRequestId=trackingRequest,MissionId=trackingMission,RequestFingerprint=new string('a',64),PreparedAtUtc=DateTimeOffset.UtcNow,UpdatedAtUtc=DateTimeOffset.UtcNow,Revision=3};
  db.Documents.Add(trackingDoc);db.MonoDeliveryCorrelations.Add(trackingCorrelation);await db.SaveChangesAsync();
+ var sellerCourierPath="/api/v1/seller/orders/"+deliveryId+"/courier";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(sellerCourierPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(sellerCourierPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await storeClient.GetAsync("/api/v1/seller/orders/"+Guid.NewGuid()+"/courier")).StatusCode);
+ Assert.Equal(HttpStatusCode.BadRequest,(await storeClient.GetAsync(sellerCourierPath+"?missionId=foreign")).StatusCode);
+ using(var sellerDisabled=await storeClient.GetAsync(sellerCourierPath)){
+  Assert.Equal(HttpStatusCode.OK,sellerDisabled.StatusCode);Assert.True(sellerDisabled.Headers.CacheControl?.NoStore==true);
+  Assert.Equal("DISABLED",(await sellerDisabled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ }
  var trackingPath="/api/v1/orders/"+deliveryId+"/tracking";
  using(var disabled=await customer.GetAsync(trackingPath)){
   Assert.Equal(HttpStatusCode.OK,disabled.StatusCode);Assert.True(disabled.Headers.CacheControl?.NoStore==true);
@@ -764,8 +807,10 @@ public sealed class CommerceTests
   return new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{latitude=35.7,longitude=51.4,accuracy_meters=12,observed_at=DateTimeOffset.UtcNow.AddSeconds(-ageSeconds),courier_phone="not-disclosed",courier_name="not-disclosed"})};
  }));
  using var trackingFactory=factory.WithWebHostBuilder(b=>{
-  b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["MonoLogistics:BuyerCourierTrackingEnabled"]="true"}));
+  b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["MonoLogistics:BuyerCourierTrackingEnabled"]="true",["MonoLogistics:SellerCourierStatusEnabled"]="true"}));
   b.ConfigureServices(services=>{
+   services.RemoveAll<IMonoLogisticsReadClient>();
+   services.AddSingleton<IMonoLogisticsReadClient>(new MonoLogisticsClient(fakeTransport,Options.Create(new MonoLogisticsOptions{Enabled=true,BaseUrl="https://mono-tracking.invalid",ApiKey="synthetic-key"})));
    services.RemoveAll<IMonoCourierLocationReadClient>();
    services.AddSingleton<IMonoCourierLocationReadClient>(new MonoLogisticsClient(fakeTransport,Options.Create(new MonoLogisticsOptions{Enabled=true,BaseUrl="https://mono-tracking.invalid",ApiKey="synthetic-key"})));
   });
@@ -780,6 +825,24 @@ public sealed class CommerceTests
  var pickupTracking=await trackingBuyer.GetAsync("/api/v1/orders/"+orderId+"/tracking");
  Assert.Equal("NOT_ACTIVE",(await pickupTracking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
  Assert.Equal(0,providerCalls);
+ using var trackingSeller=trackingFactory.CreateClient();
+ trackingSeller.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[seller]);
+ providerStage="COURIER_ASSIGNED";
+ using(var assigned=await trackingSeller.GetAsync(sellerCourierPath)){
+  Assert.Equal(HttpStatusCode.OK,assigned.StatusCode);
+  var notice=await assigned.Content.ReadFromJsonAsync<JsonElement>();
+  Assert.Equal(deliveryId,notice.GetProperty("orderId").GetGuid());
+  Assert.Equal("COURIER_ASSIGNED",notice.GetProperty("state").GetString());
+  Assert.Equal(2,notice.EnumerateObject().Count());
+ }
+ Assert.Equal(1,providerCalls);Assert.Equal(0,locationCalls);
+ providerReference=Guid.NewGuid().ToString("N");
+ using(var mismatch=await trackingSeller.GetAsync(sellerCourierPath)){
+  Assert.Equal(HttpStatusCode.OK,mismatch.StatusCode);
+  Assert.Equal("UNAVAILABLE",(await mismatch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ }
+ Assert.Equal(2,providerCalls);Assert.Equal(0,locationCalls);
+ providerReference=deliveryId.ToString("N");providerStage="IN_TRANSIT";providerCalls=0;
  async Task<JsonElement> Tracking(){
   using var response=await trackingBuyer.GetAsync(trackingPath);
   Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl?.NoStore==true);

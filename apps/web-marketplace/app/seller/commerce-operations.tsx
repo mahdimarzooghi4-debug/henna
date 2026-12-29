@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {SellerCourierNotice} from "./courier-notice";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {sellerMoney as staffRial} from "../../../../packages/seller-commerce/money";
 import {
@@ -319,6 +320,7 @@ export function SellerCommerceOperations({actor}:{actor:string}) {
                   </li>
                 ))}
               </ul>
+              {order.fulfillmentMode==="DELIVERY"&&!order.deliveryResolution&&order.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<SellerCourierNotice actor={actor} orderId={order.id} version={order.version}/>}
               <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+order.id+"/invoice"}>مشاهده فاکتور</Link>
               {order.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<div className="seller-commerce__actions"><label>علت لغو سفارش<select aria-label="علت لغو سفارش" value={cancelReasons[order.id]??""} disabled={busyPath!==null||pendingIntent!==null} onChange={event=>setCancelReasons(before=>({...before,[order.id]:event.target.value}))}><option value="">انتخاب علت</option><option value="STORE_CLOSED">فروشگاه امکان آماده‌سازی ندارد</option><option value="STOCK_UNAVAILABLE">کالا در دسترس نیست</option><option value="TECHNICAL_ISSUE">مشکل فنی</option><option value="OTHER">سایر</option></select></label><button type="button" className="commerce-button commerce-button--secondary" disabled={!cancelReasons[order.id]||busyPath!==null||pendingIntent!==null} onClick={()=>{if(window.confirm("سفارش لغو می‌شود و مبلغ پرداخت‌شده به مشتری برمی‌گردد. مطمئن هستید؟"))void mutate(path,{expectedVersion:order.version,state:"CANCELLED",reason:cancelReasons[order.id]},"سفارش لغو و بازپرداخت ثبت شد.");}}>لغو سفارش</button></div>}
               {next && (

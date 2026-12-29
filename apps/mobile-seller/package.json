@@ -21,7 +21,9 @@
     "react": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
-    "react-native-svg": "15.15.4"
+    "react-native-svg": "15.15.4",
+    "expo-image-picker": "~57.0.22",
+    "expo-image-manipulator": "~57.0.23"
   },
   "devDependencies": {
     "@types/react": "~19.2.4",

@@ -1,10 +1,12 @@
+import {parseSellerCourier,isCourierOrderId} from "../../../packages/seller-commerce/courier.ts";
+import {validCatalogRequest,catalogRequestAcknowledged,catalogRequestBodyLimit,catalogRequestStoredLimit} from "../../../packages/seller-commerce/catalog-request.ts";
 import {loadSellerDraft} from "../../web-marketplace/lib/seller-draft-preflight.ts";
 import {parseSellerIdentity} from "./seller-access.ts";
 import {safeApiBaseUrl} from "../../mobile-consumer/src/api-base.ts";
 import type {TokenStore} from "../../mobile-consumer/src/mobile-auth.ts";
 import {commerceId,parseStaffCommerce,StaffCommerceError,type StaffIntent} from "../../web-marketplace/lib/staff-commerce.ts";
 import {validSellerCommerceCommand} from "../../web-marketplace/lib/web-pending-staff-commerce.ts";
-import {parseBuyerPage,parseBuyerProduct,type BuyerProduct} from "../../web-marketplace/lib/buyer-catalog.ts";
+import {parseBuyerPage,parseBuyerProduct,validCatalogImageUrl,type BuyerProduct} from "../../web-marketplace/lib/buyer-catalog.ts";
 import {matchesMonoPackagingCommand,parseMonoPackagingCommand,parseMonoPackagingProjection} from "../../web-marketplace/lib/mono-packaging-contract.ts";
 
 export type SellerRead = "orders"|"returns"|"offers"|"service-listings"|"settlements"|"notifications"|"tickets"|"report"|"mono-packaging-profiles";
@@ -16,15 +18,15 @@ export type SellerCommand=StaffIntent&{accountId:string};
 export type PendingStore={read:()=>Promise<string|null>;write:(raw:string)=>Promise<void>;remove:()=>Promise<void>};
 export function parseSellerPending(raw:string|null):SellerCommand|null {
  if(raw===null)return null;
- if(raw.length>12000)throw Error("Pending command exceeds limit");
- const p=obj(JSON.parse(raw));if(!p||Object.keys(p).sort().join(",")!=="accountId,body,key,path"||!commerceId(p.accountId)||!commerceId(p.key)||typeof p.path!=="string"||typeof p.body!=="string"||p.body.length>8192)throw Error("Invalid pending command");
+ if(raw.length>catalogRequestStoredLimit)throw Error("Pending command exceeds limit");
+ const p=obj(JSON.parse(raw));if(!p||Object.keys(p).sort().join(",")!=="accountId,body,key,path"||!commerceId(p.accountId)||!commerceId(p.key)||typeof p.path!=="string"||typeof p.body!=="string"||p.body.length>(p.path==="catalog-requests"?catalogRequestBodyLimit:8192)||raw.length>(p.path==="catalog-requests"?catalogRequestStoredLimit:12000))throw Error("Invalid pending command");
  const body=JSON.parse(p.body);if(JSON.stringify(body)!==p.body||!validSellerCommerceCommand(p.path,body))throw Error("Invalid pending command");
  return {path:p.path,body:p.body,key:p.key,accountId:p.accountId};
 }
 function writePath(path:string){
  if(path==="tickets")return "/support/tickets";
  if(/^tickets\/[0-9a-f-]+\/messages$/i.test(path)&&commerceId(path.split("/")[1]))return "/me/"+path;
- if(path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
+ if(path==="catalog-requests"||path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
  const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|read)$/.exec(path);
  if(!match||!commerceId(match[2]))throw new StaffCommerceError(400);
  const [,kind,id,action]=match;
@@ -38,6 +40,7 @@ export function sellerAcknowledges(command:SellerCommand,value:unknown):boolean{
  const path=command.path;
  if(path==="offers")return eq(p.id,body.offerId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.stock===body.stock&&typeof p.version==="number"&&p.version===Number(body.expectedVersion)+1;
  if(path==="service-listings")return eq(p.id,body.listingId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.availabilityNote===body.availabilityNote&&p.version===Number(body.expectedVersion)+1;
+ if(path==="catalog-requests")return validCatalogRequest(body)&&catalogRequestAcknowledged(body,p);
  if(path==="tickets")return p.subject===body.subject&&p.message===body.message&&p.state==="OPEN";
  if(path.startsWith("tickets/"))return eq(p.id,path.split("/")[1])&&p.state==="OPEN";
  if(path==="mono-packaging-profiles"){const c=parseMonoPackagingCommand(body),r=parseMonoPackagingProjection(p);return !!c&&!!r&&matchesMonoPackagingCommand(r,c);}
@@ -80,6 +83,7 @@ export class SellerCommerceClient{
   const parsed=parseStaffCommerce("seller",path,"GET",value,page);if(parsed===null)throw new StaffCommerceError(503);
   return parsed as T;
  }
+ catalogImage(value:unknown){return this.base&&validCatalogImageUrl(value)?this.base+value:null;}
  async catalog(search:string,page=1){
   if(!search.trim()||search.trim().length>80||!Number.isInteger(page)||page<1||page>10000)throw new StaffCommerceError(400);
   const value=parseBuyerPage(await this.request("/catalog/products?page="+page+"&pageSize=20&search="+encodeURIComponent(search.trim()),null),page);
@@ -99,6 +103,13 @@ export class SellerCommerceClient{
   const parsed=parseStaffCommerce("seller",path,"GET",await this.request("/me/"+path+(cursor?"?cursor="+encodeURIComponent(cursor):""),await this.tokenFor(accountId)));
   if(parsed===null)throw new StaffCommerceError(503);
   return parsed as import("../../../packages/buyer-commerce/contracts.ts").BuyerTicketThread;
+ }
+ async courierStatus(accountId:string,orderId:string){
+  if(!commerceId(accountId)||!isCourierOrderId(orderId))throw new StaffCommerceError(400);
+  const token=await this.tokenFor(accountId);
+  const result=parseSellerCourier(await this.request("/seller/orders/"+orderId+"/courier",token),orderId);
+  if(!result||await this.store.read()!==token)throw new StaffCommerceError(503);
+  return result;
  }
  async purchaseInvoice(accountId:string,orderId:string){
   if(!commerceId(orderId)||!commerceId(accountId))throw new StaffCommerceError(400);

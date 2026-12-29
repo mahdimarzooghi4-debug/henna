@@ -124,6 +124,8 @@ export type StaffNotification = {
 
 export type StaffTicket = {
   id: string;
+  catalogEvidenceId?:string;
+  catalogProductId?:string;
   orderId?:string;
   resolution?:"NONDELIVERY_CONFIRMED";
   subject: string;
@@ -281,6 +283,8 @@ const ticket = (value: unknown): StaffTicket => {
   if (!["OPEN", "ANSWERED", "RESOLVED"].includes(String(data.State))) throw Error();
   return {
     id: id(data.Id),
+    ...(data.CatalogEvidenceId==null?{}:{catalogEvidenceId:id(data.CatalogEvidenceId)}),
+    ...(data.CatalogProductId==null?{}:{catalogProductId:id(data.CatalogProductId)}),
     ...(data.OrderId==null?{}:{orderId:id(data.OrderId)}),
     ...(data.Resolution==="NONDELIVERY_CONFIRMED"?{resolution:"NONDELIVERY_CONFIRMED" as const}:{}),
     subject: text(data.Subject, 120),
@@ -386,7 +390,7 @@ export function parseStaffCommerce(
       return offer(value);
     if (scope === "seller" && path === "service-listings" && method === "POST")
       return serviceListing(value);
-    if (scope === "seller" && path === "tickets" && method === "POST")
+    if (scope === "seller" && (path === "tickets" || path === "catalog-requests") && method === "POST")
       return ticket(value);
     if (scope === "seller" && /^notifications\/[^/]+\/read$/.test(path) &&
         method === "POST") return notification(value);

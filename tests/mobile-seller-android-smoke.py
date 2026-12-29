@@ -238,15 +238,16 @@ def main():
     )
 
 
-try:
-    main()
-except Exception as exc:
-    print(f"SELLER ANDROID SMOKE FAILED: {exc}", file=sys.stderr)
+if __name__=="__main__":
     try:
-        logs = execute("adb", "logcat", "-d", "-s",
-                       "ReactNativeJS:E", "AndroidRuntime:E",
-                       timeout=30, check=False)
-        print(logs[-11000:], file=sys.stderr)
-    except Exception:
-        pass
-    raise
+        main()
+    except Exception as exc:
+        print(f"SELLER ANDROID SMOKE FAILED: {exc}", file=sys.stderr)
+        try:
+            logs = execute("adb", "logcat", "-d", "-s",
+                           "ReactNativeJS:E", "AndroidRuntime:E",
+                           timeout=30, check=False)
+            print(logs[-11000:], file=sys.stderr)
+        except Exception:
+            pass
+        raise

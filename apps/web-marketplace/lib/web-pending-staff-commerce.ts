@@ -1,3 +1,4 @@
+import {validCatalogRequest,catalogRequestBodyLimit,catalogRequestStoredLimit} from "../../../packages/seller-commerce/catalog-request.ts";
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 import type { StaffIntent } from "./staff-commerce";
 import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
@@ -5,6 +6,8 @@ import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
 const storageKey = "hana.seller.commerce-operations.pending.v1";
 const changeEvent = "hana:seller-pending-commerce-changed";
 const maxStored = 12000;
+const bodyLimit=(path:unknown)=>path==="catalog-requests"?catalogRequestBodyLimit:8192;
+const storedLimit=(path:unknown)=>path==="catalog-requests"?catalogRequestStoredLimit:maxStored;
 
 function row(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -41,7 +44,7 @@ function pathArea(path: string): SellerPendingArea | null {
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
       /^returns\/[0-9a-f-]+\/(contact|visit)$/i.test(path))
     return "operations";
-  if (path === "offers" || path === "service-listings" ||
+  if (path === "catalog-requests" || path === "offers" || path === "service-listings" ||
       (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) || /^notifications\/[0-9a-f-]+\/read$/i.test(path))
     return "business";
   return null;
@@ -71,6 +74,7 @@ export function validSellerCommerceCommand(path: string, body: unknown) {
   if (path === "mono-packaging-profiles")
     return parseMonoPackagingCommand(value) !== null;
 
+  if (path === "catalog-requests") return validCatalogRequest(value);
   if (path === "offers")
     return exactKeys(value, [
       "offerId", "productId", "priceRial", "stock", "expectedVersion",
@@ -103,10 +107,10 @@ export function validSellerCommerceCommand(path: string, body: unknown) {
   return false;
 }
 
-function requiresActor(path:unknown){return path==="mono-packaging-profiles"||typeof path==="string"&&/^tickets\/[0-9a-f-]+\/messages$/i.test(path);}
+function requiresActor(path:unknown){return path==="catalog-requests"||path==="mono-packaging-profiles"||typeof path==="string"&&/^tickets\/[0-9a-f-]+\/messages$/i.test(path);}
 function parse(raw: string | null): StaffIntent | null {
   if (raw === null) return null;
-  if (raw.length > maxStored)
+  if (raw.length > catalogRequestStoredLimit)
     throw Error("Pending seller commerce state is too large.");
 
   let parsed: unknown;
@@ -117,7 +121,7 @@ function parse(raw: string | null): StaffIntent | null {
   if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...("accountId" in value ? ["accountId"] : [])]) ||
       value.version !== 1 || value.scope !== "seller-commerce" ||
       typeof value.path !== "string" || typeof value.body !== "string" ||
-      value.body.length > 8192 || !commerceId(value.key) ||
+      value.body.length > bodyLimit(value.path) || raw.length > storedLimit(value.path) || !commerceId(value.key) ||
       (("accountId" in value || requiresActor(value.path)) && !commerceId(value.accountId)))
     throw Error("Pending seller commerce state is invalid.");
 
@@ -151,7 +155,7 @@ export function restoreSellerCommerceIntent(): StaffIntent | null {
 }
 
 export function persistSellerCommerceIntent(intent: StaffIntent) {
-  if (!commerceId(intent.key) || intent.body.length > 8192 ||
+  if (!commerceId(intent.key) || intent.body.length > bodyLimit(intent.path) ||
       ((requiresActor(intent.path)||intent.accountId!==undefined) && !commerceId(intent.accountId)))
     throw Error("Pending seller commerce intent is invalid.");
 
@@ -180,7 +184,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
     key: intent.key,
     ...(commerceId(intent.accountId) ? {accountId:intent.accountId} : {}),
   });
-  if (record.length > maxStored)
+  if (record.length > storedLimit(intent.path))
     throw Error("Pending seller commerce state is too large.");
   store.setItem(storageKey, record);
   window.dispatchEvent(new Event(changeEvent));

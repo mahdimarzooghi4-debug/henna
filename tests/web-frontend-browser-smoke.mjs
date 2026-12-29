@@ -317,6 +317,11 @@ async function fakeApi(route) {
       ],
     }));
   }
+  if (path === "/api/seller/commerce/report" && req.method() === "GET") {
+    assert.equal(req.headers()["x-hana-expected-account"], cityId);
+    if (!signedIn || !draft?.activatedAtUtc || draft.reviewStatus !== "APPROVED") return route.fulfill(json({},403));
+    return route.fulfill(json({orders:0,paid:0,preparing:0,readyForPickup:0,collected:0,cancelled:0,grossRial:0,openIncidents:0,incidentRefundRial:0,preparedSettlements:0,settlementGrossRial:0,settlementRefundRial:0,settlementPenaltyRial:0,settlementFeeRial:0,settlementNetRial:0,financeReviewRequired:0}));
+  }
   if (path === "/api/seller/access" && req.method() === "GET") {
     if (!signedIn)
       return route.fulfill(json({

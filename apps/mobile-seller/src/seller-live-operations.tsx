@@ -1,11 +1,14 @@
+import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view.tsx";
 import {useEffect,useRef,useState} from "react";
 import {SvgXml} from "react-native-svg";
 import {figmaIcons} from "./figma-icons";
 import {Alert,Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import * as Crypto from "expo-crypto";
 import {sellerMoney as money,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../packages/seller-commerce/money.ts";
+import {CatalogRequestForm,CatalogThumbnail} from "./catalog-request-form.tsx";
 import {SellerTicketThread} from "./seller-ticket-thread.tsx";
 import {SellerPackagingEditor} from "./seller-packaging-editor.tsx";
+import {SellerCourierNotice} from "./seller-courier-notice.tsx";
 import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
 import {StaffCommerceError,type StaffOrder,type StaffIncident,type StaffOffer,type StaffServiceListing,type StaffSettlement,type StaffNotification,type StaffTicket,type StaffReport,type StaffMonoPackagingProfile} from "../../web-marketplace/lib/staff-commerce.ts";
 import type {BuyerProduct,BuyerPage} from "../../web-marketplace/lib/buyer-catalog.ts";
@@ -27,7 +30,7 @@ const button=(label:string,onPress:()=>void,disabled=false,variant:"normal"|"pri
 const info=(s:string)=><Text style={styles.text}>{s}</Text>;
 const input=(label:string,value:string,set:(s:string)=>void,maxLength=120,numeric=false,locked=false)=><View style={{gap:4}}><Text style={styles.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholder={label} value={numeric?value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):value} onChangeText={set} maxLength={maxLength} editable={!locked} keyboardType={numeric?"number-pad":"default"} style={styles.input}/></View>;
 
-function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
+function OfferEditor({row,product,locked,mutate,client}:{client:SellerCommerceClient;row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
  const [price,setPrice]=useState(row?sellerPriceText(row.priceRial):""),[quantity,setQuantity]=useState(row&&"stock" in row?String(row.stock):""),[availability,setAvailability]=useState(row&&"availabilityNote" in row?row.availabilityNote:"");
  const priceRial=sellerPriceRial(price,row?.priceRial),stock=int(quantity);
  const validPrice=priceRial!==null&&priceRial>0&&Number.isSafeInteger(priceRial);
@@ -35,6 +38,8 @@ function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceLis
  const valid=validPrice&&(isGood?stock!==null&&stock<=1000000:availability.trim().length>0);
  return <View style={styles.card}>
   <Text style={styles.title}>{product.name}</Text>
+  {isGood&&<CatalogThumbnail uri={client.catalogImage(product.imageUrl)}/>}
+  {isGood&&!client.catalogImage(product.imageUrl)&&<CatalogRequestForm product={product} locked={locked} mutate={mutate}/>}
   {row&&info("قیمت فعلی: "+money(row.priceRial))}
   {input("قیمت ("+sellerPriceUnit(row?.priceRial)+")",price,setPrice,20,true,locked)}
   {isGood?input("موجودی",quantity,setQuantity,12,true,locked):input("توضیح دسترس‌پذیری",availability,setAvailability,500,false,locked)}
@@ -52,6 +57,7 @@ function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boole
  <Text style={styles.title}>سفارش {row.id.slice(0,8).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</Text>
  {info(row.deliveryResolution?"عدم تحویل تأیید شد":orderLabels[row.state])}{info(time(row.createdAtUtc))}{info("مبلغ سفارش: "+money(row.totalRial))}
  {row.items.map((item,k)=><Text key={item.productId+k} style={styles.text}>{item.productName??"کالای ثبت‌شده"} · {fmt(item.quantity)} × {money(item.unitPriceRial)}</Text>)}
+ {row.fulfillmentMode==="DELIVERY"&&!row.deliveryResolution&&row.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<SellerCourierNotice client={client} actor={actor} orderId={row.id} version={row.version}/>}
  <SellerInvoiceButton client={client} actor={actor} orderId={row.id}/>
  {!row.deliveryResolution&&row.state==="PAID"&&button("شروع آماده‌سازی",()=>mutate(path,{expectedVersion:row.version,state:"PREPARING"}),locked,"primary")}
  {!row.deliveryResolution&&row.state==="PREPARING"&&button("اعلام آماده دریافت",()=>mutate(path,{expectedVersion:row.version,state:"READY_FOR_PICKUP"}),locked,"primary")}
@@ -85,7 +91,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  void client.get<Row[]|StaffReport>(actor,mode,mode==="report"?1:page).then(async v=>{if(!current)return;setData(v);if(Array.isArray(v)&&(mode==="offers"||mode==="service-listings")){const entries=await Promise.all((v as (StaffOffer|StaffServiceListing)[]).map(async r=>[r.productId,await client.product(r.productId).catch(()=>null)] as const));if(current)setNames(Object.fromEntries(entries));}}).catch(e=>{if(!current)return;if(e instanceof StaffCommerceError&&[401,403].includes(e.status))onDenied();else setError("دریافت اطلاعات تأیید نشد.");});return()=>{current=false;};},[actor,mode,page,revision]);
  const locked=busy||pending!==null;
  const mutate=(path:string,body:object)=>{if(locked||!validSellerCommerceCommand(path,body))return;void send({path,body:JSON.stringify(body),key:Crypto.randomUUID(),accountId:actor});};
- async function send(command:SellerCommand){if(lock.current||command.accountId!==actor)return;lock.current=true;setBusy(true);setNotice("");try{await client.submit(command);if(alive.current){setNotice("تغییر ثبت و تأیید شد.");setSubject("");setMessage("");refresh(v=>v+1);}}catch(e){if(alive.current){setNotice(e instanceof StaffCommerceError?e.message:"نتیجه درخواست تأیید نشد.");refresh(v=>v+1);if(e instanceof StaffCommerceError&&e.status===401)onDenied();}}finally{lock.current=false;if(alive.current)setBusy(false);}}
+ async function send(command:SellerCommand){if(lock.current||command.accountId!==actor)return;lock.current=true;setBusy(true);setNotice("");try{await client.submit(command);if(alive.current){setNotice(command.path==="catalog-requests"?"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.":"تغییر ثبت و تأیید شد.");setSubject("");setMessage("");refresh(v=>v+1);}}catch(e){if(alive.current){setNotice(e instanceof StaffCommerceError?e.message:"نتیجه درخواست تأیید نشد.");refresh(v=>v+1);if(e instanceof StaffCommerceError&&e.status===401)onDenied();}}finally{lock.current=false;if(alive.current)setBusy(false);}}
  async function search(p:number){if(searching||locked||!query.trim())return;setSearching(true);setSelected(null);try{const r=await client.catalog(query,p);if(alive.current){setResults(r);setSearchPage(p);}}catch{if(alive.current){setResults(null);setNotice("دریافت کالاهای منتشرشده تأیید نشد.");}}finally{if(alive.current)setSearching(false);}}
  const switchMode=(m:SellerRead)=>{setMode(m);setPage(1);setQuery("");};
  const list=Array.isArray(data)?data:null,report=data&&!Array.isArray(data)?data:null;
@@ -99,19 +105,20 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {list&&list.length===0&&info("موردی در این صفحه ثبت نشده است.")}
  {report&&<>
  <View style={styles.metricGrid}>{([["سفارش‌های جدید",report.paid,"dashboardOrders","#B94D35"],["در حال آماده‌سازی",report.preparing,"dashboardProgress","#C98543"],["نیازمند رسیدگی",report.openIncidents,"dashboardAlert","#B94D35"],["سفارش‌های تحویل‌شده",report.collected,"dashboardProducts","#204B43"]] as const).map(([label,count,icon,color])=><View key={label} style={styles.metricCard}><View style={styles.metricTop}><View style={[styles.metricIcon,{backgroundColor:color+"18"}]}><SvgXml xml={figmaIcons[icon].replace(/stroke="[^"]+"/g,'stroke="'+color+'"')} width={16} height={16}/></View><Text style={styles.metricLabel}>{label}</Text></View><Text style={[styles.metricValue,{color}]}>{fmt(count)}</Text></View>)}</View>
- <View style={styles.card}><Text style={styles.title}>خلاصه فروش و تسویه</Text>{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("لغو شده: "+fmt(report.cancelled))}{info("فروش ناخالص: "+money(report.grossRial))}{info("تسویه آماده: "+money(report.settlementNetRial))}</View>
+ {section==="reports"?<SellerFinancialReport report={report}/>:<View style={styles.card}><Text style={styles.title}>خلاصه فروش و تسویه</Text>{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("لغو شده: "+fmt(report.cancelled))}{info("فروش ناخالص سفارش‌های لغونشده: "+money(report.grossRial))}{info("خالص کل محاسبه‌شده: "+money(report.settlementNetRial))}{info("نیازمند بررسی مالی: "+fmt(report.financeReviewRequired))}</View>}
  {section==="dashboard"&&<View style={styles.card}>{button("افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings,"primary")}{button("مدیریت موجودی و قیمت",()=>onNavigate("inventory"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
  </>}
  {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
  {list&&(mode==="offers"||mode==="service-listings")&&<>
- {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
+ {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor client={client} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
  <View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,locked||searching)}{button("جست‌وجو",()=>void search(1),locked||searching||!query.trim())}
- {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{button(p.name,()=>setSelected(p),locked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||locked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||locked||searching)}</View></>}
- {selected&&<OfferEditor key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
+ {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{mode==="offers"&&<CatalogThumbnail uri={client.catalogImage(p.imageUrl)}/>} {button(p.name+" · انتخاب",()=>setSelected(p),locked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||locked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||locked||searching)}</View></>}
+ {mode==="offers"&&<CatalogRequestForm key={"catalog-request:"+revision} product={null} locked={locked} mutate={mutate}/>}
+ {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
  </View>
  </>}
- {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>تسویه سفارش {r.orderId.slice(0,8)}</Text>{info(r.state==="READY_FOR_BANK_TRANSFER"?"آماده انتقال بانکی":"نیازمند بررسی مالی")}{info("ناخالص: "+money(r.grossRial))}{info("بازپرداخت: "+money(r.refundRial))}{info("جریمه: "+money(r.penaltyRial))}{info("کارمزد: "+money(r.fixedFeeRial))}{info("خالص: "+money(r.netRial))}{info(time(r.createdAtUtc))}</View>)}
+ {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><SellerFinancialSettlementCard key={r.id} item={r} client={client} actor={actor}/>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
  {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim(),"primary")}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
  {list&&<View style={styles.row}>{button("قبلی",()=>setPage(p=>p-1),page<=1||busy)}{info("صفحه "+fmt(page))}{button("بعدی",()=>setPage(p=>p+1),list.length<20||page>=10000||busy)}</View>}
