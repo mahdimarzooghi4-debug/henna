@@ -19,6 +19,7 @@ test("print document escapes product names, identifies actual issuer and tax sta
  assert.ok(h.includes("صادرکننده: شرکت حنا (آزمایشی)")&&h.includes("مهر شرکت")&&h.includes("alt=\"حنا\""));
  assert.ok(h.includes("مشخصات فروشنده")&&h.includes("مشخصات خریدار")&&h.includes("نشانی فروشگاه نمونه"));
  assert.equal((h.match(/data:image\/png/g)||[]).length,1);
+ assert.ok(h.indexOf('<img class="logo"')<h.indexOf('<div class="invoice-meta">'));
  assert.ok(h.includes("&lt;script&gt;"));assert.ok(!h.includes("<script>"));
  assert.ok(h.includes("۵۰٬۰۰۰ تومان"));
  assert.equal(invoiceMoney(1),"۱ ریال");
