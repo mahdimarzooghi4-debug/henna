@@ -75,7 +75,23 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options, ILog
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         var validated = ValidateProof(body.RootElement, options.Issuer!, client, accountId, DateTimeOffset.UtcNow);
         if (validated is null)
-            logger?.LogWarning("Keycloak introspection did not admit the bound active token.");
+            {
+            // Log only a boolean validity matrix; never log claims, token or account identifiers.
+            var value = body.RootElement;
+            if (value.ValueKind == JsonValueKind.Object)
+                logger?.LogWarning("Keycloak introspection rejected: active={Active} issuer={Issuer} client={Client} subject={Subject} account={Account} apiAudience={ApiAudience} introspectionAudience={IntrospectionAudience} expiry={Expiry} customer={Customer}",
+                    value.TryGetProperty("active", out var a) && a.ValueKind == JsonValueKind.True,
+                    TryString(value,"iss",out var iss) && iss == options.Issuer,
+                    TryString(value,"azp",out var azp) && azp == client,
+                    TryString(value,"sub",out var sub) && sub.Length <= 255,
+                    TryString(value,"hana_account_id",out var acc) && acc == accountId.ToString("D"),
+                    value.TryGetProperty("aud",out var aud) && ContainsAudience(aud,KeycloakIdentityOptions.ApiAudience),
+                    value.TryGetProperty("aud",out aud) && ContainsAudience(aud,KeycloakIdentityOptions.IntrospectionClient),
+                    value.TryGetProperty("exp",out var exp) && exp.TryGetInt64(out var ex) && ex > DateTimeOffset.UtcNow.ToUnixTimeSeconds() && ex <= DateTimeOffset.UtcNow.Add(KeycloakIdentityOptions.SessionLifetime).ToUnixTimeSeconds(),
+                    value.TryGetProperty("realm_access",out var realm) && realm.ValueKind == JsonValueKind.Object &&
+                    realm.TryGetProperty("roles",out var roles) && roles.ValueKind == JsonValueKind.Array &&
+                    roles.EnumerateArray().Any(role => role.ValueKind == JsonValueKind.String && role.GetString() == "hana-customer"));
+        }
         return validated;
     }
 
