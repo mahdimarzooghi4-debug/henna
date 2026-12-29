@@ -189,8 +189,8 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
           <Pressable style={styles.modalBackdrop} onPress={() => setAccountMenuOpen(false)}>
             <View style={styles.accountSheet}>
               <View style={styles.sheetHandle} />
-              <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text><Pressable accessibilityRole="button" onPress={()=>openAccountAction(onAddresses)} style={styles.accountAction}><Text style={styles.accountActionText}>آدرس‌های من</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={()=>openAccountAction(onCredits)} style={styles.accountAction}><Text style={styles.accountActionText}>اعتبارهای من</Text></Pressable>
+              <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text><Pressable accessibilityRole="button" accessibilityLabel="آدرس‌های من" onPress={()=>openAccountAction(onAddresses)} style={styles.accountAction}><Text style={styles.accountActionText}>آدرس‌های من</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="اعتبارهای من" onPress={()=>openAccountAction(onCredits)} style={styles.accountAction}><Text style={styles.accountActionText}>اعتبارهای من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="گزارش‌ها و مرجوعی‌های من" onPress={() => openAccountAction(() => showPreview("incidents", onIssues))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش‌ها و مرجوعی‌های من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="کیف پول" onPress={() => openAccountAction(() => showPreview("wallet", onWallet))} style={styles.accountAction}><Text style={styles.accountActionText}>کیف پول</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="گزارش ماهانه حنا" onPress={()=>openAccountAction(()=>showPreview("social",onSocial))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش ماهانه حنا</Text></Pressable>

@@ -171,6 +171,24 @@ def tap_label(label, timeout=30):
         f"Last accessibility hierarchy:\n{last[-5000:]}"
     )
 
+def assert_disabled_control(label):
+    """Check Android's actual enabled state and ensure tapping cannot navigate."""
+    execute("adb", "shell", "uiautomator", "dump",
+            "/sdcard/hana-window.xml", timeout=20)
+    root = ET.fromstring(execute("adb", "exec-out", "cat",
+                                "/sdcard/hana-window.xml", timeout=20))
+    nodes = [node for node in root.iter()
+             if node.attrib.get("content-desc") == label]
+    assert len(nodes) == 1, f"Expected exactly one control: {label}"
+    assert nodes[0].attrib.get("enabled") == "false", (
+        f"Unavailable cart must disable checkout: {nodes[0].attrib}"
+    )
+    tap_label(label)
+    last = wait_screen("سبد مرجع خرید", "پاسخ سرور تأیید نشد")
+    assert "مقایسهٔ پیشنهادها" not in last, "Unavailable cart entered checkout"
+    print("PASS: unavailable cart blocks checkout on installed Android", flush=True)
+
+
 def tap_until_screen(label, *phrases, attempts=3):
     """Retry only a lost emulator tap; the destination UI remains strict."""
     last_error = None
@@ -322,10 +340,10 @@ def main():
     wait_screen("کالاها را در حنا مرور کنید", TERM)
     tap_until_screen("سبد خرید", "سبد مرجع خرید", "پاسخ سرور تأیید نشد")
     print("HANA_NATIVE_CART_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
-    tap_until_screen("مقایسه فروشگاه‌ها و ادامه خرید", "مقایسهٔ پیشنهادها", "پاسخ سرور تأیید نشد")
-    print("HANA_NATIVE_CHECKOUT_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("سبد مرجع خرید")
+    # This build deliberately has no API, so there is no verified nonempty cart.
+    # The production UI must block checkout; a successful checkout tap here
+    # would be a regression, not evidence of real purchasing.
+    assert_disabled_control("مقایسه فروشگاه‌ها و ادامه خرید")
     execute("adb", "shell", "input", "keyevent", "4")
     wait_screen("کالاها را در حنا مرور کنید", TERM)
     tap_until_screen("سفارش‌های من", "سفارش‌های من", "پاسخ سرور تأیید نشد")
@@ -335,6 +353,15 @@ def main():
     tap_until_screen("حساب", "حساب کاربری")
     tap_until_screen("گزارش‌ها و مرجوعی‌های من", "گزارش‌ها و مرجوعی‌های من", "پاسخ سرور تأیید نشد")
     print("HANA_NATIVE_INCIDENTS_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    tap_until_screen("حساب", "حساب کاربری")
+    tap_until_screen("آدرس‌های من", "آدرس‌های من", "اطلاعات فعلاً در دسترس نیست.")
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("حساب کاربری")
+    tap_until_screen("اعتبارهای من", "اعتبارهای من", "اطلاعات فعلاً در دسترس نیست.")
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("حساب کاربری")
     execute("adb", "shell", "input", "keyevent", "4")
     wait_screen("کالاها را در حنا مرور کنید", TERM)
     print("PASS: installed Android native OS URI dispatch, cold/warm detail,"
