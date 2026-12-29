@@ -87,8 +87,12 @@ public sealed class KeycloakIdentityTests
         });
         using (factory)
         {
-            factory.UseKestrel(5089);
             using var client = factory.CreateClient();
+            // .NET's delegated WebApplicationFactory may bind Kestrel to a different port.
+            // This loopback-only bridge forwards bytes and the private header unchanged
+            // into the actual production API endpoint on the real test host.
+            using var callbackClient = factory.CreateClient();
+            await using var callbackBridge = new LoopbackCallbackBridge(callbackClient);
             using var loopback = new HttpClient();
             Assert.Equal(HttpStatusCode.Unauthorized, (await loopback.PostAsJsonAsync("http://127.0.0.1:5089/api/internal/keycloak/otp-proof",new { accountId=Guid.NewGuid(), proof="synthetic" })).StatusCode);
             var identityOptions = new DbContextOptionsBuilder<HanaIdentityDbContext>()
@@ -134,6 +138,14 @@ public sealed class KeycloakIdentityTests
             var otp = await identity.AuthSessions.SingleAsync(x => x.AccountId == accountId && x.AuthSource == "OTP_EXCHANGED");
             Assert.NotNull(otp.RevokedAtUtc);
             await CheckRealmRoles(binding.Subject, ["hana-customer"]);
+            var options = factory.Services.GetRequiredService<KeycloakIdentityOptions>();
+            var issuer = options.Issuer;
+            try {
+                options.Issuer = "http://127.0.0.1:1/realms/henna";
+                Assert.Equal(HttpStatusCode.ServiceUnavailable,(await client.GetAsync("/api/v1/auth/session")).StatusCode);
+                Assert.Null((await identity.AuthSessions.AsNoTracking().SingleAsync(x => x.TokenDigest == digest)).RevokedAtUtc);
+            } finally { options.Issuer = issuer; }
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
 
             // Never infer roles from client or phone. These are isolated,
             // explicit DB-issued business permissions and membership.
@@ -251,6 +263,59 @@ public sealed class KeycloakIdentityTests
         http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",value);
         using var disabled=await http.PutAsJsonAsync(baseUrl+"/admin/realms/henna/users/"+Uri.EscapeDataString(subject),new { enabled=false });
         Assert.Equal(HttpStatusCode.NoContent,disabled.StatusCode);
+    }
+
+    private sealed class LoopbackCallbackBridge : IAsyncDisposable
+    {
+        private readonly HttpListener listener = new();
+        private readonly Task worker;
+        public LoopbackCallbackBridge(HttpClient api)
+        {
+            listener.Prefixes.Add("http://127.0.0.1:5089/");
+            listener.Start();
+            worker = Pump(api);
+        }
+        private async Task Pump(HttpClient api)
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext context;
+                try { context = await listener.GetContextAsync(); }
+                catch (HttpListenerException) when (!listener.IsListening) { return; }
+                catch (ObjectDisposedException) { return; }
+                try
+                {
+                    if (context.Request.HttpMethod != "POST" ||
+                        context.Request.Url?.AbsolutePath != "/api/internal/keycloak/otp-proof" ||
+                        context.Request.ContentLength64 > 8192)
+                    {
+                        context.Response.StatusCode=400; continue;
+                    }
+                    using var request = new HttpRequestMessage(HttpMethod.Post,"/api/internal/keycloak/otp-proof");
+                    var buffer = new byte[8193];
+                    int length = await context.Request.InputStream.ReadAtLeastAsync(buffer, buffer.Length, throwIfEndOfStream:false);
+                    if (length > 8192) { context.Response.StatusCode=400; continue; }
+                    request.Content = new ByteArrayContent(buffer,0,length);
+                    request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                    if (context.Request.Headers["X-Hana-Keycloak-Proof"] is { } secret)
+                        request.Headers.TryAddWithoutValidation("X-Hana-Keycloak-Proof",secret);
+                    using var reply = await api.SendAsync(request);
+                    context.Response.StatusCode = (int)reply.StatusCode;
+                    context.Response.ContentType = reply.Content.Headers.ContentType?.ToString();
+                    var body = await reply.Content.ReadAsByteArrayAsync();
+                    context.Response.ContentLength64 = body.Length;
+                    await context.Response.OutputStream.WriteAsync(body);
+                }
+                catch (Exception) when (listener.IsListening) { context.Response.StatusCode = 502; }
+                finally { context.Response.Close(); }
+            }
+        }
+        public async ValueTask DisposeAsync()
+        {
+            listener.Stop();
+            listener.Close();
+            await worker;
+        }
     }
 
     private sealed class SafeProviderLogger : ILogger<KeycloakIdentityClient>
