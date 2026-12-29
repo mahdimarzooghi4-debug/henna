@@ -67,6 +67,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/v1/auth/session":return self.send(200,{"accountId":ACTOR})
             if path=="/api/v1/seller/access":return self.send(200,seller()) if review=="APPROVED_ACTIVE" else self.failed(403)
             if path=="/api/v1/seller/report" and review=="APPROVED_ACTIVE":return self.send(200,report())
+            if path=="/api/v1/seller/availability" and review=="APPROVED_ACTIVE":return self.send(200,{"SellerId":ACTOR,"AcceptingOrders":True,"Version":0,"UpdatedAtUtc":None})
             if path==ROOT:return self.send(200,draft) if draft else self.failed(404)
             if path==ROOT+"/business-categories":return self.send(200,{"configured":True,"items":[{"id":CATEGORY,"name":"Fixture category"}]})
             if path==ROOT+"/status":return self.send(200,status()) if draft and draft["status"]=="SUBMITTED" else self.failed(409)
