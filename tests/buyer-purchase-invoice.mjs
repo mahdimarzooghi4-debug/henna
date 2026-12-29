@@ -20,6 +20,8 @@ test("print document escapes product names, identifies actual issuer and tax sta
  assert.ok(h.includes("مشخصات فروشنده")&&h.includes("مشخصات خریدار")&&h.includes("نشانی فروشگاه نمونه"));
  assert.equal((h.match(/data:image\/png/g)||[]).length,1);
  assert.ok(h.indexOf('<img class="logo"')<h.indexOf('<div class="invoice-meta">'));
+ assert.match(h,/\.header-top\{display:flex;flex-direction:column;align-items:flex-start;/);
+ assert.match(h,/\.invoice-meta\{text-align:right;/);
  assert.ok(h.includes("&lt;script&gt;"));assert.ok(!h.includes("<script>"));
  assert.ok(h.includes("۵۰٬۰۰۰ تومان"));
  assert.equal(invoiceMoney(1),"۱ ریال");
