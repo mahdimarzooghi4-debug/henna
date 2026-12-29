@@ -101,7 +101,15 @@ public sealed class KeycloakIdentityTests
             var signIn = await client.PostAsJsonAsync("/api/v1/auth/otp/verify", new {
                 phone, challengeId = challenge, code = sms.Code, application = "buyer"
             });
-            Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
+            if (signIn.StatusCode != HttpStatusCode.OK)
+            {
+                await using var diagnose = new HanaIdentityDbContext(
+                    new DbContextOptionsBuilder<HanaIdentityDbContext>().UseNpgsql(connection).Options);
+                var state = await diagnose.Accounts.Where(a=>a.NormalizedPhone==phone)
+                    .Join(diagnose.AuthSessions,a=>a.Id,s=>s.AccountId,(a,s)=>new { s.AuthSource, Consumed=s.RevokedAtUtc!=null })
+                    .ToListAsync();
+                Assert.Fail("OTP exchange did not return 200. Proof states: " + JsonSerializer.Serialize(state));
+            }
             var body = await signIn.Content.ReadFromJsonAsync<JsonElement>();
             Guid accountId = body.GetProperty("accountId").GetGuid();
             string token = body.GetProperty("accessToken").GetString()!;

@@ -50,6 +50,9 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d)"
           cleanup() {
+            if [ "$?" != 0 ]; then
+              docker logs hana-keycloak-ci 2>&1 | grep -E "ERROR|WARN|invalid_grant|LOGIN_ERROR" | grep -viE "secret|password=|access_token|refresh_token|hn1_" | tail -70 || true
+            fi
             docker rm -f hana-keycloak-ci >/dev/null 2>&1 || true
             rm -rf "$work"
           }

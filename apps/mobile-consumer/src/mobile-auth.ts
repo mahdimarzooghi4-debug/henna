@@ -35,6 +35,7 @@ export class MobileAuthClient {
   private readonly store: TokenStore;
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
+  private readonly application: "buyer" | "seller";
 
   constructor(
     apiBase: string | undefined,
@@ -42,12 +43,13 @@ export class MobileAuthClient {
     fetchFn: typeof fetch = fetch,
     now: () => number = Date.now,
     allowLocalHttp = false,
-    private readonly application: "buyer" | "seller" = "buyer",
+    application: "buyer" | "seller" = "buyer",
   ) {
     this.base = safeApiBaseUrl(apiBase, allowLocalHttp);
     this.store = store;
     this.fetchFn = fetchFn;
     this.now = now;
+    this.application = application;
   }
 
   private async send(

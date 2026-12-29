@@ -1,9 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace Hana.Infrastructure.Identity;
 
-public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
+public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options, ILogger<KeycloakIdentityClient>? logger = null)
 {
     private static readonly HttpClient Http = new(new HttpClientHandler
     {
@@ -35,7 +36,10 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
         using var token = await Http.PostAsync(options.Issuer + "/protocol/openid-connect/token",
             tokenRequest, cancellationToken);
         if (token.StatusCode == HttpStatusCode.BadRequest || token.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            logger?.LogWarning("Keycloak OTP exchange rejected with status {Status}.", (int)token.StatusCode);
             return null;
+        }
         token.EnsureSuccessStatusCode();
         using var tokenJson = JsonDocument.Parse(await token.Content.ReadAsStringAsync(cancellationToken));
         if (!TryString(tokenJson.RootElement, "access_token", out var access) || access.Length > 16000 ||
@@ -62,7 +66,10 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
             cancellationToken);
         response.EnsureSuccessStatusCode();
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        return ValidateProof(body.RootElement, options.Issuer!, client, accountId, DateTimeOffset.UtcNow);
+        var validated = ValidateProof(body.RootElement, options.Issuer!, client, accountId, DateTimeOffset.UtcNow);
+        if (validated is null)
+            logger?.LogWarning("Keycloak introspection did not admit the bound active token.");
+        return validated;
     }
 
     public async Task RevokeTokenAsync(string client, string raw, CancellationToken cancellationToken)
