@@ -29,7 +29,7 @@ function text(value: unknown, max: number) {
 
 export type WebPendingScope = "cart" | "checkout" | "orders" | "support" | "wallet";
 
-function validBody(scope: WebPendingScope, path: string, value: unknown) {
+function validBody(scope: WebPendingScope, path: string, value: unknown, legacyCancel=false) {
   const x = row(value);
   if (!x) return false;
 
@@ -64,8 +64,15 @@ function validBody(scope: WebPendingScope, path: string, value: unknown) {
   if (scope === "orders" &&
       /^orders\/[0-9a-f-]+\/(cancel|pickup-confirmation)$/i.test(path)) {
     const id = path.split("/")[1];
-    return commerceId(id) && exactKeys(x,["expectedVersion"]) &&
-      int(x.expectedVersion,1,2147483647);
+    if (!commerceId(id) || !int(x.expectedVersion,1,2147483647)) return false;
+    if (path.endsWith("/pickup-confirmation")) return exactKeys(x,["expectedVersion"]);
+    // The full confirmed cancellation command must survive an ambiguous
+    // response and a reload. Legacy attempts can only reconcile their
+    // original persisted key; new attempts require explicit confirmation.
+    if (legacyCancel && exactKeys(x,["expectedVersion"])) return true;
+    return exactKeys(x,["expectedVersion","confirmCancellation","cashRefundRial","creditRefundRial"]) &&
+      x.confirmCancellation===true && int(x.cashRefundRial,0,Number.MAX_SAFE_INTEGER) &&
+      int(x.creditRefundRial,0,Number.MAX_SAFE_INTEGER);
   }
   if (scope === "support" && path === "tickets")
     return exactKeys(x,["subject","message",...(Object.hasOwn(x,"orderId")?["orderId"]:[])]) &&
@@ -105,7 +112,7 @@ function parse(raw: string | null, scope: WebPendingScope, accountId?: string):
   try { body = JSON.parse(x.body); } catch {
     throw Error("Pending commerce body is invalid.");
   }
-  if (!validBody(scope,x.path,body) ||
+  if (!validBody(scope,x.path,body,true) ||
       JSON.stringify(body) !== x.body)
     throw Error("Pending commerce body is not canonical.");
   return Object.freeze({
@@ -165,8 +172,7 @@ export function persistWebCommerceIntent(
     throw Error("Pending commerce intent is invalid.");
   let body: unknown;
   try { body=JSON.parse(intent.body); } catch { throw Error(); }
-  if (!validBody(scope,intent.path,body) ||
-      JSON.stringify(body)!==intent.body)
+  if (JSON.stringify(body)!==intent.body)
     throw Error("Pending commerce intent is invalid.");
   const store=storage();
   if (!store) throw Error("Pending commerce storage unavailable.");
@@ -178,6 +184,8 @@ export function persistWebCommerceIntent(
       throw Error("Another pending commerce intent must be resolved first.");
     return;
   }
+  if (!validBody(scope,intent.path,body))
+    throw Error("Pending commerce intent is invalid.");
   const record=JSON.stringify({
     version:2,scope,path:intent.path,body:intent.body,key:intent.key,accountId:accountId.toLowerCase(),
   });

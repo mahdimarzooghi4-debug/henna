@@ -64,7 +64,7 @@ test("tampered or cross-scope storage fails closed",()=>{
   const storage=install();
   persistWebCommerceIntent("orders",{
     path:`orders/${QUOTE}/cancel`,
-    body:JSON.stringify({expectedVersion:4}),
+    body:JSON.stringify({expectedVersion:4,confirmCancellation:true,cashRefundRial:1000,creditRefundRial:2500}),
     key:KEY,
   },ACTOR);
   assert.throws(()=>restoreWebCommerceIntent("checkout",ACTOR));
@@ -152,4 +152,19 @@ test("wallet and support pending records are independent of another verified acc
  assert.equal(storage.getItem(slot+"."+ACTOR),saved);
  assert.deepEqual(restoreWebCommerceIntent("wallet",ACTOR),withdrawal);
  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
+});
+
+
+test("confirmed cancellation recovers exact body and key; legacy cancellation cannot start anew",()=>{
+  const storage=install();
+  const legacy={path:`orders/${QUOTE}/cancel`,body:JSON.stringify({expectedVersion:4}),key:KEY};
+  assert.throws(()=>persistWebCommerceIntent("orders",legacy,ACTOR));
+  const confirmed={...legacy,body:JSON.stringify({expectedVersion:4,confirmCancellation:true,cashRefundRial:1000,creditRefundRial:2500})};
+  persistWebCommerceIntent("orders",confirmed,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("orders",ACTOR),confirmed);
+  assert.throws(()=>persistWebCommerceIntent("orders",{...confirmed,body:JSON.stringify({expectedVersion:4,confirmCancellation:true,cashRefundRial:999,creditRefundRial:2500})},ACTOR));
+  storage.setItem("hana.buyer.pending-commerce.v1."+ACTOR,JSON.stringify({version:2,accountId:ACTOR,scope:"orders",...legacy}));
+  const restored=restoreWebCommerceIntent("orders",ACTOR);
+  assert.deepEqual(restored,legacy);
+  persistWebCommerceIntent("orders",restored,ACTOR);
 });

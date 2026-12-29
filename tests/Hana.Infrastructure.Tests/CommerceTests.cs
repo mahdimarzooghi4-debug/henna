@@ -345,9 +345,9 @@ public sealed class CommerceTests
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,null)).EnumerateArray());
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.ComparisonAsync(stranger,addressId));
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.LocalCatalogAsync(stranger,addressId,null,null,null,null,true,"name",1,CancellationToken.None));
- var local=JsonSerializer.SerializeToElement(await service.LocalCatalogAsync(buyer,addressId,category,null,null,null,true,"cheapest",1,CancellationToken.None));
- Assert.False(local.GetProperty("discountAvailable").GetBoolean());
- var localItem=Assert.Single(local.GetProperty("items").EnumerateArray());
+ var localCatalogRead=JsonSerializer.SerializeToElement(await service.LocalCatalogAsync(buyer,addressId,category,null,null,null,true,"cheapest",1,CancellationToken.None));
+ Assert.False(localCatalogRead.GetProperty("discountAvailable").GetBoolean());
+ var localItem=Assert.Single(localCatalogRead.GetProperty("items").EnumerateArray());
  Assert.Equal(product,localItem.GetProperty("Id").GetGuid());
  Assert.Equal(storedGoods.PriceRial,localItem.GetProperty("priceRial").GetInt64());
  Assert.True(localItem.GetProperty("inStock").GetBoolean());
@@ -811,15 +811,15 @@ public sealed class CommerceTests
  // More than one page: stable message cursor while new messages append.
  for(int i=0;i<18;i++)Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,buyerThreadPath,new{message="Continuation "+i})).StatusCode);
  var pageOneResponse=await customer.GetAsync(buyerThreadPath);Assert.Equal(HttpStatusCode.OK,pageOneResponse.StatusCode);
- var pageOne=await pageOneResponse.Content.ReadFromJsonAsync<JsonElement>();
- Assert.Equal("OPEN",pageOne.GetProperty("state").GetString());Assert.Equal(20,pageOne.GetProperty("items").GetArrayLength());
- Assert.Equal("Still waiting",pageOne.GetProperty("items")[2].GetProperty("message").GetString());
- var messageCursor=pageOne.GetProperty("nextCursor").GetGuid();
- Assert.Equal(pageOne.GetProperty("items")[19].GetProperty("id").GetGuid(),messageCursor);
+ var threadPageOne=await pageOneResponse.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("OPEN",threadPageOne.GetProperty("state").GetString());Assert.Equal(20,threadPageOne.GetProperty("items").GetArrayLength());
+ Assert.Equal("Still waiting",threadPageOne.GetProperty("items")[2].GetProperty("message").GetString());
+ var messageCursor=threadPageOne.GetProperty("nextCursor").GetGuid();
+ Assert.Equal(threadPageOne.GetProperty("items")[19].GetProperty("id").GetGuid(),messageCursor);
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=linkedId,reply="Another ordinary reply"})).StatusCode);
- var pageTwo=await (await operatorClient.GetAsync(supportThreadPath+"?cursor="+messageCursor)).Content.ReadFromJsonAsync<JsonElement>();
- Assert.Equal(2,pageTwo.GetProperty("items").GetArrayLength());Assert.Equal("Another ordinary reply",pageTwo.GetProperty("items")[1].GetProperty("message").GetString());
- Assert.Equal(JsonValueKind.Null,pageTwo.GetProperty("nextCursor").ValueKind);
+ var threadPageTwo=await (await operatorClient.GetAsync(supportThreadPath+"?cursor="+messageCursor)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(2,threadPageTwo.GetProperty("items").GetArrayLength());Assert.Equal("Another ordinary reply",threadPageTwo.GetProperty("items")[1].GetProperty("message").GetString());
+ Assert.Equal(JsonValueKind.Null,threadPageTwo.GetProperty("nextCursor").ValueKind);
  var differentTicket=(await (await Post(customer,"OPEN_TICKET",new{subject="Other topic",message="Other ticket"})).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync("/api/v1/me/tickets/"+differentTicket+"/messages?cursor="+messageCursor)).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(buyerThreadPath+"?cursor="+Guid.NewGuid())).StatusCode);
