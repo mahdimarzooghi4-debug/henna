@@ -46,6 +46,7 @@ function withoutDraft<T>(drafts: Record<string, T>, id: string) {
   return next;
 }
 
+const faDigits=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 function sellerInteger(value: string) {
   const digits = value.trim().replace(/[۰-۹٠-٩]/g, digit => String(
     digit.charCodeAt(0) - (digit >= "۰" ? 0x06f0 : 0x0660),
@@ -728,7 +729,7 @@ export function SellerBusinessOperations({
               <label className="field">
                 <span className="field__label">قیمت پایه، تومان</span>
                 <input className="field__input" inputMode="numeric"
-                  value={servicePrice}
+                  value={faDigits(servicePrice)}
                   disabled={serviceFrozen || busyPath !== null}
                   onChange={event => setServicePrice(event.target.value)}
                   placeholder="مثلاً 250000" />
@@ -784,7 +785,7 @@ export function SellerBusinessOperations({
                   <label className="field">
                     <span className="field__label">قیمت پایه، {sellerPriceUnit(item.priceRial)}</span>
                     <input className="field__input" inputMode="numeric"
-                      value={draft.price}
+                      value={faDigits(draft.price)}
                       disabled={serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
@@ -875,7 +876,7 @@ export function SellerBusinessOperations({
               <label className="field">
                 <span className="field__label">قیمت، تومان</span>
                 <input className="field__input" inputMode="numeric"
-                  value={newPrice}
+                  value={faDigits(newPrice)}
                   disabled={offerFrozen || busyPath !== null}
                   onChange={event => setNewPrice(event.target.value)}
                   placeholder="مثلاً 250000" />
@@ -883,7 +884,7 @@ export function SellerBusinessOperations({
               <label className="field">
                 <span className="field__label">موجودی</span>
                 <input className="field__input" inputMode="numeric"
-                  value={newStock}
+                  value={faDigits(newStock)}
                   disabled={offerFrozen || busyPath !== null}
                   onChange={event => setNewStock(event.target.value)}
                   placeholder="مثلاً 12" />
@@ -923,7 +924,7 @@ export function SellerBusinessOperations({
                 <label className="field">
                   <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
                   <input className="field__input" inputMode="numeric"
-                    value={draft.price}
+                    value={faDigits(draft.price)}
                     disabled={offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
@@ -933,7 +934,7 @@ export function SellerBusinessOperations({
                 <label className="field">
                   <span className="field__label">موجودی</span>
                   <input className="field__input" inputMode="numeric"
-                    value={draft.stock}
+                    value={faDigits(draft.stock)}
                     disabled={offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,

@@ -497,7 +497,7 @@ async function main() {
   assert.equal(await offerCard.getByRole("button", { name: "ذخیره" }).isDisabled(), true);
   assert.equal(offerMutationAttempts, 0, "new server version must not silently promote an old draft");
   await useServer.click();
-  assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "5");
+  assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "۵");
 
   await offerCard.getByLabel("قیمت، تومان").fill("۱۹۰");
   await offerCard.getByLabel("موجودی").fill("۷");

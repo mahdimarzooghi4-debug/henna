@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {staffGet,type StaffReport} from "../../lib/staff-commerce";
 import {SellerProfileDetails} from "./profile-details";
 import {resolveBuyerAccount,BuyerCommerceError} from "../../lib/buyer-commerce";
 import { useEffect, useState } from "react";
@@ -74,6 +75,7 @@ export function SellerDashboardView() {
     | { kind: "ready"; value: SellerAccess; actor:string }
     | { kind: "denied"; message: string }
   >({ kind: "loading" });
+  const [summary,setSummary]=useState<StaffReport|null>(null);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
   async function logout(){if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
@@ -120,6 +122,12 @@ export function SellerDashboardView() {
     const verify=()=>{if(document.visibilityState!=="visible")return;void resolveBuyerAccount().then(id=>{if(active&&id!==actor)setState({kind:"denied",message:"حساب کاربری تغییر کرده است؛ دوباره وارد پنل شوید."});}).catch(()=>{if(active)setState({kind:"denied",message:"نشست قابل تأیید نیست؛ دوباره تلاش کنید."});});};
     document.addEventListener("visibilitychange",verify);window.addEventListener("focus",verify);
     return()=>{active=false;document.removeEventListener("visibilitychange",verify);window.removeEventListener("focus",verify);};
+  },[state]);
+  useEffect(()=>{
+    if(state.kind!=="ready"||!state.value.capabilities.reports)return;
+    const abort=new AbortController();setSummary(null);
+    void staffGet<StaffReport>("seller","report",abort.signal,state.actor).then(v=>{if(!abort.signal.aborted)setSummary(v);}).catch(()=>{});
+    return()=>abort.abort();
   },[state]);
   if (state.kind === "loading") {
     return (
@@ -201,7 +209,7 @@ export function SellerDashboardView() {
                 </span>;
           })}
         </nav>
-        <button type="button" className="seller-panel__nav-item" style={{marginTop:16,color:"#A33E30",width:"100%",textAlign:"right",cursor:"pointer"}} disabled={logoutBusy} onClick={()=>void logout()}>{logoutBusy?"در حال خروج…":"خروج از حساب"}</button>
+        <button type="button" className="seller-panel__nav-item" style={{marginTop:16,color:"#A33E30",width:"100%",textAlign:"right",cursor:"pointer",border:"1px solid #E8CAC3",background:"#F8ECE9",borderRadius:8,fontFamily:"inherit",fontWeight:600}} disabled={logoutBusy} onClick={()=>void logout()}>{logoutBusy?"در حال خروج…":"خروج از حساب"}</button>
         {logoutError&&<p role="alert">{logoutError}</p>}
       </aside>
 
@@ -255,6 +263,9 @@ export function SellerDashboardView() {
           </dl>
         </section>
 
+        {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__capability-grid" style={{marginBottom:24}}>
+          {([["سفارش‌های جدید",summary?.paid],["در حال آماده‌سازی",summary?.preparing],["نیازمند رسیدگی",summary?.openIncidents],["سفارش‌های تحویل‌شده",summary?.collected]] as const).map(([label,count])=><article className="seller-panel__capability" key={label}><p>{label}</p><strong style={{fontSize:24,color:"#1C3F3A"}}>{typeof count==="number"?new Intl.NumberFormat("fa-IR").format(count):"—"}</strong></article>)}
+        </section>}
         {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} />}
         {seller.capabilities.orders && (
           <SellerBusinessOperations
