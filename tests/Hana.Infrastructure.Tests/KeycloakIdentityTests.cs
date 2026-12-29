@@ -26,7 +26,7 @@ public sealed class KeycloakIdentityTests
         var body = new Dictionary<string, object?>
         {
             ["active"] = true, ["iss"] = issuer, ["azp"] = "hana-web", ["sub"] = Guid.NewGuid().ToString(),
-            ["hana_account_id"] = id.ToString("D"), ["aud"] = new[]{"hana-api"},
+            ["hana_account_id"] = id.ToString("D"), ["aud"] = new[]{"hana-api","hana-introspection"},
             ["exp"] = now.AddMinutes(5).ToUnixTimeSeconds(),
             ["realm_access"] = new { roles = new[] { "hana-customer", "hana-admin" } }
         };
@@ -36,7 +36,7 @@ public sealed class KeycloakIdentityTests
         foreach (var invalid in new (string key, object? value)[]
         {
             ("active", false), ("iss", "https://id.example.invalid/realms/other"),
-            ("azp", "hana-buyer"), ("aud", new[]{"account"}), ("sub", ""),
+            ("azp", "hana-buyer"), ("aud", new[]{"account"}), ("aud", new[]{"hana-api"}), ("sub", ""),
             ("hana_account_id", Guid.NewGuid().ToString()), ("exp", now.ToUnixTimeSeconds()),
             ("exp", now.AddHours(25).ToUnixTimeSeconds()), ("realm_access", new { roles = new[]{"ADMIN"} })
         })

@@ -22,7 +22,7 @@ secret is introduced.
    username). Realm roles cannot grant marketplace permissions: existing DB
    authorization checks organization scope and revocation on every privileged request.
 4. Server introspects the issuer token via the dedicated confidential client,
-   verifies exact issuer, azp, audience, active status, expiry, subject, and
+   verifies exact issuer, azp, both API and dedicated introspection audiences, active status, expiry, subject, and
    immutable account claim; PostgreSQL binds the exact issuer/subject once and
    exchanges the consumed proof into a normal opaque Hana session. Provider access token is AES-256-GCM encrypted with session/account/client-bound associated data;
    no provider token is delivered to web/native client. Each local session validation uses Keycloak
@@ -49,6 +49,8 @@ and private proof callback ingress to authorized service networks. For the
 authenticator configure exact HTTPS callback path:
 `HANA_KEYCLOAK_OTP_PROOF_URL=https://<hana-api>/api/internal/keycloak/otp-proof`.
 No external SMS technology or prior product's credentials may be reused.
+Keycloak 26.6.2+ requires the authenticated introspection client in the access-token audience;
+the realm config includes that dedicated audience without disabling the upstream validation.
 
 API environment: `Keycloak__Enabled=false` initially; exact issuer
 `https://<henna-identity-host>/realms/henna`; `Keycloak__WebClientSecret`,

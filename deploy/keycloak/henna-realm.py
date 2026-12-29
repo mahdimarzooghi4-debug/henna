@@ -20,6 +20,8 @@ if len(set(secrets.values()) | {secret("HANA_KEYCLOAK_OTP_PROOF_SECRET")}) != 5:
 mappers = [
     dict(name="Henna API audience", protocol="openid-connect", protocolMapper="oidc-audience-mapper",
         config={"included.custom.audience": "hana-api", "access.token.claim": "true", "introspection.token.claim":"true"}),
+    dict(name="Henna introspection audience", protocol="openid-connect", protocolMapper="oidc-audience-mapper",
+        config={"included.client.audience": "hana-introspection", "access.token.claim": "true", "introspection.token.claim":"true"}),
     dict(name="Henna immutable account", protocol="openid-connect", protocolMapper="oidc-usermodel-attribute-mapper",
         config={"user.attribute": "hana_account_id", "claim.name":"hana_account_id",
                 "jsonType.label":"String", "access.token.claim":"true", "introspection.token.claim":"true",

@@ -96,7 +96,8 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options, ILog
             !TryString(value, "sub", out var subject) || subject.Length > 255 ||
             !TryString(value, "hana_account_id", out var account) ||
             account != accountId.ToString("D") ||
-            !value.TryGetProperty("aud", out var aud) || !ContainsAudience(aud) ||
+            !value.TryGetProperty("aud", out var aud) || !ContainsAudience(aud, KeycloakIdentityOptions.ApiAudience) ||
+            !ContainsAudience(aud, KeycloakIdentityOptions.IntrospectionClient) ||
             !value.TryGetProperty("exp", out var exp) || !exp.TryGetInt64(out var expiry) ||
             expiry <= now.ToUnixTimeSeconds() || expiry > now.Add(KeycloakIdentityOptions.SessionLifetime).ToUnixTimeSeconds())
             return null;
@@ -110,11 +111,11 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options, ILog
         return new KeycloakIdentityProof(iss, subject, accountId, DateTimeOffset.FromUnixTimeSeconds(expiry));
     }
 
-    private static bool ContainsAudience(JsonElement aud) => aud.ValueKind switch
+    private static bool ContainsAudience(JsonElement aud, string audience) => aud.ValueKind switch
     {
-        JsonValueKind.String => aud.GetString() == KeycloakIdentityOptions.ApiAudience,
+        JsonValueKind.String => aud.GetString() == audience,
         JsonValueKind.Array => aud.EnumerateArray().Any(a => a.ValueKind == JsonValueKind.String &&
-            a.GetString() == KeycloakIdentityOptions.ApiAudience),
+            a.GetString() == audience),
         _ => false
     };
 
