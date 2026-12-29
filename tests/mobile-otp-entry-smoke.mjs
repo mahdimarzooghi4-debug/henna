@@ -85,6 +85,6 @@ test("validated six-digit mobile OTP reaches the real transport with no bearer",
   assert.equal(calls[0].init.cache, "no-store");
   assert.equal(calls[0].init.headers.Authorization, undefined);
   assert.deepEqual(JSON.parse(calls[0].init.body), {
-    phone, code: "123456", challengeId: challenge,
+    phone, code: "123456", challengeId: challenge, application: "buyer",
   });
 });

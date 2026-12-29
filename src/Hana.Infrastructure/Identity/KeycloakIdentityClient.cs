@@ -75,7 +75,7 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
         if (!value.TryGetProperty("realm_access", out var realm) || realm.ValueKind != JsonValueKind.Object ||
             !realm.TryGetProperty("roles", out var roles) || roles.ValueKind != JsonValueKind.Array ||
             !roles.EnumerateArray().Any(role => role.ValueKind == JsonValueKind.String &&
-                KeycloakIdentityOptions.RealmRoles.Contains(role.GetString(), StringComparer.Ordinal)))
+                role.GetString() == "hana-customer"))
             return null;
         return new KeycloakIdentityProof(iss, subject, accountId, DateTimeOffset.FromUnixTimeSeconds(expiry));
     }

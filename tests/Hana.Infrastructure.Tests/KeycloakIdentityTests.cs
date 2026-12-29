@@ -110,6 +110,12 @@ public sealed class KeycloakIdentityTests
                 new RoleAssignmentRecord { AccountId=accountId, Role=HanaRoles.Admin, GrantedAtUtc=now },
                 new RoleAssignmentRecord { AccountId=accountId, Role=HanaRoles.Seller, GrantedAtUtc=now });
             await identity.SaveChangesAsync();
+            seller.RegistrationDrafts.Add(new SellerRegistrationDraft {
+                AccountId=accountId, StoreName="CI only", OwnerName="CI only",
+                Phone=phone, City="تهران", Address="CI isolated", PostalCode="1234567890",
+                UpdatedAtUtc=now
+            });
+            await seller.SaveChangesAsync();
             seller.SellerActivations.Add(new SellerActivationRecord { Id=Guid.NewGuid(),
                 ApplicationAccountId=accountId, ActivatedByAccountId=accountId, ActivationKey=Guid.NewGuid(),
                 ExpectedRevision=1, CreatedAtUtc=now });
