@@ -40,13 +40,13 @@ const categoryArt = [
   require("../assets/figma/category-3.jpg"),
   require("../assets/figma/category-4.jpg"),
 ];
-function categoryImage(name: string, index: number) {
+function categoryImage(name: string) {
   const key = name.replace(/\s/g, "");
   if (/لبنی|شیر|ماست/.test(key)) return categoryArt[0];
   if (/خواربار|روغن|غلات|حبوب/.test(key)) return categoryArt[1];
   if (/نوشیدنی|آبمیوه|چای/.test(key)) return categoryArt[2];
   if (/پروتئین|گوشت|مرغ|ماهی/.test(key)) return categoryArt[3];
-  return categoryArt[index % categoryArt.length];
+  return null;
 }
 
 /**
@@ -68,8 +68,8 @@ const catalog = new MobileCatalogClient(
 );
 
 /** Buyer home follows Figma frame 194:4 while catalog identities remain API-backed. */
-export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet, onCart, active=true, isSignedIn=false, previewSession=false, link }: {
-  onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; onLogin: () => void; onLogout: () => void; onCart: (productId?:string)=>void; link: BuyerLinkEvent;
+export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet, onCart, active=true, isSignedIn=false, previewSession=false, accountRequest=0, link }: {
+  onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; accountRequest?:number; onLogin: () => void; onLogout: () => void; onCart: (productId?:string,quantity?:number)=>void; link: BuyerLinkEvent;
 }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogPanel, setCatalogPanel] = useState(false);
@@ -83,6 +83,8 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
   const [draftSearch, setDraftSearch] = useState(link.route.browse.search);
   const [searchError, setSearchError] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const handledAccountRequest=useRef(accountRequest);
+  useEffect(()=>{if(active&&handledAccountRequest.current!==accountRequest){handledAccountRequest.current=accountRequest;setAccountMenuOpen(true);}},[active,accountRequest]);
   const designPreview = previewSession && !process.env.EXPO_PUBLIC_HANA_API_BASE_URL &&
     ((Platform.OS === "web" && process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true") ||
      offlineAndroidFigmaPreview(Platform.OS,
@@ -173,6 +175,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
       return;
     }
     setSearchError("");
+    if (!catalogOpen) { setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); }
   }
 
   const bottomNavigation = <>
@@ -274,7 +277,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
           {previewSession && !designPreview ? <Text style={styles.previewNotice}>ورود آزمایشی · کاتالوگ عمومی</Text> : null}
 
           <View style={styles.searchRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel="فیلترهای جست‌وجو" onPress={() => { if (catalogOpen) setCatalogFilterOpen(true); else if (designPreview) setFilterOpen(value=>!value); else scrollToSuggestions(); }} style={styles.searchTool}>
+            <Pressable accessibilityRole="button" accessibilityLabel="فیلترهای جست‌وجو" onPress={() => { if (catalogOpen) setCatalogFilterOpen(true); else if (designPreview) setFilterOpen(value=>!value); else {setCatalogOpen(true);setCatalogFilterOpen(true);} }} style={styles.searchTool}>
               <FigmaIcon name="sliders" size={18} color="#8E8E93" />
             </Pressable>
             <TextInput accessibilityLabel="جست‌وجو در نام کالاها" style={styles.searchInput}
@@ -301,26 +304,26 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
                 <Text style={styles.designProductName} numberOfLines={2}>{product.key==="rice"?"برنج طارم ایرانی درجه یک":product.key==="yogurt"?"ماست کم‌چرب پاستوریزه":product.name}</Text><Text style={styles.emptyText}>{product.category}</Text><Text style={styles.catalogPrice}>{product.price}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={"افزودن "+product.name} onPress={()=>changeQuantity(product.key,1)} style={styles.designAddButton}><FigmaIcon name="plus" size={12}/><Text style={styles.addButtonText}>افزودن{previewCart[product.key]?" ("+persianNumber(previewCart[product.key]??0)+")":""}</Text></Pressable>
               </View>)}</View>}
-            </> : products.status==="loading" ? <BuyerCatalogState kind="loading" /> : products.status==="unavailable" ? <BuyerCatalogState kind="error" onAction={()=>void controller.refreshProducts()} /> : products.data.items.length===0 ? <BuyerCatalogState kind={browse.search||browse.categoryId?"no-results":"empty"} onAction={()=>{controller.restoreLocation({categoryId:null,search:"",page:1});setDraftSearch("");}} /> : <><View style={styles.catalogGrid}>{products.data.items.map(product=><View key={product.id} style={styles.catalogCard}><Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>setDetailId(product.id)} style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></Pressable><Text style={styles.designProductName}>{product.name}</Text><Text style={styles.emptyText}>{product.kind==="SERVICE"?"خدمت":"کالا"}</Text><Pressable accessibilityRole="button" accessibilityLabel={"افزودن "+product.name} onPress={()=>onCart(product.id)} style={styles.designAddButton}><Text style={styles.addButtonText}>افزودن</Text></Pressable></View>)}</View><View style={styles.catalogControls}><Pressable accessibilityRole="button" disabled={browse.page<=1} onPress={()=>controller.previousPage()}><Text style={styles.sectionLink}>صفحه قبل</Text></Pressable><Text style={styles.emptyText}>{persianNumber(browse.page)}</Text><Pressable accessibilityRole="button" disabled={browse.page*BROWSE_PAGE_SIZE>=products.data.total} onPress={()=>controller.nextPage()}><Text style={styles.sectionLink}>صفحه بعد</Text></Pressable></View></>}
+            </> : products.status==="loading" ? <BuyerCatalogState kind="loading" /> : products.status==="unavailable" ? <BuyerCatalogState kind="error" onAction={()=>void controller.refreshProducts()} /> : products.data.items.length===0 ? <BuyerCatalogState kind={browse.search||browse.categoryId?"no-results":"empty"} onAction={()=>{controller.restoreLocation({categoryId:null,search:"",page:1});setDraftSearch("");}} /> : <><View style={styles.catalogGrid}>{products.data.items.map(product=><View key={product.id} style={styles.catalogCard}><Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>setDetailId(product.id)} style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></Pressable><Text style={styles.designProductName}>{product.name}</Text><Text style={styles.emptyText}>{product.kind==="SERVICE"?"خدمت":"کالا"}</Text><Pressable accessibilityRole="button" accessibilityLabel={(product.kind==="GOOD"?"افزودن ":"جزئیات خدمت ")+product.name} onPress={()=>product.kind==="GOOD"?onCart(product.id):setDetailId(product.id)} style={styles.designAddButton}><Text style={styles.addButtonText}>{product.kind==="GOOD"?"افزودن":"جزئیات"}</Text></Pressable></View>)}</View><View style={styles.catalogControls}><Pressable accessibilityRole="button" disabled={browse.page<=1} onPress={()=>controller.previousPage()}><Text style={styles.sectionLink}>صفحه قبل</Text></Pressable><Text style={styles.emptyText}>{persianNumber(browse.page)}</Text><Pressable accessibilityRole="button" disabled={browse.page*BROWSE_PAGE_SIZE>=products.data.total} onPress={()=>controller.nextPage()}><Text style={styles.sectionLink}>صفحه بعد</Text></Pressable></View></>}
           </> : <>
           {designPreview && filterOpen && <View style={styles.previewPanel}><Text style={styles.emptyTitle}>فیلترهای جست‌وجو</Text><Text style={styles.emptyText}>دسته و نوع پیشنهاد را انتخاب کنید.</Text><Pressable accessibilityRole="button" onPress={() => { resetFilters(); setFilterOpen(false); }}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
 
           <View style={styles.filters}>
             {([["طرح ویژه", "طرح ویژه  🔥"], ["کالابرگ", "✓  کالابرگ"], ["٪ تخفیف", "٪  تخفیف‌دار"]] as const).map(([badge, label]) => {
-              const selected = (designBadge ?? "کالابرگ") === badge;
-              return designPreview ? <Pressable key={badge} accessibilityRole="button" accessibilityState={{ selected: designBadge === badge }} onPress={() => setDesignBadge(current => current === badge ? null : badge)} style={[styles.filterChip, selected && styles.filterChipActive]}><Text style={[styles.filterText, selected && styles.filterTextActive]}>{label}</Text></Pressable> : <View key={badge} style={[styles.filterChip, selected && styles.filterChipActive]}><Text style={[styles.filterText, selected && styles.filterTextActive]}>{label}</Text></View>;
+              const selected = designPreview && (designBadge ?? "کالابرگ") === badge;
+              return designPreview ? <Pressable key={badge} accessibilityRole="button" accessibilityState={{ selected: designBadge === badge }} onPress={() => setDesignBadge(current => current === badge ? null : badge)} style={[styles.filterChip, selected && styles.filterChipActive]}><Text style={[styles.filterText, selected && styles.filterTextActive]}>{label}</Text></Pressable> : <View key={badge} accessibilityState={{disabled:true}} accessibilityLabel={label+"، هنوز فعال نیست"} style={[styles.filterChip,{opacity:.55}]}><Text style={styles.filterText}>{label}</Text></View>;
             })}
           </View>
 
-          <Pressable accessibilityRole="button" accessibilityLabel="مشاهده تخفیف‌ها و طرح‌ها"
-            onPress={() => { if (designPreview) { setDesignBadge(null); setDesignCategory(null); } scrollToSuggestions(); }} style={styles.heroCard}>
+          <Pressable accessibilityRole="button" accessibilityLabel={designPreview?"مشاهده تخفیف‌ها و طرح‌ها":"مشاهده همه کالاها"}
+            onPress={() => { if (designPreview) { setDesignBadge(null); setDesignCategory(null); scrollToSuggestions(); } else { setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); } }} style={styles.heroCard}>
             <Image source={hero} resizeMode="cover" style={styles.heroImage} />
             <View style={styles.heroShade} />
             <Text style={styles.heroTitle}>خرید روزمره، با اثری فراتر از خرید</Text>
             <Text style={styles.heroCopy}>کالاها و نیازهای خود را انتخاب کن؛ حنا مناسب‌ترین گزینه‌های نزدیک را برایت پیدا می‌کند و مقایسه می‌کند.</Text>
             <View style={styles.heroBottom}>
               <View style={styles.heroArrow}><FigmaIcon name="arrow-left" size={18} /></View>
-              <View style={styles.heroCta}><Text style={styles.heroCtaText}>تخفیف‌ها و طرح‌ها</Text></View>
+              <View style={styles.heroCta}><Text style={styles.heroCtaText}>{designPreview?"تخفیف‌ها و طرح‌ها":"مشاهده کالاها"}</Text></View>
             </View>
           </Pressable>
 
@@ -365,7 +368,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
                   <View style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></View>
                   <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
                   <Text style={styles.productKind}>{product.kind === "SERVICE" ? "خدمت" : "کالا"}</Text>
-                  <Pressable onPress={(event) => { event.stopPropagation(); onCart(product.id); }} style={styles.addButton}><FigmaIcon name="plus" size={12} /><Text style={styles.addButtonText}> افزودن</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={(product.kind==="GOOD"?"افزودن ":"جزئیات خدمت ")+product.name} onPress={(event) => { event.stopPropagation(); product.kind==="GOOD"?onCart(product.id):setDetailId(product.id); }} style={styles.addButton}><FigmaIcon name={product.kind==="GOOD"?"plus":"arrow-left"} size={12} /><Text style={styles.addButtonText}>{product.kind==="GOOD"?" افزودن":" جزئیات"}</Text></Pressable>
                 </Pressable>
               ))}
             </ScrollView>
@@ -387,11 +390,11 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
               <View style={styles.categoryUnavailable}><Text style={styles.categoryNotice}>هنوز دسته‌بندی قابل نمایشی نداریم.</Text></View>
             ) : (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRail}>
-                {categories.data.slice(0, 8).map((category, index) => (
+                {categories.data.map((category) => (
                   <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={category.name}
                     accessibilityState={{ selected: browse.categoryId === category.id }}
-                    onPress={() => controller.chooseCategory(category.id)} style={styles.categoryItem}>
-                    <Image source={categoryImage(category.name, index)} style={styles.categoryImage} />
+                    onPress={() => { controller.chooseCategory(category.id); setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); }} style={styles.categoryItem}>
+                    {categoryImage(category.name)?<Image source={categoryImage(category.name)!} style={styles.categoryImage} />:<View style={[styles.categoryImage,{alignItems:"center",justifyContent:"center",backgroundColor:colors.beige}]}><FigmaIcon name="cart" size={28}/></View>}
                     <Text style={styles.categoryName} numberOfLines={1}>{category.name}</Text>
                   </Pressable>
                 ))}

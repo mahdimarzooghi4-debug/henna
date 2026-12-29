@@ -18,7 +18,8 @@ const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
 /** Owner-approved Figma 480:3/480:5/480:7 — real public detail only. */
 export function BuyerProductDetailScreen({
   id, catalog, publishedCategories, onBack, onCart, active=true,
-}: { active?:boolean; id: string; catalog: MobileCatalogClient; publishedCategories: readonly CatalogCategory[]; onBack: () => void; onCart: (productId?:string)=>void }) {
+}: { active?:boolean; id: string; catalog: MobileCatalogClient; publishedCategories: readonly CatalogCategory[]; onBack: () => void; onCart: (productId?:string,quantity?:number)=>void }) {
+  const [quantity,setQuantity]=useState(1);
   const [state, setState] = useState<BuyerDetailState>({ status: "loading", id });
   const [serviceListings,setServiceListings] = useState<
     {status:"idle"|"loading"|"unavailable";items:CatalogServiceListing[]}
@@ -142,12 +143,14 @@ export function BuyerProductDetailScreen({
                 ) : null}
               </View>
               {detail.product.kind === "GOOD" ? (
-                <Pressable accessibilityRole="button"
-                  accessibilityLabel="انتخاب برای سبد خرید"
-                  onPress={()=>onCart(detail.product.id)}
-                  style={styles.primaryButton}>
-                  <Text style={styles.primaryText}>انتخاب برای سبد خرید</Text>
-                </Pressable>
+                <View style={styles.purchaseRow}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="کاهش تعداد محصول" disabled={quantity<=1} onPress={()=>setQuantity(n=>Math.max(1,n-1))} style={styles.quantityButton}><Text style={styles.primaryText}>−</Text></Pressable>
+                  <Text accessibilityLabel="تعداد محصول" style={styles.quantityText}>{new Intl.NumberFormat("fa-IR").format(quantity)}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="افزایش تعداد محصول" disabled={quantity>=99} onPress={()=>setQuantity(n=>Math.min(99,n+1))} style={styles.quantityButton}><Text style={styles.primaryText}>+</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="انتخاب برای سبد خرید" onPress={()=>onCart(detail.product.id,quantity)} style={[styles.primaryButton,{flex:1}]}>
+                    <Text style={styles.primaryText}>افزودن به سبد خرید</Text>
+                  </Pressable>
+                </View>
               ) : (
                 <View style={styles.card}>
                   <Text style={styles.cardTitle} accessibilityRole="header">
@@ -198,6 +201,9 @@ export function BuyerProductDetailScreen({
 }
 
 const styles = StyleSheet.create({
+  purchaseRow:{flexDirection:"row",alignItems:"center",gap:8},
+  quantityButton:{backgroundColor:colors.teal,borderRadius:8,width:44,height:44,alignItems:"center",justifyContent:"center"},
+  quantityText:{fontFamily:"Estedad_700Bold",fontSize:14,color:colors.charcoal},
   safeArea: { flex: 1, backgroundColor: colors.surface },
   scrollBody: { flexGrow: 1, backgroundColor: colors.surface },
   header: {

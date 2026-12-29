@@ -29,7 +29,7 @@ import { BuyerOrdersScreen } from "./src/buyer-orders-screen";
 import { BuyerCheckoutScreen } from "./src/buyer-checkout-screen";
 import { BuyerCartScreen } from "./src/buyer-cart-screen";
 import { colors, space } from "./src/theme";
-import { offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
+import { buyerPreviewLoginAllowed, offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
 import { BuyerBrowseScreen } from "./src/buyer-browse-screen";
 import {
   parseBuyerLink, type BuyerLinkEvent, type BuyerLinkRoute,
@@ -50,7 +50,7 @@ type ViewState = MobileAuthView;
 const logo = require("./assets/figma/logo-badge.png");
 const tokenKey = "hana.consumer.session.v1";
 const previewSessionKey = "hana.consumer.preview-session.v1";
-const previewLoginEnabled = __DEV__ || process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true";
+const previewLoginEnabled = buyerPreviewLoginAllowed(process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN, process.env.EXPO_PUBLIC_HANA_API_BASE_URL);
 // The owner-visible Figma APK is a separate offline walkthrough, never a
 // production catalog build or authenticated commerce session.
 const androidFigmaPreview = offlineAndroidFigmaPreview(
@@ -103,8 +103,9 @@ async function warnUnknownPending(){
   }
 }
 
-function ConsumerAuthScreen({ onAuthenticated }: {
+function ConsumerAuthScreen({ onAuthenticated, onBrowse }: {
   onAuthenticated: () => Promise<void>;
+  onBrowse?: () => void;
 }) {
   const [started, setStarted] = useState(false);
   const [phone, setPhone] = useState("");
@@ -293,6 +294,7 @@ function ConsumerAuthScreen({ onAuthenticated }: {
             {view === "phone" && !started && (
               <Pressable accessibilityRole="button" accessibilityLabel="ورود" style={styles.primaryButton} onPress={() => setStarted(true)}><Text style={styles.primaryButtonText}>ورود</Text></Pressable>
             )}
+            {view === "phone" && !started && onBrowse && <Pressable accessibilityRole="button" accessibilityLabel="مشاهده کالاها" onPress={onBrowse} style={styles.primaryButton}><Text style={styles.primaryButtonText}>مشاهده کالاها</Text></Pressable>}
             {view === "phone" && started && (
               <>
                 <Text style={styles.cardHeading}>ورود با شماره موبایل</Text>
@@ -579,6 +581,8 @@ export default function App() {
   const [isPreviewSession, setIsPreviewSession] = useState(false);
   const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
   const [selectedProduct,setSelectedProduct] = useState<string|null>(null);
+  const [selectedQuantity,setSelectedQuantity] = useState(1);
+  const [accountRequest,setAccountRequest]=useState(0);
   const [selectedOrder,setSelectedOrder]=useState<string|null>(null);
   const [supportOrder,setSupportOrder]=useState<string|null>(null);
   const [incidentOrder,setIncidentOrder]=useState<string|null>(null);
@@ -688,6 +692,21 @@ export default function App() {
     };
   }, []);
 
+  // Only definite guest status clears the signed-in label. An identity outage
+  // is not logout; each protected controller independently verifies its data.
+  useEffect(()=>{
+    if(screen!=="browse"||isPreviewSession||!isSignedIn)return;
+    let active=true; let version=0;
+    const sub=AppState.addEventListener("change",next=>{
+      if(next!=="active")return;
+      const request=++version;
+      void auth.session().then(result=>{
+        if(active&&request===version&&result.status==="guest")setIsSignedIn(false);
+      }).catch(()=>{});
+    });
+    return()=>{active=false;version++;sub.remove();};
+  },[screen,isPreviewSession,isSignedIn]);
+
   const handleAuthenticated = useCallback(async () => {
     await SecureStore.deleteItemAsync(previewSessionKey, secureOptions).catch(() => {});
     setIsPreviewSession(false);
@@ -745,7 +764,7 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor={colors.cream} translucent={false} />
       {!fontsLoaded && !fontError ? <View style={styles.flex}><Text>در حال آماده‌سازی فونت…</Text></View> : fontError ? <View style={styles.flex}><Text>بارگذاری فونت انجام نشد؛ اپ را دوباره باز کنید.</Text></View> : link === null ? <View style={styles.flex} /> :
         <>
-          <View style={{flex:1,display:screen === "browse" ? "flex" : "none"}}><BuyerBrowseScreen link={link} active={screen === "browse"}
+          <View style={{flex:1,display:screen === "browse" ? "flex" : "none"}}><BuyerBrowseScreen link={link} active={screen === "browse"} accountRequest={accountRequest}
             isSignedIn={isSignedIn}
             previewSession={isPreviewSession}
             onLogout={() => void logoutBuyer()}
@@ -754,15 +773,15 @@ export default function App() {
             onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
             onSupport={()=>{setSupportOrder(null);setScreen("support");}} onSocial={()=>setScreen("social")}
             onWallet={()=>setScreen("wallet")}
-            onCart={(id) => {
+            onCart={(id,quantity=1) => {
               if (isPreviewSession) {
                 Alert.alert("نسخهٔ آزمایشی", "ورود بدون پیامک فقط برای مرور کاتالوگ است. ثبت سبد و سفارش به نشست واقعی خریدار نیاز دارد.");
                 return;
               }
-              setSelectedProduct(id??null);setScreen("cart");
+              setSelectedProduct(id??null);setSelectedQuantity(quantity);setScreen("cart");
             }} /></View>
-          {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} onBack={() => setScreen("browse")} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
-          {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>setScreen("browse")} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
+          {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} selectedQuantity={selectedQuantity} onSelectionHandled={()=>setSelectedProduct(null)} onBack={() => {setSelectedProduct(null);setScreen("browse");}} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
+          {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
           {screen === "orders" && <BuyerOrdersScreen onSupportOrder={id=>{setSupportOrder(id);setScreen("support");}} onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
           {screen === "incidents" && <BuyerIncidentsScreen api={commerce} orderId={incidentOrder} onBack={()=>{if(incidentReturn.current==="orders")setSelectedOrder(incidentOrder);setScreen(incidentReturn.current);}} onLogin={()=>{authReturn.current="incidents";setScreen("auth");}} />}
           {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
@@ -774,7 +793,7 @@ export default function App() {
             onLogin={()=>{authReturn.current="wallet";setScreen("auth");}} />}
           {screen === "auth" && (previewLoginEnabled
             ? <ConsumerPreviewAuthScreen onContinue={handleDemoLogin} />
-            : <ConsumerAuthScreen onAuthenticated={handleAuthenticated} />)}
+            : <ConsumerAuthScreen onAuthenticated={handleAuthenticated} onBrowse={authReturn.current==="browse"?()=>setScreen("browse"):undefined} />)}
         </>}
 
     </SafeAreaProvider>

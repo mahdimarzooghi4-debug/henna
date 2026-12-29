@@ -22,7 +22,7 @@ test("buyer preview welcome, phone, code and browse stay isolated from real OTP"
  assert.match(buyer,/Platform\.OS !== "web"\) await SecureStore\.setItemAsync/);
  assert.match(buyer,/SecureStore\.setItemAsync\(previewSessionKey/);
  assert.match(buyer,/SecureStore\.deleteItemAsync\(previewSessionKey/);
- assert.match(buyer,/onCart=\{\(id\) => \{[\s\S]*?if \(isPreviewSession\)/);
+ assert.match(buyer,/onCart=\{\(id,quantity=1\) => \{[\s\S]*?if \(isPreviewSession\)/);
 });
 test("seller preview never presents itself as authorized shop or shows private orders",()=>{
  assert.match(seller,/sellerPreviewAllowed/);

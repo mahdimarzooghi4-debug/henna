@@ -43,7 +43,7 @@ export class NativeCheckoutController {
   finally{if(this.active&&epoch===this.epoch)this.emit({busy:false});}
  }
  choose(p:Partial<Pick<NativeCheckoutState,"sellerId"|"addressId"|"purchaseType">>){if(this.locked||this.state.busy||this.state.intent)return;
-  if(p.sellerId!==undefined&&!this.state.data?.comparisons.some(c=>c.sellerId===p.sellerId&&c.pickupAvailable&&c.available.length))return;if(p.addressId!==undefined&&!this.state.data?.addresses.some(a=>a.id===p.addressId))return;
+  if(p.sellerId!==undefined&&p.sellerId!==""&&!this.state.data?.comparisons.some(c=>c.sellerId===p.sellerId&&c.pickupAvailable&&c.available.length))return;if(p.addressId!==undefined&&!this.state.data?.addresses.some(a=>a.id===p.addressId))return;
   if(p.addressId!==undefined&&p.addressId!==this.state.addressId){this.emit({addressId:p.addressId,sellerId:"",quote:null});void this.refreshSelectedComparison();return;}
   if(p.purchaseType!==undefined&&!["PERSONAL","LEGAL"].includes(p.purchaseType))return;this.emit({...p,quote:null,creditId:"",confirmed:false,disposition:"",message:""});}
  review(p:Partial<Pick<NativeCheckoutState,"creditId"|"disposition"|"confirmed"|"requestedCredit"|"requestedWallet">>){if(!this.locked&&!this.state.busy&&!this.state.intent)this.emit({...((p.creditId!==undefined)?{requestedCredit:null,requestedWallet:null}:{}),...p});}

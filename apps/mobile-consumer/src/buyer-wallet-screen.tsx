@@ -13,9 +13,10 @@ import {
   type NativeWalletState,
 } from "./buyer-wallet-controller.ts";
 import { colors } from "./theme";
+import { checkoutMoney } from "../../../packages/buyer-commerce/contracts.ts";
+import { normalizeDigits } from "./phone.ts";
 
-const rial=(value:number)=>
-  new Intl.NumberFormat("fa-IR").format(value)+" ریال";
+const money=checkoutMoney;
 
 export function BuyerWalletScreen({
   api,onBack,onLogin,
@@ -95,7 +96,7 @@ export function BuyerWalletScreen({
               </Text>
               {state.wallet?(
                 <Text style={styles.balance}>
-                  {rial(state.wallet.balanceRial)}
+                  {money(state.wallet.balanceRial)}
                 </Text>
               ):(
                 <Text style={styles.muted}>در حال دریافت موجودی…</Text>
@@ -105,11 +106,11 @@ export function BuyerWalletScreen({
               <TextInput accessibilityLabel="مبلغ برداشت"
                 style={styles.input}
                 keyboardType="number-pad"
-                maxLength={15}
+                maxLength={14}
                 editable={!state.busy&&!state.intent}
-                value={state.draft.amountRial}
-                onChangeText={value=>controller.edit({amountRial:value})}
-                placeholder="مبلغ، ریال"
+                value={state.draft.amountRial?String(Number(state.draft.amountRial)/10):""}
+                onChangeText={value=>{const digits=normalizeDigits(value);if(!digits||/^[0-9]{1,14}$/.test(digits))controller.edit({amountRial:digits?digits+"0":""});}}
+                placeholder="مبلغ، تومان"
                 placeholderTextColor={colors.muted}
                 textAlign="right"/>
               <TextInput
@@ -125,8 +126,8 @@ export function BuyerWalletScreen({
                 placeholderTextColor={colors.muted}
                 textAlign="right"/>
               <Text style={styles.boundary}>
-                مبلغ پس از ثبت در hold قرار می‌گیرد. تأیید مالکیت شبا و
-                انتقال بانکی در این نسخه متصل نشده و موفق نمایش داده نمی‌شود.
+                مبلغ پس از ثبت از موجودی قابل برداشت کنار گذاشته می‌شود.
+                تأیید مالکیت شبا و انتقال بانکی هنوز فعال نیست.
               </Text>
               <Pressable accessibilityRole="button"
                 accessibilityLabel="ثبت درخواست برداشت"
@@ -148,7 +149,7 @@ export function BuyerWalletScreen({
                 <Text style={styles.muted}>درخواست برداشتی ندارید.</Text>
               ):state.withdrawals.map(item=>(
                 <View key={item.id} style={styles.withdrawal}>
-                  <Text style={styles.amount}>{rial(item.amountRial)}</Text>
+                  <Text style={styles.amount}>{money(item.amountRial)}</Text>
                   <Text style={styles.text}>
                     {item.state==="OWNERSHIP_VERIFICATION_PENDING"
                       ?"در انتظار تأیید مالکیت شبا"
@@ -157,7 +158,7 @@ export function BuyerWalletScreen({
                   <Text style={styles.meta}>
                     سررسید: {new Date(item.dueAtUtc)
                       .toLocaleString("fa-IR")}
-                    {item.slaEscalated?" · نیازمند پیگیری SLA":""}
+                    {item.slaEscalated?" · نیازمند پیگیری":""}
                   </Text>
                   {item.state==="OWNERSHIP_VERIFICATION_PENDING"&&(
                     <Pressable accessibilityRole="button"
