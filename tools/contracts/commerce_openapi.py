@@ -100,7 +100,7 @@ S['BuyerProfileRead']=obj({'name':{'type':'string','maxLength':120},'version':in
  'supportiveCreditIdentity':enum('VERIFIED','VERIFICATION_REQUIRED'),
  'company':{'anyOf':[obj({**company_fields,'version':version}),{'type':'null'}]}})
 S['BuyerCompanyInvoiceRead']=obj({'orderId':uuid,'companyName':text(200),'totalRial':integer(1),'requestedAtUtc':utc,
- 'state':enum('AWAITING_FISCAL_PROVIDER','CANCELLED','REFUND_REVIEW_REQUIRED')})
+ 'state':enum('ISSUED','AWAITING_FISCAL_PROVIDER','CANCELLED','REFUND_REVIEW_REQUIRED')})
 command('SAVE_ADDRESS',{'addressId':uuid,'cityId':uuid,'text':text(1000),'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'label':{'type':'string','maxLength':80},'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'),('label','expectedVersion'))
 command('SET_DEFAULT_ADDRESS',{'addressId':uuid,'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'))
 command('DELETE_ADDRESS',{'addressId':uuid,'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'))
@@ -181,7 +181,9 @@ for scope in ('/me/tickets/','/support/tickets/'):
 S['WithdrawalDestinationsRead']=obj({'available':boolean,'destinations':arr(obj({'id':uuid,'ibanLastFour':{'type':'string','pattern':'^[0-9]{4}$'}}),maxItems=20)})
 paths['/api/v1/me/withdrawal-destinations']={'get':operation('get',ref('WithdrawalDestinationsRead'),'Exact authenticated owner; approved verified destinations only, masked suffix and internal opaque ID. Unconfigured adapter returns available=false and no destinations. No buyer-provided proof and no transfer.')}
 paths.setdefault('/api/v1/me/profile',{})['get']=operation('get',ref('BuyerProfileRead'),'Own verified phone account. No raw personal ID or organization evidence exposed.')
-paths['/api/v1/me/company-invoices']={'get':operation('get',envelope('BuyerCompanyInvoiceRead'),'Own order-time request; actual fiscal issuance unavailable.',parameters=[page])}
+paths['/api/v1/me/company-invoices']={'get':operation('get',envelope('BuyerCompanyInvoiceRead'),'Own order-time invoice history; Hana issues invoices internally, registration in tax system is external.',parameters=[page])}
+S['PurchaseInvoiceRead']=obj({'orderId':uuid,'invoiceId':uuid,'number':integer(1),'issuedAtUtc':utc,'buyerName':text(120),'sellerName':text(500),'purchaseType':enum('PERSONAL','LEGAL'),'company':{'anyOf':[obj({**company_fields,'version':version}),{'type':'null'}]},'items':arr(obj({'productName':text(200),'quantity':integer(1),'unitPriceRial':integer(1)}),maxItems=500),'totalRial':integer(1),'cashPaidRial':integer(),'creditPaidRial':integer(),'state':enum('ISSUED','CANCELLED','REFUND_REVIEW_REQUIRED'),'taxRegistrationState':{'const':'NOT_RECORDED'}})
+paths['/api/v1/orders/{id}/invoice']={'get':operation('get',ref('PurchaseInvoiceRead'),'Exact owner; immutable invoice issued with paid order, current cancellation/refund status. Tax registration performed outside Hana and not claimed registered.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT, OPERATIONS or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}

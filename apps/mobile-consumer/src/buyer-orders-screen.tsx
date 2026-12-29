@@ -2,6 +2,7 @@ import { useEffect,useState } from "react";
 import { AppState,BackHandler,Image,Pressable,ScrollView,StyleSheet,Text,View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
+import {BuyerInvoiceButton} from "./buyer-invoice-button";
 import { NativeBuyerLiveTracking } from "./buyer-live-tracking.tsx";
 import { NativeOrdersController,initialNativeOrdersState } from "./buyer-orders-controller.ts";
 import type { MobileCommerceClient } from "./mobile-commerce.ts";
@@ -22,6 +23,7 @@ export function BuyerOrdersScreen({api,selectedId,onBack,onLogin,onIssues,onSupp
  const o=state.order;
  return <SafeAreaView style={styles.safe} edges={["top","bottom"]}><ScrollView contentContainerStyle={styles.content}><View style={styles.header}><Image source={require("../assets/figma/logo-badge.png")} resizeMode="contain" style={{width:145,height:48}} accessibilityLabel="حنا"/>{button("بازگشت",back,locked)}</View><Text style={styles.title}>{state.selectedId?"جزئیات سفارش":"سفارش‌های من"}</Text>
  {state.error?<View style={styles.card}><Text accessibilityRole="alert" style={styles.text}>{state.error.message}</Text>{state.error.status===401?button("ورود برای مشاهده سفارش‌ها",onLogin):button("تلاش دوباره",()=>void controller.refresh(),locked)}</View>:state.busy&&!o?<Text style={styles.text}>در حال دریافت سفارش‌ها…</Text>:o?<>{buyerDeliveryActive(o)&&(!state.shipping||!["DELIVERED","CANCELLED","FAILED"].includes(state.shipping.shippingState))&&<NativeBuyerLiveTracking key={o.id} api={api} orderId={o.id}/>}<View style={styles.card}><Text style={styles.heading}>{o.deliveryResolution==="NONDELIVERY_CONFIRMED"?"عدم تحویل سفارش تأیید شد":o.state==="CANCELLED"&&o.cancelledBy==="SELLER"?"لغو شده توسط فروشگاه":labels[o.state]}</Text>{o.cancelledBy==="SELLER"&&o.cancellationReason&&<Text style={styles.text}>{sellerCancellationLabels[o.cancellationReason as keyof typeof sellerCancellationLabels]}</Text>}<Text selectable style={styles.text}>شناسه: {o.id}</Text><Text style={styles.text}>{new Date(o.createdAtUtc).toLocaleString("fa-IR")}</Text>{o.items.map(i=><Text key={i.productId} style={styles.text}>{i.productName??"قلم سفارش قدیمی"} · {i.quantity} عدد · {rial(i.quantity*i.unitPriceRial)}</Text>)}<Text style={styles.text}>جمع: {rial(o.totalRial)}</Text><Text style={styles.text}>نقدی: {rial(o.cashPaidRial)} · اعتبار: {rial(o.creditPaidRial)}</Text><Text style={styles.text}>وضعیت بازپرداخت ثبت‌شده: {o.refundState==="NONE"?"بدون بازپرداخت":o.refundState==="PARTIAL"?"بازپرداخت بخشی از سفارش":o.refundState==="REFUNDED"?"بازپرداخت کامل":"وضعیت ناشناخته"}</Text>
+ <BuyerInvoiceButton key={o.id} api={api} orderId={o.id} disabled={locked}/>
  {buyerDeliveryActive(o)&&<Text accessibilityLiveRegion="polite" style={styles.text}>{state.shipping?shippingLabels[state.shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</Text>}
  {o.fulfillmentMode!=="PICKUP"&&<Text style={styles.text}>برای لغو و پیگیری ارسال به پشتیبانی مراجعه کنید.</Text>}
  {buyerCancellationPreview(o)&&!state.cancellation&&button("لغو سفارش",()=>controller.requestCancellation(),locked)}

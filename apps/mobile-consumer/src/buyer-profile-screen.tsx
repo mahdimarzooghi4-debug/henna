@@ -6,6 +6,7 @@ import {BuyerCommerceError,checkoutMoney} from "../../../packages/buyer-commerce
 import {buyerInvoiceLabels,companyFields,emptyBuyerCompany,normalizeBuyerCompany,validBuyerCompany,validBuyerName,type BuyerCompanyFields,type BuyerProfile,type BuyerCompanyInvoice} from "../../../packages/buyer-commerce/profile.ts";
 import {mobileCommerceIntent,type MobileCommerceClient,type MobileCommerceIntent} from "./mobile-commerce.ts";
 import {colors} from "./theme";
+import {BuyerInvoiceButton} from "./buyer-invoice-button";
 type Props={api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void};
 export function BuyerProfileScreen({api,onBack,onLogin}:Props){
  const [profile,setProfile]=useState<BuyerProfile|null>(null),[name,setName]=useState(""),[company,setCompany]=useState<BuyerCompanyFields>(emptyBuyerCompany);
@@ -43,13 +44,13 @@ export function BuyerProfileScreen({api,onBack,onLogin}:Props){
  <Text style={s.text}>شماره همراه تأییدشده</Text><Text selectable style={s.text}>{profile.mobile.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</Text>
  {action("ذخیره اطلاعات",()=>void save("profile",{name:name.trim(),expectedVersion:profile.version}),locked||!validBuyerName(name))}</View>
  <View style={s.card}><Text style={s.heading}>اعتبار حمایتی</Text><Text style={s.text}>{profile.supportiveCreditIdentity==="VERIFIED"?"احراز هویت سازمانی تأیید شده است.":"برای استفاده از اعتبار حمایتی، کد ملی باید از مسیر سازمان مربوط تأیید شود. خرید عادی به کد ملی نیاز ندارد."}</Text></View>
- <View style={s.card}><Text style={s.heading}>اطلاعات شرکت</Text><Text style={s.text}>مشخصات شرکت برای درخواست فاکتور رسمی خرید حقوقی ثبت می‌شود.</Text>
+ <View style={s.card}><Text style={s.heading}>اطلاعات شرکت</Text><Text style={s.text}>مشخصات شرکت برای صدور فاکتور خرید حقوقی ثبت می‌شود.</Text>
  {!editing?<><Text style={s.text}>{profile.company?.name??"هنوز مشخصات شرکت ثبت نشده است."}</Text>{action(profile.company?"ویرایش اطلاعات":"تکمیل مشخصات شرکت",()=>setEditing(true),locked)}</>:<>
  {companyFields.map(([key,label,max])=><View key={key}><Text style={s.text}>{label}</Text><TextInput accessibilityLabel={label} value={company[key]} editable={!locked} maxLength={max} keyboardType={key==="name"||key==="address"?"default":"number-pad"} onChangeText={value=>setCompany(c=>({...c,[key]:value}))} style={s.input}/></View>)}
  {action("ذخیره مشخصات شرکت",()=>void save("company",{...normalizeBuyerCompany(company),expectedVersion:profile.company?.version??0}),locked||!validBuyerCompany(company))}
  {action("انصراف",()=>{setCompany(profile.company??emptyBuyerCompany);setEditing(false);},locked)}</>}
- <Text style={s.text}>ثبت اطلاعات به معنی صدور فاکتور رسمی نیست؛ صدور رسمی پس از اتصال سامانه مالی انجام می‌شود.</Text></View>
- <View style={s.card}><Text style={s.heading}>درخواست‌های فاکتور رسمی</Text>{invoices.length===0?<Text style={s.text}>در این صفحه درخواستی ثبت نشده است.</Text>:invoices.map(i=><View key={i.orderId}><Text style={s.text}>{i.companyName}</Text><Text style={s.text}>{checkoutMoney(i.totalRial)} · {buyerInvoiceLabels[i.state]}</Text></View>)}
+ <Text style={s.text}>فاکتور پس از ثبت خرید صادر می‌شود؛ ثبت در سامانه مؤدیان خارج از حنا انجام می‌شود.</Text></View>
+ <View style={s.card}><Text style={s.heading}>فاکتورهای خرید حقوقی</Text>{invoices.length===0?<Text style={s.text}>در این صفحه فاکتوری ثبت نشده است.</Text>:invoices.map(i=><View key={i.orderId}><Text style={s.text}>{i.companyName}</Text><Text style={s.text}>{checkoutMoney(i.totalRial)} · {buyerInvoiceLabels[i.state]}</Text><BuyerInvoiceButton api={api} orderId={i.orderId} disabled={locked}/></View>)}
  <View style={s.header}>{action("قبلی",()=>setPage(p=>p-1),page<=1||locked)}{action("بعدی",()=>setPage(p=>p+1),invoices.length<20||page>=10000||locked)}</View></View>
  {pending&&action("تکرار امن همان ذخیره",()=>void save(pending.path as "profile"|"company",{}),busy)}
  </>}

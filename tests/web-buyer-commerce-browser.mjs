@@ -43,6 +43,7 @@ async function main(){
  await context.route("**/api/buyer/commerce/**",async route=>{
   const r=route.request(),url=new URL(r.url()),path=url.pathname.replace("/api/buyer/commerce/","");
   if(r.method()==="GET"){
+   if(path==="orders/"+ORDER+"/invoice")return route.fulfill(json({orderId:ORDER,invoiceId:GRANT,number:17,issuedAtUtc:order.createdAtUtc,buyerName:"خریدار آزمایشی",sellerName:"فروشگاه آزمایشی",purchaseType:"PERSONAL",company:null,items:order.items.map(i=>({productName:i.productName,quantity:i.quantity,unitPriceRial:i.unitPriceRial})),totalRial:order.totalRial,cashPaidRial:order.cashPaidRial,creditPaidRial:order.creditPaidRial,state:order.state==="CANCELLED"?"CANCELLED":"ISSUED",taxRegistrationState:"NOT_RECORDED"}));
    if(path==="orders/"+ORDER+"/shipping")return route.fulfill(json({id:ORDER,orderState:order.state,shippingState:"IN_TRANSIT"}));
    if(path==="orders/"+ORDER+"/tracking"){
     trackingReads++;
@@ -130,6 +131,16 @@ async function main(){
  assert.equal(await submit.isDisabled(),true);
  await page.reload();await retry.waitFor();assert.equal(orderAttempts,2);
  await retry.click();await page.waitForURL(base+"/orders/"+ORDER);await page.getByRole("heading",{name:"ثبت شده و پرداخت شده"}).waitFor();assert.equal(orderAttempts,3);
+ await page.getByRole("link",{name:"مشاهده و دریافت فاکتور"}).click();
+ await page.waitForURL(base+"/orders/"+ORDER+"/invoice");
+ const invoiceFrame=page.frameLocator('iframe[title="فاکتور خرید حنا"]');
+ await invoiceFrame.getByRole("heading",{name:"حنا | فاکتور خرید"}).waitFor();
+ await invoiceFrame.getByText("خریدار: خریدار آزمایشی",{exact:true}).waitFor();
+ await invoiceFrame.getByText("ثبت در سامانه مؤدیان خارج از حنا انجام می‌شود؛ وضعیت ثبت در حنا تأیید نشده است.",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"چاپ یا ذخیره PDF فاکتور"}).isEnabled(),true);
+ await page.getByRole("link",{name:"بازگشت به سفارش"}).click();
+ await page.waitForURL(base+"/orders/"+ORDER);
+
  await page.getByRole("button",{name:"لغو سفارش و بازگشت مبلغ"}).click();
  assert.equal(cancellationAttempts,0,"opening confirmation never cancels");
  await page.getByText("آیا از لغو سفارش مطمئن هستید؟").waitFor();

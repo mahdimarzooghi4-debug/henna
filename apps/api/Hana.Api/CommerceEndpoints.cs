@@ -225,6 +225,7 @@ internal static class CommerceEndpoints
   var point=new BuyerCourierPoint(location.Latitude,location.Longitude,location.AccuracyMeters,location.ObservedAt.ToUniversalTime());
   return Results.Ok(new BuyerCourierTrackingRead(id,"AVAILABLE",snapshot.MissionStatus,point));
  });
+ rest.MapGet("/orders/{id:guid}/invoice",(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().PurchaseInvoiceAsync((Guid)http.Items["CommerceActor"]!,id,ct));
  rest.MapGet("/orders/{id:guid}",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct,view:"BUYER");
   return Results.Ok(JsonSerializer.SerializeToElement(result).GetProperty("items")[0]);

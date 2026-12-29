@@ -12,7 +12,7 @@ function target(path: string, method: "GET" | "POST") {
   const allowed = method === "GET" ? reads : writes;
   if (Object.prototype.hasOwnProperty.call(allowed, path)) return allowed[path];
   const parts = path.split("/");
-  if (parts[0] === "orders" && commerceId(parts[1]) && (method === "GET" && (parts.length === 2||parts.length===3&&["shipping","tracking"].includes(parts[2])) || method === "POST" && parts.length === 3 && ["cancel", "pickup-confirmation", "incidents"].includes(parts[2]))) return "/orders/" + parts.slice(1).join("/");
+  if (parts[0] === "orders" && commerceId(parts[1]) && (method === "GET" && (parts.length === 2||parts.length===3&&["shipping","tracking","invoice"].includes(parts[2])) || method === "POST" && parts.length === 3 && ["cancel", "pickup-confirmation", "incidents"].includes(parts[2]))) return "/orders/" + parts.slice(1).join("/");
   if(method==="GET"&&parts[0]==="incident-order"&&parts.length===2&&commerceId(parts[1]))return "/orders/"+parts[1];
   if(method==="POST"&&parts[0]==="item-returns"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="confirm-collection")return "/item-returns/"+parts[1]+"/confirm-collection";
   if(method==="POST"&&parts[0]==="evidence"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="discard")return "/me/evidence/"+parts[1]+"/discard";
@@ -141,6 +141,7 @@ export class MobileCommerceClient {
     const path="tickets/"+id+"/messages";
     return this.send(path,target(path,"GET")+(cursor?"?cursor="+encodeURIComponent(cursor):""),"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerTicketThread>;
   }
+  purchaseInvoice(id:string):Promise<import("../../../packages/buyer-commerce/purchase-invoice.ts").PurchaseInvoiceRead>{if(!commerceId(id))throw new BuyerCommerceError(400);return this.read("orders/"+id+"/invoice");}
   companyInvoices(page=1):Promise<import("../../../packages/buyer-commerce/profile.ts").BuyerCompanyInvoice[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("company-invoices","/me/company-invoices?page="+page,"GET",undefined,page) as Promise<import("../../../packages/buyer-commerce/profile.ts").BuyerCompanyInvoice[]>;}
   wallet():Promise<BuyerWallet>{return this.read("wallet");}
   withdrawalDestinations():Promise<BuyerWithdrawalDestinations>{return this.read("withdrawal-destinations");}

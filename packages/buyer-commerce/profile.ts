@@ -1,8 +1,8 @@
 export type BuyerCompanyFields={name:string;nationalId:string;registrationNumber:string;economicCode:string;postalCode:string;address:string};
 export type BuyerCompanyProfile=BuyerCompanyFields&{version:number};
 export type BuyerProfile={name:string;version:number;mobile:string;supportiveCreditIdentity:"VERIFIED"|"VERIFICATION_REQUIRED";company:BuyerCompanyProfile|null};
-export type BuyerCompanyInvoice={orderId:string;companyName:string;totalRial:number;requestedAtUtc:string;state:"AWAITING_FISCAL_PROVIDER"|"CANCELLED"|"REFUND_REVIEW_REQUIRED"};
-export const buyerInvoiceLabels={AWAITING_FISCAL_PROVIDER:"در انتظار صدور رسمی",CANCELLED:"سفارش لغو شده",REFUND_REVIEW_REQUIRED:"در انتظار بررسی بازپرداخت"} as const;
+export type BuyerCompanyInvoice={orderId:string;companyName:string;totalRial:number;requestedAtUtc:string;state:"ISSUED"|"AWAITING_FISCAL_PROVIDER"|"CANCELLED"|"REFUND_REVIEW_REQUIRED"};
+export const buyerInvoiceLabels={ISSUED:"صادر شده در حنا",AWAITING_FISCAL_PROVIDER:"درخواست قبلی، فاکتور صادر نشده",CANCELLED:"سفارش لغو شده",REFUND_REVIEW_REQUIRED:"در انتظار بررسی بازپرداخت"} as const;
 export const emptyBuyerCompany:BuyerCompanyFields={name:"",nationalId:"",registrationNumber:"",economicCode:"",postalCode:"",address:""};
 const digits=(s:string)=>s.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)-(c<="٩"?0x660:0x6f0)));
 export function normalizeBuyerCompany(c:BuyerCompanyFields):BuyerCompanyFields{
@@ -26,7 +26,7 @@ export function parseBuyerProfileSaved(x:unknown){return object(x)&&x.saved===tr
 export function parseBuyerInvoices(x:unknown,page:number):BuyerCompanyInvoice[]|null{
  if(!object(x)||x.page!==page||x.pageSize!==20||!Array.isArray(x.items)||x.items.length>20)return null;
  const result:BuyerCompanyInvoice[]=[];
- for(const a of x.items){if(!object(a)||typeof a.orderId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(a.orderId)||typeof a.companyName!=="string"||!a.companyName.trim()||a.companyName.length>200||!version(a.totalRial,1)||typeof a.requestedAtUtc!=="string"||!Number.isFinite(Date.parse(a.requestedAtUtc))||!(a.state==="AWAITING_FISCAL_PROVIDER"||a.state==="CANCELLED"||a.state==="REFUND_REVIEW_REQUIRED"))return null;
+ for(const a of x.items){if(!object(a)||typeof a.orderId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(a.orderId)||typeof a.companyName!=="string"||!a.companyName.trim()||a.companyName.length>200||!version(a.totalRial,1)||typeof a.requestedAtUtc!=="string"||!Number.isFinite(Date.parse(a.requestedAtUtc))||!(a.state==="ISSUED"||a.state==="AWAITING_FISCAL_PROVIDER"||a.state==="CANCELLED"||a.state==="REFUND_REVIEW_REQUIRED"))return null;
   if(result.some(i=>i.orderId===a.orderId))return null;
   result.push({orderId:a.orderId,companyName:a.companyName,totalRial:a.totalRial,requestedAtUtc:a.requestedAtUtc,state:a.state});
  }return result;

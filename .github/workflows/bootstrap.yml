@@ -537,7 +537,7 @@ jobs:
       - name: Test administrative allocation report validation
         run: node --experimental-strip-types --test tests/web-allocation-proposals.mjs tests/web-allocation-assessment.mjs tests/web-allocation-training-runs.mjs tests/web-allocation-retention.mjs tests/web-allocation-outcomes.mjs tests/web-allocation-shadow-benchmarks.mjs tests/web-allocation-model-comparison.mjs
       - name: Test buyer commerce DTOs and safe return destinations
-        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs tests/buyer-local-catalog.mjs tests/buyer-ticket-thread.mjs tests/buyer-live-tracking.mjs tests/buyer-profile.mjs
+        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs tests/buyer-local-catalog.mjs tests/buyer-ticket-thread.mjs tests/buyer-live-tracking.mjs tests/buyer-profile.mjs tests/buyer-purchase-invoice.mjs
       - name: Test durable web buyer commerce intent recovery
         run: node --experimental-strip-types --test tests/web-pending-commerce.mjs
       - name: Test staff commerce DTOs and frozen retry intents

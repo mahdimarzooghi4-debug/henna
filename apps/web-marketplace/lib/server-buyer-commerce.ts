@@ -25,8 +25,8 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   } else {
     const allowed = method === "GET" ? getPaths : postPaths;
     upstreamPath = Object.hasOwn(allowed, path) ? allowed[path] : undefined;
-    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && (segments.length === 2 || segments.length===3&&["shipping","tracking"].includes(segments[2])) || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation"].includes(segments[2]))) {
-      requestedOrderId = segments[1].toLowerCase();
+    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && (segments.length === 2 || segments.length===3&&["shipping","tracking","invoice"].includes(segments[2])) || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation"].includes(segments[2]))) {
+      if(segments[2]!=="invoice")requestedOrderId = segments[1].toLowerCase();
       upstreamPath = "/orders/" + segments.slice(1).join("/");
     }
     if (segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")

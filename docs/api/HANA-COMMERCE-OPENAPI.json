@@ -7738,7 +7738,7 @@
     },
     "/api/v1/me/company-invoices": {
       "get": {
-        "description": "Own order-time request; actual fiscal issuance unavailable.",
+        "description": "Own order-time invoice history; Hana issues invoices internally, registration in tax system is external.",
         "security": [
           {
             "session": []
@@ -7784,6 +7784,60 @@
                     "page",
                     "pageSize"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}/invoice": {
+      "get": {
+        "description": "Exact owner; immutable invoice issued with paid order, current cancellation/refund status. Tax registration performed outside Hana and not claimed registered.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseInvoiceRead"
                 }
               }
             }
@@ -13612,6 +13666,7 @@
           "state": {
             "type": "string",
             "enum": [
+              "ISSUED",
               "AWAITING_FISCAL_PROVIDER",
               "CANCELLED",
               "REFUND_REVIEW_REQUIRED"
@@ -14730,6 +14785,169 @@
         "required": [
           "available",
           "destinations"
+        ]
+      },
+      "PurchaseInvoiceRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoiceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "issuedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "buyerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "sellerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "purchaseType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "LEGAL"
+            ]
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "nationalId": {
+                    "type": "string",
+                    "pattern": "^[0-9]{11}$"
+                  },
+                  "registrationNumber": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,20}$"
+                  },
+                  "economicCode": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "postalCode": {
+                    "type": "string",
+                    "maxLength": 10
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "name",
+                  "nationalId",
+                  "registrationNumber",
+                  "economicCode",
+                  "postalCode",
+                  "address",
+                  "version"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "quantity": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                },
+                "unitPriceRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "productName",
+                "quantity",
+                "unitPriceRial"
+              ]
+            },
+            "maxItems": 500
+          },
+          "totalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "cashPaidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "creditPaidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ISSUED",
+              "CANCELLED",
+              "REFUND_REVIEW_REQUIRED"
+            ]
+          },
+          "taxRegistrationState": {
+            "const": "NOT_RECORDED"
+          }
+        },
+        "required": [
+          "orderId",
+          "invoiceId",
+          "number",
+          "issuedAtUtc",
+          "buyerName",
+          "sellerName",
+          "purchaseType",
+          "company",
+          "items",
+          "totalRial",
+          "cashPaidRial",
+          "creditPaidRial",
+          "state",
+          "taxRegistrationState"
         ]
       },
       "LocalCatalogItem": {

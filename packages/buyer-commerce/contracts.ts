@@ -1,3 +1,4 @@
+import {parsePurchaseInvoice} from "./purchase-invoice.ts";
 import {parseBuyerProfile,parseBuyerProfileSaved,parseBuyerInvoices} from "./profile.ts";
 import { parseBuyerTracking } from "./live-tracking.ts";
 /** The browser uses normalized buyer DTOs, never raw aggregate/account fields. */
@@ -202,6 +203,7 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
     if(path==="profile")return method==="GET"?parseBuyerProfile(x):parseBuyerProfileSaved(x);
     if(path==="company"&&method==="POST")return parseBuyerProfileSaved(x);
     if(path==="company-invoices"&&method==="GET")return parseBuyerInvoices(x,expectedPage);
+    if(method==="GET"&&/^orders\/[^/]+\/invoice$/.test(path))return parsePurchaseInvoice(x,path.split("/")[1]);
     if (/^orders\/[^/]+\/tracking$/.test(path)&&method==="GET")return parseBuyerTracking(x);
     if (/^incident-order\//.test(path)) {const r=row(x),parsed=order(x);return {...parsed,receivedAtUtc:r.ReceivedAtUtc===null?null:time(r.ReceivedAtUtc),incidentItems:list(r.Items,v=>{const p=row(v);return{id:id(p.Id),productId:id(p.ProductId),productName:p.ProductName===null||p.ProductName===undefined?null:text(p.ProductName,200),quantity:number(p.Quantity,1,999),refundedQuantity:number(p.RefundedQuantity,0,number(p.Quantity,1,999))};},100)};}
     if (path === "incidents") return page(x,incident,expectedPage);
@@ -285,6 +287,7 @@ export const commerceMessages: Record<string, string> = {
   TICKET_ALREADY_OPEN:"برای همین موضوع تیکت بازی دارید؛ گفتگو را در همان تیکت ادامه دهید.",
   TICKET_OUTCOME_ALREADY_RECORDED:"رسیدگی به این تیکت پایان یافته است.",
   TICKET_THREAD_CHANGED:"گفتگو تغییر کرده است؛ دوباره آن را دریافت کنید.",
+  INVOICE_DATA_UNAVAILABLE:"اطلاعات لازم برای صدور فاکتور تکمیل نشده است.",
   BUYER_NAME_REQUIRED:"ابتدا نام و نام خانوادگی را در اطلاعات حساب ثبت کنید.",
   BUYER_COMPANY_REQUIRED:"ابتدا مشخصات شرکت را در اطلاعات حساب ثبت کنید.",
   SUPPORT_IDENTITY_REQUIRED:"استفاده از اعتبار حمایتی پس از تأیید کد ملی از طریق سازمان امکان‌پذیر است.",

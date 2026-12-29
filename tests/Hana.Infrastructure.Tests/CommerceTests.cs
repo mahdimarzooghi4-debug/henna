@@ -516,6 +516,14 @@ public sealed class CommerceTests
  Assert.Equal("CI only",historical.Address.Text);
 
  var smsOrderId=order.GetProperty("Id").GetGuid();
+ var receiptPersonal=JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(buyer,smsOrderId,CancellationToken.None));
+ Assert.Equal("ISSUED",receiptPersonal.GetProperty("state").GetString());
+ Assert.Equal("PERSONAL",receiptPersonal.GetProperty("purchaseType").GetString());
+ Assert.Equal("NOT_RECORDED",receiptPersonal.GetProperty("taxRegistrationState").GetString());
+ Assert.Equal(JsonValueKind.Null,receiptPersonal.GetProperty("company").ValueKind);
+ Assert.Equal(order.GetProperty("TotalRial").GetInt64(),receiptPersonal.GetProperty("totalRial").GetInt64());
+ await Assert.ThrowsAsync<CommerceMissing>(()=>service.PurchaseInvoiceAsync(stranger,smsOrderId,CancellationToken.None));
+
  var thankYou=Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==smsOrderId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var sms=JsonSerializer.Deserialize<JsonElement>(thankYou.Body);
  Assert.Equal("PURCHASE_THANK_YOU",sms.GetProperty("purpose").GetString());
@@ -1348,13 +1356,33 @@ public sealed class CommerceTests
  var invoiceRead=await customer.GetAsync("/api/v1/me/company-invoices");Assert.Equal(HttpStatusCode.OK,invoiceRead.StatusCode);
  var invoice=Assert.Single((await invoiceRead.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
  Assert.Equal("CI company updated",invoice.GetProperty("companyName").GetString());
- Assert.Equal("AWAITING_FISCAL_PROVIDER",invoice.GetProperty("state").GetString());
+ Assert.Equal("ISSUED",invoice.GetProperty("state").GetString());
  Assert.Equal(legalOrder.GetProperty("Id").GetGuid(),invoice.GetProperty("orderId").GetGuid());
  Assert.DoesNotContain("10000123456",invoice.GetRawText());
+ var invoicePath="/api/v1/orders/"+legalOrder.GetProperty("Id").GetGuid()+"/invoice";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(invoicePath)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(invoicePath)).StatusCode);
+ var actualInvoiceResponse=await customer.GetAsync(invoicePath);
+ Assert.Equal(HttpStatusCode.OK,actualInvoiceResponse.StatusCode);
+ Assert.Equal("no-store",actualInvoiceResponse.Headers.CacheControl?.ToString());
+ var actualInvoice=await actualInvoiceResponse.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("ISSUED",actualInvoice.GetProperty("state").GetString());
+ Assert.Equal("NOT_RECORDED",actualInvoice.GetProperty("taxRegistrationState").GetString());
+ Assert.Equal("CI company updated",actualInvoice.GetProperty("company").GetProperty("name").GetString());
+ Assert.Equal("10000123456",actualInvoice.GetProperty("company").GetProperty("nationalId").GetString());
+ Assert.Equal(legalOrder.GetProperty("TotalRial").GetInt64(),actualInvoice.GetProperty("totalRial").GetInt64());
+ Assert.True(actualInvoice.GetProperty("number").GetInt64()>receiptPersonal.GetProperty("number").GetInt64());
+ Assert.True(JsonElement.DeepEquals(actualInvoice,await (await customer.GetAsync(invoicePath)).Content.ReadFromJsonAsync<JsonElement>()));
+
  Assert.Empty((await (await other.GetAsync("/api/v1/me/company-invoices")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
  await Command(buyer,"CANCEL_ORDER",new{orderId=legalOrder.GetProperty("Id").GetGuid(),expectedVersion=1,confirmCancellation=true,cashRefundRial=legalOrder.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=legalOrder.GetProperty("CreditPaidRial").GetInt64()});
  var afterCancelInvoice=await customer.GetAsync("/api/v1/me/company-invoices");
  Assert.Equal("CANCELLED",Assert.Single((await afterCancelInvoice.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()).GetProperty("state").GetString());
+ var cancelledInvoice=await (await customer.GetAsync(invoicePath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("CANCELLED",cancelledInvoice.GetProperty("state").GetString());
+ Assert.Equal(actualInvoice.GetProperty("number").GetInt64(),cancelledInvoice.GetProperty("number").GetInt64());
+ Assert.Equal(actualInvoice.GetProperty("totalRial").GetInt64(),cancelledInvoice.GetProperty("totalRial").GetInt64());
+
  // Public offers must disappear when the seller loses activation; cached mutation replay must also fail.
  var savedOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  var offerKey=Guid.NewGuid();var offerPayload=new{offerId,productId=product,priceRial=1,stock=0,expectedVersion=savedOffer.Version};

@@ -115,7 +115,7 @@ public sealed partial class CommerceService
    var orderRow=await LocalCommerceDb.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind=="ORDER"&&d.OwnerId==actor&&d.Id==r.OrderId,ct)??throw new CommerceMissing();
    var order=JsonSerializer.Deserialize<Order>(orderRow.Body)??throw new CommerceMissing();
    if(order.Id!=r.OrderId||order.BuyerId!=actor||order.PurchaseType!="LEGAL"||order.TotalRial!=r.TotalRial)throw new CommerceMissing();
-   // An unissued request is not a valid invoice for a cancelled/refunded order.
+   // Keep cancellation/refund status current; the issued original remains immutable.
    var state=order.State=="CANCELLED"?"CANCELLED":order.RefundState!="NONE"?"REFUND_REVIEW_REQUIRED":r.State;
    items.Add(new{orderId=r.OrderId,companyName=r.Company.Name,totalRial=r.TotalRial,
       requestedAtUtc=r.RequestedAtUtc,state});
@@ -123,11 +123,10 @@ public sealed partial class CommerceService
   return new{items,page,pageSize=20};
  }
  private async Task SaveInvoiceRequest(Order order,BuyerCompany company,CancellationToken ct) {
-  // Company registration data is an immutable order-time private snapshot, not
-  // a fiscal receipt. Actual invoice issuance and tax authority acknowledgment
-  // are intentionally unavailable without the configured fiscal adapter.
+  // Company invoice is issued inside Hana; tax registration happens outside Hana.
+  // Keep the original legal-buyer snapshot for the company invoice history.
   var invoice=new CompanyInvoiceRequest(Guid.NewGuid(),order.BuyerId,order.Id,company,order.TotalRial,
-    TicketNow,"AWAITING_FISCAL_PROVIDER");
+    TicketNow,"ISSUED");
   await Put(invoice.Id,order.BuyerId,InvoiceKind,invoice,ct);
  }
 }
