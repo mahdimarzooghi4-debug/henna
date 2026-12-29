@@ -9,7 +9,7 @@ const ORDER="83000000-0000-4000-8000-000000000022";
 const ORDER_NOTICE="83000000-0000-4000-8000-000000000023";
 const ID="83000000-0000-4000-8000-000000000001";
 let web,browser,logs="",ticketAttempts=0,firstTicket=null;
-let notificationRead=false,tickets=[], addressesSignedOut=false,followupCount=0;
+let notificationRead=false,tickets=[], addressesSignedOut=false,followupCount=0;const addressPageReads=[];
 const initialMessageId="83000000-0000-4000-8000-000000000031",followupMessageId="83000000-0000-4000-8000-000000000032";
 let buyerProfile={name:"کاربر نمونه",version:1,mobile:"09123456789",supportiveCreditIdentity:"VERIFICATION_REQUIRED",company:null};
 
@@ -48,6 +48,7 @@ async function main(){
   if(req.method()==="GET"&&path==="company-invoices")return route.fulfill(json([]));
   if(req.method()==="POST"&&path==="profile"){assert.equal(req.headers()["x-hana-expected-account"],ID);assert.deepEqual(req.postDataJSON(),{name:"کاربر آزمایشی",expectedVersion:1});buyerProfile={...buyerProfile,name:"کاربر آزمایشی",version:2};return route.fulfill(json({saved:true,version:2}));}
   if(req.method()==="GET"&&path==="addresses"){
+   addressPageReads.push(url.searchParams.get("page"));
    if(addressesSignedOut)return route.fulfill(json({},401));
    return route.fulfill(json(url.searchParams.get("page")==="1"
     ? Array.from({length:20},(_,i)=>({id:"83000000-0000-4000-8000-"+String(i+10).padStart(12,"0"),text:"نشانی ساختگی "+(i+1),latitude:35,longitude:51}))
@@ -139,11 +140,12 @@ async function main(){
  await page.goto(base+"/buyer/payments");
  await buyerNav.getByRole("link",{name:"آدرس‌های من",exact:true}).click();
  await page.waitForURL(base+"/account/addresses");
- await page.getByText("نشانی ساختگی 1",{exact:true}).waitFor();
- await page.getByRole("button",{name:"صفحهٔ بعد"}).click();
- await page.getByText("نشانی صفحهٔ دوم",{exact:true}).waitFor();
+  // Saved addresses now load every page and preserve all choices in one list.
+  await page.getByText("نشانی ساختگی 1",{exact:true}).waitFor();
+  await page.getByText("نشانی صفحهٔ دوم",{exact:true}).waitFor();
   await assertResponsivePanel(page);
- assert.equal(await page.getByText("نشانی ساختگی 1",{exact:true}).count(),0);
+  assert.equal(await page.getByText("نشانی ساختگی 1",{exact:true}).count(),1);
+  assert.ok(addressPageReads.includes("1")&&addressPageReads.includes("2"),"both address pages loaded");
  addressesSignedOut=true;
  await page.reload();
  const login=page.getByRole("link",{name:"ورود به حساب"});
