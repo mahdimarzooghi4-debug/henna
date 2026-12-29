@@ -1,4 +1,5 @@
 "use client";
+import {SellerTicketThread} from "./ticket-thread";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
@@ -403,7 +404,7 @@ export function SellerBusinessOperations({
       await loadServiceListings(serviceListingsPage);
       return;
     }
-    if (path === "tickets") {
+    if (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) {
       setTicketSubject("");
       setTicketMessage("");
       await loadTickets(ticketsPage);
@@ -434,7 +435,7 @@ export function SellerBusinessOperations({
       await onSuccess(value);
       setNotice(successMessage);
     } catch (error) {
-      if (error instanceof StaffCommerceError && error.status === 503) {
+      if (error instanceof StaffCommerceError && ([401,429,503].includes(error.status)||error.code==="PACKAGING_ACCOUNT_CHANGED")) {
         setPendingIntent(intent);
         setNotice(
           "نتیجه درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
@@ -1120,6 +1121,7 @@ export function SellerBusinessOperations({
                 <p>{item.reply}</p>
               </div>
             )}
+            <SellerTicketThread ticket={item} disabled={busyPath!==null||pendingIntent!==null}/>
           </article>
         ))}
       </section>

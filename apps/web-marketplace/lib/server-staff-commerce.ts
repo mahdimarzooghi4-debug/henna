@@ -113,6 +113,8 @@ function routeFor(
       };
     if (scope === "seller" && path === "mono-packaging-profiles")
       return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
+    if(scope==="seller"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+      return {upstream:"/me/"+path,parsePath:path,page:1};
     if (scope === "seller" && path === "report")
       return { upstream: "/seller/report", parsePath: path, page: 1 };
     if (scope === "support" && path === "incidents")
@@ -140,6 +142,8 @@ function routeFor(
     return { upstream: "/seller/offers", parsePath: path, page: 1 };
   if (scope === "seller" && path === "service-listings")
     return { upstream: "/seller/service-listings", parsePath: path, page: 1 };
+  if(scope==="seller"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+    return {upstream:"/me/"+path,parsePath:path,page:1};
   if (scope === "seller" && path === "tickets")
     return { upstream: "/support/tickets", parsePath: path, page: 1 };
   if (scope === "seller" && segments.length === 3 &&
@@ -213,7 +217,7 @@ export async function forwardStaffCommerce(
     segments[0] === "evidence";
   const supportShipping = scope === "support" && method === "GET" &&
     segments.length === 3 && segments[2] === "shipping";
-  const ticketThread=scope==="support"&&method==="GET"&&segments[0]==="tickets"&&segments[2]==="messages";
+  const ticketThread=(scope==="support"||scope==="seller")&&method==="GET"&&segments[0]==="tickets"&&segments[2]==="messages";
   const sellerInvoice=scope==="seller"&&method==="GET"&&segments[0]==="orders"&&segments[2]==="invoice";
   const nonPaged = sellerInvoice || ticketThread || supportShipping || (scope === "seller" && method === "GET" &&
     route.parsePath === "report");
@@ -240,7 +244,8 @@ export async function forwardStaffCommerce(
   const packaging = scope === "seller" && route.parsePath === "mono-packaging-profiles";
   const expectedAccount = request.headers.get("X-Hana-Expected-Account");
   const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
-  if ((packaging || boundOfferRead) && !commerceId(expectedAccount)) return failure(400);
+  const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
+  if ((packaging || boundOfferRead || boundTicket) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
   let packagingCommand: MonoPackagingCommand | null = null;
@@ -255,6 +260,7 @@ export async function forwardStaffCommerce(
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         return failure(400);
       const command=parsed as Record<string,unknown>;
+      if(boundTicket&&(Object.keys(command).join(",")!=="message"||typeof command.message!=="string"||!command.message.trim()||command.message.length>2000))return failure(400);
       if(scope==="seller"&&segments[0]==="orders"&&segments[2]==="state"&&command.state==="CANCELLED"){
         if(Object.keys(command).sort().join(",")!=="expectedVersion,reason,state"||
            typeof command.expectedVersion!=="number"||!Number.isSafeInteger(command.expectedVersion)||command.expectedVersion<1||command.expectedVersion>2147483647||
@@ -284,7 +290,7 @@ export async function forwardStaffCommerce(
   if (!target) return failure(503);
 
   try {
-    if (packaging || boundOfferRead) {
+    if (packaging || boundOfferRead || boundTicket) {
       const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");
       if (!identityTarget) return failure(503);
       // Same captured cookie/bearer is used for identity and the command. Do not trust caller identity.

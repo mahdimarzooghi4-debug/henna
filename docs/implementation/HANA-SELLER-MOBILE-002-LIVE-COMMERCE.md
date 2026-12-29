@@ -25,9 +25,10 @@ validation as the web panel.
 
 - Seller invoice: exact activated seller and immutable sale ownership checked before document read; buyer endpoint remains buyer-only. Both platforms reuse the approved invoice template and export. Local shared-contract and OpenAPI checks passed; C# CI still pending.
 
+- Native Mono packaging editor loads the complete seller profile history by stable product, uses the web complete versioned command shape. Same-ticket messages and explicit follow-up use owner-scoped cursor and account-bound persisted commands in both web and native. No dispatch.
+
 Remaining QA and scope: exact-head CI and installed authenticated Android
-scenario, actual Figma/visual capture, Mono packaging
-native editor, same-ticket followup, tax identifiers for legal sellers, real
+scenario, actual Figma/visual capture, tax identifiers for legal sellers, real
 bank/Mono/SMS provider credentials. Seller registration workflow remains web
 with OTP and pending review/activation. Never mark the seller journey complete
 until these internal gaps are closed and tested; provider features remain gated.

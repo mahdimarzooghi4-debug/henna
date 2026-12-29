@@ -22,6 +22,7 @@ export function parseSellerPending(raw:string|null):SellerCommand|null {
 }
 function writePath(path:string){
  if(path==="tickets")return "/support/tickets";
+ if(/^tickets\/[0-9a-f-]+\/messages$/i.test(path)&&commerceId(path.split("/")[1]))return "/me/"+path;
  if(path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
  const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|read)$/.exec(path);
  if(!match||!commerceId(match[2]))throw new StaffCommerceError(400);
@@ -37,6 +38,7 @@ export function sellerAcknowledges(command:SellerCommand,value:unknown):boolean{
  if(path==="offers")return eq(p.id,body.offerId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.stock===body.stock&&typeof p.version==="number"&&p.version===Number(body.expectedVersion)+1;
  if(path==="service-listings")return eq(p.id,body.listingId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.availabilityNote===body.availabilityNote&&p.version===Number(body.expectedVersion)+1;
  if(path==="tickets")return p.subject===body.subject&&p.message===body.message&&p.state==="OPEN";
+ if(path.startsWith("tickets/"))return eq(p.id,path.split("/")[1])&&p.state==="OPEN";
  if(path==="mono-packaging-profiles"){const c=parseMonoPackagingCommand(body),r=parseMonoPackagingProjection(p);return !!c&&!!r&&matchesMonoPackagingCommand(r,c);}
  const [,id,action]=path.split("/");
  if(path.startsWith("orders/"))return eq(p.id,id)&&p.state===body.state&&p.version===Number(body.expectedVersion)+1&&(body.state!=="CANCELLED"||p.cancelledBy==="SELLER"&&p.cancellationReason===body.reason);
@@ -83,6 +85,13 @@ export class SellerCommerceClient{
   if(!value)throw new StaffCommerceError(503);return value;
  }
  async product(id:string):Promise<BuyerProduct|null>{if(!commerceId(id))throw new StaffCommerceError(400);const raw=await this.request("/catalog/products/"+id,null);return parseBuyerProduct(raw,id);}
+ async ticketThread(accountId:string,id:string,cursor:string|null=null){
+  if(!commerceId(id)||!commerceId(accountId)||cursor!==null&&!commerceId(cursor))throw new StaffCommerceError(400);
+  const path="tickets/"+id+"/messages";
+  const parsed=parseStaffCommerce("seller",path,"GET",await this.request("/me/"+path+(cursor?"?cursor="+encodeURIComponent(cursor):""),await this.tokenFor(accountId)));
+  if(parsed===null)throw new StaffCommerceError(503);
+  return parsed as import("../../../packages/buyer-commerce/contracts.ts").BuyerTicketThread;
+ }
  async purchaseInvoice(accountId:string,orderId:string){
   if(!commerceId(orderId)||!commerceId(accountId))throw new StaffCommerceError(400);
   const path="orders/"+orderId+"/invoice";

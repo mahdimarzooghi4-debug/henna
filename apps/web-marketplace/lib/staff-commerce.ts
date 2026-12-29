@@ -365,6 +365,11 @@ export function parseStaffCommerce(
       return page(value, settlement, expectedPage);
     if (scope === "seller" && path === "notifications" && method === "GET")
       return page(value, notification, expectedPage);
+    if(scope==="seller" && /^tickets\/[^/]+\/messages$/.test(path) && method==="GET")
+      return parseTicketThread(value,path.split("/")[1]);
+    if(scope==="seller" && /^tickets\/[^/]+\/messages$/.test(path) && method==="POST"){
+      const result=ticket(value);if(result.id.toLowerCase()!==path.split("/")[1].toLowerCase()||result.state!=="OPEN")throw Error();return result;
+    }
     if (scope === "seller" && path === "tickets" && method === "GET")
       return page(value, ticket, expectedPage);
     if (scope === "seller" && path === "report" && method === "GET")

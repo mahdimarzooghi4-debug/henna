@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from "react";
 import {Alert,Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import * as Crypto from "expo-crypto";
+import {SellerTicketThread} from "./seller-ticket-thread.tsx";
+import {SellerPackagingEditor} from "./seller-packaging-editor.tsx";
 import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
 import {StaffCommerceError,type StaffOrder,type StaffIncident,type StaffOffer,type StaffServiceListing,type StaffSettlement,type StaffNotification,type StaffTicket,type StaffReport,type StaffMonoPackagingProfile} from "../../web-marketplace/lib/staff-commerce.ts";
 import type {BuyerProduct,BuyerPage} from "../../web-marketplace/lib/buyer-catalog.ts";
@@ -97,7 +99,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
  {list&&(mode==="offers"||mode==="service-listings")&&<>
- {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<OfferEditor key={r.id+":"+r.version} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
+ {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
  <View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,locked||searching)}{button("جست‌وجو",()=>void search(1),locked||searching||!query.trim())}
  {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{button(p.name,()=>setSelected(p),locked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||locked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||locked||searching)}</View></>}
  {selected&&<OfferEditor key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
@@ -105,7 +107,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  </>}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>تسویه سفارش {r.orderId.slice(0,8)}</Text>{info(r.state==="READY_FOR_BANK_TRANSFER"?"آماده انتقال بانکی":"نیازمند بررسی مالی")}{info("ناخالص: "+money(r.grossRial))}{info("بازپرداخت: "+money(r.refundRial))}{info("جریمه: "+money(r.penaltyRial))}{info("کارمزد: "+money(r.fixedFeeRial))}{info("خالص: "+money(r.netRial))}{info(time(r.createdAtUtc))}</View>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
- {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim())}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}</View>)}</>}
+ {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim())}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
  {list&&<View style={styles.row}>{button("قبلی",()=>setPage(p=>p-1),page<=1||busy)}{info("صفحه "+fmt(page))}{button("بعدی",()=>setPage(p=>p+1),list.length<20||page>=10000||busy)}</View>}
  </View>;
 }

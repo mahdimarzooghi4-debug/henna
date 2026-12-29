@@ -59,3 +59,17 @@ test("seller invoice uses exact seller-only path and rejects a different order",
  assert.deepEqual(await client.purchaseInvoice(actor,id),invoice);
  payload={...invoice,orderId:item};await assert.rejects(client.purchaseInvoice(actor,id));
 });
+test("seller ticket thread cursors and followup are exact account and ticket scoped",async()=>{
+ const store=memory(original),pending=memory();const thread={ticketId:id,state:"OPEN",items:[{id:item,sender:"SUPPORT",message:"پیگیری",createdAtUtc:null}],nextCursor:null};
+ let posted=0;
+ const ticket={Id:id,Subject:"موضوع",Message:"متن اولیه",State:"OPEN",CreatedAtUtc:"2026-10-05T11:00:00Z",Reply:null};
+ const client=mocked(store,pending,(url,opt)=>{
+  assert.ok(url.startsWith(api+"/api/v1/me/tickets/"+id+"/messages"));
+  if(opt.method==="POST"){posted++;assert.equal(opt.headers["Idempotency-Key"],key);assert.equal(opt.body,'{"message":"پیام جدید"}');return response(ticket);}
+  return response(thread);
+ });
+ assert.equal((await client.ticketThread(actor,id)).items[0].message,"پیگیری");
+ const c={path:"tickets/"+id+"/messages",body:'{"message":"پیام جدید"}',key,accountId:actor};
+ assert.equal((await client.submit(c)).id,id);assert.equal(posted,1);
+ assert.equal(await pending.read(),null);
+});
