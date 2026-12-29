@@ -8,6 +8,7 @@ public sealed class AuthSessionRecord
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
+    public string AuthSource { get; set; } = "OTP";
     public byte[] TokenDigest { get; set; } = null!;
     public DateTimeOffset IssuedAtUtc { get; set; }
     public DateTimeOffset ExpiresAtUtc { get; set; }

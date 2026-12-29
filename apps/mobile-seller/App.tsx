@@ -25,7 +25,7 @@ const store = {
   remove: () => SecureStore.deleteItemAsync(tokenKey, secureOptions),
 };
 const apiBase = process.env.EXPO_PUBLIC_HANA_API_BASE_URL;
-const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__);
+const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__, "seller");
 const sellerAccess = new SellerAccessClient(apiBase, store, fetch, __DEV__);
 const sellerOrders = new SellerOrdersClient(apiBase, store, fetch, __DEV__);
 const logo = require("../mobile-consumer/assets/figma/logo-badge.png");

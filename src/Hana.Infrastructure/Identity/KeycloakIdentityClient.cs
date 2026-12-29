@@ -1,0 +1,101 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Hana.Infrastructure.Identity;
+
+public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
+{
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    }) { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 64 * 1024 };
+
+    public bool Ready => options.Ready;
+
+    /// <summary>
+    /// A confidential, server-only custom direct-grant flow with a disposable
+    /// local OTP proof, not a password grant exposed to a browser/native app.
+    /// Keycloak consumes the proof through the private Hana callback.
+    /// </summary>
+    public async Task<KeycloakIdentityProof?> ExchangeOtpAsync(string client, Guid accountId,
+        string otpProof, CancellationToken cancellationToken)
+    {
+        if (!Ready || options.ClientSecret(client) is not { } secret ||
+            !SessionTokenCodec.TryComputeDigest(otpProof, out _) || accountId == Guid.Empty)
+            return null;
+        var form = new Dictionary<string, string>
+        {
+            ["grant_type"] = "password", ["client_id"] = client,
+            ["client_secret"] = secret, ["username"] = accountId.ToString("D"),
+            // A one-time proof; no user password is present.
+            ["password"] = otpProof, ["scope"] = "openid"
+        };
+        using var tokenRequest = new FormUrlEncodedContent(form);
+        using var token = await Http.PostAsync(options.Issuer + "/protocol/openid-connect/token",
+            tokenRequest, cancellationToken);
+        if (token.StatusCode == HttpStatusCode.BadRequest || token.StatusCode == HttpStatusCode.Unauthorized)
+            return null;
+        token.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await token.Content.ReadAsStringAsync(cancellationToken));
+        if (!TryString(tokenJson.RootElement, "access_token", out var access) || access.Length > 16000 ||
+            !TryString(tokenJson.RootElement, "token_type", out var type) ||
+            !type.Equals("Bearer", StringComparison.OrdinalIgnoreCase)) return null;
+
+        using var introspection = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = KeycloakIdentityOptions.IntrospectionClient,
+            ["client_secret"] = options.IntrospectionClientSecret!,
+            ["token"] = access, ["token_type_hint"] = "access_token"
+        });
+        using var response = await Http.PostAsync(
+            options.Issuer + "/protocol/openid-connect/token/introspect", introspection,
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        return ValidateProof(body.RootElement, options.Issuer!, client, accountId, DateTimeOffset.UtcNow);
+    }
+
+    public static KeycloakIdentityProof? ValidateProof(JsonElement value, string issuer,
+        string client, Guid accountId, DateTimeOffset now)
+    {
+        if (value.ValueKind != JsonValueKind.Object ||
+            !value.TryGetProperty("active", out var active) || active.ValueKind != JsonValueKind.True ||
+            !TryString(value, "iss", out var iss) || iss != issuer ||
+            !TryString(value, "azp", out var azp) || azp != client ||
+            !TryString(value, "sub", out var subject) || subject.Length > 255 ||
+            !TryString(value, "hana_account_id", out var account) ||
+            account != accountId.ToString("D") ||
+            !value.TryGetProperty("aud", out var aud) || !ContainsAudience(aud) ||
+            !value.TryGetProperty("exp", out var exp) || !exp.TryGetInt64(out var expiry) ||
+            expiry <= now.ToUnixTimeSeconds() || expiry > now.AddMinutes(15).ToUnixTimeSeconds())
+            return null;
+        // Only allow explicitly assigned realm roles. They are an admission
+        // restriction, NEVER a permission grant in the marketplace database.
+        if (!value.TryGetProperty("realm_access", out var realm) || realm.ValueKind != JsonValueKind.Object ||
+            !realm.TryGetProperty("roles", out var roles) || roles.ValueKind != JsonValueKind.Array ||
+            !roles.EnumerateArray().Any(role => role.ValueKind == JsonValueKind.String &&
+                KeycloakIdentityOptions.RealmRoles.Contains(role.GetString(), StringComparer.Ordinal)))
+            return null;
+        return new KeycloakIdentityProof(iss, subject, accountId, DateTimeOffset.FromUnixTimeSeconds(expiry));
+    }
+
+    private static bool ContainsAudience(JsonElement aud) => aud.ValueKind switch
+    {
+        JsonValueKind.String => aud.GetString() == KeycloakIdentityOptions.ApiAudience,
+        JsonValueKind.Array => aud.EnumerateArray().Any(a => a.ValueKind == JsonValueKind.String &&
+            a.GetString() == KeycloakIdentityOptions.ApiAudience),
+        _ => false
+    };
+
+    private static bool TryString(JsonElement obj, string name, out string value)
+    {
+        value = "";
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var prop) ||
+            prop.ValueKind != JsonValueKind.String) return false;
+        value = prop.GetString() ?? "";
+        return value.Length > 0;
+    }
+}
+
+public sealed record KeycloakIdentityProof(string Issuer, string Subject, Guid AccountId, DateTimeOffset ExpiresAtUtc);

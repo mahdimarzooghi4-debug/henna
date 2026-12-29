@@ -9,7 +9,8 @@ namespace Hana.Infrastructure.Identity;
 /// </summary>
 public sealed class AuthSessionService(
     HanaIdentityDbContext db,
-    IClock clock)
+    IClock clock,
+    KeycloakIdentityOptions? keycloak = null)
 {
     public async Task<Guid?> ResolveAccountAsync(
         string? bearerToken, CancellationToken cancellationToken = default)
@@ -22,12 +23,16 @@ public sealed class AuthSessionService(
             .FromSqlInterpolated($"""
                 SELECT * FROM identity.auth_sessions
                 WHERE token_digest = {digest}
+                  AND auth_source IN ('OTP', 'KEYCLOAK')
                   AND revoked_at_utc IS NULL
                   AND issued_at_utc <= {now} AND expires_at_utc > {now}
                 """)
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
-        return active?.AccountId;
+        if (active is null || (active.AuthSource == "KEYCLOAK" && keycloak?.Ready != true) ||
+            (keycloak?.Enabled == true && active.AuthSource != "KEYCLOAK"))
+            return null;
+        return active.AccountId;
     }
 
     public async Task<bool> RevokeAsync(

@@ -42,6 +42,7 @@ export class MobileAuthClient {
     fetchFn: typeof fetch = fetch,
     now: () => number = Date.now,
     allowLocalHttp = false,
+    private readonly application: "buyer" | "seller" = "buyer",
   ) {
     this.base = safeApiBaseUrl(apiBase, allowLocalHttp);
     this.store = store;
@@ -101,7 +102,7 @@ export class MobileAuthClient {
       return { status: "invalid" };
 
     const response = await this.send("/api/v1/auth/otp/verify", "POST",
-      { phone, code, challengeId });
+      { phone, code, challengeId, application: this.application });
     if (!response) return { status: "unavailable" };
     if (response.status === 400 || response.status === 401)
       return { status: "invalid" };

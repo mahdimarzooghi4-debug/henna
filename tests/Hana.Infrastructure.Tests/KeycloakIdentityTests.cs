@@ -1,0 +1,204 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Security.Cryptography;
+using System.Globalization;
+using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.Seller;
+using Hana.Infrastructure.Commerce;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Hana.Infrastructure.Tests;
+
+public sealed class KeycloakIdentityTests
+{
+    [Fact]
+    public void IntrospectionTrustsOnlyExactIssuerClientAudienceSubjectAndExpiry()
+    {
+        var issuer = "https://id.example.invalid/realms/henna";
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var body = new Dictionary<string, object?>
+        {
+            ["active"] = true, ["iss"] = issuer, ["azp"] = "hana-web", ["sub"] = Guid.NewGuid().ToString(),
+            ["hana_account_id"] = id.ToString("D"), ["aud"] = new[]{"hana-api"},
+            ["exp"] = now.AddMinutes(5).ToUnixTimeSeconds(),
+            ["realm_access"] = new { roles = new[] { "hana-customer", "hana-admin" } }
+        };
+        KeycloakIdentityProof? Validate() => KeycloakIdentityClient.ValidateProof(
+            JsonSerializer.SerializeToElement(body), issuer, "hana-web", id, now);
+        Assert.NotNull(Validate());
+        foreach (var invalid in new (string key, object? value)[]
+        {
+            ("active", false), ("iss", "https://id.example.invalid/realms/other"),
+            ("azp", "hana-buyer"), ("aud", new[]{"account"}), ("sub", ""),
+            ("hana_account_id", Guid.NewGuid().ToString()), ("exp", now.ToUnixTimeSeconds()),
+            ("exp", now.AddHours(1).ToUnixTimeSeconds()), ("realm_access", new { roles = new[]{"ADMIN"} })
+        })
+        {
+            var original = body[invalid.key];
+            body[invalid.key] = invalid.value;
+            Assert.Null(Validate());
+            body[invalid.key] = original;
+        }
+    }
+
+    [Fact]
+    public async Task RealKeycloakOneOtpProjectsAndRevokesOnlyCurrentRoles()
+    {
+        if (Environment.GetEnvironmentVariable("HANA_CI_REAL_KEYCLOAK") != "1") return;
+        var connection = Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb")!;
+        var commerceConnection = Environment.GetEnvironmentVariable("ConnectionStrings__CommerceDb")!;
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        Assert.False(string.IsNullOrWhiteSpace(commerceConnection));
+        var sms = new IsolatedSms();
+        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IOtpSmsSender>();
+                services.AddSingleton<IOtpSmsSender>(sms);
+            });
+        });
+        using (factory)
+        {
+            factory.UseKestrel(5089);
+            using var client = factory.CreateClient();
+            var identityOptions = new DbContextOptionsBuilder<HanaIdentityDbContext>()
+                .UseNpgsql(connection).Options;
+            var sellerOptions = new DbContextOptionsBuilder<HanaSellerDbContext>()
+                .UseNpgsql(connection).Options;
+            var commerceOptions = new DbContextOptionsBuilder<HanaCommerceDbContext>()
+                .UseNpgsql(commerceConnection).Options;
+            string phone = "09" + RandomNumberGenerator.GetInt32(1_000_000_000)
+                .ToString("D9", CultureInfo.InvariantCulture);
+            var first = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
+            Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+            var challenge = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeId").GetGuid();
+            Assert.NotNull(sms.Code);
+            var signIn = await client.PostAsJsonAsync("/api/v1/auth/otp/verify", new {
+                phone, challengeId = challenge, code = sms.Code, application = "buyer"
+            });
+            Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
+            var body = await signIn.Content.ReadFromJsonAsync<JsonElement>();
+            Guid accountId = body.GetProperty("accountId").GetGuid();
+            string token = body.GetProperty("accessToken").GetString()!;
+            Assert.True(SessionTokenCodec.TryComputeDigest(token, out var digest));
+            Assert.DoesNotContain("eyJ", token);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
+
+            await using var identity = new HanaIdentityDbContext(identityOptions);
+            await using var seller = new HanaSellerDbContext(sellerOptions);
+            await using var commerce = new HanaCommerceDbContext(commerceOptions);
+            var binding = await identity.KeycloakSubjects.SingleAsync(x => x.AccountId == accountId);
+            Assert.Equal("KEYCLOAK", (await identity.AuthSessions.SingleAsync(x => x.TokenDigest == digest)).AuthSource);
+            var otp = await identity.AuthSessions.SingleAsync(x => x.AccountId == accountId && x.AuthSource == "OTP_EXCHANGED");
+            Assert.NotNull(otp.RevokedAtUtc);
+            await CheckRealmRoles(binding.Subject, ["hana-customer"]);
+
+            // Never infer roles from client or phone. These are isolated,
+            // explicit DB-issued business permissions and membership.
+            var now = DateTimeOffset.UtcNow;
+            identity.RoleAssignments.AddRange(
+                new RoleAssignmentRecord { AccountId=accountId, Role=HanaRoles.Admin, GrantedAtUtc=now },
+                new RoleAssignmentRecord { AccountId=accountId, Role=HanaRoles.Seller, GrantedAtUtc=now });
+            await identity.SaveChangesAsync();
+            seller.SellerActivations.Add(new SellerActivationRecord { Id=Guid.NewGuid(),
+                ApplicationAccountId=accountId, ActivatedByAccountId=accountId, ActivationKey=Guid.NewGuid(),
+                ExpectedRevision=1, CreatedAtUtc=now });
+            await seller.SaveChangesAsync();
+            foreach (var permission in new[]{"SUPPORT","OPERATIONS","FINANCE"})
+            {
+                var id = Guid.NewGuid();
+                commerce.Documents.Add(new CommerceDocument { Id=id, OwnerId=accountId,
+                    Kind="PERMISSION", Revision=1,
+                    Body=JsonSerializer.Serialize(new CommerceStaffPermission(id,accountId,permission,true)) });
+            }
+            var organization = Guid.NewGuid();
+            var membership = Guid.NewGuid();
+            commerce.Documents.Add(new CommerceDocument { Id=organization, OwnerId=accountId, Kind="ORGANIZATION",
+                Revision=1, Body=JsonSerializer.Serialize(new CommerceOrganization(organization,"CI only","ci")) });
+            commerce.Documents.Add(new CommerceDocument { Id=membership, OwnerId=accountId, Kind="MEMBERSHIP",
+                Revision=1, Body=JsonSerializer.Serialize(new OrganizationMembership(membership,organization,accountId,"MANAGER")) });
+            await commerce.SaveChangesAsync();
+
+            // Subsequent accepted challenges seeded in isolated PG to avoid user
+            // OTP resend cooldown; the actual shipping HTTP verify route is used.
+            async Task<string> SignAgain(string application)
+            {
+                var crypto = factory.Services.GetRequiredService<OtpCodeCryptography>();
+                var code = "012345";
+                var id = Guid.NewGuid();
+                var time = DateTimeOffset.UtcNow;
+                identity.OtpChallenges.Add(new OtpChallengeRecord { Id=id, NormalizedPhone=phone,
+                    CodeDigest=crypto.ComputeDigest(id,phone,code), IssuedAtUtc=time.AddSeconds(-1),
+                    ExpiresAtUtc=time.AddMinutes(2), DeliveryStatus=OtpDeliveryStates.Accepted,
+                    ProviderMessageReference="ci-isolated" });
+                await identity.SaveChangesAsync();
+                var reply = await client.PostAsJsonAsync("/api/v1/auth/otp/verify", new {
+                    phone, challengeId=id, code, application, roles=new[]{"hana-admin"}
+                });
+                Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+                var json = await reply.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(accountId, json.GetProperty("accountId").GetGuid());
+                return json.GetProperty("accessToken").GetString()!;
+            }
+            string secondToken = await SignAgain("seller");
+            await CheckRealmRoles(binding.Subject, KeycloakIdentityOptions.RealmRoles);
+            Assert.Equal(binding.Subject, (await identity.KeycloakSubjects.SingleAsync(x => x.AccountId == accountId)).Subject);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondToken);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/v1/auth/session")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
+
+            // Revoke authority in local DB and verify it is not resurrected by
+            // remnant realm role mappings or malicious supplied client claims.
+            identity.RoleAssignments.RemoveRange(await identity.RoleAssignments.Where(x => x.AccountId == accountId).ToListAsync());
+            await identity.SaveChangesAsync();
+            commerce.Documents.RemoveRange(await commerce.Documents.Where(x => x.OwnerId == accountId && x.Kind != "ORGANIZATION").ToListAsync());
+            await commerce.SaveChangesAsync();
+            string thirdToken = await SignAgain("web");
+            await CheckRealmRoles(binding.Subject, ["hana-customer"]);
+            Assert.NotEqual(secondToken,thirdToken);
+            Assert.Equal(1, await identity.KeycloakSubjects.CountAsync(x => x.AccountId == accountId));
+            var callback = await client.PostAsJsonAsync("/api/internal/keycloak/otp-proof", new { accountId, proof=thirdToken });
+            Assert.Equal(HttpStatusCode.Unauthorized,callback.StatusCode);
+        }
+    }
+
+    private static async Task CheckRealmRoles(string subject, string[] expected)
+    {
+        var issuer=Environment.GetEnvironmentVariable("Keycloak__Issuer")!;
+        var baseUrl=issuer[..issuer.IndexOf("/realms/",StringComparison.Ordinal)];
+        using var http=new HttpClient();
+        using var form=new FormUrlEncodedContent(new Dictionary<string,string> {
+            ["grant_type"]="password",["client_id"]="admin-cli",
+            ["username"]=Environment.GetEnvironmentVariable("HANA_CI_KEYCLOAK_ADMIN")!,
+            ["password"]=Environment.GetEnvironmentVariable("HANA_CI_KEYCLOAK_ADMIN_PASSWORD")!
+        });
+        using var token=await http.PostAsync(baseUrl+"/realms/master/protocol/openid-connect/token",form);
+        token.EnsureSuccessStatusCode();
+        var value=(await token.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString();
+        http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",value);
+        var roles=await http.GetFromJsonAsync<JsonElement>(baseUrl+"/admin/realms/henna/users/"+Uri.EscapeDataString(subject)+"/role-mappings/realm");
+        Assert.Equal(expected.OrderBy(x=>x),roles.EnumerateArray().Select(x=>x.GetProperty("name").GetString()!)
+            .Where(x=>KeycloakIdentityOptions.RealmRoles.Contains(x)).OrderBy(x=>x));
+    }
+
+    private sealed class IsolatedSms : IOtpSmsSender
+    {
+        public string? Code {get; private set;}
+        public bool IsAvailable => true;
+        public Task<OtpSmsDeliveryResult> SendAsync(string normalizedMobile,string plaintextCode,CancellationToken ct)
+        {
+            Code=plaintextCode;
+            return Task.FromResult(new OtpSmsDeliveryResult(true,"ci-isolated-"+Guid.NewGuid()));
+        }
+    }
+}

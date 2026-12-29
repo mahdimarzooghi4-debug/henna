@@ -16,7 +16,8 @@ namespace Hana.Infrastructure.Identity;
 public sealed class OtpSignInService(
     HanaIdentityDbContext db,
     OtpCodeCryptography crypto,
-    IClock clock)
+    IClock clock,
+    KeycloakIdentityOptions? keycloak = null)
 {
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(24);
 
@@ -89,6 +90,9 @@ public sealed class OtpSignInService(
             account.PhoneVerifiedAtUtc = now;
         }
 
+        var proofMode = keycloak?.Enabled == true;
+        if (proofMode && keycloak?.Ready != true) return SignInResult.Denied();
+        var lifetime = proofMode ? TimeSpan.FromMinutes(2) : SessionLifetime;
         var rawToken = SessionTokenCodec.Generate();
         if (!SessionTokenCodec.TryComputeDigest(rawToken, out var tokenDigest))
             throw new InvalidOperationException("Failed to create an opaque token.");
@@ -99,7 +103,8 @@ public sealed class OtpSignInService(
             AccountId = account.Id,
             TokenDigest = tokenDigest,
             IssuedAtUtc = now,
-            ExpiresAtUtc = now.Add(SessionLifetime)
+            AuthSource = proofMode ? "OTP_PROOF" : "OTP",
+            ExpiresAtUtc = now.Add(lifetime)
         });
 
         challenge.ConsumedAtUtc = now;
@@ -107,7 +112,7 @@ public sealed class OtpSignInService(
         await transaction.CommitAsync(cancellationToken);
 
         return SignInResult.Granted(
-            account.Id, rawToken, now.Add(SessionLifetime));
+            account.Id, rawToken, now.Add(lifetime));
     }
 }
 

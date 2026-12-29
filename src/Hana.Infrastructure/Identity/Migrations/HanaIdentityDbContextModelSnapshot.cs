@@ -96,10 +96,25 @@ public sealed class HanaIdentityDbContextModelSnapshot : ModelSnapshot
                 .HasConstraintName("fk_role_assignments_accounts_account_id");
         });
 
+        modelBuilder.Entity<KeycloakSubjectRecord>(entity =>
+        {
+            entity.ToTable("keycloak_subjects", "identity");
+            entity.HasKey(x => new { x.Issuer, x.Subject });
+            entity.Property(x => x.Issuer).HasColumnName("issuer").HasMaxLength(512).IsRequired();
+            entity.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(255).IsRequired();
+            entity.Property(x => x.AccountId).HasColumnName("account_id").IsRequired();
+            entity.Property(x => x.LinkedAtUtc).HasColumnName("linked_at_utc").IsRequired();
+            entity.HasIndex(x => x.AccountId).IsUnique().HasDatabaseName("ix_keycloak_subjects_account");
+            entity.HasOne<AccountRecord>().WithMany().HasForeignKey(x => x.AccountId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_keycloak_subjects_accounts");
+        });
+
         modelBuilder.Entity<AuthSessionRecord>(entity =>
         {
             entity.ToTable("auth_sessions", "identity", table =>
             {
+                table.HasCheckConstraint("ck_auth_sessions_source",
+                    "auth_source IN ('OTP', 'OTP_PROOF', 'OTP_EXCHANGED', 'KEYCLOAK')");
                 table.HasCheckConstraint("ck_auth_sessions_expiry",
                     "expires_at_utc > issued_at_utc");
                 table.HasCheckConstraint("ck_auth_sessions_revocation",
@@ -108,6 +123,8 @@ public sealed class HanaIdentityDbContextModelSnapshot : ModelSnapshot
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             entity.Property(x => x.AccountId).HasColumnName("account_id").IsRequired();
+            entity.Property(x => x.AuthSource).HasColumnName("auth_source")
+                .HasMaxLength(16).HasDefaultValue("OTP").IsRequired();
             entity.Property(x => x.TokenDigest).HasColumnName("token_digest")
                 .HasMaxLength(32).IsRequired();
             entity.Property(x => x.IssuedAtUtc).HasColumnName("issued_at_utc").IsRequired();
