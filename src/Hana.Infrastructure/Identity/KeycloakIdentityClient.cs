@@ -18,7 +18,7 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
     /// local OTP proof, not a password grant exposed to a browser/native app.
     /// Keycloak consumes the proof through the private Hana callback.
     /// </summary>
-    public async Task<KeycloakIdentityProof?> ExchangeOtpAsync(string client, Guid accountId,
+    public async Task<KeycloakIssuedIdentity?> ExchangeOtpAsync(string client, Guid accountId,
         string otpProof, CancellationToken cancellationToken)
     {
         if (!Ready || options.ClientSecret(client) is not { } secret ||
@@ -42,6 +42,15 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
             !TryString(tokenJson.RootElement, "token_type", out var type) ||
             !type.Equals("Bearer", StringComparison.OrdinalIgnoreCase)) return null;
 
+        var proof = await IntrospectAsync(client, accountId, access, cancellationToken);
+        return proof is null ? null : new KeycloakIssuedIdentity(proof, access);
+    }
+
+    public async Task<KeycloakIdentityProof?> IntrospectAsync(string client, Guid accountId,
+        string access, CancellationToken cancellationToken)
+    {
+        if (!Ready || options.ClientSecret(client) is null || string.IsNullOrWhiteSpace(access) ||
+            access.Length > 16000) return null;
         using var introspection = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["client_id"] = KeycloakIdentityOptions.IntrospectionClient,
@@ -56,6 +65,20 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
         return ValidateProof(body.RootElement, options.Issuer!, client, accountId, DateTimeOffset.UtcNow);
     }
 
+    public async Task RevokeTokenAsync(string client, string raw, CancellationToken cancellationToken)
+    {
+        if (!Ready || options.ClientSecret(client) is not { } secret ||
+            string.IsNullOrWhiteSpace(raw) || raw.Length > 16000) return;
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = client, ["client_secret"] = secret,
+            ["token"] = raw, ["token_type_hint"] = "access_token"
+        });
+        using var response = await Http.PostAsync(
+            options.Issuer + "/protocol/openid-connect/revoke", form, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
     public static KeycloakIdentityProof? ValidateProof(JsonElement value, string issuer,
         string client, Guid accountId, DateTimeOffset now)
     {
@@ -68,7 +91,7 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
             account != accountId.ToString("D") ||
             !value.TryGetProperty("aud", out var aud) || !ContainsAudience(aud) ||
             !value.TryGetProperty("exp", out var exp) || !exp.TryGetInt64(out var expiry) ||
-            expiry <= now.ToUnixTimeSeconds() || expiry > now.AddMinutes(15).ToUnixTimeSeconds())
+            expiry <= now.ToUnixTimeSeconds() || expiry > now.Add(KeycloakIdentityOptions.SessionLifetime).ToUnixTimeSeconds())
             return null;
         // Only allow explicitly assigned realm roles. They are an admission
         // restriction, NEVER a permission grant in the marketplace database.
@@ -99,3 +122,11 @@ public sealed class KeycloakIdentityClient(KeycloakIdentityOptions options)
 }
 
 public sealed record KeycloakIdentityProof(string Issuer, string Subject, Guid AccountId, DateTimeOffset ExpiresAtUtc);
+
+// Provider access token stays inside the API and is encrypted for session rechecks.
+public sealed class KeycloakIssuedIdentity(KeycloakIdentityProof proof, string accessToken)
+{
+    public KeycloakIdentityProof Proof { get; } = proof;
+    internal string AccessToken { get; } = accessToken;
+    public override string ToString() => "[redacted Keycloak issued identity]";
+}

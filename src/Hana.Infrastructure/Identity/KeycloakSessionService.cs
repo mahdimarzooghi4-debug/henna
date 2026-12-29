@@ -4,14 +4,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Hana.Infrastructure.Identity;
 
 public sealed class KeycloakSessionService(HanaIdentityDbContext db, IClock clock,
-    KeycloakIdentityOptions options)
+    KeycloakIdentityOptions options, KeycloakTokenProtector protector)
 {
-    public async Task<SignInResult> CompleteAsync(KeycloakIdentityProof proof, string originalOtpProof,
+    public async Task<SignInResult> CompleteAsync(KeycloakIssuedIdentity issued, string client, string originalOtpProof,
         CancellationToken cancellationToken = default)
     {
+        var proof = issued.Proof;
         var now = clock.UtcNow.ToUniversalTime();
         if (!options.Ready || proof.Issuer != options.Issuer ||
-            proof.ExpiresAtUtc <= now || proof.ExpiresAtUtc > now.AddMinutes(15) ||
+            proof.ExpiresAtUtc <= now || proof.ExpiresAtUtc > now.Add(KeycloakIdentityOptions.SessionLifetime) || options.ClientSecret(client) is null ||
             !SessionTokenCodec.TryComputeDigest(originalOtpProof, out var digest))
             return SignInResult.Denied();
 
@@ -53,13 +54,15 @@ public sealed class KeycloakSessionService(HanaIdentityDbContext db, IClock cloc
         if (!SessionTokenCodec.TryComputeDigest(token, out var tokenDigest))
             throw new InvalidOperationException("Failed to create a session.");
         consumed.AuthSource = "OTP_EXCHANGED";
-        // Never persist upstream credentials. Bound local session expiry to
-        // the verified Keycloak access-token lifetime; privileged permissions
-        // are independently re-read by existing business services.
+        var localId = Guid.NewGuid();
+        // Persist only authenticated ciphertext bound to this session, enabling
+        // upstream revocation/disabled-user checks without changing the existing
+        // device cookie or SecureStore contract.
         db.AuthSessions.Add(new AuthSessionRecord
         {
-            Id = Guid.NewGuid(), AccountId = accountId, TokenDigest = tokenDigest,
-            IssuedAtUtc = now, ExpiresAtUtc = proof.ExpiresAtUtc, AuthSource = "KEYCLOAK"
+            Id = localId, AccountId = accountId, TokenDigest = tokenDigest,
+            IssuedAtUtc = now, ExpiresAtUtc = proof.ExpiresAtUtc, AuthSource = "KEYCLOAK",
+            KeycloakClientId = client, KeycloakTokenCiphertext = protector.Protect(localId, accountId, client, issued.AccessToken)
         });
         await db.SaveChangesAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);

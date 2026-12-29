@@ -115,6 +115,8 @@ public sealed class HanaIdentityDbContextModelSnapshot : ModelSnapshot
             {
                 table.HasCheckConstraint("ck_auth_sessions_source",
                     "auth_source IN ('OTP', 'OTP_PROOF', 'OTP_EXCHANGED', 'KEYCLOAK')");
+                table.HasCheckConstraint("ck_auth_sessions_keycloak_credentials",
+                    "(auth_source = 'KEYCLOAK' AND revoked_at_utc IS NULL AND keycloak_client_id IS NOT NULL AND keycloak_token_ciphertext IS NOT NULL) OR ((auth_source <> 'KEYCLOAK' OR revoked_at_utc IS NOT NULL) AND keycloak_client_id IS NULL AND keycloak_token_ciphertext IS NULL)");
                 table.HasCheckConstraint("ck_auth_sessions_expiry",
                     "expires_at_utc > issued_at_utc");
                 table.HasCheckConstraint("ck_auth_sessions_revocation",
@@ -125,6 +127,8 @@ public sealed class HanaIdentityDbContextModelSnapshot : ModelSnapshot
             entity.Property(x => x.AccountId).HasColumnName("account_id").IsRequired();
             entity.Property(x => x.AuthSource).HasColumnName("auth_source")
                 .HasMaxLength(16).HasDefaultValue("OTP").IsRequired();
+            entity.Property(x => x.KeycloakClientId).HasColumnName("keycloak_client_id").HasMaxLength(32);
+            entity.Property(x => x.KeycloakTokenCiphertext).HasColumnName("keycloak_token_ciphertext").HasMaxLength(16028);
             entity.Property(x => x.TokenDigest).HasColumnName("token_digest")
                 .HasMaxLength(32).IsRequired();
             entity.Property(x => x.IssuedAtUtc).HasColumnName("issued_at_utc").IsRequired();

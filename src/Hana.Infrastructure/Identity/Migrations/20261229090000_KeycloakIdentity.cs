@@ -16,6 +16,12 @@ public sealed class KeycloakIdentity : Migration
             defaultValue: "OTP", schema: "identity");
         migrationBuilder.AddCheckConstraint("ck_auth_sessions_source", "auth_sessions",
             "auth_source IN ('OTP', 'OTP_PROOF', 'OTP_EXCHANGED', 'KEYCLOAK')", "identity");
+        migrationBuilder.AddColumn<string>("keycloak_client_id", "auth_sessions",
+            "character varying(32)", maxLength: 32, nullable: true, schema: "identity");
+        migrationBuilder.AddColumn<byte[]>("keycloak_token_ciphertext", "auth_sessions",
+            "bytea", maxLength: 16028, nullable: true, schema: "identity");
+        migrationBuilder.AddCheckConstraint("ck_auth_sessions_keycloak_credentials", "auth_sessions",
+            "(auth_source = 'KEYCLOAK' AND revoked_at_utc IS NULL AND keycloak_client_id IS NOT NULL AND keycloak_token_ciphertext IS NOT NULL) OR ((auth_source <> 'KEYCLOAK' OR revoked_at_utc IS NOT NULL) AND keycloak_client_id IS NULL AND keycloak_token_ciphertext IS NULL)", "identity");
         migrationBuilder.CreateTable(
             name: "keycloak_subjects", schema: "identity",
             columns: table => new

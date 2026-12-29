@@ -24,8 +24,9 @@ secret is introduced.
 4. Server introspects the issuer token via the dedicated confidential client,
    verifies exact issuer, azp, audience, active status, expiry, subject, and
    immutable account claim; PostgreSQL binds the exact issuer/subject once and
-   exchanges the consumed proof into a normal opaque Hana session. Nothing from
-   Keycloak's token response is persisted or delivered to web/native client.
+   exchanges the consumed proof into a normal opaque Hana session. Provider access token is AES-256-GCM encrypted with session/account/client-bound associated data;
+   no provider token is delivered to web/native client. Each local session validation uses Keycloak
+   live introspection and exact binding; logout clears the ciphertext and attempts upstream token revocation.
    Failure has no fallback to bypass the gate; request a fresh OTP if outcome unknown.
 
 Realm name: `henna` (never shared with another product). Seven role names:
@@ -53,7 +54,7 @@ API environment: `Keycloak__Enabled=false` initially; exact issuer
 `https://<henna-identity-host>/realms/henna`; `Keycloak__WebClientSecret`,
 `Keycloak__BuyerClientSecret`, `Keycloak__SellerClientSecret`,
 `Keycloak__IntrospectionClientSecret`, `Keycloak__OtpProofSecret` matching the
-independent realm. Apply DB migrations explicitly as before; no migration on
+independent realm. Set `Keycloak__TokenEncryptionKeyBase64` to an independent base64-encoded random 32-byte key. Apply DB migrations explicitly as before; no migration on
 startup. CI starts a disposable actual Keycloak and Hana HTTP host + PostgreSQL;
 test SMS sender exists only in test process, no live SMS.
 
@@ -64,8 +65,7 @@ No real provider configured here. Gate on rejects existing ordinary OTP sessions
 gate off rejects delegated Keycloak sessions and retains database bindings.
 Plan cutover with existing-session revocation and user communication. Rollback
 does not drop the durable linkage or infer a new subject. Delegated sessions are
-currently capped at validated Keycloak access-token expiry (15 minutes in the
-candidate); no refresh grant or password flow is enabled, upstream session
-revocation is bounded by expiry. Before an always-on production launch, decide
-the desired long session/refresh and logout semantics. A successful CI gate is
+capped at the existing 24-hour session lifetime; no refresh grant or user password flow is enabled.
+Provider user/session revocation is checked on every business session resolution. Transient provider network failure is an unavailable response, not a local logout or session deletion. Load testing of the live introspection path is required for the destination. Rotate the token encryption key only with a session revocation
+plan. A successful CI gate is
 not proof of real external SMS or deployment.

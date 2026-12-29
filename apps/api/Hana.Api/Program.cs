@@ -17,6 +17,7 @@ var keycloakOptions = builder.Configuration.GetSection("Keycloak").Get<KeycloakI
 keycloakOptions.AllowDevelopmentLoopbackHttp = builder.Environment.IsDevelopment();
 builder.Services.AddSingleton(keycloakOptions);
 builder.Services.AddSingleton<KeycloakIdentityClient>();
+builder.Services.AddSingleton<KeycloakTokenProtector>();
 
 // This is process liveness, NOT proof that the database, payment provider,
 // or independent logistics provider are ready.
@@ -313,7 +314,8 @@ app.MapPost("/api/v1/auth/otp/request", async (
             detail: "کدی ارسال نشده یا وضعیت ارسال نامشخص است؛ لطفاً بعداً تلاش کنید.");
 
         if (!hasIdentityDb || !otpKeyConfigured ||
-            !services.GetRequiredService<IOtpSmsSender>().IsAvailable)
+            !services.GetRequiredService<IOtpSmsSender>().IsAvailable ||
+            (keycloakOptions.Enabled && !keycloakOptions.Ready))
             return Unavailable();
 
         try
@@ -397,7 +399,7 @@ app.MapPost("/api/v1/auth/otp/verify", async (
                 if (proof is null)
                     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 result = await services.GetRequiredService<KeycloakSessionService>()
-                    .CompleteAsync(proof, result.BearerToken!, cancellationToken);
+                    .CompleteAsync(proof, client, result.BearerToken!, cancellationToken);
                 if (!result.Authenticated)
                     return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }

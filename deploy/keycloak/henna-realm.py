@@ -32,7 +32,7 @@ config = {
     "realm": "henna", "displayName": "حنا", "enabled": True,
     "sslRequired": "all", "registrationAllowed": False, "resetPasswordAllowed": False,
     "loginWithEmailAllowed": False, "duplicateEmailsAllowed": False, "rememberMe": False,
-    "accessTokenLifespan": 900, "ssoSessionIdleTimeout": 900, "ssoSessionMaxLifespan": 900,
+    "accessTokenLifespan": 86400, "ssoSessionIdleTimeout": 86400, "ssoSessionMaxLifespan": 86400,
     "bruteForceProtected": False, # OTP limits are durably enforced in Henna before proof issuance
     "roles": {"realm": [{"name": role} for role in roles]},
     "authenticationFlows": [{
@@ -42,6 +42,9 @@ config = {
                                     "requirement":"REQUIRED","priority":0,"userSetupAllowed":False}]
     }],
     "directGrantFlow": "henna-otp-proof-flow",
+    "requiredActions": [{"alias": name, "name": name, "providerId": name, "enabled": False,
+                         "defaultAction": False, "priority": index * 10}
+                        for index, name in enumerate(["VERIFY_PROFILE", "UPDATE_PROFILE", "VERIFY_EMAIL", "UPDATE_PASSWORD"])],
     "clients": []
 }
 for client, value in secrets.items():

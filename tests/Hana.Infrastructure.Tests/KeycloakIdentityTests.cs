@@ -38,7 +38,7 @@ public sealed class KeycloakIdentityTests
             ("active", false), ("iss", "https://id.example.invalid/realms/other"),
             ("azp", "hana-buyer"), ("aud", new[]{"account"}), ("sub", ""),
             ("hana_account_id", Guid.NewGuid().ToString()), ("exp", now.ToUnixTimeSeconds()),
-            ("exp", now.AddHours(1).ToUnixTimeSeconds()), ("realm_access", new { roles = new[]{"ADMIN"} })
+            ("exp", now.AddHours(25).ToUnixTimeSeconds()), ("realm_access", new { roles = new[]{"ADMIN"} })
         })
         {
             var original = body[invalid.key];
@@ -46,6 +46,22 @@ public sealed class KeycloakIdentityTests
             Assert.Null(Validate());
             body[invalid.key] = original;
         }
+    }
+
+    [Fact]
+    public void EncryptedTokenCannotBeMovedOrTampered()
+    {
+        var options = new KeycloakIdentityOptions { TokenEncryptionKeyBase64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) };
+        var vault = new KeycloakTokenProtector(options);
+        var session = Guid.NewGuid(); var account = Guid.NewGuid();
+        const string value = "synthetic-token-not-a-real-credential";
+        var encrypted = vault.Protect(session, account, "hana-buyer", value);
+        Assert.Equal(value, vault.Unprotect(session, account, "hana-buyer", encrypted));
+        Assert.Null(vault.Unprotect(Guid.NewGuid(), account, "hana-buyer", encrypted));
+        Assert.Null(vault.Unprotect(session, Guid.NewGuid(), "hana-buyer", encrypted));
+        Assert.Null(vault.Unprotect(session, account, "hana-seller", encrypted));
+        encrypted[^1] ^= 1;
+        Assert.Null(vault.Unprotect(session, account, "hana-buyer", encrypted));
     }
 
     [Fact]
@@ -98,7 +114,10 @@ public sealed class KeycloakIdentityTests
             await using var seller = new HanaSellerDbContext(sellerOptions);
             await using var commerce = new HanaCommerceDbContext(commerceOptions);
             var binding = await identity.KeycloakSubjects.SingleAsync(x => x.AccountId == accountId);
-            Assert.Equal("KEYCLOAK", (await identity.AuthSessions.SingleAsync(x => x.TokenDigest == digest)).AuthSource);
+            var stored = await identity.AuthSessions.AsNoTracking().SingleAsync(x => x.TokenDigest == digest);
+            Assert.Equal("KEYCLOAK", stored.AuthSource);
+            Assert.NotNull(stored.KeycloakTokenCiphertext);
+            Assert.InRange((stored.ExpiresAtUtc - DateTimeOffset.UtcNow).TotalHours, 23.9, 24.0);
             var otp = await identity.AuthSessions.SingleAsync(x => x.AccountId == accountId && x.AuthSource == "OTP_EXCHANGED");
             Assert.NotNull(otp.RevokedAtUtc);
             await CheckRealmRoles(binding.Subject, ["hana-customer"]);
@@ -162,6 +181,8 @@ public sealed class KeycloakIdentityTests
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondToken);
             Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/v1/auth/session")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
+            Assert.True(SessionTokenCodec.TryComputeDigest(secondToken, out var secondDigest));
+            Assert.Null((await identity.AuthSessions.AsNoTracking().SingleAsync(x => x.TokenDigest == secondDigest)).KeycloakTokenCiphertext);
 
             // Revoke authority in local DB and verify it is not resurrected by
             // remnant realm role mappings or malicious supplied client claims.
@@ -175,6 +196,10 @@ public sealed class KeycloakIdentityTests
             Assert.Equal(1, await identity.KeycloakSubjects.CountAsync(x => x.AccountId == accountId));
             var callback = await client.PostAsJsonAsync("/api/internal/keycloak/otp-proof", new { accountId, proof=thirdToken });
             Assert.Equal(HttpStatusCode.Unauthorized,callback.StatusCode);
+            // Admin disable in actual Keycloak must revoke active local session.
+            await DisableRealmUser(binding.Subject);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", thirdToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
         }
     }
 
@@ -195,6 +220,24 @@ public sealed class KeycloakIdentityTests
         var roles=await http.GetFromJsonAsync<JsonElement>(baseUrl+"/admin/realms/henna/users/"+Uri.EscapeDataString(subject)+"/role-mappings/realm");
         Assert.Equal(expected.OrderBy(x=>x),roles.EnumerateArray().Select(x=>x.GetProperty("name").GetString()!)
             .Where(x=>KeycloakIdentityOptions.RealmRoles.Contains(x)).OrderBy(x=>x));
+    }
+
+    private static async Task DisableRealmUser(string subject)
+    {
+        var issuer=Environment.GetEnvironmentVariable("Keycloak__Issuer")!;
+        var baseUrl=issuer[..issuer.IndexOf("/realms/",StringComparison.Ordinal)];
+        using var http=new HttpClient();
+        using var form=new FormUrlEncodedContent(new Dictionary<string,string> {
+            ["grant_type"]="password",["client_id"]="admin-cli",
+            ["username"]=Environment.GetEnvironmentVariable("HANA_CI_KEYCLOAK_ADMIN")!,
+            ["password"]=Environment.GetEnvironmentVariable("HANA_CI_KEYCLOAK_ADMIN_PASSWORD")!
+        });
+        using var token=await http.PostAsync(baseUrl+"/realms/master/protocol/openid-connect/token",form);
+        token.EnsureSuccessStatusCode();
+        var value=(await token.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString();
+        http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",value);
+        using var disabled=await http.PutAsJsonAsync(baseUrl+"/admin/realms/henna/users/"+Uri.EscapeDataString(subject),new { enabled=false });
+        Assert.Equal(HttpStatusCode.NoContent,disabled.StatusCode);
     }
 
     private sealed class IsolatedSms : IOtpSmsSender

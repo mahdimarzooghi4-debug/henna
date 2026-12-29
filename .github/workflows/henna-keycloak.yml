@@ -66,6 +66,7 @@ jobs:
           export Keycloak__SellerClientSecret="$HANA_KC_SELLER_SECRET"
           export Keycloak__IntrospectionClientSecret="$HANA_KC_INTROSPECTION_SECRET"
           export Keycloak__OtpProofSecret="$HANA_KEYCLOAK_OTP_PROOF_SECRET"
+          export Keycloak__TokenEncryptionKeyBase64="$(openssl rand -base64 32)"
           export Keycloak__Enabled=true
           export Otp__DigestKeyBase64="$(openssl rand -base64 32)"
           export HANA_CI_REAL_KEYCLOAK=1
@@ -73,7 +74,10 @@ jobs:
           python3 deploy/keycloak/henna-realm.py > "$work/henna-realm.json"
           chmod 755 "$work"
           chmod 644 "$work/henna-realm.json"
+          PGPASSWORD=hana_ci_only psql -h 127.0.0.1 -U hana_ci -d hana_ci -c "CREATE DATABASE henna_keycloak_ci"
           docker run -d --name hana-keycloak-ci --network host \
+            -e KC_DB=postgres -e KC_DB_URL=jdbc:postgresql://127.0.0.1:5432/henna_keycloak_ci \
+            -e KC_DB_USERNAME=hana_ci -e KC_DB_PASSWORD=hana_ci_only \
             -e KC_BOOTSTRAP_ADMIN_USERNAME="$HANA_CI_KEYCLOAK_ADMIN" \
             -e KC_BOOTSTRAP_ADMIN_PASSWORD="$HANA_CI_KEYCLOAK_ADMIN_PASSWORD" \
             -e HANA_KEYCLOAK_OTP_PROOF_SECRET="$HANA_KEYCLOAK_OTP_PROOF_SECRET" \
@@ -92,7 +96,7 @@ jobs:
           python3 - "$work/results/henna-keycloak.trx" <<'PY'
           import sys,xml.etree.ElementTree as ET
           results=ET.parse(sys.argv[1]).getroot().findall('.//{*}UnitTestResult')
-          assert len(results)==2, "Two exact tests required"
+          assert len(results)==3, "Three exact tests required"
           assert all(r.get('outcome')=='Passed' for r in results)
           assert any('RealKeycloakOneOtpProjectsAndRevokesOnlyCurrentRoles' in r.get('testName','') for r in results)
           PY
