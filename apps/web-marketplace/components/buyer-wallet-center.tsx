@@ -7,9 +7,9 @@ import {
   buyerGet,
   buyerPost,resolveBuyerAccount,retainBuyerIntent,
   commerceIntent,
-  rial,
+  checkoutMoney,withdrawalPending,withdrawalStateLabel,withdrawalResponseMatchesIntent,commerceId,
   type BuyerWallet,
-  type BuyerWithdrawal,
+  type BuyerWithdrawal,type BuyerWithdrawalDestinations,
   type CommerceIntent,
 } from "../lib/buyer-commerce";
 import {
@@ -34,7 +34,8 @@ export function BuyerWalletCenter(){
   >({kind:"loading"});
   const [page,setPage]=useState(1);
   const [amount,setAmount]=useState("");
-  const [reference,setReference]=useState("");
+  const [destination,setDestination]=useState("");
+  const [destinations,setDestinations]=useState<BuyerWithdrawalDestinations|null>(null);
   const [pending,setPending]=useState<CommerceIntent|null>(null);
   const [busy,setBusy]=useState(true);
   const [notice,setNotice]=useState("");
@@ -43,14 +44,18 @@ export function BuyerWalletCenter(){
   const load=useCallback(async(signal?:AbortSignal)=>{
     setWallet({kind:"loading"});
     setWithdrawals({kind:"loading"});
+    setDestinations(null);
     try{
-      const [walletValue,items]=await Promise.all([
+      const [walletValue,items,verified]=await Promise.all([
         buyerGet<BuyerWallet>("wallet",signal),
         buyerGet<BuyerWithdrawal[]>("withdrawals?page="+page,signal),
+        buyerGet<BuyerWithdrawalDestinations>("withdrawal-destinations",signal).catch(error=>{if(error instanceof BuyerCommerceError&&error.status===401)throw error;return {available:false,destinations:[]};}),
       ]);
       if(signal?.aborted)return;
       setWallet({kind:"ready",value:walletValue});
       setWithdrawals({kind:"ready",value:{items,page}});
+      setDestinations(verified);
+      setDestination(value=>verified.destinations.some(item=>item.id===value)?value:"");
     }catch(error){
       if(signal?.aborted)return;
       const text=message(error);
@@ -69,9 +74,8 @@ export function BuyerWalletCenter(){
         setPending(restored);
         if(restored.path==="withdrawals"){
           const body=JSON.parse(restored.body) as Record<string,unknown>;
-          if(typeof body.amountRial==="number")setAmount(String(body.amountRial));
-          if(typeof body.ibanVerificationRequestReference==="string")
-            setReference(body.ibanVerificationRequestReference);
+          if(typeof body.amountRial==="number")setAmount(body.amountRial%10===0?String(body.amountRial/10):"");
+          if(commerceId(body.verifiedDestinationId))setDestination(body.verifiedDestinationId);
         }
         setNotice(
           "یک درخواست برداشت با نتیجه نامشخص از همین تب بازیابی شد؛ فقط همان درخواست قابل تکرار است.");
@@ -98,12 +102,13 @@ export function BuyerWalletCenter(){
     try{
       persistWebCommerceIntent("wallet",intent,accountId);
       setPending(intent);
-      await buyerPost(intent,accountId);
+      const result=await buyerPost(intent,accountId);
+      if(!withdrawalResponseMatchesIntent(result,intent.path,intent.body))throw new BuyerCommerceError(503);
       if(!clearWebCommerceIntent(intent.key,accountId))throw Error();
       if(!mounted.current)return;
       setPending(null);
       setNotice(success);
-      if(intent.path==="withdrawals"){setAmount("");setReference("");}
+      if(intent.path==="withdrawals"){setAmount("");setDestination("");}
       await load();
     }catch(error){
       if(!mounted.current)return;
@@ -124,22 +129,21 @@ export function BuyerWalletCenter(){
     }
   },[load]);
 
+  const balance=wallet.kind==="ready"?wallet.value.balanceRial:null;
+  const amountRial=Number(amount)*10;
+  const canRequest=!pending&&!busy&&balance!==null&&
+    /^[0-9]{1,14}$/.test(amount)&&Number.isSafeInteger(amountRial)&&amountRial>0&&amountRial<=balance&&
+    destinations?.available===true&&destinations.destinations.some(item=>item.id===destination);
   const requestWithdrawal=()=>{
-    if(pending||busy)return;
-    if(!/^[0-9]{1,15}$/.test(amount)||Number(amount)<1||
-       !reference.trim()||reference.trim().length>240){
-      setNotice("مبلغ و مرجع درخواست تأیید مالکیت شبا را کامل کنید.");
-      return;
-    }
+    if(!canRequest)return;
     void mutate(commerceIntent(null,"withdrawals",{
-      amountRial:Number(amount),
-      ibanVerificationRequestReference:reference.trim(),
+      amountRial,verifiedDestinationId:destination,
     }),
-    "درخواست برداشت ثبت شد و مبلغ تا تأیید مالکیت شبا در hold قرار گرفت؛ انتقال بانکی انجام نشده است.");
+    "درخواست برداشت برای بررسی واحد مالی ثبت شد؛ انتقال بانکی هنوز انجام نشده است.");
   };
 
   const cancel=(item:BuyerWithdrawal)=>{
-    if(pending||busy||item.state!=="OWNERSHIP_VERIFICATION_PENDING")return;
+    if(pending||busy||!withdrawalPending(item.state))return;
     void mutate(
       commerceIntent(null,"withdrawals/"+item.id+"/cancel",{}),
       "درخواست برداشت لغو شد و مبلغ به کیف پول نقدی برگشت.",
@@ -149,11 +153,9 @@ export function BuyerWalletCenter(){
   const retry=()=>{
     if(!pending||busy)return;
     void mutate(pending,pending.path==="withdrawals"
-      ?"درخواست برداشت ثبت شد و مبلغ در hold قرار گرفت؛ انتقال بانکی انجام نشده است."
+      ?"درخواست برداشت ثبت شد؛ وضعیت آن را در سابقه برداشت‌ها پیگیری کنید. انتقال بانکی هنوز انجام نشده است."
       :"درخواست برداشت لغو شد و مبلغ به کیف پول نقدی برگشت.");
   };
-
-  const balance=wallet.kind==="ready"?wallet.value.balanceRial:null;
 
   return(
     <main className="buyer-wallet">
@@ -162,8 +164,7 @@ export function BuyerWalletCenter(){
           <p className="seller-panel__eyebrow">حساب خریدار</p>
           <h1>کیف پول و درخواست برداشت</h1>
           <p>
-            این صفحه وضعیت داخلی حنا را نشان می‌دهد. درخواست برداشت تا
-            تأیید مالکیت شبا و اتصال بانکی فقط در hold می‌ماند.
+            موجودی نقدی خود را ببینید و درخواست برداشت به شبای تأییدشده خودتان ثبت کنید.
           </p>
         </div>
         <div className="buyer-wallet__actions">
@@ -202,32 +203,35 @@ export function BuyerWalletCenter(){
               <Link href="/auth?returnTo=/wallet">ورود به حنا</Link>
             </p>}
           {balance!==null&&(
-            <strong className="buyer-wallet__balance">{rial(balance)}</strong>
+            <strong className="buyer-wallet__balance">{checkoutMoney(balance)}</strong>
           )}
 
           <h3>درخواست برداشت</h3>
           <label className="field">
-            <span className="field__label">مبلغ، ریال</span>
+            <span className="field__label">مبلغ، تومان</span>
             <input className="field__input" inputMode="numeric"
-              value={amount} maxLength={15}
-              disabled={busy||pending!==null}
-              onChange={event=>setAmount(event.target.value)}
-              placeholder="مثلاً 500000"/>
+              value={amount} maxLength={14}
+              disabled={busy||pending!==null||!destinations?.available||!destinations.destinations.length}
+              onChange={event=>{const digits=event.target.value.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));if(/^[0-9]{0,14}$/.test(digits))setAmount(digits);}}
+              placeholder="مثلاً ۵۰٬۰۰۰"/>
           </label>
           <label className="field">
-            <span className="field__label">مرجع درخواست تأیید مالکیت شبا</span>
-            <input className="field__input" maxLength={240}
-              value={reference}
-              disabled={busy||pending!==null}
-              onChange={event=>setReference(event.target.value)}
-              placeholder="مرجع قابل پیگیری تأیید مالکیت"/>
+            <span className="field__label">شبای تأییدشده متعلق به شما</span>
+            <select className="field__input" value={destination}
+              disabled={busy||pending!==null||!destinations?.available||!destinations.destinations.length}
+              onChange={event=>setDestination(event.target.value)}>
+              <option value="">شبای مقصد را انتخاب کنید</option>
+              {destinations?.destinations.map(item=><option key={item.id} value={item.id}>شبا، چهار رقم آخر: {Number(item.ibanLastFour).toLocaleString("fa-IR",{minimumIntegerDigits:4,useGrouping:false})}</option>)}
+            </select>
           </label>
+          {!destinations?<p className="buyer-wallet__boundary">در حال بررسی حساب‌های بانکی…</p>:
+            !destinations.available?<p className="buyer-wallet__boundary">ثبت و تأیید مالکیت شبا فعلاً در دسترس نیست. تا زمان تأیید، برداشتی ثبت نمی‌شود و موجودی نقدی شما محفوظ است.</p>:
+            !destinations.destinations.length?<p className="buyer-wallet__boundary">شبای تأییدشده‌ای ندارید. برای برداشت، ابتدا مالکیت حساب بانکی شما باید تأیید شود.</p>:null}
           <p className="buyer-wallet__boundary">
-            حنا در این مرحله شماره شبا یا موفقیت انتقال بانکی را جعل نمی‌کند.
-            این مرجع برای اتصال سرویس تأیید مالکیت بعدی نگه‌داری می‌شود.
+            فقط موجودی نقدی قابل برداشت است، نه اعتبار حمایتی. پس از تأیید شبا و ثبت درخواست، مبلغ برای بررسی واحد مالی کنار گذاشته می‌شود.
           </p>
           <button type="button" className="primary-button"
-            disabled={busy||pending!==null||!amount||!reference.trim()}
+            disabled={!canRequest}
             onClick={requestWithdrawal}>
             ثبت درخواست برداشت
           </button>
@@ -249,12 +253,10 @@ export function BuyerWalletCenter(){
           {withdrawals.kind==="ready"&&withdrawals.value.items.map(item=>(
             <article className="buyer-wallet__withdrawal" key={item.id}>
               <div>
-                <strong>{rial(item.amountRial)}</strong>
+                <strong>{checkoutMoney(item.amountRial)}</strong>
                 <p>
-                  {item.state==="OWNERSHIP_VERIFICATION_PENDING"
-                    ?"در انتظار تأیید مالکیت شبا"
-                    :"لغوشده"}
-                  {item.slaEscalated?" · نیازمند پیگیری SLA":""}
+                  {withdrawalStateLabel(item.state)}
+                  {item.slaEscalated?" · نیازمند پیگیری":""}
                 </p>
               </div>
               <dl>
@@ -269,7 +271,8 @@ export function BuyerWalletCenter(){
                   }).format(new Date(item.dueAtUtc))}
                 </dd></div>
               </dl>
-              {item.state==="OWNERSHIP_VERIFICATION_PENDING"&&(
+              {item.ibanLastFour&&<p>شبا، چهار رقم آخر: {Number(item.ibanLastFour).toLocaleString("fa-IR",{minimumIntegerDigits:4,useGrouping:false})}</p>}
+              {withdrawalPending(item.state)&&(
                 <button type="button" className="seller-commerce__refresh"
                   disabled={busy||pending!==null}
                   onClick={()=>cancel(item)}>

@@ -1110,7 +1110,7 @@ export function SellerBusinessOperations({
                 <p>{staffTime(item.createdAtUtc)}</p>
               </div>
               <span className="seller-commerce__state">
-                {item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}
+                {item.state === "RESOLVED" ? "رسیدگی پایان یافت" : item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}
               </span>
             </div>
             <p>{item.message}</p>

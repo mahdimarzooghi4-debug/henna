@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import {BuyerLocalCatalog} from "./buyer-local-catalog";
 import { CatalogProductImage } from "./catalog-product-image";
 import { LANDING_PREVIEW_PRODUCTS } from "../lib/landing-preview-products";
 import { LandingAddButton } from "./landing-add-button";
@@ -86,6 +87,7 @@ export function BuyerBrowse({
     initialFeatures.length ? initialFeatures :
     initialCollection && initialCollection !== "invalid" ? [initialCollection] : []);
   const [invalidFeatureSelection, setInvalidFeatureSelection] = useState(invalidFeatures);
+  const [localMode,setLocalMode]=useState(false);
   const [previewSort, setPreviewSort] = useState<PreviewSort>(null);
   const [products, setProducts] = useState<Load<BuyerPage>>({
     status: "loading", key: "",
@@ -100,7 +102,7 @@ export function BuyerBrowse({
     categoryNameStatus === "none" ? buyerCatalogPath(page, selected, search) : "";
   const current = products.key === path && products.status !== "loading"
     ? products : { status: "loading" as const, key: path };
-  const showPreviewCategories = initialCollection === null && !search && !selected &&
+  const showPreviewCategories = process.env.NEXT_PUBLIC_HANA_CATALOG_DESIGN_PREVIEW==="true" && initialCollection === null && !search && !selected &&
     !invalidMulti && !invalidFeatureSelection && categoryNameStatus === "none" &&
     (current.status !== "ok" || current.data.items.length === 0);
   const isPreview = showPreviewCategories && featureSelections.length === 0;
@@ -490,7 +492,7 @@ export function BuyerBrowse({
       </section>
           <div className={styles.figmaFilterGroup}>
             <h3>محدوده قیمت</h3>
-            <div className={styles.priceInputs}><span>از ۱۰,۰۰۰</span><span>تا ۵۰۰,۰۰۰</span></div>
+            <button type="button" onClick={()=>setLocalMode(true)}>قیمت و موجودی فروشگاه‌های نزدیک</button><p className={styles.filterNote}>با انتخاب نشانی، قیمت و موجودی واقعی را ببینید.</p>
           </div>
           <div className={styles.figmaFilterGroup}>
             <h3>ویژگی‌ها</h3>
@@ -508,15 +510,16 @@ export function BuyerBrowse({
           <p className={styles.filterNote}>فهرست فقط کالاهای منتشرشده را نشان می‌دهد.</p>
         </aside>
         <div className={styles.results}>
+        {localMode&&!invalidMulti&&!invalidFeatureSelection&&additionalCategories.length===0&&featureSelections.length===0&&initialCollection===null&&categoryNameStatus==="none"?<BuyerLocalCatalog categoryId={selected} search={search} onClose={()=>setLocalMode(false)}/>:<>
       <div className={styles.toolbar} dir="rtl" data-testid="products-filter-toolbar">
         <div className={styles.sortOptions} aria-label="مرتب‌سازی و فیلتر کالاها">
           <span>مرتب‌سازی براساس:</span>
           <button type="button" aria-pressed={isPreview && previewSort === "cheapest"}
-            disabled={!isPreview} title={isPreview ? "مرتب‌سازی قیمت کارت‌های نمونه از کم به زیاد" : "قیمت تأییدشده برای مرتب‌سازی کاتالوگ در دسترس نیست"}
-            onClick={() => setPreviewSort(prev => prev === "cheapest" ? null : "cheapest")}>ارزان‌ترین</button>
+            title="مرتب‌سازی قیمت کالاهای نزدیک پس از انتخاب نشانی"
+            onClick={() => setLocalMode(true)}>ارزان‌ترین</button>
           <button type="button" aria-pressed={isPreview && previewSort === "expensive"}
-            disabled={!isPreview} title={isPreview ? "مرتب‌سازی قیمت کارت‌های نمونه از زیاد به کم" : "قیمت تأییدشده برای مرتب‌سازی کاتالوگ در دسترس نیست"}
-            onClick={() => setPreviewSort(prev => prev === "expensive" ? null : "expensive")}>گران‌ترین</button>
+            title="مرتب‌سازی قیمت کالاهای نزدیک پس از انتخاب نشانی"
+            onClick={() => setLocalMode(true)}>گران‌ترین</button>
           <button type="button" aria-pressed={isPreview && previewSort === "discounted"}
             disabled={!isPreview} title={isPreview ? "فقط کارت‌های نمونه با قیمت قبلی بالاتر" : "تخفیف تأییدشده برای کاتالوگ در دسترس نیست"}
             onClick={() => setPreviewSort(prev => prev === "discounted" ? null : "discounted")}>تخفیف‌دارها</button>
@@ -585,7 +588,7 @@ export function BuyerBrowse({
             <p>برای جلوگیری از نمایش دستهٔ اشتباه، کالاها بارگذاری نشدند.</p>
             <Link href="/products">مشاهده صفحه همه کالاها</Link>
           </div>
-        ) : !search && !selected && (current.status === "loading" || current.status === "unavailable" || current.data.items.length === 0) ? (
+        ) : showPreviewCategories ? (
           <FigmaCatalogPreview filters={previewFilters} sort={previewSort} />
         ) : current.status === "loading" ? (
           <p className="buyer-panel buyer-products-status" role="status">در حال دریافت کالاها…</p>
@@ -600,7 +603,7 @@ export function BuyerBrowse({
             <h3>فعلاً کالایی برای نمایش نداریم</h3>
             <p>{search || selected
               ? "در این جست‌وجو یا دسته‌بندی کالای منتشرشده‌ای پیدا نشد."
-              : "فهرست واقعی پس از تأیید و انتشار کالاها اینجا ظاهر می‌شود."} نمایش قیمت، سبد خرید و ثبت سفارش در این نسخه فعال نیست.</p>
+              : "فهرست واقعی پس از تأیید و انتشار کالاها اینجا ظاهر می‌شود."} برای قیمت و موجودی، نشانی خرید را انتخاب کنید.</p>
           </div>
         ) : (
           <>
@@ -625,10 +628,11 @@ export function BuyerBrowse({
                 page >= 10000 || page * BUYER_PAGE_SIZE >= current.data.total
               } onClick={() => choosePage(page + 1)}>صفحهٔ بعد</button>
             </nav>
-            <p className="buyer-not-commerce">این فهرست صرفاً برای مرور است؛ قیمت، موجودی و امکان خرید هنوز فعال نیست.</p>
+            <p className="buyer-not-commerce">برای مشاهده قیمت و موجودی فروشگاه‌های نزدیک، نشانی خرید را انتخاب کنید.</p>
           </>
         )}
       </section>
+        </>}
         </div>
       </div>
     </main>

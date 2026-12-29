@@ -1,12 +1,13 @@
+import { localCatalogQuery,localCatalogQueryFromParams,parseLocalCatalog,type LocalCatalogQuery,type LocalCatalogPage } from "../../../packages/buyer-commerce/local-catalog.ts";
 import { parseBuyerCreditsPage,type BuyerCredit as BuyerCreditCard } from "../../../packages/buyer-commerce/credit-cards.ts";
 import { safeApiBaseUrl } from "./api-base.ts";
 import type { TokenStore } from "./mobile-auth.ts";
-import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal, type BuyerWithdrawalDestinations,withdrawalResponseMatchesIntent } from "../../../packages/buyer-commerce/contracts.ts";
 
 export type MobileCommerceIntent = Readonly<{ path: string; body: string; key: string }>;
 function utf8Size(value: string) { let bytes = 0; for (const c of value) { const n = c.codePointAt(0)!; bytes += n <= 0x7f ? 1 : n <= 0x7ff ? 2 : n <= 0xffff ? 3 : 4; } return bytes; }
-const reads: Record<string, string> = { cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", withdrawals:"/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications:"/me/notifications", tickets:"/me/tickets" };
-const writes: Record<string, string> = { "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/support/tickets", withdrawals:"/me/withdrawals" };
+const reads: Record<string, string> = { profile:"/me/profile","company-invoices":"/me/company-invoices", cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", "withdrawal-destinations":"/me/withdrawal-destinations", withdrawals:"/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications:"/me/notifications", tickets:"/me/tickets" };
+const writes: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/support/tickets", withdrawals:"/me/withdrawals" };
 function target(path: string, method: "GET" | "POST") {
   const allowed = method === "GET" ? reads : writes;
   if (Object.prototype.hasOwnProperty.call(allowed, path)) return allowed[path];
@@ -15,6 +16,7 @@ function target(path: string, method: "GET" | "POST") {
   if(method==="GET"&&parts[0]==="incident-order"&&parts.length===2&&commerceId(parts[1]))return "/orders/"+parts[1];
   if(method==="POST"&&parts[0]==="item-returns"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="confirm-collection")return "/item-returns/"+parts[1]+"/confirm-collection";
   if(method==="POST"&&parts[0]==="evidence"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="discard")return "/me/evidence/"+parts[1]+"/discard";
+  if(parts[0]==="tickets"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="messages")return "/me/tickets/"+parts[1]+"/messages";
   if(method==="POST"&&parts[0]==="notifications"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="read")return "/me/notifications/"+parts[1]+"/read";
   if(method==="POST"&&parts[0]==="withdrawals"&&parts.length===3&&commerceId(parts[1])&&parts[2]==="cancel")return "/me/withdrawals/"+parts[1]+"/cancel";
   throw new BuyerCommerceError(404);
@@ -90,8 +92,10 @@ export class MobileCommerceClient {
         throw new BuyerCommerceError([400,403,404,409,429].includes(r.status) ? r.status : 503, code);
       }
       if (r.status !== 200 || !r.headers.get("content-type")?.includes("application/json")) throw new BuyerCommerceError(503);
-      const result = path==="credit-cards"?parseBuyerCreditsPage(x,page)?.items??null:path==="impact-reports"?parseBuyerImpactReports(x):productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
+      const localQuery=path==="local-catalog"?new URLSearchParams(upstream.split("?")[1]):null;
+      const result = localQuery?parseLocalCatalog(x,localCatalogQueryFromParams(localQuery)!):path==="credit-cards"?parseBuyerCreditsPage(x,page)?.items??null:path==="impact-reports"?parseBuyerImpactReports(x):productId ? parseOffers(x, productId) : parseCommerce(path, method, x, page);
       if (result === null) throw new BuyerCommerceError(503);
+      if(intent&&(path==="withdrawals"||path.startsWith("withdrawals/"))&&!withdrawalResponseMatchesIntent(result,path,intent.body))throw new BuyerCommerceError(503);
       const exactOrder=/^orders\/([^/]+)(?:\/(?:cancel|pickup-confirmation|shipping|tracking))?$/.exec(path);
       if(exactOrder&&(!result||typeof result!=="object"||!("id" in result)||!commerceId(result.id)||result.id.toLowerCase()!==exactOrder[1].toLowerCase()))throw new BuyerCommerceError(503);
       return result;
@@ -100,6 +104,10 @@ export class MobileCommerceClient {
   }
   read<T>(path: string): Promise<T> { return this.send(path, target(path, "GET"), "GET") as Promise<T>; }
   impactReports():Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerImpactReport[]>{return this.send("impact-reports","/social/reports","GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerImpactReport[]>;}
+  localCatalog(query:LocalCatalogQuery):Promise<LocalCatalogPage> {
+    const checked=localCatalogQuery(query);if(checked===null)throw new BuyerCommerceError(400);
+    return this.send("local-catalog","/me/local-catalog?"+checked,"GET") as Promise<LocalCatalogPage>;
+  }
   comparison(addressId:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
     if(!commerceId(addressId))throw new BuyerCommerceError(400);
     return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
@@ -128,7 +136,14 @@ export class MobileCommerceClient {
   incidents(page=1):Promise<BuyerIncident[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("incidents","/me/incidents?page="+page,"GET",undefined,page) as Promise<BuyerIncident[]>;}
   notifications(page=1):Promise<BuyerNotification[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("notifications","/me/notifications?page="+page,"GET",undefined,page) as Promise<BuyerNotification[]>;}
   tickets(page=1):Promise<BuyerTicket[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("tickets","/me/tickets?page="+page,"GET",undefined,page) as Promise<BuyerTicket[]>;}
+  ticketThread(id:string,cursor?:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerTicketThread>{
+    if(!commerceId(id)||cursor!==undefined&&!commerceId(cursor))throw new BuyerCommerceError(400);
+    const path="tickets/"+id+"/messages";
+    return this.send(path,target(path,"GET")+(cursor?"?cursor="+encodeURIComponent(cursor):""),"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerTicketThread>;
+  }
+  companyInvoices(page=1):Promise<import("../../../packages/buyer-commerce/profile.ts").BuyerCompanyInvoice[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("company-invoices","/me/company-invoices?page="+page,"GET",undefined,page) as Promise<import("../../../packages/buyer-commerce/profile.ts").BuyerCompanyInvoice[]>;}
   wallet():Promise<BuyerWallet>{return this.read("wallet");}
+  withdrawalDestinations():Promise<BuyerWithdrawalDestinations>{return this.read("withdrawal-destinations");}
   withdrawals(page=1):Promise<BuyerWithdrawal[]>{if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);return this.send("withdrawals","/me/withdrawals?page="+page,"GET",undefined,page) as Promise<BuyerWithdrawal[]>;}
   offers(productId: string): Promise<BuyerOffer[]> {
     if (!commerceId(productId)) throw new BuyerCommerceError(400);

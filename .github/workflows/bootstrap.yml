@@ -537,7 +537,7 @@ jobs:
       - name: Test administrative allocation report validation
         run: node --experimental-strip-types --test tests/web-allocation-proposals.mjs tests/web-allocation-assessment.mjs tests/web-allocation-training-runs.mjs tests/web-allocation-retention.mjs tests/web-allocation-outcomes.mjs tests/web-allocation-shadow-benchmarks.mjs tests/web-allocation-model-comparison.mjs
       - name: Test buyer commerce DTOs and safe return destinations
-        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs tests/buyer-live-tracking.mjs
+        run: node --experimental-strip-types --test tests/web-buyer-commerce.mjs tests/buyer-local-catalog.mjs tests/buyer-ticket-thread.mjs tests/buyer-live-tracking.mjs tests/buyer-profile.mjs
       - name: Test durable web buyer commerce intent recovery
         run: node --experimental-strip-types --test tests/web-pending-commerce.mjs
       - name: Test staff commerce DTOs and frozen retry intents
@@ -749,7 +749,7 @@ jobs:
       - name: Test mobile OTP and SecureStore session semantics (CI-only mocked API/store)
         run: node --experimental-strip-types --test tests/mobile-auth-smoke.mjs
       - name: Test native checkout partial basket and original-intent recovery
-        run: node --experimental-strip-types --test tests/mobile-checkout-controller-smoke.mjs
+        run: node --experimental-strip-types --test tests/mobile-checkout-controller-smoke.mjs tests/mobile-buyer-addresses-smoke.mjs
       - name: Test durable mobile commerce intent recovery and photo cleanup
         run: node --experimental-strip-types --test tests/mobile-pending-commerce.mjs
       - name: Test native buyer notifications and support controller
@@ -761,7 +761,7 @@ jobs:
       - name: Test native reference cart mutations and stale rendering
         run: node --experimental-strip-types --test tests/mobile-cart-controller-smoke.mjs
       - name: Test native buyer commerce transport (CI-only API/store doubles)
-        run: node --experimental-strip-types --test tests/mobile-commerce-smoke.mjs
+        run: node --experimental-strip-types --test tests/mobile-commerce-smoke.mjs tests/mobile-wallet-controller-smoke.mjs
       - name: Test Expo OTP field feedback and six-digit submission guard
         run: node --experimental-strip-types --test tests/mobile-otp-entry-smoke.mjs
       - name: Test Expo foreground session revalidation and SecureStore fail closed

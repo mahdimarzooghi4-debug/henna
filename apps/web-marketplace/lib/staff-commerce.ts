@@ -1,4 +1,4 @@
-import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
+import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
 export { commerceId };
 import { parseMonoPackagingProfile } from "./mono-packaging-contract.ts";
 export type { StaffMonoPackagingProfile, MonoPackagingCommand } from "./mono-packaging-contract.ts";
@@ -127,7 +127,7 @@ export type StaffTicket = {
   resolution?:"NONDELIVERY_CONFIRMED";
   subject: string;
   message: string;
-  state: "OPEN" | "ANSWERED";
+  state: "OPEN" | "ANSWERED" | "RESOLVED";
   createdAtUtc: string;
   reply: string | null;
 };
@@ -277,14 +277,14 @@ const notification = (value: unknown): StaffNotification => {
 
 const ticket = (value: unknown): StaffTicket => {
   const data = row(value);
-  if (!["OPEN", "ANSWERED"].includes(String(data.State))) throw Error();
+  if (!["OPEN", "ANSWERED", "RESOLVED"].includes(String(data.State))) throw Error();
   return {
     id: id(data.Id),
     ...(data.OrderId==null?{}:{orderId:id(data.OrderId)}),
     ...(data.Resolution==="NONDELIVERY_CONFIRMED"?{resolution:"NONDELIVERY_CONFIRMED" as const}:{}),
     subject: text(data.Subject, 120),
     message: text(data.Message, 2000),
-    state: data.State as StaffTicket["state"],
+    state: data.OutcomeSmsQueuedAtUtc!=null?"RESOLVED":data.State as StaffTicket["state"],
     createdAtUtc: time(data.CreatedAtUtc),
     reply: data.Reply === null ? null : text(data.Reply, 2000),
   };
@@ -368,6 +368,8 @@ export function parseStaffCommerce(
       return report(value);
     if (scope === "support" && path === "incidents" && method === "GET")
       return page(value, incident, expectedPage);
+    if (scope === "support" && /^tickets\/[^/]+\/messages$/.test(path) && method === "GET")
+      return parseTicketThread(value,path.split("/")[1]);
     if (scope === "support" && path === "tickets" && method === "GET")
       return page(value, ticket, expectedPage);
     if (scope === "seller" && path === "mono-packaging-profiles" && method === "POST")
@@ -408,7 +410,7 @@ export function parseStaffCommerce(
       };
     }
     if (scope === "support" && /^tickets\/[^/]+\/reply$/.test(path) &&
-        method === "POST") return ticket(value);
+        method === "POST") {const result=ticket(value);if(result.id.toLowerCase()!==path.split("/")[1].toLowerCase())throw Error();return result;}
     if (scope === "support" && path === "return-sla" && method === "POST") {
       const data = row(value);
       return { assessed: integer(data.assessed) };

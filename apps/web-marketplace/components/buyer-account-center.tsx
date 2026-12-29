@@ -10,6 +10,7 @@ import {
   commerceId,
   type BuyerNotification,
   type BuyerTicket,
+  type BuyerTicketThread, ticketStateLabels,
   type CommerceIntent,
 } from "../lib/buyer-commerce";
 import {
@@ -49,6 +50,9 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
+  const [thread,setThread]=useState<BuyerTicketThread|null>(null);
+  const [threadBusy,setThreadBusy]=useState(false);
+  const [threadDraft,setThreadDraft]=useState("");
   const [pending, setPending] = useState<CommerceIntent | null>(null);
   const mounted = useRef(true),actor=useRef<string|null>(null);
 
@@ -131,6 +135,19 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
     return () => controller.abort();
   }, [loadTickets, ticketPage]);
 
+  const loadThread=useCallback(async(ticketId:string,cursor?:string,previous?:BuyerTicketThread|null)=>{
+    const accountId=actor.current;if(!accountId)return;
+    setThreadBusy(true);if(!cursor){setThread(null);setThreadDraft("");}
+    try {
+      const result=await buyerGet<BuyerTicketThread>("tickets/"+ticketId+"/messages"+(cursor?"?cursor="+encodeURIComponent(cursor):""));
+      if(await resolveBuyerAccount()!==accountId)throw new BuyerCommerceError(401);if(!mounted.current)return;
+      if(result.ticketId.toLowerCase()!==ticketId.toLowerCase()||cursor&&(!previous||previous.ticketId!==ticketId||previous.nextCursor!==cursor||result.items.some(m=>previous.items.some(old=>old.id===m.id))))throw new BuyerCommerceError(503);
+      setThread({...result,items:cursor&&previous?[...previous.items,...result.items]:result.items});
+    } catch(error) {
+      if(mounted.current){setNotice(errorMessage(error));if(error instanceof BuyerCommerceError&&error.status===401)setThread(null);}
+    } finally {if(mounted.current)setThreadBusy(false);}
+  },[]);
+
   const mutate = useCallback(async (
     intent: CommerceIntent,
     success: string,
@@ -141,7 +158,9 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
     try {
       persistWebCommerceIntent("support", intent,accountId);
       setPending(intent);
-      await buyerPost(intent,accountId);
+      const result=await buyerPost<BuyerTicket>(intent,accountId);
+      const threadId=/^tickets\/([^/]+)\/messages$/.exec(intent.path)?.[1];
+      if(threadId&&result.id.toLowerCase()!==threadId.toLowerCase())throw new BuyerCommerceError(503);
       if(!clearWebCommerceIntent(intent.key,accountId))throw Error();
       if (!mounted.current) return;
       setPending(null);
@@ -151,6 +170,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
         setMessage("");
       }
       await refresh();
+      if(threadId)await loadThread(threadId);
     } catch (error) {
       if (!mounted.current) return;
       const normalized = error instanceof BuyerCommerceError
@@ -163,12 +183,12 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
         if(!clearWebCommerceIntent(intent.key,accountId)){setNotice("درخواست قبلی قابل پاک‌سازی نیست.");return;}
         setPending(null);
         setNotice(normalized.message);
-        if (normalized.status === 409) await refresh();
+        if (normalized.status === 409) {await refresh(); const threadId=/^tickets\/([^/]+)\/messages$/.exec(intent.path)?.[1];if(threadId)await loadThread(threadId);}
       }
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [refresh]);
+  }, [refresh,loadThread]);
 
   const openTicket = () => {
     if (pending || busy) return;
@@ -202,7 +222,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
       pending,
       pending.path === "tickets"
         ? "تیکت برای پشتیبانی حنا ثبت شد."
-        : "اعلان به‌عنوان خوانده‌شده ثبت شد.",
+        : pending.path.endsWith("/messages")?"پیام در همین تیکت ثبت شد.":"اعلان به‌عنوان خوانده‌شده ثبت شد.",
     );
   };
 
@@ -222,6 +242,7 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
           </p>
         </div>
         <div className="buyer-account__header-actions">
+          <Link href="/buyer/profile" className="auth-card__secondary">اطلاعات حساب</Link>
           <Link href="/" className="auth-card__secondary">فروشگاه</Link>
           <Link href="/orders" className="auth-card__secondary">سفارش‌های من</Link>
         </div>
@@ -357,15 +378,29 @@ export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
               <article className="buyer-account__ticket" key={item.id}>
                 <div className="buyer-account__ticket-head">
                   <strong>{item.subject}</strong>
-                  <span>{item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}</span>
+                  <span>{ticketStateLabels[item.state]}</span>
                 </div>
-                <p>{item.message}</p>
-                {item.reply && (
+                {thread?.ticketId!==item.id&&<p>{item.message}</p>}
+                {thread?.ticketId!==item.id&&item.reply && (
                   <div className="buyer-account__reply">
                     <b>پاسخ پشتیبانی</b>
                     <p>{item.reply}</p>
                   </div>
                 )}
+                <button type="button" className="auth-card__secondary" disabled={busy||threadBusy||!!pending} onClick={()=>void loadThread(item.id)}>مشاهده گفتگو</button>
+                {thread?.ticketId===item.id&&<>
+                  {thread.items.map(m=><div key={m.id} className={m.sender==="SUPPORT"?"buyer-account__reply":"buyer-account__ticket"}>
+                    <b>{m.sender==="SUPPORT"?"پشتیبانی":"شما"}</b><p>{m.message}</p>
+                    {m.createdAtUtc&&<small>{new Date(m.createdAtUtc).toLocaleString("fa-IR")}</small>}
+                  </div>)}
+                  {thread.nextCursor&&<button type="button" className="auth-card__secondary" disabled={busy||threadBusy||!!pending} onClick={()=>void loadThread(item.id,thread.nextCursor??undefined,thread)}>پیام‌های بیشتر</button>}
+                  {thread.state!=="RESOLVED"&&<>
+                    <label className="field"><span className="field__label">ادامه گفتگو</span><textarea className="field__input buyer-account__textarea" maxLength={2000}
+                      disabled={busy||threadBusy||!!pending} value={threadDraft} onChange={event=>setThreadDraft(event.target.value)} placeholder="پیام جدید"/></label>
+                    <button type="button" className="primary-button" disabled={busy||threadBusy||!!pending||!threadDraft.trim()}
+                      onClick={()=>void mutate(commerceIntent(null,"tickets/"+item.id+"/messages",{message:threadDraft.trim()}),"پیام در همین تیکت ثبت شد.")}>ارسال پیام</button>
+                  </>}
+                </>}
               </article>
             ))}
             <div className="seller-commerce__pager">

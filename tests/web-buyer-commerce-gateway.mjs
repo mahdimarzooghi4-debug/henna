@@ -37,6 +37,19 @@ async function main() {
   if (mode === "conflict") {res.statusCode=409;return res.end(JSON.stringify({error:"CART_VERSION_CHANGED",privateDetail:"SECRET"}));}
   if (mode === "broken") return res.end(JSON.stringify({items:[{Id:"invalid"}],page:1,pageSize:20}));
   if (mode === "large") return res.end(JSON.stringify({value:"x".repeat(513000)}));
+  if(req.url==="/api/v1/me/withdrawal-destinations")
+   return res.end(JSON.stringify(mode==="disabled-destinations"?{available:false,destinations:[]}:{
+    available:true,destinations:[{id:OTHER_ORDER_ID,ibanLastFour:"0042",privateEvidence:"SECRET"}]
+   }));
+  if(req.url==="/api/v1/me/withdrawals"&&req.method==="POST"){
+   const input=JSON.parse(body);
+   if(mode==="unverified-destination"){res.statusCode=409;return res.end(JSON.stringify({error:"IBAN_OWNERSHIP_NOT_VERIFIED"}));}
+   return res.end(JSON.stringify({
+    Id:ID,AmountRial:input.amountRial,State:"FINANCE_REVIEW_PENDING",RequestedAtUtc:"2026-10-05T10:00:00Z",
+    DueAtUtc:"2026-10-08T10:00:00Z",SlaEscalated:false,VerifiedDestinationId:mode==="wrong-destination"?ORDER_ID:OTHER_ORDER_ID,
+    IbanLastFour:"0042",OwnershipVerifiedAtUtc:"2026-10-05T09:00:00Z",IbanVerificationRequestReference:"SECRET"
+   }));
+  }
   const trackingRoute=req.url.match(/^\/api\/v1\/orders\/([^/]+)\/tracking$/);
   if(trackingRoute&&trackingRoute[1].toLowerCase()===ORDER_ID){
    assert.equal(req.method,"GET");assert.equal(req.headers["idempotency-key"],undefined);
@@ -67,6 +80,10 @@ async function main() {
     Id:ID,AccountId:"SECRET",Code:"REPLY_TICKET",ResourceId:ID,
     CreatedAtUtc:"2026-10-05T10:00:00Z",Read:false
    }],page:Number(new URL(req.url,"https://fixture.test").searchParams.get("page")),pageSize:20}));
+  if(req.url.startsWith("/api/v1/me/tickets/"+ID+"/messages")&&req.method==="GET")
+   return res.end(JSON.stringify({ticketId:mode==="ticket-mismatch"?OTHER_ORDER_ID:ID,state:"ANSWERED",items:[{id:ORDER_ID,sender:"SUPPORT",message:"پیام",createdAtUtc:null,accountId:"SECRET"}],nextCursor:null}));
+  if(req.url==="/api/v1/me/tickets/"+ID+"/messages"&&req.method==="POST")
+   return res.end(JSON.stringify({Id:mode==="ticket-mismatch"?OTHER_ORDER_ID:ID,Subject:"پیگیری",Message:"شرح",State:"OPEN",CreatedAtUtc:"2026-10-05T10:05:00Z",Reply:"پاسخ",AccountId:"SECRET"}));
   if (req.url.startsWith("/api/v1/me/tickets?page="))
    return res.end(JSON.stringify({items:[{
     Id:ID,AccountId:"SECRET",Subject:"پیگیری",Message:"شرح",
@@ -120,7 +137,7 @@ async function main() {
  assert.equal((await wrongCart.json()).code,"CHECKOUT_ACCOUNT_CHANGED");
  assert.deepEqual(calls.slice(beforeWrongAccount).map(x=>x.url),["/api/v1/auth/session"]);
  const beforeWrongWallet=calls.length;
- const wrongWallet=await fetch(base+"/api/buyer/commerce/withdrawals",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,"X-Hana-Expected-Account":OTHER_ORDER_ID},body:JSON.stringify({amountRial:100,ibanVerificationRequestReference:"CI"})});
+ const wrongWallet=await fetch(base+"/api/buyer/commerce/withdrawals",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,"X-Hana-Expected-Account":OTHER_ORDER_ID},body:JSON.stringify({amountRial:100,verifiedDestinationId:OTHER_ORDER_ID})});
  assert.equal(wrongWallet.status,409);
  assert.deepEqual(calls.slice(beforeWrongWallet).map(x=>x.url),["/api/v1/auth/session"]);
  const changed=await post();assert.equal(changed.status,200);assert.equal(calls.at(-1).key,ID);assert.deepEqual(JSON.parse(calls.at(-1).body),{productId:ID,quantity:2,expectedVersion:1});
@@ -139,6 +156,32 @@ async function main() {
   method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json",
    "Idempotency-Key":ID,"X-Hana-Expected-Account":ID},body:JSON.stringify(body)
  });
+ const ticketPath="tickets/"+ID+"/messages";
+ const conversation=await get(ticketPath+"?cursor="+ORDER_ID);
+ assert.equal(conversation.status,200);assert.equal(conversation.headers.get("cache-control"),"no-store");
+ assert.equal(calls.at(-1).url,"/api/v1/me/"+ticketPath+"?cursor="+ORDER_ID);
+ assert.equal(JSON.stringify(await conversation.json()).includes("SECRET"),false);
+ const beforeInvalidCursor=calls.length;
+ assert.equal((await get(ticketPath+"?cursor=bad")).status,400);
+ assert.equal(calls.length,beforeInvalidCursor);
+ const continuation=await supportPost(ticketPath,{message:"ادامه گفتگو"});assert.equal(continuation.status,200);
+ assert.equal((await continuation.json()).id,ID);assert.equal(calls.at(-1).url,"/api/v1/me/"+ticketPath);
+ mode="ticket-mismatch";assert.equal((await get(ticketPath)).status,503);assert.equal((await supportPost(ticketPath,{message:"ادامه گفتگو"})).status,503);mode="ok";
+ const missingDestinations=await fetch(base+"/api/buyer/commerce/withdrawal-destinations");
+ assert.equal(missingDestinations.status,401);
+ const destinations=await get("withdrawal-destinations");
+ assert.equal(destinations.status,200);assert.equal(destinations.headers.get("cache-control"),"no-store");
+ assert.deepEqual(await destinations.json(),{available:true,destinations:[{id:OTHER_ORDER_ID,ibanLastFour:"0042"}]});
+ mode="disabled-destinations";
+ assert.deepEqual(await (await get("withdrawal-destinations")).json(),{available:false,destinations:[]});
+ const requestWithdrawal=()=>supportPost("withdrawals",{amountRial:100,verifiedDestinationId:OTHER_ORDER_ID});
+ mode="unverified-destination";const rejectedWithdrawal=await requestWithdrawal();
+ assert.equal(rejectedWithdrawal.status,409);assert.equal((await rejectedWithdrawal.json()).code,"IBAN_OWNERSHIP_NOT_VERIFIED");
+ mode="wrong-destination";assert.equal((await requestWithdrawal()).status,503);
+ mode="ok";const approvedWithdrawal=await requestWithdrawal();
+ assert.equal(approvedWithdrawal.status,200);const receipt=await approvedWithdrawal.json();
+ assert.equal(receipt.verifiedDestinationId,OTHER_ORDER_ID);assert.equal(receipt.state,"FINANCE_REVIEW_PENDING");
+ assert.equal(JSON.stringify(receipt).includes("SECRET"),false);
  // A valid but unrelated order is never exposed by the real Next gateway.
  // Mixed hex case on the URL still identifies the same UUID.
  const orderPath="orders/"+ORDER_ID.toUpperCase();

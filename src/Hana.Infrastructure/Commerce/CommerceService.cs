@@ -15,9 +15,16 @@ namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup,bool Terminal=false);
 public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
- IAllocationRuntimeProfileProvider allocationRuntimeProfile)
+ IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null)
 {
  private Guid transactionActor,transactionCommand;
+ private HanaCommerceDbContext LocalCommerceDb=>db;
+ private HanaCatalogDbContext LocalCatalogDb=>catalog;
+ private HanaSellerDbContext LocalSellerDb=>sellers;
+ private HanaGeographyDbContext LocalGeographyDb=>geography;
+ private HanaCommerceDbContext TicketDb=>db;
+ private DateTimeOffset TicketNow=>clock.UtcNow;
+ private HanaIdentityDbContext ProfileIdentityDb=>identity;
  public async Task<JsonElement> ExecuteAsync(Guid actor,Guid command,string action,JsonElement input,CancellationToken ct=default)
  {
   db.ChangeTracker.Clear();
@@ -49,7 +56,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   object result=action switch {
    "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "SAVE_SUBSTITUTION_GROUP"=>await SaveSubstitutionGroup(actor,input,ct), "REPLACE_CART_ITEM"=>await ReplaceCartItem(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
-   "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
+   "SAVE_BUYER_NAME"=>await SaveBuyerName(actor,input,ct), "SAVE_BUYER_COMPANY"=>await SaveBuyerCompany(actor,input,ct),
+   "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
    "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct),
@@ -68,7 +76,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
    "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
-   "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct),
+   "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
    var receiver=action=="SELLER_ORDER_STATE"?changed.BuyerId:changed.SellerId;
@@ -79,8 +87,11 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action=="SAVE_EVIDENCE"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
-  await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);return JsonSerializer.Deserialize<JsonElement>(json);
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SAVE_EVIDENCE" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  await db.SaveChangesAsync(ct);
+  if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
+   await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
+  await tx.CommitAsync(ct);return JsonSerializer.Deserialize<JsonElement>(json);
  }
  // Transactional intent, never a sent receipt. No unnecessary recipient data or
  // unverified social-impact claims are recorded in the notification payload.
@@ -333,7 +344,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var address=await Get<BuyerAddress>(addressId.Value,"ADDRESS",ct);
   if(address.BuyerId!=actor)throw new CommerceMissing();
   var cart=await Owned<Cart>(actor,"CART",ct)??new(Guid.NewGuid(),actor,[]);
-  var offers=await All<Offer>("OFFER",ct);var active=await ActiveSellers(ct);var result=new List<object>();
+  var offers=await All<Offer>("OFFER",ct);var active=await ActiveSellers(ct);var result=new List<(int Missing,bool Pickup,Guid Seller,object Comparison)>();
   var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);
   var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
   var related=groups.Where(g=>g.Active&&g.ProductIds.Any(productIds.Contains)).SelectMany(g=>g.ProductIds).Concat(productIds).Distinct().ToArray();
@@ -348,15 +359,12 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version));
    }
    var substitutes=Suggest(seller,cart,missing,offers,groups,products);
-   if(available.Count>0||substitutes.Count>0)result.Add(new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
+   if(available.Count>0||substitutes.Count>0)result.Add((missing.Count,store.Pickup==true,seller,new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
        distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,substitutes,
-       itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))});
-  }return result;
- }
- private async Task<object> SaveAddress(Guid actor,JsonElement x,CancellationToken ct) {
-  var cityId=Id(x,"cityId");if(!await geography.Cities.AnyAsync(c=>c.Id==cityId&&c.State==GeographyStates.Selectable,ct))throw new CommerceMissing();
-  if(!x.TryGetProperty("latitude",out var lat)||!lat.TryGetDecimal(out var latitude)||latitude is < -90 or >90||!x.TryGetProperty("longitude",out var lon)||!lon.TryGetDecimal(out var longitude)||longitude is < -180 or >180)throw new ArgumentException("Coordinates.");
-  var id=Id(x,"addressId");var a=new BuyerAddress(id,actor,cityId,Text(x,"text",1000),latitude,longitude);await Put(id,actor,"ADDRESS",a,ct);return a;
+       itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))}));
+  }
+  // Partial totals represent different goods, not cheaper complete baskets. Keep the default order honest for all API callers.
+  return result.OrderBy(r=>r.Missing>0).ThenByDescending(r=>r.Pickup).ThenBy(r=>r.Missing).ThenBy(r=>r.Seller).Select(r=>r.Comparison).ToList();
  }
  private async Task<object> CreateQuote(Guid actor,JsonElement x,CancellationToken ct) {
   var seller=Id(x,"sellerId");await SellerOffering(seller,"GOOD",ct);var address=await Get<BuyerAddress>(Id(x,"addressId"),"ADDRESS",ct);if(address.BuyerId!=actor)throw new CommerceForbidden();
@@ -364,12 +372,14 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(store.Pickup!=true||NearbyDistance(address,store) is null)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
   var purchase=Text(x,"purchaseType");if(purchase is not("PERSONAL" or "LEGAL"))throw new ArgumentException("Purchase type.");
   var mode=Text(x,"fulfillmentMode");if(mode!="PICKUP")throw new CommerceConflict("DELIVERY_INTEGRATION_UNCONFIGURED");
+  await RequireBuyerName(actor,ct);
+  var company=purchase=="LEGAL"?await RequireBuyerCompany(actor,ct):null;
   var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller&&o.Published).ToList();var items=new List<QuoteItem>();var missing=new List<CartItem>();
   var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
   var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>p.CategoryId,ct);
   foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version));}
   if(items.Count==0)throw new CommerceConflict("NO_AVAILABLE_ITEMS");var total=items.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)));
-  var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false,address,cart.Version);await Put(q.Id,actor,"QUOTE",q,ct);return q;
+  var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false,address,cart.Version,company?.Version);await Put(q.Id,actor,"QUOTE",q,ct);return q;
  }
  private async Task<object> CreateProgram(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var expiry=Utc(x,"expiresAtUtc");if(expiry<=clock.UtcNow)throw new ArgumentException("Expiry.");var categories=x.GetProperty("categoryIds").EnumerateArray().Select(p=>p.GetGuid()).Distinct().ToList();if(categories.Count is <1 or >100)throw new ArgumentException("Categories.");
@@ -394,11 +404,16 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  private async Task SetWallet(Guid actor,long balance,CancellationToken ct) {if(balance<0)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");var w=await Wallet(actor,ct);await Put(w.Document?.Id??Guid.NewGuid(),actor,"WALLET",new CashWallet(actor,balance),ct);}
  private async Task<object> PlaceOrder(Guid actor,JsonElement x,CancellationToken ct) {
   var q=await Get<Quote>(Id(x,"quoteId"),"QUOTE",ct);if(q.BuyerId!=actor)throw new CommerceForbidden();if(q.Used||q.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("QUOTE_EXPIRED_OR_USED");await SellerOffering(q.SellerId,"GOOD",ct);
+  await RequireBuyerName(actor,ct);
+  var company=q.PurchaseType=="LEGAL"?await RequireBuyerCompany(actor,ct):null;
+  if(company!=null&&q.CompanyVersion!=company.Version)throw new CommerceConflict("QUOTE_CHANGED");
   var disposition=Text(x,"unavailableDisposition");if(disposition is not("KEEP" or "REMOVE"))throw new ArgumentException("Explicit cart disposition.");
   if(q.Unavailable.Count>0&&(!x.TryGetProperty("confirmUnavailable",out var confirmation)||confirmation.ValueKind!=JsonValueKind.True))throw new CommerceConflict("PARTIAL_BASKET_CONFIRMATION_REQUIRED");
-  var address=await Get<BuyerAddress>(q.AddressId,"ADDRESS",ct);
+  BuyerAddress address;
+  try { address=await Get<BuyerAddress>(q.AddressId,"ADDRESS",ct); }
+  catch(CommerceMissing){throw new CommerceConflict("QUOTE_CHANGED");}
   var currentCart=await Owned<Cart>(actor,"CART",ct);
-  if(address.BuyerId!=actor||q.AddressSnapshot!=address||currentCart is null||q.CartVersion!=currentCart.Version)throw new CommerceConflict("QUOTE_CHANGED");
+  if(address.BuyerId!=actor||(q.AddressSnapshot is null||(q.AddressSnapshot with{IsDefault=false})!=(address with{IsDefault=false}))||currentCart is null||q.CartVersion!=currentCart.Version)throw new CommerceConflict("QUOTE_CHANGED");
   var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==q.SellerId,ct);if(store.Pickup!=true||NearbyDistance(address,store) is null)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
   var productNames=new Dictionary<Guid,string>();var actual=new List<(QuoteItem Item,Offer Offer)>();foreach(var item in q.Items){
    var offer=await Get<Offer>(item.OfferId,"OFFER",ct);if(!offer.Published||offer.SellerId!=q.SellerId||offer.ProductId!=item.ProductId||offer.Version!=item.OfferVersion||offer.PriceRial!=item.UnitPriceRial||offer.Stock<item.Quantity)throw new CommerceConflict("QUOTE_CHANGED");
@@ -415,6 +430,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){
    grant=await Get<CreditGrant>(creditId.GetGuid(),"CREDIT",ct);if(grant.AccountId!=actor)throw new CommerceForbidden();
    if(q.PurchaseType!="PERSONAL"||grant.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
+   await RequireSupportCreditIdentity(actor,grant,ct);
    var eligible=actual.Where(i=>grant.CategoryIds.Contains(i.Offer.CategoryId)).Sum(i=>checked(i.Item.UnitPriceRial*i.Item.Quantity));
    if(eligible==0)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
    var maximum=Math.Min(grant.AvailableRial,eligible);
@@ -431,7 +447,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
   var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null);
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,"HOUSEHOLD_CREDIT:"+grant?.Id,"ORDER_CREDIT:"+order.Id,credit,"SUPPORT");
-  await Put(order.Id,actor,"ORDER",order,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
+  await Put(order.Id,actor,"ORDER",order,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
   var cart=await Owned<Cart>(actor,"CART",ct);if(cart!=null){foreach(var item in q.Items){var current=cart.Items.Find(i=>i.ProductId==item.ProductId);if(current!=null){cart.Items.Remove(current);if(current.Quantity>item.Quantity)cart.Items.Add(current with{Quantity=current.Quantity-item.Quantity});}}if(disposition=="REMOVE")cart.Items.RemoveAll(i=>q.Unavailable.Any(u=>u.ProductId==i.ProductId));await Put(cart.Id,actor,"CART",cart with{Version=checked(cart.Version+1)},ct);}return order;
  }
  private static void Version(Order o,JsonElement x) {if(o.Version!=Count(x,"expectedVersion",1,int.MaxValue))throw new CommerceConflict("ORDER_VERSION_CHANGED");}
@@ -442,15 +458,32 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  private async Task<object> Cancel(Guid actor,JsonElement x,CancellationToken ct) {
   var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);
-  return await CancelBeforeCollection(o,"BUYER",null,ct);
+  return await CancelBeforeCollection(o,"BUYER",null,ct,x);
  }
- private async Task<Order> CancelBeforeCollection(Order o,string by,string? reason,CancellationToken ct) {
+ private async Task<Order> CancelBeforeCollection(Order o,string by,string? reason,CancellationToken ct,JsonElement? confirmation=null) {
   if(o.State is not("PAID" or "PREPARING" or "READY_FOR_PICKUP")||o.HandoffAtUtc!=null||o.ReceivedAtUtc!=null)
    throw new CommerceConflict("CANCEL_CUTOFF_PASSED");
   // Only PICKUP is operational. A read-only Mono status cannot atomically cancel a real delivery.
   if(o.FulfillmentMode!="PICKUP")throw new CommerceConflict("DELIVERY_CANCELLATION_UNVERIFIED");
   if(o.RefundState!="NONE"||o.Items.Any(item=>item.RefundedQuantity!=0))
    throw new CommerceConflict("ORDER_ALREADY_REFUNDED");
+  if(o.DeliveryResolution!=null)throw new CommerceConflict("CANCEL_CUTOFF_PASSED");
+  if(by=="BUYER") {
+   if(confirmation is not JsonElement input||OptionalBoolean(input,"confirmCancellation")!=true)
+    throw new CommerceConflict("CANCELLATION_CONFIRMATION_REQUIRED");
+   if(Money(input,"cashRefundRial",true)!=o.CashPaidRial||Money(input,"creditRefundRial",true)!=o.CreditPaidRial)
+    throw new CommerceConflict("CANCELLATION_REFUND_CHANGED");
+  }
+  // The supported payment path is entirely internal. Never treat a future
+  // external payment as refundable wallet funds just because the state is PAID.
+  if(o.CashPaidRial<0||o.CreditPaidRial<0||o.TotalRial<0||
+     (decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||o.CreditPaidRial>0&&o.CreditGrantId is null)
+   throw new CommerceConflict("CANCELLATION_FUNDING_UNVERIFIED");
+  var posted=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==o.Id&&j.Event=="MONEY_TRANSFER").ToListAsync(ct);
+  if(posted.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||posted.Any(j=>j.ActorId!=o.BuyerId)||
+     !CouponConsumptionLedger.HasExactTransfer(posted,"BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
+     !CouponConsumptionLedger.HasExactTransfer(posted,"HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
+   throw new CommerceConflict("CANCELLATION_FUNDING_UNVERIFIED");
   await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);
   foreach(var item in o.Items){
    var offer=await Get<Offer>(item.OfferId,"OFFER",ct);
@@ -494,7 +527,14 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // Difference of cumulative fractions makes repeated partial refunds add up exactly.
   var before=decimal.Floor((decimal)item.CreditRial*item.RefundedQuantity/item.Quantity);
   var after=decimal.Floor((decimal)item.CreditRial*(item.RefundedQuantity+i.Quantity)/item.Quantity);
-  var credit=checked((long)(after-before));var amount=checked(item.UnitPriceRial*i.Quantity);await Refund(o,amount-credit,credit,ct);
+  var credit=checked((long)(after-before));
+  var net=checked(item.CashRial+item.CreditRial);
+  var gross=checked(item.UnitPriceRial*item.Quantity);
+  if(item.CashRial<0||item.CreditRial<0||net>gross)throw new CommerceConflict("REFUND_LIMIT_EXCEEDED");
+  // Cumulative paid cash and credit shares never turn the discount into cash.
+  var cashBefore=decimal.Floor((decimal)item.CashRial*item.RefundedQuantity/item.Quantity);
+  var cashAfter=decimal.Floor((decimal)item.CashRial*(item.RefundedQuantity+i.Quantity)/item.Quantity);
+  var cash=net==gross?checked(item.UnitPriceRial*i.Quantity-credit):checked((long)(cashAfter-cashBefore));var amount=checked(cash+credit);await Refund(o,cash,credit,ct);
   var updated=o.Items.Select(t=>t.Id==item.Id?t with{RefundedQuantity=t.RefundedQuantity+i.Quantity}:t).ToList();
   o=o with{Items=updated,RefundState=updated.All(t=>t.RefundedQuantity==t.Quantity)?"REFUNDED":"PARTIAL",Version=checked(o.Version+1)};
   await Put(o.Id,o.BuyerId,"ORDER",o,ct);i=i with{State=i.Type=="DAMAGED_ITEM"?"AWAITING_RETURN":"RESOLVED",ApprovedAtUtc=clock.UtcNow,ReturnDueAtUtc=i.Type=="DAMAGED_ITEM"?clock.UtcNow.AddHours(1):null,RefundRial=amount};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",i.Id,i.BuyerId);return new{incident=i,reason};
@@ -536,25 +576,77 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);result.Add(s);
   }return result;
  }
- private async Task<object> Withdraw(Guid actor,JsonElement x,CancellationToken ct) {
-  // Ownership verification connector is unconfigured: accept a request but hold funds pending verification.
-  var amount=Money(x,"amountRial");var reference=Text(x,"ibanVerificationRequestReference");var wallet=await Wallet(actor,ct);if(wallet.Wallet.BalanceRial<amount)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");await SetWallet(actor,wallet.Wallet.BalanceRial-amount,ct);
-  var w=new Withdrawal(Guid.NewGuid(),actor,amount,reference,"OWNERSHIP_VERIFICATION_PENDING",clock.UtcNow,clock.UtcNow.AddHours(72));Transfer(w.Id,"BUYER_CASH:"+actor,"WITHDRAWAL_HOLD:"+w.Id,amount,"CASH");await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
+ // The authenticated customer must be the owner of the verified destination.
+ // A syntactically valid IBAN, an opaque ID, or a buyer-supplied "reference"
+ // does not attest ownership. Fresh trusted evidence is required inside the
+ // same serialized financial command before reserving any money.
+ private async Task<(bool Available,IReadOnlyList<VerifiedWithdrawalDestination> Destinations)> VerifiedWithdrawalDestinations(Guid actor,CancellationToken ct) {
+  if(!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==actor&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceForbidden();
+  if(ibanVerifier?.IsAvailable!=true)return(false,Array.Empty<VerifiedWithdrawalDestination>());
+  IReadOnlyList<VerifiedWithdrawalDestination> destinations;
+  try {destinations=await ibanVerifier.CurrentVerifiedDestinationsAsync(actor,ct);}
+  catch(Exception)when(!ct.IsCancellationRequested){return(false,Array.Empty<VerifiedWithdrawalDestination>());}
+  var now=clock.UtcNow;
+  // Ambiguous or malformed provider evidence, including cross-account or
+  // duplicate destination IDs, is rejected rather than shown or relied upon.
+  if(destinations==null||destinations.Count>20||
+     destinations.Any(d=>d==null||d.AccountId!=actor||d.DestinationId==Guid.Empty||d.EvidenceId==Guid.Empty||
+       d.IbanLastFour==null||d.IbanLastFour.Length!=4||d.IbanLastFour.Any(c=>c<'0'||c>'9')||
+       d.VerifiedAtUtc==default||d.VerifiedAtUtc.Offset!=TimeSpan.Zero||d.ExpiresAtUtc.Offset!=TimeSpan.Zero||
+       d.VerifiedAtUtc>now||d.VerifiedAtUtc>=d.ExpiresAtUtc)||
+     destinations.Select(d=>d.DestinationId).Distinct().Count()!=destinations.Count||
+     destinations.Select(d=>d.EvidenceId).Distinct().Count()!=destinations.Count)
+   return(false,Array.Empty<VerifiedWithdrawalDestination>());
+  if(!ibanVerifier.IsAvailable)return(false,Array.Empty<VerifiedWithdrawalDestination>());
+  return(true,destinations.Where(d=>d.ExpiresAtUtc>now).ToArray());
  }
+ public async Task<object> WithdrawalDestinationsAsync(Guid actor,CancellationToken ct=default) {
+  var (available,destinations)=await VerifiedWithdrawalDestinations(actor,ct);
+  return new{available,destinations=destinations.Select(d=>new{id=d.DestinationId,ibanLastFour=d.IbanLastFour}).ToArray()};
+ }
+ private async Task<object> Withdraw(Guid actor,JsonElement x,CancellationToken ct) {
+  // Permit exact replay of existing receipts via ExecuteAsync, but never accept
+  // a new legacy reference, raw IBAN or caller-supplied evidence fields.
+  if(x.EnumerateObject().Count()!=2)throw new ArgumentException("Withdrawal input.");
+  var amount=Money(x,"amountRial");var destinationId=Id(x,"verifiedDestinationId");
+  var (available,destinations)=await VerifiedWithdrawalDestinations(actor,ct);
+  if(!available)throw new CommerceConflict("IBAN_OWNERSHIP_UNAVAILABLE");
+  var destination=destinations.SingleOrDefault(d=>d.DestinationId==destinationId)
+   ??throw new CommerceConflict("IBAN_OWNERSHIP_NOT_VERIFIED");
+  // Only CASH wallet balance is spendable/withdrawable; supportive credit is
+  // recorded separately and cannot be converted into a withdrawal.
+  var wallet=await Wallet(actor,ct);if(wallet.Wallet.BalanceRial<amount)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");
+  var now=clock.UtcNow;
+  if(destination.ExpiresAtUtc<=now)throw new CommerceConflict("IBAN_OWNERSHIP_NOT_VERIFIED");
+  // The actual bank transfer remains inactive: this is a finance-review hold.
+  await SetWallet(actor,wallet.Wallet.BalanceRial-amount,ct);
+  var w=new Withdrawal(Guid.NewGuid(),actor,amount,destination.EvidenceId.ToString(),"FINANCE_REVIEW_PENDING",now,now.AddHours(72),
+   VerifiedDestinationId:destination.DestinationId,IbanLastFour:destination.IbanLastFour,OwnershipVerifiedAtUtc:destination.VerifiedAtUtc);
+  Transfer(w.Id,"BUYER_CASH:"+actor,"WITHDRAWAL_HOLD:"+w.Id,amount,"CASH");await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
+ }
+ private static bool WithdrawalPending(Withdrawal w)=>w.State is "OWNERSHIP_VERIFICATION_PENDING" or "FINANCE_REVIEW_PENDING";
  private async Task<object> AssessWithdrawals(Guid actor,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var withdrawals=await All<Withdrawal>("WITHDRAWAL",ct);int count=0;
-  foreach(var w in withdrawals.Where(w=>w.State=="OWNERSHIP_VERIFICATION_PENDING"&&!w.SlaEscalated&&w.DueAtUtc<clock.UtcNow)) {
+  foreach(var w in withdrawals.Where(w=>WithdrawalPending(w)&&!w.SlaEscalated&&w.DueAtUtc<clock.UtcNow)) {
    await Put(w.Id,w.BuyerId,"WITHDRAWAL",w with{SlaEscalated=true},ct);await Notify(w.BuyerId,"WITHDRAWAL_SLA_BREACHED",w.Id,ct);count++;
   }return new{escalated=count};
  }
  private async Task<object> CancelWithdrawal(Guid actor,JsonElement x,CancellationToken ct) {
-  var w=await Get<Withdrawal>(Id(x,"withdrawalId"),"WITHDRAWAL",ct);if(w.BuyerId!=actor)throw new CommerceForbidden();if(w.State!="OWNERSHIP_VERIFICATION_PENDING")throw new CommerceConflict("WITHDRAWAL_STATE_INVALID");var wallet=await Wallet(actor,ct);await SetWallet(actor,checked(wallet.Wallet.BalanceRial+w.AmountRial),ct);Transfer(w.Id,"WITHDRAWAL_HOLD:"+w.Id,"BUYER_CASH:"+actor,w.AmountRial,"CASH");w=w with{State="CANCELLED"};await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
+  if(x.EnumerateObject().Count()!=1)throw new ArgumentException("Withdrawal cancel input.");
+  var w=await Get<Withdrawal>(Id(x,"withdrawalId"),"WITHDRAWAL",ct);if(w.BuyerId!=actor)throw new CommerceForbidden();if(!WithdrawalPending(w))throw new CommerceConflict("WITHDRAWAL_STATE_INVALID");var wallet=await Wallet(actor,ct);await SetWallet(actor,checked(wallet.Wallet.BalanceRial+w.AmountRial),ct);Transfer(w.Id,"WITHDRAWAL_HOLD:"+w.Id,"BUYER_CASH:"+actor,w.AmountRial,"CASH");w=w with{State="CANCELLED"};await Put(w.Id,actor,"WITHDRAWAL",w,ct);return w;
  }
  private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
-  var t=new SupportTicket(Guid.NewGuid(),actor,Text(x,"subject",120),Text(x,"message",2000),"OPEN",clock.UtcNow,null,orderId);await Put(t.Id,actor,"TICKET",t,ct);return t;}
- private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {await Permission(actor,"SUPPORT",ct);var t=await Get<SupportTicket>(Id(x,"ticketId"),"TICKET",ct);
+  var subject=Text(x,"subject",120);var message=Text(x,"message",2000);
+  // A repeated opening for the same unresolved topic/order must not create another ticket.
+  // Distinct issues remain independently reportable; follow-up is an explicit command.
+  var candidates=await db.Documents.AsNoTracking().Where(d=>d.OwnerId==actor&&d.Kind=="TICKET"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{Subject=subject}))).ToListAsync(ct);
+  if(candidates.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Any(t=>t.OrderId==orderId&&!TicketResolved(t)))
+   throw new CommerceConflict("TICKET_ALREADY_OPEN");
+  var t=new SupportTicket(Guid.NewGuid(),actor,subject,message,"OPEN",clock.UtcNow,null,orderId);await Put(t.Id,actor,"TICKET",t,ct);return t;}
+ private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {var t=await TicketForThread(actor,Id(x,"ticketId"),true,ct);
+  if(t.OrderId is Guid linkedOrder)await BuyerOrderShippingAsync(t.AccountId,linkedOrder,ct);
   var reply=Text(x,"reply",2000);var confirmed=OptionalBoolean(x,"outcomeConfirmed")==true;
-  if(confirmed&&t.OutcomeSmsQueuedAtUtc is not null)throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
+  if(TicketResolved(t))throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
   var nondelivery=OptionalBoolean(x,"confirmNondelivery")==true;
   if(nondelivery) {
    if(!confirmed||t.OrderId is not Guid orderId)throw new CommerceConflict("NONDELIVERY_REVIEW_REQUIRED");
@@ -564,7 +656,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    await ConfirmNonDelivery(t,orderId,ct);
    t=t with{Resolution="NONDELIVERY_CONFIRMED"};
   } else if(x.TryGetProperty("evidenceReference",out _))throw new ArgumentException("Unexpected evidence.");
-  t=t with{State="ANSWERED",Reply=reply,OutcomeSmsQueuedAtUtc=confirmed?clock.UtcNow:t.OutcomeSmsQueuedAtUtc};
+  t=await AppendTicketMessage(t,"SUPPORT",reply,ct);
+  t=t with{State=confirmed?"RESOLVED":"ANSWERED",Reply=reply,OutcomeSmsQueuedAtUtc=confirmed?clock.UtcNow:t.OutcomeSmsQueuedAtUtc};
   await Put(t.Id,t.AccountId,"TICKET",t,ct);
   if(confirmed)QueueCustomerSmsIntent("SUPPORT_OUTCOME",t.Id,t.AccountId);return t;
  }
@@ -899,7 +992,11 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   }
 
   foreach(var withdrawal in withdrawals)
-   if(withdrawal.AmountRial<=0||withdrawal.DueAtUtc<withdrawal.RequestedAtUtc)
+   if(withdrawal.AmountRial<=0||withdrawal.DueAtUtc<withdrawal.RequestedAtUtc||
+      withdrawal.State=="FINANCE_REVIEW_PENDING"&&(withdrawal.VerifiedDestinationId==null||withdrawal.VerifiedDestinationId==Guid.Empty||
+       withdrawal.IbanLastFour==null||withdrawal.IbanLastFour.Length!=4||withdrawal.IbanLastFour.Any(c=>c<'0'||c>'9')||
+       withdrawal.OwnershipVerifiedAtUtc==null||withdrawal.OwnershipVerifiedAtUtc>withdrawal.RequestedAtUtc||
+       !Guid.TryParse(withdrawal.IbanVerificationRequestReference,out var proofId)||proofId==Guid.Empty))
     Bad("WITHDRAWAL_INVALID","WITHDRAWAL",withdrawal.Id);
 
   var oldOrphanEvidence=evidence.Where(proof=>
@@ -971,6 +1068,12 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(kind is "OFFER" or "SERVICE_LISTING") {var active=await ActiveSellers(ct);query=query.Where(d=>active.Contains(d.OwnerId)&&EF.Functions.JsonContains(d.Body,"{\"Published\":true}"));}
   if(id!=null)query=query.Where(d=>d.Id==id);
   if(view=="BUYER")query=query.Where(d=>d.OwnerId==actor);
+  if(kind=="CREDIT"&&(view=="BUYER"||!admin)) {
+   var creditRows=await query.Where(d=>d.OwnerId==actor).ToListAsync(ct);
+   var verifiedIds=new List<Guid>();
+   foreach(var creditRow in creditRows) {var grant=JsonSerializer.Deserialize<CreditGrant>(creditRow.Body)!;if(await IsSupportCreditVerified(actor,grant,ct))verifiedIds.Add(creditRow.Id);}
+   query=query.Where(d=>verifiedIds.Contains(d.Id));
+  }
   if(view=="SELLER") {await Seller(actor,ct);query=kind is "ORDER" or "INCIDENT"?query.Where(d=>EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{SellerId=actor}))):query.Where(d=>d.OwnerId==actor);}
   var sellerAccess=await roles.HasRoleAsync(actor,HanaRoles.Seller,ct)&&
    await sellers.SellerActivations.AnyAsync(s=>s.ApplicationAccountId==actor,ct)&&

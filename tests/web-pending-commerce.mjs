@@ -141,7 +141,7 @@ test("checkout recovery is isolated by account; known-owner legacy migrates, unk
 
 test("wallet and support pending records are independent of another verified account",()=>{
  const storage=install(),slot="hana.buyer.pending-commerce.v1";
- const withdrawal={path:"withdrawals",body:JSON.stringify({amountRial:1000,ibanVerificationRequestReference:"CI verified reference"}),key:KEY};
+ const withdrawal={path:"withdrawals",body:JSON.stringify({amountRial:1000,verifiedDestinationId:OTHER}),key:KEY};
  persistWebCommerceIntent("wallet",withdrawal,ACTOR);
  const saved=storage.getItem(slot+"."+ACTOR);
  assert.equal(restoreWebCommerceIntent("wallet",OTHER),null);

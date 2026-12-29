@@ -1,3 +1,4 @@
+import {parseBuyerProfile,parseBuyerProfileSaved,parseBuyerInvoices} from "./profile.ts";
 import { parseBuyerTracking } from "./live-tracking.ts";
 /** The browser uses normalized buyer DTOs, never raw aggregate/account fields. */
 export const commerceId = (x: unknown): x is string => typeof x === "string" &&
@@ -17,13 +18,66 @@ export type BuyerServiceListing = { id: string; sellerId: string; productId: str
 export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number };
 export type SubstituteProposal={originalProductId:string;candidate:QuoteItem;productName:string;unitName:string;packLabel:string};
 export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; substitutes:SubstituteProposal[]; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
-export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number };
+/** Complete baskets always precede partial offers. A partial price is only comparable to a basket with identical coverage. */
+export type BuyerComparisonSort = "CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST";
+const coverageKey=(c:BuyerComparison)=>c.available.map(i=>`${i.productId}:${i.quantity}`).sort().join("|");
+export function rankBuyerComparisons(comparisons:readonly BuyerComparison[],mode:BuyerComparisonSort="CHEAPEST") {
+ return [...comparisons].sort((a,b)=>{
+  const completeness=Number(a.unavailable.length>0)-Number(b.unavailable.length>0);
+  if(completeness)return completeness;
+  const pickup=Number(b.pickupAvailable)-Number(a.pickupAvailable);
+  if(pickup)return pickup;
+  if(a.unavailable.length!==b.unavailable.length)return a.unavailable.length-b.unavailable.length;
+  if(mode==="NEAREST")return a.distanceMeters-b.distanceMeters||a.sellerId.localeCompare(b.sellerId);
+  const coverage=coverageKey(a).localeCompare(coverageKey(b));
+  // Group unlike partial baskets; never imply that the lower partial total is the cheapest full basket.
+  return coverage||a.itemsTotalRial-b.itemsTotalRial||a.distanceMeters-b.distanceMeters||a.sellerId.localeCompare(b.sellerId);
+ });
+}
+export function buyerComparisonLabel(c:BuyerComparison,index:number,mode:BuyerComparisonSort) {
+ if(c.unavailable.length)return "جمع اقلام موجود";
+ if(!c.pickupAvailable)return "سبد کامل · دریافت غیرفعال";
+ if(index===0&&mode==="CHEAPEST")return "ارزان‌ترین سبد کامل";
+ if(index===0&&mode==="NEAREST")return "نزدیک‌ترین سبد کامل";
+ return "سبد کامل";
+}
+/** A newly received quote may differ from the previously displayed comparison or quote. */
+export function buyerQuoteChanged(previous:{items:readonly QuoteItem[];unavailable:readonly CartItem[]},next:BuyerQuote) {
+ const items=(values:readonly QuoteItem[])=>values.map(i=>`${i.productId}:${i.quantity}:${i.unitPriceRial}`).sort().join("|");
+ const missing=(values:readonly CartItem[])=>values.map(i=>`${i.productId}:${i.quantity}`).sort().join("|");
+ return items(previous.items)!==items(next.items)||missing(previous.unavailable)!==missing(next.unavailable);
+}
+/** Bind the decoded response to the selected store and purchase type before resolving a pending quote request. */
+export function checkoutQuoteMatchesRequest(value:unknown,request:{sellerId?:unknown;purchaseType?:unknown;fulfillmentMode?:unknown}){
+ if(!value||typeof value!=="object")return false;
+ const q=value as Partial<BuyerQuote>;
+ return commerceId(q.id)&&q.sellerId===request.sellerId&&q.purchaseType===request.purchaseType&&q.fulfillmentMode===request.fulfillmentMode;
+}
+export function checkoutInvalidatesQuote(error:BuyerCommerceError){
+ return error.status===409&&["QUOTE_CHANGED","QUOTE_EXPIRED_OR_USED","PRODUCT_NOT_PUBLISHED","CATEGORY_NOT_PUBLISHED","PICKUP_COVERAGE_UNAVAILABLE","SUBSTITUTE_CHANGED","CART_VERSION_CHANGED","NO_AVAILABLE_ITEMS","CART_EMPTY"].includes(error.code);
+}
+export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number; label?: string|null; isDefault?: boolean; version?: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[] };
 export type BuyerQuote = { id: string; sellerId: string; purchaseType: "PERSONAL" | "LEGAL"; fulfillmentMode: "PICKUP"; items: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; expiresAtUtc: string; used: boolean };
 export type BuyerShipping={id:string;orderState:string;shippingState:keyof typeof shippingLabels};
 export const shippingLabels={PICKUP:"دریافت حضوری",UNVERIFIED:"وضعیت ارسال هنوز تأیید نشده",NOT_CONFIRMED:"ارسال هنوز تأیید نشده",NOT_RECORDED:"ارسال هنوز ثبت نشده",UNAVAILABLE:"وضعیت ارسال در دسترس نیست",RECEIVED:"درخواست ارسال دریافت شد",PROMISED:"تحویل برنامه‌ریزی شده",SEARCHING_COURIER:"در حال یافتن پیک",COURIER_ASSIGNED:"پیک تعیین شد",ARRIVED_PICKUP:"پیک به فروشگاه رسید",HANDED_TO_COURIER:"تحویل پیک شد",PICKED_UP:"تحویل پیک شد",IN_TRANSIT:"در مسیر شما",ARRIVED_DROPOFF:"پیک به نشانی رسید",DELIVERED:"تحویل توسط مونو تأیید شد",CANCELLED:"ارسال لغو شد",FAILED:"ارسال ناموفق"} as const;
 export const sellerCancellationLabels={STORE_CLOSED:"فروشگاه امکان آماده‌سازی ندارد",STOCK_UNAVAILABLE:"کالا در دسترس نیست",TECHNICAL_ISSUE:"مشکل فنی فروشگاه",OTHER:"لغو توسط فروشگاه"} as const;
 export type BuyerOrder = { id: string; sellerId: string; fulfillmentMode:"PICKUP"|"DELIVERY"|null; state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED"; refundState: string; cancelledBy?: "BUYER"|"SELLER"|null; cancellationReason?: string|null; deliveryResolution?: "NONDELIVERY_CONFIRMED"|null; version: number; totalRial: number; cashPaidRial: number; creditPaidRial: number; createdAtUtc: string; items: { productId: string; productName: string | null; quantity: number; unitPriceRial: number }[] };
+/** Cancellation is only supported for an internally funded, pre-collection pickup. */
+export const customerCouponCancellationWarning="در صورت استفاده از کد تخفیف، با لغو از طرف شما کد باطل می‌شود و دوباره قابل استفاده نیست.";
+export type BuyerCancellationPreview={orderId:string;expectedVersion:number;cashRefundRial:number;creditRefundRial:number};
+export function buyerCancellationPreview(order:BuyerOrder|null|undefined):BuyerCancellationPreview|null {
+ if(!order||order.fulfillmentMode!=="PICKUP"||!buyerOrderPending(order)||
+  ![order.cashPaidRial,order.creditPaidRial,order.totalRial].every(n=>Number.isSafeInteger(n)&&n>=0)||
+  order.cashPaidRial+order.creditPaidRial!==order.totalRial)return null;
+ return {orderId:order.id,expectedVersion:order.version,cashRefundRial:order.cashPaidRial,creditRefundRial:order.creditPaidRial};
+}
+export function buyerCancellationMatches(preview:BuyerCancellationPreview|null,order:BuyerOrder|null|undefined):boolean {
+ const current=buyerCancellationPreview(order);
+ return !!preview&&!!current&&preview.orderId===current.orderId&&preview.expectedVersion===current.expectedVersion&&
+  preview.cashRefundRial===current.cashRefundRial&&preview.creditRefundRial===current.creditRefundRial;
+}
+export function buyerCancellationCommand(preview:BuyerCancellationPreview){return {expectedVersion:preview.expectedVersion,confirmCancellation:true,cashRefundRial:preview.cashRefundRial,creditRefundRial:preview.creditRefundRial};}
 /** Terminal orders never start or continue a live delivery lookup. */
 export function buyerOrderPending(order:BuyerOrder|null|undefined):boolean {
  return !!order&&!order.deliveryResolution&&order.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state);
@@ -38,7 +92,7 @@ export type BuyerNotification = {
   id:string; code:string; resourceId:string; createdAtUtc:string; read:boolean;
 };
 export type BuyerTicket = {
-  id:string; subject:string; message:string; state:"OPEN"|"ANSWERED";orderId:string|null;
+  id:string; subject:string; message:string; state:"OPEN"|"ANSWERED"|"RESOLVED";orderId:string|null;
   createdAtUtc:string; reply:string|null;
 };
 export type BuyerImpactReport={id:string;year:number;month:number;startUtc:string;endUtc:string;publishedAtUtc:string;completedOrders:number;netPurchasesRial:number;supportFundedOrders:number;supportSpentRial:number;verifiedHouseholds:number};
@@ -50,24 +104,76 @@ export function parseBuyerImpactReports(raw:unknown):BuyerImpactReport[]|null {
  return report;},12));
 }
 export type BuyerWallet = { balanceRial:number };
+export type BuyerWithdrawalDestination={id:string;ibanLastFour:string};
+export type BuyerWithdrawalDestinations={available:boolean;destinations:BuyerWithdrawalDestination[]};
 export type BuyerWithdrawal = {
   id:string;
   amountRial:number;
-  state:"OWNERSHIP_VERIFICATION_PENDING"|"CANCELLED";
+  state:"OWNERSHIP_VERIFICATION_PENDING"|"FINANCE_REVIEW_PENDING"|"CANCELLED";
   requestedAtUtc:string;
   dueAtUtc:string;
   slaEscalated:boolean;
+  verifiedDestinationId:string|null;
+  ibanLastFour:string|null;
 };
+export const withdrawalPending=(state:BuyerWithdrawal["state"])=>state==="OWNERSHIP_VERIFICATION_PENDING"||state==="FINANCE_REVIEW_PENDING";
+export const withdrawalStateLabel=(state:BuyerWithdrawal["state"])=>state==="FINANCE_REVIEW_PENDING"?"در انتظار بررسی واحد مالی":state==="OWNERSHIP_VERIFICATION_PENDING"?"در انتظار تأیید مالکیت شبا":"لغوشده";
+const lastFour=(x:unknown):string=>{if(typeof x!=="string"||!/^\d{4}$/.test(x))throw Error();return x;};
+const withdrawalDestinations=(x:unknown):BuyerWithdrawalDestinations=>{
+  const r=row(x);
+  if(typeof r.available!=="boolean")throw Error();
+  const destinations=list(r.destinations,v=>{const d=row(v);return{id:id(d.id),ibanLastFour:lastFour(d.ibanLastFour)};},20);
+  if((!r.available&&destinations.length!==0)||new Set(destinations.map(d=>d.id.toLowerCase())).size!==destinations.length)throw Error();
+  return{available:r.available,destinations};
+};
+export function withdrawalInput(body:unknown,allowLegacy=false):boolean{
+  const x=attempt(()=>row(body));if(!x||Object.keys(x).length!==2||!Number.isSafeInteger(x.amountRial)||Number(x.amountRial)<1)return false;
+  return commerceId(x.verifiedDestinationId)||(allowLegacy&&typeof x.ibanVerificationRequestReference==="string"&&x.ibanVerificationRequestReference.trim().length>0&&x.ibanVerificationRequestReference.length<=240);
+}
+export function withdrawalResponseMatchesIntent(result:unknown,path:string,body:string):boolean{
+  const x=attempt(()=>row(result));if(!x)return false;
+  if(path==="withdrawals"){
+    const input=attempt(()=>row(JSON.parse(body) as unknown));if(!input||!withdrawalInput(input,true)||input.amountRial!==x.amountRial)return false;
+    return commerceId(input.verifiedDestinationId)?x.state==="FINANCE_REVIEW_PENDING"&&commerceId(x.verifiedDestinationId)&&input.verifiedDestinationId.toLowerCase()===x.verifiedDestinationId.toLowerCase():x.state==="OWNERSHIP_VERIFICATION_PENDING";
+  }
+  const cancel=/^withdrawals\/([^/]+)\/cancel$/.exec(path);
+  return !!cancel&&commerceId(cancel[1])&&commerceId(x.id)&&x.id.toLowerCase()===cancel[1].toLowerCase()&&x.state==="CANCELLED";
+}
 const incident = (x:unknown):BuyerIncident=>{const r=row(x);if(!["DAMAGED_ITEM","MISSING_ITEM"].includes(r.Type as string)||!["UNDER_REVIEW","REJECTED","AWAITING_RETURN","RESOLVED","COLLECTED","CUSTOMER_UNAVAILABLE_VERIFIED"].includes(r.State as string))throw Error();return {id:id(r.Id),orderId:id(r.OrderId),orderItemId:id(r.OrderItemId),type:r.Type as BuyerIncident["type"],quantity:number(r.Quantity,1,999),state:r.State as BuyerIncident["state"],reportedAtUtc:time(r.ReportedAtUtc),returnDueAtUtc:r.ReturnDueAtUtc===null?null:time(r.ReturnDueAtUtc),collectedAtUtc:r.CollectedAtUtc===null?null:time(r.CollectedAtUtc),refundRial:number(r.RefundRial)};};
 const notification=(x:unknown):BuyerNotification=>{const r=row(x);if(typeof r.Read!=="boolean")throw Error();return{id:id(r.Id),code:text(r.Code,80),resourceId:id(r.ResourceId),createdAtUtc:time(r.CreatedAtUtc),read:r.Read};};
-const ticket=(x:unknown):BuyerTicket=>{const r=row(x);if(!["OPEN","ANSWERED"].includes(String(r.State)))throw Error();return{id:id(r.Id),subject:text(r.Subject,120),message:text(r.Message,2000),orderId:r.OrderId==null?null:id(r.OrderId),state:r.State as BuyerTicket["state"],createdAtUtc:time(r.CreatedAtUtc),reply:r.Reply===null?null:text(r.Reply,2000)};};
-const withdrawal=(x:unknown):BuyerWithdrawal=>{const r=row(x);if(!["OWNERSHIP_VERIFICATION_PENDING","CANCELLED"].includes(String(r.State))||typeof r.SlaEscalated!=="boolean")throw Error();return{id:id(r.Id),amountRial:number(r.AmountRial,1),state:r.State as BuyerWithdrawal["state"],requestedAtUtc:time(r.RequestedAtUtc),dueAtUtc:time(r.DueAtUtc),slaEscalated:r.SlaEscalated};};
+const ticket=(x:unknown):BuyerTicket=>{const r=row(x);if(!["OPEN","ANSWERED","RESOLVED"].includes(String(r.State)))throw Error();return{id:id(r.Id),subject:text(r.Subject,120),message:text(r.Message,2000),orderId:r.OrderId==null?null:id(r.OrderId),state:r.OutcomeSmsQueuedAtUtc!=null?"RESOLVED":r.State as BuyerTicket["state"],createdAtUtc:time(r.CreatedAtUtc),reply:r.Reply===null?null:text(r.Reply,2000)};};
+export type BuyerTicketMessage={id:string;sender:"BUYER"|"SUPPORT";message:string;createdAtUtc:string|null};
+export type BuyerTicketThread={ticketId:string;state:BuyerTicket["state"];items:BuyerTicketMessage[];nextCursor:string|null};
+export function parseTicketThread(value:unknown,expectedId:string):BuyerTicketThread|null{
+ return attempt(()=>{
+  const r=row(value),ticketId=id(r.ticketId);
+  if(!commerceId(expectedId)||ticketId.toLowerCase()!==expectedId.toLowerCase()||!["OPEN","ANSWERED","RESOLVED"].includes(String(r.state)))throw Error();
+  const items=list(r.items,v=>{const m=row(v);if(m.sender!=="BUYER"&&m.sender!=="SUPPORT")throw Error();return{id:id(m.id),sender:m.sender,message:text(m.message,2000),createdAtUtc:m.createdAtUtc===null?null:time(m.createdAtUtc)} as BuyerTicketMessage;},20);
+  if(new Set(items.map(m=>m.id.toLowerCase())).size!==items.length)throw Error();
+  const nextCursor=r.nextCursor===null?null:id(r.nextCursor);
+  if(nextCursor!==null&&(items.length!==20||items[items.length-1]?.id.toLowerCase()!==nextCursor.toLowerCase()))throw Error();
+  return {ticketId,state:r.state as BuyerTicket["state"],items,nextCursor};
+ });
+}
+export const ticketStateLabels={OPEN:"در انتظار پاسخ",ANSWERED:"پاسخ داده شده",RESOLVED:"رسیدگی پایان یافت"} as const;
+const withdrawal=(x:unknown):BuyerWithdrawal=>{
+  const r=row(x);if(!["OWNERSHIP_VERIFICATION_PENDING","FINANCE_REVIEW_PENDING","CANCELLED"].includes(String(r.State))||typeof r.SlaEscalated!=="boolean")throw Error();
+  const verifiedDestinationId=r.VerifiedDestinationId==null?null:id(r.VerifiedDestinationId),ibanLastFour=r.IbanLastFour==null?null:lastFour(r.IbanLastFour);
+  if((verifiedDestinationId===null)!==(ibanLastFour===null)||r.State==="FINANCE_REVIEW_PENDING"&&verifiedDestinationId===null||r.State==="OWNERSHIP_VERIFICATION_PENDING"&&verifiedDestinationId!==null)throw Error();
+  const requestedAtUtc=time(r.RequestedAtUtc),dueAtUtc=time(r.DueAtUtc);
+  if(verifiedDestinationId!==null&&Date.parse(time(r.OwnershipVerifiedAtUtc))>Date.parse(requestedAtUtc)||Date.parse(dueAtUtc)<Date.parse(requestedAtUtc))throw Error();
+  return{id:id(r.Id),amountRial:number(r.AmountRial,1),state:r.State as BuyerWithdrawal["state"],requestedAtUtc,dueAtUtc,slaEscalated:r.SlaEscalated,verifiedDestinationId,ibanLastFour};
+};
 const item = (x: unknown): CartItem => { const r = row(x); return { productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999) }; };
 const quoteItem = (x: unknown): QuoteItem => { const r = row(x); return { offerId: id(r.OfferId), productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999), unitPriceRial: number(r.UnitPriceRial, 1), offerVersion: number(r.OfferVersion, 1) }; };
 const cart = (x: unknown): BuyerCart => { const r = row(x); return { id: id(r.Id), version: number(r.Version), items: list(r.Items, item, 100) }; };
+const intMaxVersion=2147483647;
 const address = (x: unknown): BuyerAddress => {
   const r = row(x); if (typeof r.Latitude !== "number" || r.Latitude < -90 || r.Latitude > 90 || !Number.isFinite(r.Latitude) || typeof r.Longitude !== "number" || r.Longitude < -180 || r.Longitude > 180 || !Number.isFinite(r.Longitude)) throw Error();
-  return { id: id(r.Id), cityId: id(r.CityId), text: text(r.Text), latitude: r.Latitude, longitude: r.Longitude };
+  return { id: id(r.Id), cityId: id(r.CityId), text: text(r.Text), latitude: r.Latitude, longitude: r.Longitude,
+    ...(r.Label===undefined?{}:{label:r.Label===null?null:text(r.Label,80)}),
+    ...(r.IsDefault===undefined?{}:{isDefault:typeof r.IsDefault==="boolean"?r.IsDefault:(()=>{throw Error()})()}),
+    ...(r.Version===undefined?{}:{version:number(r.Version,0,intMaxVersion)}) };
 };
 const credit = (x: unknown): BuyerCredit => { const r = row(x); return { id: id(r.Id), availableRial: number(r.AvailableRial), expiresAtUtc: time(r.ExpiresAtUtc), categoryIds: list(r.CategoryIds, id, 100) }; };
 const quote = (x: unknown): BuyerQuote => {
@@ -93,6 +199,9 @@ export function parseServiceListings(x: unknown, productId: string): BuyerServic
 }
 export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, expectedPage = 1): unknown | null {
   return attempt(() => {
+    if(path==="profile")return method==="GET"?parseBuyerProfile(x):parseBuyerProfileSaved(x);
+    if(path==="company"&&method==="POST")return parseBuyerProfileSaved(x);
+    if(path==="company-invoices"&&method==="GET")return parseBuyerInvoices(x,expectedPage);
     if (/^orders\/[^/]+\/tracking$/.test(path)&&method==="GET")return parseBuyerTracking(x);
     if (/^incident-order\//.test(path)) {const r=row(x),parsed=order(x);return {...parsed,receivedAtUtc:r.ReceivedAtUtc===null?null:time(r.ReceivedAtUtc),incidentItems:list(r.Items,v=>{const p=row(v);return{id:id(p.Id),productId:id(p.ProductId),productName:p.ProductName===null||p.ProductName===undefined?null:text(p.ProductName,200),quantity:number(p.Quantity,1,999),refundedQuantity:number(p.RefundedQuantity,0,number(p.Quantity,1,999))};},100)};}
     if (path === "incidents") return page(x,incident,expectedPage);
@@ -100,6 +209,10 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
       return page(x,notification,expectedPage);
     if (path === "tickets")
       return method === "GET" ? page(x,ticket,expectedPage) : ticket(x);
+    if (/^tickets\/[^/]+\/messages$/.test(path)) {
+      if(method==="GET")return parseTicketThread(x,path.split("/")[1]);
+      const t=ticket(x);if(t.id.toLowerCase()!==path.split("/")[1].toLowerCase())throw Error();return t;
+    }
     if (/^notifications\/[^/]+\/read$/.test(path)) return notification(x);
     if (/^orders\/[^/]+\/incidents$/.test(path)||/^item-returns\/[^/]+\/confirm-collection$/.test(path)) return incident(x);
     if (path === "evidence") {const r=row(x);if(typeof r.sha256!=="string"||!/^[0-9a-f]{64}$/i.test(r.sha256)||!["image/png","image/jpeg","image/webp"].includes(r.contentType as string))throw Error();return{evidenceId:id(r.evidenceId),sha256:r.sha256,contentType:r.contentType,size:number(r.size,12,40000)};}
@@ -120,8 +233,10 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
       return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, substitutes,available, unavailable, itemsTotalRial: total };
     });
     if (path === "addresses") return method === "GET" ? page(x, address, expectedPage) : address(x);
+    if(method==="POST"&&(path==="address-default"||path==="address-remove"))return address(x);
     if (path === "credits") return page(x, credit);
     if (path === "wallet") { const wallets = page(x, v => number(row(v).BalanceRial)); if (wallets.length > 1) throw Error(); return { balanceRial: wallets[0] ?? 0 }; }
+    if (path === "withdrawal-destinations" && method === "GET") return withdrawalDestinations(x);
     if (path === "withdrawals")
       return method === "GET" ? page(x,withdrawal,expectedPage) : withdrawal(x);
     if (/^withdrawals\/[^/]+\/cancel$/.test(path)) return withdrawal(x);
@@ -147,14 +262,14 @@ export function buyerCheckoutPolicy(input:{
  quote:BuyerQuote|null; purchaseType:"PERSONAL"|"LEGAL";credits:readonly BuyerCredit[];
  products:Readonly<Record<string,{categoryId:string}>>;balanceRial:number;
  creditId:string;requestedCredit:number|null;requestedWallet:number|null;
- disposition:string;confirmed:boolean;now:number;
+ disposition:string;confirmed:boolean;now:number;quoteReviewRequired?:boolean;quoteReviewConfirmed?:boolean;
 }){
  const {quote:q,purchaseType,credits,products,balanceRial,creditId,requestedCredit,requestedWallet,disposition,confirmed,now}=input;
  const eligible=purchaseType==="PERSONAL"&&q?credits.filter(c=>c.availableRial>0&&Date.parse(c.expiresAtUtc)>now&&q.items.some(i=>products[i.productId]&&c.categoryIds.includes(products[i.productId].categoryId))):[];
  const selected=eligible.find(c=>c.id===creditId);
  const creditLimit=q&&selected?Math.min(selected.availableRial,q.items.reduce((n,i)=>n+(products[i.productId]&&selected.categoryIds.includes(products[i.productId].categoryId)?i.quantity*i.unitPriceRial:0),0)):0;
  const split=buyerPaymentSplit(q?.itemsTotalRial??0,creditLimit,balanceRial,requestedCredit,requestedWallet);
- const canPlace=!!q&&q.purchaseType===purchaseType&&!q.used&&Date.parse(q.expiresAtUtc)>now&&split.valid&&split.gateway===0&&["KEEP","REMOVE"].includes(disposition)&&(!q.unavailable.length||confirmed)&&(!creditId||!!selected);
+ const canPlace=!!q&&q.purchaseType===purchaseType&&!q.used&&Date.parse(q.expiresAtUtc)>now&&split.valid&&split.gateway===0&&["KEEP","REMOVE"].includes(disposition)&&(!q.unavailable.length||confirmed)&&(!creditId||!!selected)&&(!input.quoteReviewRequired||input.quoteReviewConfirmed===true);
  return {...split,credits:eligible,creditLimit,canPlace,selectedCredit:selected};
 }
 export function buyerAddressPoint(latitude:string,longitude:string){
@@ -167,6 +282,12 @@ export function checkoutMoney(rialAmount:number){
  return new Intl.NumberFormat("fa-IR").format(isExactToman?rialAmount/10:rialAmount)+(isExactToman?" تومان":" ریال");
 }
 export const commerceMessages: Record<string, string> = {
+  TICKET_ALREADY_OPEN:"برای همین موضوع تیکت بازی دارید؛ گفتگو را در همان تیکت ادامه دهید.",
+  TICKET_OUTCOME_ALREADY_RECORDED:"رسیدگی به این تیکت پایان یافته است.",
+  TICKET_THREAD_CHANGED:"گفتگو تغییر کرده است؛ دوباره آن را دریافت کنید.",
+  BUYER_NAME_REQUIRED:"ابتدا نام و نام خانوادگی را در اطلاعات حساب ثبت کنید.",
+  BUYER_COMPANY_REQUIRED:"ابتدا مشخصات شرکت را در اطلاعات حساب ثبت کنید.",
+  SUPPORT_IDENTITY_REQUIRED:"استفاده از اعتبار حمایتی پس از تأیید کد ملی از طریق سازمان امکان‌پذیر است.",
   CHECKOUT_ACCOUNT_REQUIRED:"حساب درخواست قبلی تأیید نشد؛ برای ادامه با همان حساب وارد شوید.",
   CHECKOUT_ACCOUNT_CHANGED:"درخواست قبلی متعلق به حساب دیگری است؛ هیچ مبلغی از این حساب کسر نشد.",
   PAYMENT_SPLIT_INVALID:"مبلغ انتخابی با اعتبار، موجودی یا مانده سفارش همخوانی ندارد.",
@@ -176,6 +297,10 @@ export const commerceMessages: Record<string, string> = {
   SUBSTITUTE_CHANGED: "قیمت، موجودی یا پیشنهاد جایگزین تغییر کرده؛ دوباره مقایسه کنید.",
   CART_VERSION_CHANGED: "سبد در صفحه دیگری تغییر کرده است؛ سبد را دوباره دریافت کنید.",
   PRODUCT_NOT_PUBLISHED: "این کالا دیگر برای خرید منتشر نشده است.",
+  CART_EMPTY: "سبد خرید خالی است؛ دوباره سبد را بررسی کنید.",
+  NO_AVAILABLE_ITEMS: "هیچ قلمی از سبد در فروشگاه موجود نیست؛ جایگزین یا فروشگاه دیگری را بررسی کنید.",
+  CATEGORY_NOT_PUBLISHED: "این گروه کالا دیگر در دسترس نیست؛ پیش‌فاکتور تازه بگیرید.",
+  ADDRESS_VERSION_CHANGED:"نشانی تغییر کرده است. اطلاعات تازه را دریافت کنید.",
   QUOTE_CHANGED: "قیمت یا موجودی تغییر کرده است؛ پیش‌فاکتور تازه بگیرید.",
   QUOTE_EXPIRED_OR_USED: "این پیش‌فاکتور منقضی شده یا قبلاً استفاده شده است.",
   PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED: "موجودی قابل استفاده کافی نیست. پرداخت از درگاه هنوز فعال نشده است.",
@@ -183,6 +308,9 @@ export const commerceMessages: Record<string, string> = {
   PICKUP_COVERAGE_UNAVAILABLE: "دریافت حضوری این فروشگاه برای نشانی شما فعال نیست یا فروشگاه خارج از محدوده پنج کیلومتری است.",
   PARTIAL_BASKET_CONFIRMATION_REQUIRED: "خرید اقلام موجود را با بررسی اقلام ناموجود تأیید کنید.",
   DELIVERY_CANCELLATION_UNVERIFIED:"لغو ارسال و بازگشت وجه هنوز تأیید نشده؛ از پشتیبانی پیگیری کنید.",
+  CANCELLATION_CONFIRMATION_REQUIRED: "لطفاً مبلغ بازگشت وجه و لغو سفارش را تأیید کنید.",
+  CANCELLATION_REFUND_CHANGED: "مبلغ بازپرداخت تغییر کرده است؛ دوباره بررسی و تأیید کنید.",
+  CANCELLATION_FUNDING_UNVERIFIED: "بازگشت وجه این سفارش نیاز به بررسی پشتیبانی دارد.",
   CANCEL_CUTOFF_PASSED: "پس از دریافت سفارش، لغو مستقیم امکان‌پذیر نیست.",
   ORDER_VERSION_CHANGED: "وضعیت سفارش تغییر کرده است؛ دوباره دریافت کنید.",
   INCIDENT_WINDOW_EXPIRED: "مهلت یک‌ساعته گزارش مشکل پس از دریافت سفارش تمام شده است.",
@@ -191,6 +319,8 @@ export const commerceMessages: Record<string, string> = {
   RETURN_STATE_INVALID: "این مرجوعی اکنون قابل تأیید نیست؛ وضعیت تازه را دریافت کنید.",
   ORDER_TRANSITION_INVALID: "این تغییر در وضعیت فعلی سفارش ممکن نیست.",
   WALLET_FUNDS_INSUFFICIENT: "موجودی کیف پول برای این برداشت کافی نیست.",
+  IBAN_OWNERSHIP_UNAVAILABLE: "امکان تأیید مالکیت شبا فعلاً در دسترس نیست؛ مبلغی از کیف پول کسر نشد.",
+  IBAN_OWNERSHIP_NOT_VERIFIED: "مالکیت شبای انتخاب‌شده تأیید نشده است؛ مبلغی از کیف پول کسر نشد.",
   WITHDRAWAL_STATE_INVALID: "این درخواست برداشت دیگر قابل لغو نیست.",
   COMMAND_RATE_LIMITED: "تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
 };

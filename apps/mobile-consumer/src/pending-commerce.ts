@@ -1,4 +1,4 @@
-import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
+import { commerceId,withdrawalInput } from "../../../packages/buyer-commerce/contracts.ts";
 import {
   mobileCommerceIntent, type MobileCommerceIntent,
 } from "./mobile-commerce.ts";
@@ -60,6 +60,7 @@ function allowed(scope: PendingCommerceScope, path: string) {
     return /^orders\/[0-9a-f-]+\/(cancel|pickup-confirmation)$/i.test(path);
   if (scope === "support")
     return path === "tickets" ||
+      /^tickets\/[0-9a-f-]+\/messages$/i.test(path) ||
       /^notifications\/[0-9a-f-]+\/read$/i.test(path);
   if (scope === "wallet")
     return path === "withdrawals" ||
@@ -109,6 +110,7 @@ function parseStored(raw: string | null): StoredPending | null {
     let input: unknown;
     try { input = JSON.parse(x.body); } catch { return null; }
     if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+    if(x.path==="withdrawals"&&!withdrawalInput(input,true))return null;
     try {
       const rebuilt = mobileCommerceIntent(
         x.path, input as object, x.key as string);
@@ -205,8 +207,10 @@ export class MobilePendingCommerceStore {
     }
     if (intent.body.length > 8192)
       throw Error("Pending commerce body too large.");
+    const input=JSON.parse(intent.body) as object;
+    if(intent.path==="withdrawals"&&!withdrawalInput(input,true))throw Error("Invalid withdrawal request.");
     const restored = mobileCommerceIntent(
-      intent.path, JSON.parse(intent.body) as object, intent.key);
+      intent.path,input,intent.key);
     if (restored.body !== intent.body)
       throw Error("Pending commerce body is not stable.");
     return {

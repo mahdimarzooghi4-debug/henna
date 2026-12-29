@@ -115,6 +115,8 @@ function routeFor(
       return { upstream: "/seller/report", parsePath: path, page: 1 };
     if (scope === "support" && path === "incidents")
       return { upstream: "/support/incidents", parsePath: path, page: 1 };
+    if(scope==="support"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+      return {upstream:"/support/"+path,parsePath:path,page:1};
     if (scope === "support" && path === "tickets")
       return { upstream: "/support/tickets", parsePath: path, page: 1 };
     if (scope === "support" && segments.length === 3 && segments[0] === "orders" &&
@@ -209,10 +211,17 @@ export async function forwardStaffCommerce(
     segments[0] === "evidence";
   const supportShipping = scope === "support" && method === "GET" &&
     segments.length === 3 && segments[2] === "shipping";
-  const nonPaged = supportShipping || (scope === "seller" && method === "GET" &&
+  const ticketThread=scope==="support"&&method==="GET"&&segments[0]==="tickets"&&segments[2]==="messages";
+  const nonPaged = ticketThread || supportShipping || (scope === "seller" && method === "GET" &&
     route.parsePath === "report");
   let page = 1;
-  if (method === "GET" && !binaryEvidence && !nonPaged) {
+  if(ticketThread){
+    const cursor=request.nextUrl.searchParams.get("cursor");
+    if(request.nextUrl.searchParams.size){
+      if(request.nextUrl.searchParams.size!==1||!commerceId(cursor))return failure(400);
+      route.upstream+="?cursor="+encodeURIComponent(cursor);
+    }
+  } else if (method === "GET" && !binaryEvidence && !nonPaged) {
     const requestedPage = listPage(request);
     if (requestedPage === null) return failure(400);
     page = requestedPage;

@@ -20,23 +20,35 @@ public sealed class UnconfiguredExternalPaymentProvider
 }
 
 /// <summary>
-/// Readiness boundary for verifying that a withdrawal destination IBAN belongs
-/// to the authenticated buyer. Provider-specific requests are intentionally
-/// deferred until an approved banking/identity contract is supplied.
+/// A trusted, revocable ownership result. The adapter binds the destination
+/// to the verified identity of AccountId; IDs are internal opaque identifiers,
+/// never raw bank account details. No customer-facing write can mint evidence.
+/// </summary>
+public sealed record VerifiedWithdrawalDestination(
+    Guid DestinationId, Guid AccountId, Guid EvidenceId, string IbanLastFour,
+    DateTimeOffset VerifiedAtUtc, DateTimeOffset ExpiresAtUtc);
+
+/// <summary>
+/// Internal ownership-evidence boundary, not a provider-specific request
+/// protocol. Only an approved banking/identity adapter may supply evidence.
+/// Implementations must re-check current ownership/revocation on every read.
 /// </summary>
 public interface IExternalIbanOwnershipVerifier
 {
     bool IsAvailable { get; }
+    Task<IReadOnlyList<VerifiedWithdrawalDestination>> CurrentVerifiedDestinationsAsync(
+        Guid accountId, CancellationToken ct);
 }
 
-/// <summary>
-/// Shipping default. A withdrawal can be held for review, but ownership is
-/// never inferred from IBAN syntax, buyer-entered names or payment readiness.
-/// </summary>
+/// <summary>Shipping default. Without trusted evidence no funds are held.</summary>
 public sealed class UnconfiguredExternalIbanOwnershipVerifier
     : IExternalIbanOwnershipVerifier
 {
     public bool IsAvailable => false;
+    public Task<IReadOnlyList<VerifiedWithdrawalDestination>> CurrentVerifiedDestinationsAsync(
+        Guid accountId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<VerifiedWithdrawalDestination>>(
+            Array.Empty<VerifiedWithdrawalDestination>());
 }
 
 /// <summary>

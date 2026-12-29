@@ -66,8 +66,8 @@ internal static class CommerceEndpoints
  }
  foreach(var (path,action) in new (string,string)[]{
   ("/carts/current/items","SET_CART_ITEM"),("/carts/current/substitution","REPLACE_CART_ITEM"),("/quotes","CREATE_QUOTE"),("/orders","PLACE_ORDER"),
-  ("/me/addresses","SAVE_ADDRESS"),("/seller/offers","SAVE_OFFER"),("/seller/service-listings","SAVE_SERVICE_LISTING"),("/seller/mono-packaging-profiles","SAVE_MONO_PACKAGING_PROFILE"),("/me/withdrawals","REQUEST_WITHDRAWAL"),
-  ("/me/evidence","SAVE_EVIDENCE"),("/support/tickets","OPEN_TICKET")}) {
+  ("/me/addresses","SAVE_ADDRESS"),("/me/addresses/default","SET_DEFAULT_ADDRESS"),("/me/addresses/remove","DELETE_ADDRESS"),("/seller/offers","SAVE_OFFER"),("/seller/service-listings","SAVE_SERVICE_LISTING"),("/seller/mono-packaging-profiles","SAVE_MONO_PACKAGING_PROFILE"),("/me/withdrawals","REQUEST_WITHDRAWAL"),
+  ("/me/profile","SAVE_BUYER_NAME"),("/me/company","SAVE_BUYER_COMPANY"),("/me/evidence","SAVE_EVIDENCE"),("/support/tickets","OPEN_TICKET")}) {
    var commandAction=action;
    rest.MapPost(path,(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>SendCommand(http,services,commandAction,input,ct));
  }
@@ -79,7 +79,7 @@ internal static class CommerceEndpoints
   ("/support/item-returns/{id:guid}/unavailability-decision","VERIFY_UNAVAILABILITY","incidentId"),
   ("/me/withdrawals/{id:guid}/cancel","CANCEL_WITHDRAWAL","withdrawalId"),("/me/notifications/{id:guid}/read","READ_NOTIFICATION","notificationId"),
   ("/me/evidence/{id:guid}/discard","DELETE_EVIDENCE","evidenceId"),
-  ("/support/tickets/{id:guid}/reply","REPLY_TICKET","ticketId")}) {
+  ("/support/tickets/{id:guid}/reply","REPLY_TICKET","ticketId"),("/me/tickets/{id:guid}/messages","FOLLOWUP_TICKET","ticketId")}) {
    var commandAction=action;var resourceKey=keyName;
    rest.MapPost(path,(Guid id,JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
     if(input.ValueKind!=JsonValueKind.Object)return Task.FromResult<IResult>(Results.BadRequest());
@@ -95,6 +95,21 @@ internal static class CommerceEndpoints
    var view=path.StartsWith("/me/",StringComparison.Ordinal)||path=="/carts/current"||path=="/orders"?"BUYER":path.StartsWith("/seller/",StringComparison.Ordinal)?"SELLER":path.StartsWith("/support/",StringComparison.Ordinal)?"SUPPORT":null;
    rest.MapGet(path,(int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,resourceKind,null,page??1,ct,view));
  }
+ rest.MapGet("/me/local-catalog",(Guid addressId,Guid? categoryId,string? search,long? minRial,long? maxRial,bool? inStock,string? sort,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().LocalCatalogAsync((Guid)http.Items["CommerceActor"]!,addressId,categoryId,search,minRial,maxRial,inStock??false,sort,page??1,ct));
+ // Conversation reads are explicit buyer-owner and support-permission scopes.
+ foreach(var (path,supportScope) in new (string,bool)[]{("/me/tickets/{id:guid}/messages",false),("/support/tickets/{id:guid}/messages",true)}) {
+  var support=supportScope;
+  rest.MapGet(path,async(Guid id,Guid? cursor,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+   if(id==Guid.Empty||http.Request.Query.Count>(cursor is null?0:1)||cursor is not null&&(!http.Request.Query.TryGetValue("cursor",out var values)||values.Count!=1))return Results.BadRequest();
+   return Results.Ok(await services.GetRequiredService<CommerceService>().TicketThreadAsync((Guid)http.Items["CommerceActor"]!,id,cursor,support,ct));
+  });
+ }
+ // No user-supplied verification reference can create a trusted destination.
+ rest.MapGet("/me/withdrawal-destinations",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().WithdrawalDestinationsAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapGet("/me/profile",(HttpContext http,IServiceProvider s,CancellationToken ct)=>s.GetRequiredService<CommerceService>().BuyerProfileAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapGet("/me/company-invoices",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>s.GetRequiredService<CommerceService>().BuyerInvoicesAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  // Workforce reads are scoped separately from generic admin resources.
  rest.MapGet("/workforce/capabilities",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().WorkforceCapabilitiesAsync((Guid)http.Items["CommerceActor"]!,ct));

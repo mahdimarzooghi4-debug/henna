@@ -33,6 +33,11 @@ for name,parameters in records:
             t,n=part.strip().split(' ',1);n=n.split('=')[0].strip()
             fields[n[0].lower()+n[1:] if camel else n]=cstype(t,camel)
         S[('Public' if camel else '')+name]=obj(fields)
+# Legacy unverified wallet holds predate the optional verified-destination snapshot.
+for name in ('Withdrawal','PublicWithdrawal'):
+    for field in ('VerifiedDestinationId','IbanLastFour','OwnershipVerifiedAtUtc'):
+        key=field if name=='Withdrawal' else field[0].lower()+field[1:]
+        S[name]['required'].remove(key)
 S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
 S['PublicServiceListing']['properties']['storeName']=text(200)
@@ -84,11 +89,25 @@ command('SET_CART_ITEM',{'productId':uuid,'quantity':integer(0,999),'expectedVer
 command('COMPARE_CART',{'addressId':uuid},arr(comparison),('addressId',))
 command('SAVE_SUBSTITUTION_GROUP',{'groupId':uuid,'productIds':arr(uuid,minItems=2,maxItems=50,uniqueItems=True),'packLabel':text(120),'reviewReference':text(),'expectedVersion':integer(0,2147483646),'active':boolean},ref('SubstitutionGroup'),permission='ADMIN; reviewed same product type and pack')
 command('REPLACE_CART_ITEM',{'sellerId':uuid,'addressId':uuid,'originalProductId':uuid,'offerId':uuid,'expectedVersion':integer(0,2147483646),'expectedPriceRial':integer(1),'expectedOfferVersion':version,'expectedPackLabel':text(120)},ref('Cart'))
-command('SAVE_ADDRESS',{'addressId':uuid,'cityId':uuid,'text':text(1000),'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180}},ref('BuyerAddress'))
+profile_saved=obj({'saved':{'const':True},'version':version})
+company_fields={'name':text(200),'nationalId':{'type':'string','pattern':'^[0-9]{11}$'},
+ 'registrationNumber':{'type':'string','pattern':'^[0-9]{1,20}$'},
+ 'economicCode':{'type':'string','maxLength':20},'postalCode':{'type':'string','maxLength':10},
+ 'address':{'type':'string','maxLength':500}}
+command('SAVE_BUYER_NAME',{'name':text(120),'expectedVersion':integer(0,2147483647)},profile_saved,permission='Verified phone account only; no personal national ID')
+command('SAVE_BUYER_COMPANY',{**company_fields,'expectedVersion':integer(0,2147483647)},profile_saved,('economicCode','postalCode','address'),permission='Own verified account; company data not fiscal evidence')
+S['BuyerProfileRead']=obj({'name':{'type':'string','maxLength':120},'version':integer(),'mobile':{'type':'string','pattern':'^09[0-9]{9}$'},
+ 'supportiveCreditIdentity':enum('VERIFIED','VERIFICATION_REQUIRED'),
+ 'company':{'anyOf':[obj({**company_fields,'version':version}),{'type':'null'}]}})
+S['BuyerCompanyInvoiceRead']=obj({'orderId':uuid,'companyName':text(200),'totalRial':integer(1),'requestedAtUtc':utc,
+ 'state':enum('AWAITING_FISCAL_PROVIDER','CANCELLED','REFUND_REVIEW_REQUIRED')})
+command('SAVE_ADDRESS',{'addressId':uuid,'cityId':uuid,'text':text(1000),'latitude':{'type':'number','minimum':-90,'maximum':90},'longitude':{'type':'number','minimum':-180,'maximum':180},'label':{'type':'string','maxLength':80},'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'),('label','expectedVersion'))
+command('SET_DEFAULT_ADDRESS',{'addressId':uuid,'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'))
+command('DELETE_ADDRESS',{'addressId':uuid,'expectedVersion':integer(0,2147483646)},ref('BuyerAddress'))
 command('CREATE_QUOTE',{'sellerId':uuid,'addressId':uuid,'purchaseType':enum('PERSONAL','LEGAL'),'fulfillmentMode':enum('PICKUP')},ref('Quote'))
 command('PLACE_ORDER',{'quoteId':uuid,'creditGrantId':{'anyOf':[uuid,{'type':'null'}]},'unavailableDisposition':enum('KEEP','REMOVE'),'confirmUnavailable':boolean,'creditAmountRial':integer(),'walletAmountRial':integer()},ref('Order'),('creditGrantId','confirmUnavailable','creditAmountRial','walletAmountRial'))
-for action in ('CANCEL_ORDER','CONFIRM_PICKUP'):
-    command(action,{'orderId':uuid,'expectedVersion':version},ref('Order'))
+command('CANCEL_ORDER',{'orderId':uuid,'expectedVersion':version,'confirmCancellation':{'const':True},'cashRefundRial':integer(),'creditRefundRial':integer()},ref('Order'),permission='Exact buyer; pre-collection pickup; explicit final confirmation and exact internal refund split')
+command('CONFIRM_PICKUP',{'orderId':uuid,'expectedVersion':version},ref('Order'))
 command('SELLER_ORDER_STATE',{'orderId':uuid,'expectedVersion':version,'state':enum('PREPARING','READY_FOR_PICKUP','CANCELLED'),'reason':enum('STORE_CLOSED','STOCK_UNAVAILABLE','TECHNICAL_ISSUE','OTHER')},ref('Order'),('reason',),permission='Active seller of order; cancellation requires reason and pre-collection pickup')
 command('CREATE_PROGRAM',{'name':text(120),'fundingReference':text(),'fundedRial':integer(1),'expiresAtUtc':utc,'categoryIds':arr(uuid,minItems=1,maxItems=100,uniqueItems=True),'organizationId':{'anyOf':[uuid,{'type':'null'}]}},ref('CreditProgram'),('organizationId',),'FINANCE or ADMIN')
 scores=obj({k:integer(0,3) for k in ('health','hardship','age','size','care','education')})
@@ -105,11 +124,13 @@ command('VERIFY_UNAVAILABILITY',{'incidentId':uuid,'reason':text(1000)},review,p
 command('ASSESS_RETURN_SLA',{},obj({'assessed':integer()}),permission='SUPPORT or ADMIN')
 command('SET_FEE_POLICY',{'version':text(120),'fixedInvoiceFeeRial':integer(),'approvalReference':text()},ref('FeePolicy'),permission='FINANCE or ADMIN')
 command('BUILD_SETTLEMENTS',{},arr(ref('Settlement')),permission='FINANCE or ADMIN')
-command('REQUEST_WITHDRAWAL',{'amountRial':integer(1),'ibanVerificationRequestReference':text()},ref('Withdrawal'))
+command('REQUEST_WITHDRAWAL',{'amountRial':integer(1),'verifiedDestinationId':uuid},ref('Withdrawal'),permission='Authenticated verified owner; fresh trusted IBAN evidence required before cash-only hold for finance; no bank transfer')
+S['REQUEST_WITHDRAWALInput']['additionalProperties']=False
 command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
 command('PUBLISH_MONTHLY_REPORT',{'year':integer(1300,1500),'month':integer(1,12)},ref('MonthlyImpactReport'),permission='FINANCE or ADMIN; closed Persian month, derived actual records')
 command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
+command('FOLLOWUP_TICKET',{'ticketId':uuid,'message':text(2000)},ref('SupportTicket'),permission='Exact buyer owner; unresolved ticket only')
 command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':boolean,'confirmNondelivery':boolean,'evidenceReference':{'type':'string','pattern':'^[A-Za-z0-9._:-]{1,120}$'}},ref('SupportTicket'),('outcomeConfirmed','confirmNondelivery','evidenceReference'),permission='SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds')
 command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
 command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY')},ref('OrganizationMembership'),permission='ADMIN')
@@ -154,10 +175,20 @@ def envelope(model): return obj({'items':arr(ref(model)),'page':integer(1),'page
 for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):
     if kind not in resource_models: continue
     paths.setdefault('/api/v1'+path,{})['get']=operation('get',envelope(resource_models[kind]),'Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.',parameters=[page])
+S['TicketThreadRead']=obj({'ticketId':uuid,'state':enum('OPEN','ANSWERED','RESOLVED'),'items':arr(obj({'id':uuid,'sender':enum('BUYER','SUPPORT'),'message':text(2000),'createdAtUtc':{'anyOf':[utc,{'type':'null'}]}}),maxItems=20),'nextCursor':{'anyOf':[uuid,{'type':'null'}]}})
+for scope in ('/me/tickets/','/support/tickets/'):
+    paths.setdefault('/api/v1'+scope+'{id}/messages',{})['get']=operation('get',ref('TicketThreadRead'),'Exact owner or authorized support scope; opaque ticket-scoped cursor.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid},{'name':'cursor','in':'query','schema':uuid}])
+S['WithdrawalDestinationsRead']=obj({'available':boolean,'destinations':arr(obj({'id':uuid,'ibanLastFour':{'type':'string','pattern':'^[0-9]{4}$'}}),maxItems=20)})
+paths['/api/v1/me/withdrawal-destinations']={'get':operation('get',ref('WithdrawalDestinationsRead'),'Exact authenticated owner; approved verified destinations only, masked suffix and internal opaque ID. Unconfigured adapter returns available=false and no destinations. No buyer-provided proof and no transfer.')}
+paths.setdefault('/api/v1/me/profile',{})['get']=operation('get',ref('BuyerProfileRead'),'Own verified phone account. No raw personal ID or organization evidence exposed.')
+paths['/api/v1/me/company-invoices']={'get':operation('get',envelope('BuyerCompanyInvoiceRead'),'Own order-time request; actual fiscal issuance unavailable.',parameters=[page])}
 paths['/api/v1/orders/{id}']={'get':operation('get',ref('Order'),'Exact authenticated buyer owner; other users receive 404.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'SUPPORT, OPERATIONS or ADMIN; exact order lookup, no-store. Mono inspection is off by default and never writes a mission. Returns no contact, address, provider IDs or location.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTrackingRead'),'Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+S['LocalCatalogItem']=obj({'id':uuid,'categoryId':uuid,'name':text(200),'kind':enum('GOOD'),'description':{'anyOf':[text(2000),{'type':'null'}]},'imageUrl':{'anyOf':[text(200),{'type':'null'}]},'priceRial':integer(1,9007199254740991),'inStock':boolean})
+S['LocalCatalogPage']=obj({'addressId':uuid,'page':integer(1,10000),'pageSize':{'const':20},'total':integer(0,20000),'discountAvailable':{'const':False},'items':arr(ref('LocalCatalogItem'),maxItems=20)})
+paths['/api/v1/me/local-catalog']={'get':operation('get',ref('LocalCatalogPage'),'Exact buyer-owned saved address. Only activated nearby stores and published goods; offer price and stock, no delivery promise or unverified discount.',parameters=[{'name':'addressId','in':'query','required':True,'schema':uuid},{'name':'categoryId','in':'query','schema':uuid},{'name':'search','in':'query','schema':text(80)},{'name':'minRial','in':'query','schema':integer(0,9007199254740991)},{'name':'maxRial','in':'query','schema':integer(0,9007199254740991)},{'name':'inStock','in':'query','schema':boolean},{'name':'sort','in':'query','schema':enum('name','cheapest','expensive')},page])}
 paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}

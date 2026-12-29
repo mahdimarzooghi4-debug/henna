@@ -8,6 +8,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MobileCatalogClient } from "./mobile-catalog.ts";
 import { MobileCatalogImage } from "./mobile-catalog-image";
 import { type BuyerLinkEvent } from "./buyer-link.ts";
+import {BuyerLocalCatalog} from "./buyer-local-catalog";
+import type {MobileCommerceClient} from "./mobile-commerce.ts";
 import { BuyerProductDetailScreen } from "./buyer-product-detail-screen";
 import {
   BROWSE_PAGE_SIZE, BuyerBrowseController, initialBuyerBrowseState,
@@ -68,10 +70,12 @@ const catalog = new MobileCatalogClient(
 );
 
 /** Buyer home follows Figma frame 194:4 while catalog identities remain API-backed. */
-export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet,onAddresses,onCredits, onCart, active=true, isSignedIn=false, previewSession=false, accountRequest=0, link }: {
-  onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; onAddresses:()=>void; onCredits:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; accountRequest?:number; onLogin: () => void; onLogout: () => void; onCart: (productId?:string,quantity?:number)=>void; link: BuyerLinkEvent;
+export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet,onAddresses,onCredits,onProfile, onCart, active=true, isSignedIn=false, previewSession=false, accountRequest=0, link }: {
+  api:MobileCommerceClient; onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; onAddresses:()=>void; onCredits:()=>void; onProfile:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; accountRequest?:number; onLogin: () => void; onLogout: () => void; onCart: (productId?:string,quantity?:number)=>void; link: BuyerLinkEvent;
 }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [localMode,setLocalMode]=useState(false);
+  useEffect(()=>{if(!active||!isSignedIn)setLocalMode(false);},[active,isSignedIn]);
   const [catalogPanel, setCatalogPanel] = useState(false);
   const [catalogOffers, setCatalogOffers] = useState(false);
   const [catalogSort, setCatalogSort] = useState(false);
@@ -132,11 +136,11 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
   const resetFilters = () => { setDesignBadge(null); setDesignCategory(null); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
 
   const openCatalog = () => {
-    resetFilters(); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort(false);
+    resetFilters(); setLocalMode(false); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort(false);
     if (!designPreview) controller.restoreLocation({categoryId:null,search:"",page:1});
     setCatalogOpen(true); setPreviewPage(null); scroll.current?.scrollTo({y:0,animated:false});
   };
-  const returnHome = () => { setCatalogOpen(false); setPreviewPage(null); setAccountReturn(null); setCatalogPanel(false); setFilterOpen(false); setCatalogFilterOpen(false); scroll.current?.scrollTo({y:0,animated:false}); };
+  const returnHome = () => { setLocalMode(false); setCatalogOpen(false); setPreviewPage(null); setAccountReturn(null); setCatalogPanel(false); setFilterOpen(false); setCatalogFilterOpen(false); scroll.current?.scrollTo({y:0,animated:false}); };
   const openPreviewDetail = (key:PreviewProductKey) => { setPreviewDetail(key); setDetailQuantity(1); setPreviewPage("detail"); };
   const openAccountAction = (action: () => void) => { setAccountMenuOpen(false); action(); };
   const onAccount = isSignedIn ? onLogout : onLogin;
@@ -189,7 +193,7 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
           <Pressable style={styles.modalBackdrop} onPress={() => setAccountMenuOpen(false)}>
             <View style={styles.accountSheet}>
               <View style={styles.sheetHandle} />
-              <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text><Pressable accessibilityRole="button" accessibilityLabel="آدرس‌های من" onPress={()=>openAccountAction(onAddresses)} style={styles.accountAction}><Text style={styles.accountActionText}>آدرس‌های من</Text></Pressable>
+              <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text><Pressable accessibilityRole="button" accessibilityLabel="اطلاعات حساب" onPress={()=>openAccountAction(onProfile)} style={styles.accountAction}><Text style={styles.accountActionText}>اطلاعات حساب</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="آدرس‌های من" onPress={()=>openAccountAction(onAddresses)} style={styles.accountAction}><Text style={styles.accountActionText}>آدرس‌های من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="اعتبارهای من" onPress={()=>openAccountAction(onCredits)} style={styles.accountAction}><Text style={styles.accountActionText}>اعتبارهای من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="گزارش‌ها و مرجوعی‌های من" onPress={() => openAccountAction(() => showPreview("incidents", onIssues))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش‌ها و مرجوعی‌های من</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="کیف پول" onPress={() => openAccountAction(() => showPreview("wallet", onWallet))} style={styles.accountAction}><Text style={styles.accountActionText}>کیف پول</Text></Pressable>
@@ -298,7 +302,8 @@ export function BuyerBrowseScreen({ onLogin, onLogout, onIssues, onOrders, onSup
             </View>
             <View style={styles.catalogControls}><Pressable accessibilityRole="button" accessibilityLabel="مرتب‌سازی نمونه‌ها" disabled={!designPreview} onPress={()=>setCatalogSort(v=>!v)}><Text style={styles.emptyText}>{designPreview ? (catalogSort?"مرتب‌سازی: کمترین قیمت نمونه":"مرتب‌سازی: ترتیب طرح") : "ترتیب کاتالوگ"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&previewCatalogFilterCount(designCategory,appliedPreviewFilters)>0?" ("+persianNumber(previewCatalogFilterCount(designCategory,appliedPreviewFilters))+")":""}</Text></Pressable></View>
             {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? homeDesignCategories.map(name=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:designCategory===name}} onPress={()=>setDesignCategory(v=>v===name?null:name)} style={[styles.filterChip,designCategory===name&&styles.filterChipActive]}><Text style={[styles.filterText,designCategory===name&&styles.filterTextActive]}>{name}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
-            {designPreview ? <>
+            {!designPreview && <Pressable accessibilityRole="button" style={[styles.previewPanel,{marginHorizontal:20}]} onPress={()=>{if(!isSignedIn){onLogin();return;}setLocalMode(v=>!v);}}><Text style={styles.sectionLink}>قیمت و موجودی فروشگاه‌های نزدیک</Text></Pressable>}
+            {!designPreview&&localMode&&active&&isSignedIn?<BuyerLocalCatalog api={api} catalog={catalog} categoryId={browse.categoryId} search={browse.search} onClose={()=>setLocalMode(false)} onAddresses={onAddresses} onDetail={setDetailId} onCart={id=>onCart(id)}/>:designPreview ? <>
               <Text style={styles.designNotice}>محصولات و قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست</Text>
               {displayedCatalogProducts.length===0 ? <BuyerCatalogState kind="no-results" onAction={()=>{resetFilters();setCatalogOffers(false);}} /> : <View style={styles.catalogGrid}>{displayedCatalogProducts.map(product=><View key={product.key} style={styles.catalogCard}>
                 <Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>openPreviewDetail(product.key)} style={styles.catalogImageWrap}><Image source={product.image} resizeMode="cover" style={styles.catalogImage}/><View style={styles.designBadge}><Text style={styles.designBadgeText}>نمونه کالا</Text></View></Pressable>

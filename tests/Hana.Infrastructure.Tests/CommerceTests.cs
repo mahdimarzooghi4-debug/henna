@@ -63,7 +63,7 @@ public sealed class CommerceTests
   Assert.Equal(0L,BuyerCouponAllocation.RefundableNet(10,10,1,0,1));
   Assert.Throws<CommerceConflict>(()=>BuyerCouponAllocation.RefundableNet(10,3,3,3,1));
  }
- [Fact] public async Task CouponConsumptionIsTransactionalAndNeverRestored() {
+ [Fact] public async Task CouponConsumptionIsTransactionalAndOnlySellerCancellationRestores() {
   var connection=Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb");if(string.IsNullOrWhiteSpace(connection))return;
   var database="coupon_test_"+Guid.NewGuid().ToString("N");
   await using(var adminConnection=new NpgsqlConnection(connection)){await adminConnection.OpenAsync();await using var create=new NpgsqlCommand("CREATE DATABASE "+database,adminConnection);await create.ExecuteNonQueryAsync();}
@@ -119,15 +119,55 @@ public sealed class CommerceTests
   db.ChangeTracker.Clear();
   await using(var tx=await db.Database.BeginTransactionAsync()){
    var stored=await db.Documents.SingleAsync(d=>d.Id==orderId);
-   stored.Body=JsonSerializer.Serialize(order with{State="CANCELLED",RefundState="REFUNDED",Version=2});
+   stored.Body=JsonSerializer.Serialize(order with{State="CANCELLED",RefundState="REFUNDED",Version=2,CancelledBy="BUYER"});
    stored.Revision++;
    await db.SaveChangesAsync();
    var replay=await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now.AddMinutes(10));
    Assert.Equal(100L,replay.DiscountRial);
+   Assert.Equal("COUPON_RESTORATION_UNVERIFIED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSellerCancellationAsync(db,sellerId,Guid.NewGuid(),orderId,now.AddMinutes(1)))).Message);
+   Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="COUPON_RESTORATION"));
    Assert.Equal("COUPON_ALREADY_CONSUMED",(await Assert.ThrowsAsync<CommerceConflict>(()=>CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,Guid.NewGuid(),now.AddMinutes(10)))).Message);
    await tx.CommitAsync();
   }
   db.ChangeTracker.Clear();
+  var customerCoupon=approval.CouponInstanceId;
+  // New coupon and paid fixture for an authorized seller cancellation.
+  quoteId=Guid.NewGuid();orderId=Guid.NewGuid();approval=approval with{Id=Guid.NewGuid(),CouponInstanceId=Guid.NewGuid(),QuoteId=quoteId};
+  quote=quote with{Id=quoteId};order=order with{Id=orderId};
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await Seed(true);await CouponConsumptionLedger.RecordSuccessfulPlacementAsync(db,approval.Id,orderId,now);await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();var cancelCommand=Guid.NewGuid();var cancelAt=now.AddMinutes(1);
+  async Task SeedSellerCancellation(){
+   var stored=await db.Documents.SingleAsync(d=>d.Id==orderId);
+   var cancelled=order with{State="CANCELLED",RefundState="REFUNDED",Version=2,CancelledBy="SELLER",CancellationReason="STORE_CLOSED"};
+   stored.Body=JsonSerializer.Serialize(cancelled);stored.Revision++;
+   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=sellerId,CommandId=cancelCommand,ResourceId=orderId,Event="MONEY_TRANSFER",Body=JsonSerializer.Serialize(new{debitAccount="ORDER_CASH:"+orderId,creditAccount="BUYER_CASH:"+buyerId,amountRial=900,currency="IRR",fundKind="CASH"}),CreatedAtUtc=cancelAt});
+   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=sellerId,CommandId=cancelCommand,ResourceId=cancelCommand,Event="SELLER_ORDER_STATE",Body=JsonSerializer.Serialize(new{input=new{orderId,state="CANCELLED",reason="STORE_CLOSED"},result=cancelled}),CreatedAtUtc=cancelAt});
+   db.Receipts.Add(new(){ActorId=sellerId,CommandId=cancelCommand,Fingerprint="CI-cancellation-fixture",ResultJson=JsonSerializer.Serialize(cancelled),CreatedAtUtc=cancelAt});
+   await db.SaveChangesAsync();
+  }
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await SeedSellerCancellation();var restored=await CouponConsumptionLedger.RecordSellerCancellationAsync(db,sellerId,cancelCommand,orderId,cancelAt);
+   Assert.NotNull(restored);Assert.NotEqual(approval.CouponInstanceId,restored.ReplacementCouponInstanceId);await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="COUPON_RESTORATION"));
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await SeedSellerCancellation();Assert.Null(await CouponConsumptionLedger.RecordSellerCancellationAsync(db,sellerId,cancelCommand,orderId,now.AddMinutes(6)));await tx.RollbackAsync();
+  }
+  db.ChangeTracker.Clear();Guid restorationId;
+  await using(var tx=await db.Database.BeginTransactionAsync()){
+   await SeedSellerCancellation();var first=await CouponConsumptionLedger.RecordSellerCancellationAsync(db,sellerId,cancelCommand,orderId,cancelAt);
+   Assert.NotNull(first);Assert.Equal(approval.CouponInstanceId,first.OriginalCouponInstanceId);Assert.Equal(approval.FundingApprovalReference,first.FundingApprovalReference);Assert.Equal(approval.ExpiresAtUtc,first.ExpiresAtUtc);
+   var replayRestoration=await CouponConsumptionLedger.RecordSellerCancellationAsync(db,sellerId,cancelCommand,orderId,cancelAt);
+   Assert.Equal(first.ReplacementCouponInstanceId,replayRestoration!.ReplacementCouponInstanceId);
+   restorationId=(await db.Documents.SingleAsync(d=>d.Kind=="COUPON_RESTORATION")).Id;
+   await tx.CommitAsync();
+  }
+  db.ChangeTracker.Clear();Assert.True(await db.Documents.AnyAsync(d=>d.Id==customerCoupon&&d.Kind=="COUPON_CONSUMPTION"));
+  Assert.True(await db.Documents.AnyAsync(d=>d.Id==approval.CouponInstanceId&&d.Kind=="COUPON_CONSUMPTION"));
+  var restoration=await db.Documents.SingleAsync(d=>d.Id==restorationId);db.Documents.Remove(restoration);
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());db.ChangeTracker.Clear();
   var immutable=await db.Documents.SingleAsync(d=>d.Id==approval.CouponInstanceId);
   Assert.Equal("COUPON_CONSUMPTION",immutable.Kind);
   db.Documents.Remove(immutable);
@@ -272,9 +312,46 @@ public sealed class CommerceTests
   var otherAddresses=JsonSerializer.SerializeToElement(await service.ReadAsync(otherAccount,"ADDRESS",null,1,view:"BUYER"));
   Assert.Empty(otherAddresses.GetProperty("items").EnumerateArray());
  }
+ // Address management shares the purchase transaction and never authorizes foreign IDs.
+ var home=(await Command(buyer,"SET_DEFAULT_ADDRESS",new{addressId,expectedVersion=1}));
+ Assert.True(home.GetProperty("IsDefault").GetBoolean());
+ var officeId=Guid.NewGuid();
+ var officeInput=new{addressId=officeId,cityId=city,text="CI office",label="work",latitude=35m,longitude=51m,expectedVersion=0};
+ var office=await Command(buyer,"SAVE_ADDRESS",officeInput);
+ Assert.False(office.GetProperty("IsDefault").GetBoolean());
+ await Assert.ThrowsAsync<CommerceMissing>(()=>Command(stranger,"SET_DEFAULT_ADDRESS",new{addressId=officeId,expectedVersion=1}));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>Command(stranger,"DELETE_ADDRESS",new{addressId=officeId,expectedVersion=1}));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>Command(stranger,"SAVE_ADDRESS",officeInput));
+ var officeDefault=await Command(buyer,"SET_DEFAULT_ADDRESS",new{addressId=officeId,expectedVersion=1});
+ Assert.True(officeDefault.GetProperty("IsDefault").GetBoolean());
+ Assert.Equal("ADDRESS_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SAVE_ADDRESS",officeInput))).Message);
+ var extraAddresses=Enumerable.Range(0,20).Select(i=>new BuyerAddress(Guid.NewGuid(),buyer,city,"CI page "+i,35m,51m)).ToArray();
+ // Seed only synthetic legacy address rows, so pagination can exercise >20 without spending the command rate budget.
+ db.Documents.AddRange(extraAddresses.Select(a=>new CommerceDocument{Id=a.Id,OwnerId=buyer,Kind="ADDRESS",Body=JsonSerializer.Serialize(a),Revision=1}));
+ await db.SaveChangesAsync();
+ var pageOne=JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"ADDRESS",null,1,view:"BUYER")).GetProperty("items").EnumerateArray().ToArray();
+ var pageTwo=JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"ADDRESS",null,2,view:"BUYER")).GetProperty("items").EnumerateArray().ToArray();
+ Assert.Equal(20,pageOne.Length);Assert.Equal(2,pageTwo.Length);
+ Assert.Equal(22,pageOne.Concat(pageTwo).Select(v=>v.GetProperty("Id").GetGuid()).Distinct().Count());
+ var extraAddressIds=extraAddresses.Select(a=>a.Id).ToArray();
+ db.Documents.RemoveRange(await db.Documents.Where(d=>extraAddressIds.Contains(d.Id)).ToListAsync());await db.SaveChangesAsync();
+ var deleteKey=Guid.NewGuid();
+ var deleted=await Command(buyer,"DELETE_ADDRESS",new{addressId=officeId,expectedVersion=1},deleteKey);
+ Assert.True(JsonElement.DeepEquals(deleted,await Command(buyer,"DELETE_ADDRESS",new{addressId=officeId,expectedVersion=1},deleteKey)));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>Command(buyer,"SAVE_ADDRESS",officeInput));
+ var afterDelete=Assert.Single(JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"ADDRESS",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
+ Assert.Equal(addressId,afterDelete.GetProperty("Id").GetGuid());Assert.True(afterDelete.GetProperty("IsDefault").GetBoolean());
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,null)).EnumerateArray());
  await Assert.ThrowsAsync<CommerceMissing>(()=>service.ComparisonAsync(stranger,addressId));
+ await Assert.ThrowsAsync<CommerceMissing>(()=>service.LocalCatalogAsync(stranger,addressId,null,null,null,null,true,"name",1,CancellationToken.None));
+ var local=JsonSerializer.SerializeToElement(await service.LocalCatalogAsync(buyer,addressId,category,null,null,null,true,"cheapest",1,CancellationToken.None));
+ Assert.False(local.GetProperty("discountAvailable").GetBoolean());
+ var localItem=Assert.Single(local.GetProperty("items").EnumerateArray());
+ Assert.Equal(product,localItem.GetProperty("Id").GetGuid());
+ Assert.Equal(storedGoods.PriceRial,localItem.GetProperty("priceRial").GetInt64());
+ Assert.True(localItem.GetProperty("inStock").GetBoolean());
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.LocalCatalogAsync(buyer,addressId,category,null,storedGoods.PriceRial+1,null,true,"name",1,CancellationToken.None)).GetProperty("items").EnumerateArray());
  var compare=JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId));
  var storeComparison=Assert.Single(compare.EnumerateArray());
  Assert.Equal(seller,storeComparison.GetProperty("sellerId").GetGuid());
@@ -282,6 +359,7 @@ public sealed class CommerceTests
  Assert.True(storeComparison.GetProperty("pickupAvailable").GetBoolean());
  Assert.False(storeComparison.GetProperty("deliveryAvailable").GetBoolean());
  draft.ActivityLatitude=35.05m;await sellers.SaveChangesAsync();
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.LocalCatalogAsync(buyer,addressId,null,null,null,null,true,"name",1,CancellationToken.None)).GetProperty("items").EnumerateArray());
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId)).EnumerateArray());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
  draft.ActivityLatitude=35.01m;await sellers.SaveChangesAsync();
@@ -363,7 +441,38 @@ public sealed class CommerceTests
  Assert.Equal(10000L-expectedBuyer-expectedOther,
   promotedAllocation.GetProperty("unallocatedRial").GetInt64());
 
+ // Ordinary customer profile needs only a verified mobile and name. Personal ID cannot enter this command.
+ Assert.Equal("BUYER_NAME_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}))).Message);
+ await Assert.ThrowsAsync<ArgumentException>(()=>Command(buyer,"SAVE_BUYER_NAME",new{name="CI Buyer",nationalId="not-accepted",expectedVersion=0}));
+ foreach(var account in new[]{buyer,stranger})await Command(account,"SAVE_BUYER_NAME",new{name="CI Customer",expectedVersion=0});
+ Assert.Equal("BUYER_COMPANY_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="LEGAL",fulfillmentMode="PICKUP"}))).Message);
+ var initialBuyerProfile=JsonSerializer.SerializeToElement(await service.BuyerProfileAsync(buyer,CancellationToken.None));
+ Assert.Equal("VERIFICATION_REQUIRED",initialBuyerProfile.GetProperty("supportiveCreditIdentity").GetString());
+ Assert.DoesNotContain("nationalId",initialBuyerProfile.GetRawText());
+ var tempAddressId=Guid.NewGuid();
+ await Command(buyer,"SAVE_ADDRESS",new{addressId=tempAddressId,cityId=city,text="CI temporary",latitude=35m,longitude=51m});
+ var tempQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId=tempAddressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ await Command(buyer,"SAVE_ADDRESS",new{addressId=tempAddressId,cityId=city,text="CI changed",latitude=35m,longitude=51m,expectedVersion=1});
+ var staleAddressOrder=new{quoteId=tempQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"};
+ Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",staleAddressOrder))).Message);
+ var freshTempQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId=tempAddressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ await Command(buyer,"DELETE_ADDRESS",new{addressId=tempAddressId,expectedVersion=2});
+ Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=freshTempQuote.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP"}))).Message);
  var q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ // Client-supplied identity assertions cannot enable a supportive grant.
+ Assert.Equal("SUPPORT_IDENTITY_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true,nationalId="not-accepted",verified=true}))).Message);
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
+ // Explicitly synthetic trusted proof fixture, not a production verification API.
+ var proofOrg=new CommerceOrganization(Guid.NewGuid(),"CI verified-source fixture","CI registered");
+ db.Documents.Add(new(){Id=proofOrg.Id,OwnerId=admin,Kind="ORGANIZATION",Body=JsonSerializer.Serialize(proofOrg),Revision=1});
+ foreach(var pair in households){
+  var membership=new OrganizationMembership(Guid.NewGuid(),proofOrg.Id,pair.Key,"BENEFICIARY");
+  var proof=new SupportIdentityProof(Guid.NewGuid(),pair.Key,proofOrg.Id,pair.Value,"CI opaque verification fixture",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(90));
+  db.Documents.Add(new(){Id=membership.Id,OwnerId=pair.Key,Kind="MEMBERSHIP",Body=JsonSerializer.Serialize(membership),Revision=1});
+  db.Documents.Add(new(){Id=proof.Id,OwnerId=pair.Key,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(proof),Revision=1});
+ }
+ await db.SaveChangesAsync();
+ Assert.Equal("VERIFIED",JsonSerializer.SerializeToElement(await service.BuyerProfileAsync(buyer,CancellationToken.None)).GetProperty("supportiveCreditIdentity").GetString());
  // Requests claiming unavailable payment sources cannot change funds, stock or order state.
  var creditBefore=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial;
  var quoteBefore=q.GetProperty("Id").GetGuid();
@@ -383,11 +492,29 @@ public sealed class CommerceTests
  publishedProduct.State=PublicationStates.Published;await catalog.SaveChangesAsync();
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",input,key))).Message);
+ // Price or stock changes after a quote are never silently accepted or charged.
+ var stalePriceQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var oldOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1200,stock=oldOffer.Stock,expectedVersion=oldOffer.Version});
+ var stalePriceId=stalePriceQuote.GetProperty("Id").GetGuid();
+ Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=stalePriceId,creditGrantId=creditId,unavailableDisposition="KEEP"}))).Message);
+ Assert.Equal(creditBefore,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
+ var repricedOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ Assert.Equal(oldOffer.Stock,repricedOffer.Stock);
+ var newPriceQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ Assert.Equal(2400L,newPriceQuote.GetProperty("ItemsTotalRial").GetInt64());
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=oldOffer.Stock,expectedVersion=repricedOffer.Version});
  q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
  input=new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true};
  var order=await Command(buyer,"PLACE_ORDER",input,key);var retry=await Command(buyer,"PLACE_ORDER",input,key);Assert.Equal(order.GetProperty("Id").GetGuid(),retry.GetProperty("Id").GetGuid());
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=input.quoteId,creditGrantId=creditId,unavailableDisposition="REMOVE"},key));
  Assert.Equal("CI product",order.GetProperty("Items")[0].GetProperty("ProductName").GetString());
+ // A later address edit must leave the order's historical address unchanged.
+ var editedAddress=await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI updated address",label="home",latitude=35m,longitude=51m,expectedVersion=1});
+ Assert.Equal(2,editedAddress.GetProperty("Version").GetInt32());
+ var historical=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==order.GetProperty("Id").GetGuid())).Body)!;
+ Assert.Equal("CI only",historical.Address.Text);
+
  var smsOrderId=order.GetProperty("Id").GetGuid();
  var thankYou=Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==smsOrderId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var sms=JsonSerializer.Deserialize<JsonElement>(thankYou.Body);
@@ -395,7 +522,10 @@ public sealed class CommerceTests
  Assert.Equal("NOT_SENT_PROVIDER_DISABLED",sms.GetProperty("state").GetString());
  Assert.Equal(buyer,sms.GetProperty("recipientAccountId").GetGuid());
  var orderId=order.GetProperty("Id").GetGuid();await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"CANCEL_ORDER",new{orderId,expectedVersion=1}));
- var cancelKey=Guid.NewGuid();await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);await Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1},cancelKey);
+ Assert.Equal("CANCELLATION_CONFIRMATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1}))).Message);
+ var cancellation=new{orderId,expectedVersion=1,confirmCancellation=true,cashRefundRial=order.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=order.GetProperty("CreditPaidRial").GetInt64()};
+ Assert.Equal("CANCELLATION_REFUND_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CANCEL_ORDER",new{orderId,expectedVersion=1,confirmCancellation=true,cashRefundRial=cancellation.cashRefundRial+1,creditRefundRial=cancellation.creditRefundRial}))).Message);
+ var cancelKey=Guid.NewGuid();await Command(buyer,"CANCEL_ORDER",cancellation,cancelKey);await Command(buyer,"CANCEL_ORDER",cancellation,cancelKey);
  var credit=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.SingleAsync(d=>d.Id==creditId)).Body)!;Assert.Equal(10000,credit.AvailableRial);
  // Store-initiated cancellation uses the same atomic refund transaction, but not a customer authorization.
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
@@ -661,10 +791,45 @@ public sealed class CommerceTests
  var linkedId=ticketRecord.GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=linkedId,reply="CI ordinary reply"})).StatusCode);
  Assert.Empty(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
+ var buyerThreadPath="/api/v1/me/tickets/"+linkedId+"/messages";
+ var supportThreadPath="/api/v1/support/tickets/"+linkedId+"/messages";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(buyerThreadPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(buyerThreadPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(supportThreadPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(customer,"OPEN_TICKET",new{orderId,subject="CI",message="Duplicate same issue"})).StatusCode);
+ var firstThread=await (await customer.GetAsync(buyerThreadPath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("ANSWERED",firstThread.GetProperty("state").GetString());
+ Assert.Equal(2,firstThread.GetProperty("items").GetArrayLength());
+ Assert.Equal("Exact order",firstThread.GetProperty("items")[0].GetProperty("message").GetString());
+ Assert.Equal("CI ordinary reply",firstThread.GetProperty("items")[1].GetProperty("message").GetString());
+ Assert.DoesNotContain("accountId",firstThread.GetRawText(),StringComparison.OrdinalIgnoreCase);
+ var followKey=Guid.NewGuid();var followInput=new{message="Still waiting"};
+ Assert.Equal(HttpStatusCode.NotFound,(await PostPath(other,buyerThreadPath,followInput)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,buyerThreadPath,followInput,followKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,buyerThreadPath,followInput,followKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,buyerThreadPath,new{message="Changed payload"},followKey)).StatusCode);
+ // More than one page: stable message cursor while new messages append.
+ for(int i=0;i<18;i++)Assert.Equal(HttpStatusCode.OK,(await PostPath(customer,buyerThreadPath,new{message="Continuation "+i})).StatusCode);
+ var pageOneResponse=await customer.GetAsync(buyerThreadPath);Assert.Equal(HttpStatusCode.OK,pageOneResponse.StatusCode);
+ var pageOne=await pageOneResponse.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("OPEN",pageOne.GetProperty("state").GetString());Assert.Equal(20,pageOne.GetProperty("items").GetArrayLength());
+ Assert.Equal("Still waiting",pageOne.GetProperty("items")[2].GetProperty("message").GetString());
+ var messageCursor=pageOne.GetProperty("nextCursor").GetGuid();
+ Assert.Equal(pageOne.GetProperty("items")[19].GetProperty("id").GetGuid(),messageCursor);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=linkedId,reply="Another ordinary reply"})).StatusCode);
+ var pageTwo=await (await operatorClient.GetAsync(supportThreadPath+"?cursor="+messageCursor)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(2,pageTwo.GetProperty("items").GetArrayLength());Assert.Equal("Another ordinary reply",pageTwo.GetProperty("items")[1].GetProperty("message").GetString());
+ Assert.Equal(JsonValueKind.Null,pageTwo.GetProperty("nextCursor").ValueKind);
+ var differentTicket=(await (await Post(customer,"OPEN_TICKET",new{subject="Other topic",message="Other ticket"})).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync("/api/v1/me/tickets/"+differentTicket+"/messages?cursor="+messageCursor)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(buyerThreadPath+"?cursor="+Guid.NewGuid())).StatusCode);
+ Assert.Empty(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var resolution=new{ticketId=linkedId,reply="CI confirmed outcome",outcomeConfirmed=true};
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",resolution)).StatusCode);
  Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REPLY_TICKET",resolution)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,buyerThreadPath,new{message="Closed thread"})).StatusCode);
+ Assert.Equal("RESOLVED",(await (await customer.GetAsync(buyerThreadPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
  var supportShippingPath="/api/v1/support/orders/"+orderId+"/shipping";
  Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(supportShippingPath)).StatusCode);
  foreach(var nonSupport in new[]{customer,storeClient,other})
@@ -985,16 +1150,84 @@ public sealed class CommerceTests
  // single credit rial, so cash must return to 99, not the pre-burst 100.
  Assert.Equal(99,JsonSerializer.Deserialize<CashWallet>((await db.Documents.SingleAsync(d=>d.Kind=="WALLET"&&d.OwnerId==buyer)).Body)!.BalanceRial);
  Assert.Equal(1,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.SingleAsync(d=>d.Id==tinyCredit)).Body)!.AvailableRial);
- var withdrawal=await Command(buyer,"REQUEST_WITHDRAWAL",new{amountRial=70,ibanVerificationRequestReference="ci-ownership-check-request"});var releaseKey=Guid.NewGuid();var release=new{withdrawalId=withdrawal.GetProperty("Id").GetGuid()};await Command(buyer,"CANCEL_WITHDRAWAL",release,releaseKey);await Command(buyer,"CANCEL_WITHDRAWAL",release,releaseKey);
+ // The shipping default never reserves funds from an unverified or
+ // customer-supplied reference, even if a customer has enough cash.
+ var destinationId=Guid.NewGuid();var evidenceReference=Guid.NewGuid();
+ const string destinationsPath="/api/v1/me/withdrawal-destinations";
+ const string withdrawalPath="/api/v1/me/withdrawals";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(destinationsPath)).StatusCode);
+ var disabledDestinations=await (await customer.GetAsync(destinationsPath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.False(disabledDestinations.GetProperty("available").GetBoolean());
+ Assert.Empty(disabledDestinations.GetProperty("destinations").EnumerateArray());
+ Assert.Equal(HttpStatusCode.BadRequest,(await PostPath(customer,withdrawalPath,
+  new{amountRial=70,ibanVerificationRequestReference="buyer-provided-fake"})).StatusCode);
+ var requestInput=new{amountRial=70,verifiedDestinationId=destinationId};var deniedKey=Guid.NewGuid();
+ var denied=await PostPath(customer,withdrawalPath,requestInput,deniedKey);
+ Assert.Equal(HttpStatusCode.Conflict,denied.StatusCode);
+ Assert.Equal("IBAN_OWNERSHIP_UNAVAILABLE",(await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+ Assert.False(await db.Receipts.AsNoTracking().AnyAsync(r=>r.CommandId==deniedKey));
+ Assert.False(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="WITHDRAWAL"));
  db.ChangeTracker.Clear();Assert.Equal(99,JsonSerializer.Deserialize<CashWallet>((await db.Documents.SingleAsync(d=>d.Kind=="WALLET"&&d.OwnerId==buyer)).Body)!.BalanceRial);
 
+ // A synthetic adapter is injected ONLY into this disposable test, never the
+ // shipping runtime. It is intentionally capable of returning contaminated
+ // results to prove that even a provider mistake cannot leak another owner.
+ var trustedDestination=new VerifiedWithdrawalDestination(destinationId,buyer,evidenceReference,"0042",DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
+ var verifier=new TestIbanOwnershipVerifier{Destinations=new[]{trustedDestination}};
+ using var verifiedFactory=factory.WithWebHostBuilder(b=>b.ConfigureServices(services=>{
+  services.RemoveAll<IExternalIbanOwnershipVerifier>();
+  services.AddSingleton<IExternalIbanOwnershipVerifier>(verifier);
+ }));
+ using var verifiedCustomer=verifiedFactory.CreateClient();using var verifiedOther=verifiedFactory.CreateClient();
+ verifiedCustomer.DefaultRequestHeaders.Authorization=customer.DefaultRequestHeaders.Authorization;
+ verifiedOther.DefaultRequestHeaders.Authorization=other.DefaultRequestHeaders.Authorization;
+ var foreignRead=await (await verifiedOther.GetAsync(destinationsPath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Empty(foreignRead.GetProperty("destinations").EnumerateArray());
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(verifiedOther,withdrawalPath,requestInput)).StatusCode);
+ verifier.Destinations=new[]{trustedDestination with{ExpiresAtUtc=trustedDestination.VerifiedAtUtc.AddSeconds(1)}};
+ var expired=await PostPath(verifiedCustomer,withdrawalPath,requestInput);
+ Assert.Equal(HttpStatusCode.Conflict,expired.StatusCode);
+ Assert.Equal("IBAN_OWNERSHIP_NOT_VERIFIED",(await expired.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+ verifier.Destinations=new[]{trustedDestination,trustedDestination};
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(verifiedCustomer,withdrawalPath,requestInput)).StatusCode);
+ verifier.Destinations=new[]{trustedDestination};
+ var visibleDestinations=await (await verifiedCustomer.GetAsync(destinationsPath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.True(visibleDestinations.GetProperty("available").GetBoolean());
+ var visibleDestination=Assert.Single(visibleDestinations.GetProperty("destinations").EnumerateArray());
+ Assert.Equal(destinationId,visibleDestination.GetProperty("id").GetGuid());
+ Assert.Equal("0042",visibleDestination.GetProperty("ibanLastFour").GetString());
+ Assert.Equal(2,visibleDestination.EnumerateObject().Count()); // no provider evidence, owner or full IBAN
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(verifiedCustomer,withdrawalPath,new{amountRial=100,verifiedDestinationId=destinationId})).StatusCode); // available credit cannot be withdrawn
+ Assert.Equal(HttpStatusCode.BadRequest,(await PostPath(verifiedCustomer,withdrawalPath,new{amountRial=70,verifiedDestinationId=destinationId,proof="forged"})).StatusCode);
+ var withdrawalKey=Guid.NewGuid();
+ var accepted=await PostPath(verifiedCustomer,withdrawalPath,requestInput,withdrawalKey);
+ Assert.Equal(HttpStatusCode.OK,accepted.StatusCode);
+ var withdrawal=await accepted.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("FINANCE_REVIEW_PENDING",withdrawal.GetProperty("State").GetString());
+ Assert.Equal(destinationId,withdrawal.GetProperty("VerifiedDestinationId").GetGuid());
+ Assert.Equal(evidenceReference.ToString(),withdrawal.GetProperty("IbanVerificationRequestReference").GetString());
+ Assert.Equal("0042",withdrawal.GetProperty("IbanLastFour").GetString());
+ Assert.Equal(72d,(DateTimeOffset.Parse(withdrawal.GetProperty("DueAtUtc").GetString()!)-DateTimeOffset.Parse(withdrawal.GetProperty("RequestedAtUtc").GetString()!)).TotalHours);
+ verifier.IsAvailable=false; // receipt replay does not reserve a second time
+ Assert.True(JsonElement.DeepEquals(withdrawal,await (await PostPath(verifiedCustomer,withdrawalPath,requestInput,withdrawalKey)).Content.ReadFromJsonAsync<JsonElement>()));
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(verifiedCustomer,withdrawalPath,requestInput)).StatusCode);
+ db.ChangeTracker.Clear();Assert.Equal(29,JsonSerializer.Deserialize<CashWallet>((await db.Documents.SingleAsync(d=>d.Kind=="WALLET"&&d.OwnerId==buyer)).Body)!.BalanceRial);
+ var releaseKey=Guid.NewGuid();var release=new{withdrawalId=withdrawal.GetProperty("Id").GetGuid()};
+ var releasePath=withdrawalPath+"/"+release.withdrawalId+"/cancel";
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(verifiedOther,releasePath,new{})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(verifiedCustomer,releasePath,new{},releaseKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await PostPath(verifiedCustomer,releasePath,new{},releaseKey)).StatusCode);
+ db.ChangeTracker.Clear();Assert.Equal(99,JsonSerializer.Deserialize<CashWallet>((await db.Documents.SingleAsync(d=>d.Kind=="WALLET"&&d.OwnerId==buyer)).Body)!.BalanceRial);
+ Assert.Equal(1,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.SingleAsync(d=>d.Id==tinyCredit)).Body)!.AvailableRial);
+
  // Timed jobs escalate once without pretending to transfer funds, and settlement preparation does not fabricate payment.
- withdrawal=await Command(buyer,"REQUEST_WITHDRAWAL",new{amountRial=70,ibanVerificationRequestReference="ci-pending-verification"});
+ verifier.IsAvailable=true;
+ withdrawal=await (await PostPath(verifiedCustomer,withdrawalPath,requestInput)).Content.ReadFromJsonAsync<JsonElement>();
  var lateWithdrawalId=withdrawal.GetProperty("Id").GetGuid();clock.UtcNow=clock.UtcNow.AddHours(73);
  Assert.Equal(1,(await Command(admin,"ASSESS_WITHDRAWAL_SLA",new{})).GetProperty("escalated").GetInt32());
  Assert.Equal(0,(await Command(admin,"ASSESS_WITHDRAWAL_SLA",new{})).GetProperty("escalated").GetInt32());
  var overdue=JsonSerializer.Deserialize<Withdrawal>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==lateWithdrawalId)).Body)!;
- Assert.True(overdue.SlaEscalated);Assert.Equal("OWNERSHIP_VERIFICATION_PENDING",overdue.State);
+ Assert.True(overdue.SlaEscalated);Assert.Equal("FINANCE_REVIEW_PENDING",overdue.State);
  var afterWindow=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"REPORT_INCIDENT",new{orderId,orderItemId=order.GetProperty("Items")[0].GetProperty("Id").GetGuid(),type="MISSING_ITEM",quantity=1,evidenceId}));Assert.Equal("INCIDENT_WINDOW_EXPIRED",afterWindow.Message);
  var settlementRun=await Command(admin,"BUILD_SETTLEMENTS",new{});Assert.NotEmpty(settlementRun.EnumerateArray());
  Assert.All(settlementRun.EnumerateArray(),s=>Assert.Contains(s.GetProperty("State").GetString(),new[]{"READY_FOR_BANK_TRANSFER","FINANCE_REVIEW_REQUIRED"}));
@@ -1090,6 +1323,38 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/organization/dashboard")).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(rosterPath)).StatusCode);
 
+ // Legal quote is bound to the exact company revision; the stored invoice request
+ // is private, not issued by a fiscal provider, and retains the original snapshot.
+ var companyInput=new{name="CI company original",nationalId="10000123456",registrationNumber="123",economicCode="",postalCode="",address="",expectedVersion=0};
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/api/v1/me/profile")).StatusCode);
+ var companySave=await PostPath(customer,"/api/v1/me/company",companyInput);Assert.Equal(HttpStatusCode.OK,companySave.StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(customer,"/api/v1/me/company",companyInput)).StatusCode);
+ var ownProfile=await customer.GetAsync("/api/v1/me/profile");Assert.Equal(HttpStatusCode.OK,ownProfile.StatusCode);
+ Assert.Equal(companyInput.name,(await ownProfile.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("company").GetProperty("name").GetString());
+ var strangerProfile=await other.GetAsync("/api/v1/me/profile");Assert.Equal(HttpStatusCode.OK,strangerProfile.StatusCode);
+ Assert.Equal(JsonValueKind.Null,(await strangerProfile.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("company").ValueKind);
+ var legalOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1,stock=4,expectedVersion=legalOffer.Version});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var legalQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="LEGAL",fulfillmentMode="PICKUP"});
+ await Command(buyer,"SAVE_BUYER_COMPANY",companyInput with{name="CI company updated",expectedVersion=1});
+ Assert.Equal("QUOTE_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=legalQuote.GetProperty("Id").GetGuid(),unavailableDisposition="KEEP",confirmUnavailable=true}))).Message);
+ legalQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="LEGAL",fulfillmentMode="PICKUP"});
+ var legalInput=new{quoteId=legalQuote.GetProperty("Id").GetGuid(),unavailableDisposition="KEEP",confirmUnavailable=true};
+ var legalKey=Guid.NewGuid();
+ var legalOrder=await Command(buyer,"PLACE_ORDER",legalInput,legalKey);
+ Assert.True(JsonElement.DeepEquals(legalOrder,await Command(buyer,"PLACE_ORDER",legalInput,legalKey)));
+ await Command(buyer,"SAVE_BUYER_COMPANY",companyInput with{name="CI company later",expectedVersion=2});
+ var invoiceRead=await customer.GetAsync("/api/v1/me/company-invoices");Assert.Equal(HttpStatusCode.OK,invoiceRead.StatusCode);
+ var invoice=Assert.Single((await invoiceRead.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ Assert.Equal("CI company updated",invoice.GetProperty("companyName").GetString());
+ Assert.Equal("AWAITING_FISCAL_PROVIDER",invoice.GetProperty("state").GetString());
+ Assert.Equal(legalOrder.GetProperty("Id").GetGuid(),invoice.GetProperty("orderId").GetGuid());
+ Assert.DoesNotContain("10000123456",invoice.GetRawText());
+ Assert.Empty((await (await other.GetAsync("/api/v1/me/company-invoices")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ await Command(buyer,"CANCEL_ORDER",new{orderId=legalOrder.GetProperty("Id").GetGuid(),expectedVersion=1,confirmCancellation=true,cashRefundRial=legalOrder.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=legalOrder.GetProperty("CreditPaidRial").GetInt64()});
+ var afterCancelInvoice=await customer.GetAsync("/api/v1/me/company-invoices");
+ Assert.Equal("CANCELLED",Assert.Single((await afterCancelInvoice.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()).GetProperty("state").GetString());
  // Public offers must disappear when the seller loses activation; cached mutation replay must also fail.
  var savedOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  var offerKey=Guid.NewGuid();var offerPayload=new{offerId,productId=product,priceRial=1,stock=0,expectedVersion=savedOffer.Version};
@@ -1122,6 +1387,12 @@ public sealed class CommerceTests
  private static HanaCommerceDbContext Context(string connection)=>new(new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(connection,p=>p.MigrationsHistoryTable("__EFMigrationsHistory","commerce")).Options);
  private sealed class TrackingHttpHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> send):HttpMessageHandler {
   protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>send(request);
+ }
+ private sealed class TestIbanOwnershipVerifier:IExternalIbanOwnershipVerifier {
+  public bool IsAvailable{get;set;}=true;
+  public IReadOnlyList<VerifiedWithdrawalDestination> Destinations{get;set;}=Array.Empty<VerifiedWithdrawalDestination>();
+  public Task<IReadOnlyList<VerifiedWithdrawalDestination>> CurrentVerifiedDestinationsAsync(Guid accountId,CancellationToken ct)=>
+   Task.FromResult(Destinations);
  }
  private sealed class Clock:IClock {public DateTimeOffset UtcNow{get;set;}}
  private sealed class FixedRuntimeProfileProvider(Guid proposalId,AllocationWeightProfile profile)

@@ -129,9 +129,9 @@ public sealed class HanaCommerceDbContext(
             throw new InvalidOperationException("Commerce journal and receipts are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
-            (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind||
-             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind)))
-            throw new InvalidOperationException("Coupon approval and consumption are append-only.");
+            (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind)))
+            throw new InvalidOperationException("Coupon approval, consumption and restoration are append-only.");
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

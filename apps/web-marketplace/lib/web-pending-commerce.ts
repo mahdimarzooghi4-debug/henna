@@ -1,4 +1,4 @@
-import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
+import { withdrawalInput,commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 import type { CommerceIntent } from "./buyer-commerce";
 
 const key = "hana.buyer.pending-commerce.v1";
@@ -70,15 +70,15 @@ function validBody(scope: WebPendingScope, path: string, value: unknown) {
   if (scope === "support" && path === "tickets")
     return exactKeys(x,["subject","message",...(Object.hasOwn(x,"orderId")?["orderId"]:[])]) &&
       (!Object.hasOwn(x,"orderId")||commerceId(x.orderId))&&text(x.subject,120) && text(x.message,2000);
+  if (scope === "support" && /^tickets\/[0-9a-f-]+\/messages$/i.test(path))
+    return commerceId(path.split("/")[1])&&exactKeys(x,["message"])&&text(x.message,2000);
   if (scope === "support" &&
       /^notifications\/[0-9a-f-]+\/read$/i.test(path)) {
     const id = path.split("/")[1];
     return commerceId(id) && exactKeys(x,[]);
   }
   if (scope === "wallet" && path === "withdrawals")
-    return exactKeys(x,["amountRial","ibanVerificationRequestReference"]) &&
-      int(x.amountRial,1,Number.MAX_SAFE_INTEGER) &&
-      text(x.ibanVerificationRequestReference,240);
+    return withdrawalInput(x,true); // old records may replay their original receipt only
   if (scope === "wallet" &&
       /^withdrawals\/[0-9a-f-]+\/cancel$/i.test(path)) {
     const id = path.split("/")[1];

@@ -16,15 +16,23 @@ public sealed record ConsumedCoupon(
     Guid CouponInstanceId,Guid ApprovedQuoteId,Guid IssuerId,Guid BuyerId,Guid SellerId,
     Guid QuoteId,Guid OrderId,long DiscountRial,DateTimeOffset ConsumedAtUtc);
 
+/// <summary>Compensating issuer-neutral entitlement; the original consumption is immutable.
+/// The provider/issuer must bind any new approved quote to ReplacementCouponInstanceId.</summary>
+public sealed record RestoredCoupon(Guid OriginalCouponInstanceId,Guid ReplacementCouponInstanceId,
+    Guid ApprovedQuoteId,Guid IssuerId,Guid BuyerId,Guid SellerId,Guid OrderId,Guid CancellationCommandId,
+    long DiscountRial,Guid[] EligibleProductIds,string FundingApprovalReference,DateTimeOffset ExpiresAtUtc,
+    DateTimeOffset RestoredAtUtc);
+
 public static class CouponConsumptionLedger
 {
     internal const string ApprovedQuoteKind="COUPON_APPROVED_QUOTE";
     internal const string ConsumptionKind="COUPON_CONSUMPTION";
+    internal const string RestorationKind="COUPON_RESTORATION";
 
     /// <summary>
     /// Called only within the future authorized placement transaction, after
     /// writing the exact quote, order, and internal payment journal. A rollback
-    /// removes both placement and consumption. No cancellation restoration exists.
+    /// removes both placement and consumption. Only seller cancellation can append a replacement entitlement.
     /// </summary>
     public static async Task<ConsumedCoupon> RecordSuccessfulPlacementAsync(
         HanaCommerceDbContext db,Guid approvedQuoteId,Guid orderId,DateTimeOffset now,
@@ -55,9 +63,20 @@ public static class CouponConsumptionLedger
                used.SellerId!=approved.SellerId||used.BuyerId!=approved.BuyerId||
                used.CouponInstanceId!=approved.CouponInstanceId||used.DiscountRial!=approved.DiscountRial)
                 throw new CommerceConflict("COUPON_ALREADY_CONSUMED");
-            return used; // Exact replay stays consumed even after cancellation/expiry.
+            return used; // Original instance stays consumed even after cancellation/expiry.
         }
         if(now>=approved.ExpiresAtUtc)throw new CommerceConflict("COUPON_EXPIRED");
+        var replacementFilter=JsonSerializer.Serialize(new{ReplacementCouponInstanceId=approved.CouponInstanceId});
+        var restorations=await db.Documents.AsNoTracking().Where(d=>d.Kind==RestorationKind&&EF.Functions.JsonContains(d.Body,replacementFilter)).Take(2).ToListAsync(ct);
+        if(restorations.Count>0) {
+            var restored=restorations.Count==1?JsonSerializer.Deserialize<RestoredCoupon>(restorations[0].Body):null;
+            if(restored is null||restorations[0].OwnerId!=approved.BuyerId||restored.BuyerId!=approved.BuyerId||
+               restored.SellerId!=approved.SellerId||restored.IssuerId!=approved.IssuerId||
+               restored.FundingApprovalReference!=approved.FundingApprovalReference||approved.DiscountRial>restored.DiscountRial||
+               approved.EligibleProductIds.Any(id=>!restored.EligibleProductIds.Contains(id))||approved.ExpiresAtUtc>restored.ExpiresAtUtc||now>=restored.ExpiresAtUtc)
+                throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        }
+
         var quoteRecord=await db.Documents.SingleOrDefaultAsync(d=>d.Kind=="QUOTE"&&d.Id==approved.QuoteId&&d.OwnerId==approved.BuyerId,ct);
         var orderRecord=await db.Documents.SingleOrDefaultAsync(d=>d.Kind=="ORDER"&&d.Id==orderId&&d.OwnerId==approved.BuyerId,ct);
         var q=quoteRecord is null?null:JsonSerializer.Deserialize<Quote>(quoteRecord.Body);
@@ -118,5 +137,72 @@ public static class CouponConsumptionLedger
             Kind=ConsumptionKind,Body=JsonSerializer.Serialize(usedCoupon),Revision=1});
         await db.SaveChangesAsync(ct);
         return usedCoupon;
+    }
+    internal static bool HasExactTransfer(IReadOnlyCollection<CommerceJournal> transfers,string debit,string credit,long expectedAmount,string fundKind)
+    {
+        var matching=transfers.Select(j=>JsonSerializer.Deserialize<JsonElement>(j.Body))
+            .Where(j=>j.GetProperty("debitAccount").GetString()==debit&&j.GetProperty("creditAccount").GetString()==credit&&
+                j.GetProperty("fundKind").GetString()==fundKind&&j.GetProperty("currency").GetString()=="IRR").ToArray();
+        return expectedAmount==0?matching.Length==0:matching.Length==1&&matching[0].GetProperty("amountRial").GetInt64()==expectedAmount;
+    }
+
+    /// <summary>After the authorized seller cancellation receipt and full internal refund
+    /// have been persisted in the same transaction, append one replacement entitlement.
+    /// No public coupon issuance/activation or provider claim is made.</summary>
+    public static async Task<RestoredCoupon?> RecordSellerCancellationAsync(HanaCommerceDbContext db,Guid sellerId,Guid commandId,Guid orderId,DateTimeOffset now,CancellationToken ct=default)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Coupon restoration requires cancellation transaction.");
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48710261004)",ct);
+        var selector=JsonSerializer.Serialize(new{OrderId=orderId});
+        var consumptions=await db.Documents.AsNoTracking().Where(d=>d.Kind==ConsumptionKind&&EF.Functions.JsonContains(d.Body,selector)).Take(2).ToListAsync(ct);
+        if(consumptions.Count==0)return null;
+        if(consumptions.Count!=1)throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var consumed=JsonSerializer.Deserialize<ConsumedCoupon>(consumptions[0].Body);
+        if(consumed is null||consumed.OrderId!=orderId||consumed.SellerId!=sellerId||consumptions[0].Id!=consumed.CouponInstanceId||consumptions[0].OwnerId!=consumed.BuyerId)
+            throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var approvalRecord=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==consumed.ApprovedQuoteId&&d.Kind==ApprovedQuoteKind&&d.OwnerId==consumed.BuyerId,ct);
+        var approved=approvalRecord is null?null:JsonSerializer.Deserialize<ApprovedCouponQuote>(approvalRecord.Body);
+        if(approved is null||approved.Id!=consumed.ApprovedQuoteId||approved.CouponInstanceId!=consumed.CouponInstanceId||
+           approved.BuyerId!=consumed.BuyerId||approved.SellerId!=sellerId||approved.IssuerId!=consumed.IssuerId||
+           approved.QuoteId!=consumed.QuoteId||approved.DiscountRial!=consumed.DiscountRial||approved.DiscountRial<=0||
+           string.IsNullOrWhiteSpace(approved.FundingApprovalReference)||approved.EligibleProductIds.Length==0)
+            throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var orderRecord=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==orderId&&d.Kind=="ORDER"&&d.OwnerId==consumed.BuyerId,ct);
+        var order=orderRecord is null?null:JsonSerializer.Deserialize<Order>(orderRecord.Body);
+        if(order is null||order.Id!=orderId||order.BuyerId!=consumed.BuyerId||order.SellerId!=sellerId||order.State!="CANCELLED"||order.CancelledBy!="SELLER"||
+           order.CancellationReason is not("STORE_CLOSED" or "STOCK_UNAVAILABLE" or "TECHNICAL_ISSUE" or "OTHER")||order.RefundState!="REFUNDED"||
+           order.FulfillmentMode!="PICKUP"||order.HandoffAtUtc!=null||order.ReceivedAtUtc!=null||order.Items.Any(i=>i.RefundedQuantity!=0)||
+           order.CreatedAtUtc!=consumed.ConsumedAtUtc||order.CashPaidRial<0||order.CreditPaidRial<0||(decimal)order.CashPaidRial+order.CreditPaidRial!=order.TotalRial)
+            throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var cancellation=await db.Journal.AsNoTracking().Where(j=>j.Event=="SELLER_ORDER_STATE"&&j.ActorId==sellerId&&j.CommandId==commandId&&j.ResourceId==commandId).Take(2).ToListAsync(ct);
+        var receipt=await db.Receipts.AsNoTracking().SingleOrDefaultAsync(r=>r.ActorId==sellerId&&r.CommandId==commandId,ct);
+        if(cancellation.Count!=1||receipt is null)throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var audit=JsonSerializer.Deserialize<JsonElement>(cancellation[0].Body);
+        if(!JsonElement.DeepEquals(audit.GetProperty("result"),JsonSerializer.Deserialize<JsonElement>(receipt.ResultJson))||
+           !JsonElement.DeepEquals(audit.GetProperty("result"),JsonSerializer.Deserialize<JsonElement>(orderRecord!.Body))||
+           audit.GetProperty("input").GetProperty("orderId").GetGuid()!=orderId||audit.GetProperty("input").GetProperty("state").GetString()!="CANCELLED")
+            throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var refund=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==orderId&&j.Event=="MONEY_TRANSFER"&&j.ActorId==sellerId&&j.CommandId==commandId).ToListAsync(ct);
+        if(refund.Count!=(order.CashPaidRial>0?1:0)+(order.CreditPaidRial>0?1:0)||
+           !HasExactTransfer(refund,"ORDER_CASH:"+order.Id,"BUYER_CASH:"+order.BuyerId,order.CashPaidRial,"CASH")||
+           !HasExactTransfer(refund,"ORDER_CREDIT:"+order.Id,"HOUSEHOLD_CREDIT:"+order.CreditGrantId,order.CreditPaidRial,"SUPPORT"))
+            throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+        var previousFilter=JsonSerializer.Serialize(new{OriginalCouponInstanceId=consumed.CouponInstanceId});
+        var existing=await db.Documents.AsNoTracking().Where(d=>d.Kind==RestorationKind&&EF.Functions.JsonContains(d.Body,previousFilter)).Take(2).ToListAsync(ct);
+        if(existing.Count>0){
+            var prior=existing.Count==1?JsonSerializer.Deserialize<RestoredCoupon>(existing[0].Body):null;
+            if(prior is null||prior.CancellationCommandId!=commandId||prior.OrderId!=orderId||prior.BuyerId!=order.BuyerId||prior.SellerId!=sellerId)
+                throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
+            return prior;
+        }
+        // Never extend expired issuer authority or invent funding. The cancellation/refund
+        // still succeeds when the original entitlement has already expired.
+        if(now>=approved.ExpiresAtUtc)return null;
+        var restored=new RestoredCoupon(consumed.CouponInstanceId,Guid.NewGuid(),approved.Id,approved.IssuerId,
+            approved.BuyerId,approved.SellerId,orderId,commandId,approved.DiscountRial,approved.EligibleProductIds,
+            approved.FundingApprovalReference,approved.ExpiresAtUtc,now);
+        db.Documents.Add(new CommerceDocument{Id=Guid.NewGuid(),OwnerId=order.BuyerId,Kind=RestorationKind,Body=JsonSerializer.Serialize(restored),Revision=1});
+        await db.SaveChangesAsync(ct);
+        return restored;
     }
 }

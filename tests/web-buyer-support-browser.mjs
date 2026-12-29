@@ -9,7 +9,9 @@ const ORDER="83000000-0000-4000-8000-000000000022";
 const ORDER_NOTICE="83000000-0000-4000-8000-000000000023";
 const ID="83000000-0000-4000-8000-000000000001";
 let web,browser,logs="",ticketAttempts=0,firstTicket=null;
-let notificationRead=false,tickets=[], addressesSignedOut=false;
+let notificationRead=false,tickets=[], addressesSignedOut=false,followupCount=0;
+const initialMessageId="83000000-0000-4000-8000-000000000031",followupMessageId="83000000-0000-4000-8000-000000000032";
+let buyerProfile={name:"کاربر نمونه",version:1,mobile:"09123456789",supportiveCreditIdentity:"VERIFICATION_REQUIRED",company:null};
 
 const json=(body,status=200)=>({
  status,contentType:"application/json",
@@ -42,6 +44,9 @@ async function main(){
  await page.route("**/api/buyer/commerce/**",async route=>{
   const req=route.request(),url=new URL(req.url());
   const path=url.pathname.replace("/api/buyer/commerce/","");
+  if(req.method()==="GET"&&path==="profile")return route.fulfill(json(buyerProfile));
+  if(req.method()==="GET"&&path==="company-invoices")return route.fulfill(json([]));
+  if(req.method()==="POST"&&path==="profile"){assert.equal(req.headers()["x-hana-expected-account"],ID);assert.deepEqual(req.postDataJSON(),{name:"کاربر آزمایشی",expectedVersion:1});buyerProfile={...buyerProfile,name:"کاربر آزمایشی",version:2};return route.fulfill(json({saved:true,version:2}));}
   if(req.method()==="GET"&&path==="addresses"){
    if(addressesSignedOut)return route.fulfill(json({},401));
    return route.fulfill(json(url.searchParams.get("page")==="1"
@@ -66,6 +71,13 @@ async function main(){
   if(req.method()==="GET"&&path==="tickets"){
    assert.equal(url.searchParams.get("page"),"1");
    return route.fulfill(json(tickets));
+  }
+  if(path==="tickets/"+ID+"/messages"){
+   if(req.method()==="POST"){
+    assert.deepEqual(req.postDataJSON(),{message:"هنوز مشکل دارم"});followupCount++;
+    return route.fulfill(json(tickets[0]));
+   }
+   return route.fulfill(json({ticketId:ID,state:"OPEN",items:[{id:initialMessageId,sender:"BUYER",message:"شرح ثابت برای پشتیبانی",createdAtUtc:"2026-10-05T10:05:00Z"},...(followupCount?[{id:followupMessageId,sender:"BUYER",message:"هنوز مشکل دارم",createdAtUtc:"2026-10-05T10:06:00Z"}]:[])],nextCursor:null}));
   }
   if(req.method()==="POST"&&path==="tickets"){
    ticketAttempts++;
@@ -145,8 +157,12 @@ async function main(){
   await assertResponsivePanel(page);
  await page.getByText("پشتیبانی به تیکت شما پاسخ داد.",{exact:true}).waitFor();
  await page.goto(base+"/buyer/profile");
- await page.getByTestId("account-capability-unavailable").waitFor();
- assert.equal(await page.getByRole("link",{name:"رفتن به مرکز حساب"}).getAttribute("href"),"/account");
+ await page.getByRole("heading",{name:"مشخصات شخصی"}).waitFor();
+ await page.getByLabel("نام و نام خانوادگی").fill("کاربر آزمایشی");
+ await page.getByRole("button",{name:"ذخیره اطلاعات"}).click();
+ await page.getByText("اطلاعات ذخیره شد.",{exact:true}).waitFor();
+ assert.equal(await page.getByLabel("نام و نام خانوادگی").inputValue(),"کاربر آزمایشی");
+ assert.equal(await page.getByLabel("کد ملی",{exact:true}).count(),0);
  await page.goto(base+"/buyer/notifications");
  await page.waitForURL(base+"/account#notifications");
  const orderLink=page.getByRole("link",{name:"مشاهدهٔ سفارش",exact:true});
@@ -175,6 +191,13 @@ async function main(){
  await page.getByText("تیکت برای پشتیبانی حنا ثبت شد.",{exact:true}).waitFor();
  await page.getByText("پیگیری سفارش",{exact:true}).first().waitFor();
  assert.equal(ticketAttempts,2);
+ await page.getByRole("button",{name:"مشاهده گفتگو"}).click();
+ await page.getByPlaceholder("پیام جدید").fill("هنوز مشکل دارم");
+ await page.getByRole("button",{name:"ارسال پیام",exact:true}).click();
+ await page.getByText("پیام در همین تیکت ثبت شد.",{exact:true}).waitFor();
+ await page.getByText("هنوز مشکل دارم",{exact:true}).waitFor();
+ assert.equal(followupCount,1);assert.equal(ticketAttempts,2);
+
 
  await page.getByRole("button",{name:"خوانده شد"}).click();
  await page.getByText("اعلان به‌عنوان خوانده‌شده ثبت شد.",{exact:true}).waitFor();

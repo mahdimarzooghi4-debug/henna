@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,sellerCancellationLabels,buyerDeliveryActive,buyerOrderPending,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, buyerGet, buyerPost, commerceId, commerceIntent,resolveBuyerAccount,retainBuyerIntent, checkoutMoney,shippingLabels,sellerCancellationLabels,buyerDeliveryActive,buyerOrderPending,buyerCancellationPreview,buyerCancellationMatches,buyerCancellationCommand,customerCouponCancellationWarning,type BuyerCancellationPreview,type BuyerShipping, type BuyerOrder, type CommerceIntent } from "../lib/buyer-commerce";
 import detailStyles from "./buyer-order-detail.module.css";
 import { BuyerLiveTracking } from "./buyer-live-tracking";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
@@ -33,7 +33,8 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
   const [orders, setOrders] = useState<BuyerOrder[] | null>(null), [error, setError] = useState<Error | null>(null), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [page, setPage] = useState(1);
   const [shipping,setShipping]=useState<BuyerShipping|null>(null);
-  const [received, setReceived] = useState(false); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
+  const [received, setReceived] = useState(false);
+  const [cancellation,setCancellation]=useState<BuyerCancellationPreview|null>(null); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const reading = useRef<AbortController | null>(null);
   const scope = useRef<object | null>(null),actor=useRef<string|null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -48,6 +49,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     setOrders(null);
     setError(null);
     setReceived(false);
+    setCancellation(null);
     if (id && !commerceId(id)) {
       setError(new BuyerCommerceError(404));
       return;
@@ -111,6 +113,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
         if(after!==owner){setOrders(null);setShipping(null);setError(new BuyerCommerceError(401));return;}
         setOrders(prior=>prior?.[0]&&prior[0].version<=fresh.version?[fresh]:prior);
         if(fresh.state!=="READY_FOR_PICKUP")setReceived(false);
+        setCancellation(prior=>buyerCancellationMatches(prior,fresh)?prior:null);
         if(!buyerDeliveryActive(fresh))setShipping(null);
       }catch(e){if(current()&&e instanceof BuyerCommerceError&&[401,403,404].includes(e.status)){setOrders(null);setShipping(null);setError(e);}}
       finally{pending=false;}
@@ -124,11 +127,12 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
     if (!visit || !accountId||lock.current || blocked || !id || !visible ||
         !commerceId(id) || visible.id.toLowerCase() !== id.toLowerCase()) return;
     if(action&&visible.fulfillmentMode!=="PICKUP")return;
+    if(action==="cancel"&&!buyerCancellationMatches(cancellation,visible))return;
+    if(action==="pickup-confirmation"&&(!received||cancellation||visible.state!=="READY_FOR_PICKUP"))return;
     const previous = intent.current;
     if (previous ? !orderActionFor(previous, id) || action !== undefined : action === undefined) return;
-    const pending = previous ?? commerceIntent(null, `orders/${id}/${action}`, {
-      expectedVersion: visible.version,
-    });
+    const pending = previous ?? commerceIntent(null, `orders/${id}/${action}`, action==="cancel"?buyerCancellationCommand(cancellation!):{expectedVersion:visible.version});
+    setCancellation(null);
     lock.current = true; setBusy(true); setMessage("");
     intent.current = pending;
     const stillCurrent = () => scope.current === visit && intent.current === pending;
@@ -186,12 +190,13 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
         {activeDelivery&&!knownShipping&&<p className={detailStyles.meta} role="status">{shipping&&Object.hasOwn(shippingLabels,shipping.shippingState)?shippingLabels[shipping.shippingState]:"وضعیت ارسال هنوز تأیید نشده"}</p>}
       </article>
       {message&&<p role="status" className={detailStyles.notice}>{message}</p>}
-      {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&<label className={detailStyles.pickupConfirm}><input type="checkbox" disabled={blocked||busy||!!intent.current} checked={received} onChange={e=>setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label>}
+      {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&!cancellation&&<label className={detailStyles.pickupConfirm}><input type="checkbox" disabled={blocked||busy||!!intent.current} checked={received} onChange={e=>setReceived(e.target.checked)}/>سفارش را از فروشگاه تحویل گرفته‌ام</label>}
+      {cancellation&&buyerCancellationMatches(cancellation,currentOrder)&&<section className={detailStyles.summary} aria-label="تأیید نهایی لغو سفارش"><h2>آیا از لغو سفارش مطمئن هستید؟</h2><p>بازگشت وجه به کیف پول: <strong>{checkoutMoney(cancellation.cashRefundRial)}</strong></p><p>بازگشت به اعتبار حمایتی: <strong>{checkoutMoney(cancellation.creditRefundRial)}</strong></p><p className={detailStyles.notice}>{customerCouponCancellationWarning}</p><div className={detailStyles.actions}><button className={`commerce-button ${detailStyles.cancel}`} disabled={blocked||busy||!!intent.current} onClick={()=>void change("cancel")}>تأیید نهایی لغو سفارش</button><button className="commerce-button commerce-button--secondary" disabled={busy} onClick={()=>setCancellation(null)}>انصراف از لغو</button></div></section>}
       <nav className={detailStyles.actions} aria-label="عملیات این سفارش">
         {intent.current?<button className="commerce-button" disabled={blocked||busy} onClick={()=>void change()}>بررسی نتیجه درخواست قبلی</button>:<>
           <button className="commerce-button commerce-button--secondary" disabled={busy} onClick={()=>void load()}>دریافت وضعیت تازه</button>
-          {currentOrder.fulfillmentMode==="PICKUP"&&!["COLLECTED","CANCELLED"].includes(currentOrder.state)&&<button className={`commerce-button commerce-button--secondary ${detailStyles.cancel}`} disabled={blocked||busy} onClick={()=>void change("cancel")}>لغو سفارش و بازگشت مبلغ</button>}
-          {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&<button className="commerce-button" disabled={blocked||busy||!received} onClick={()=>void change("pickup-confirmation")}>تأیید دریافت حضوری</button>}
+          {buyerCancellationPreview(currentOrder)&&!cancellation&&<button className={`commerce-button commerce-button--secondary ${detailStyles.cancel}`} disabled={blocked||busy} onClick={()=>{setReceived(false);setCancellation(buyerCancellationPreview(currentOrder));}}>لغو سفارش و بازگشت مبلغ</button>}
+          {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&!cancellation&&<button className="commerce-button" disabled={blocked||busy||!received} onClick={()=>void change("pickup-confirmation")}>تأیید دریافت حضوری</button>}
         </>}
         <Link href={"/account?orderId="+currentOrder.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>
         {!intent.current&&<Link href="/orders" className={detailStyles.back}>بازگشت به سفارش‌های من</Link>}

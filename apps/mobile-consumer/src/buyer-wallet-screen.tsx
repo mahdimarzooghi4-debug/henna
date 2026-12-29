@@ -13,7 +13,7 @@ import {
   type NativeWalletState,
 } from "./buyer-wallet-controller.ts";
 import { colors } from "./theme";
-import { checkoutMoney } from "../../../packages/buyer-commerce/contracts.ts";
+import { checkoutMoney,withdrawalPending,withdrawalStateLabel } from "../../../packages/buyer-commerce/contracts.ts";
 import { normalizeDigits } from "./phone.ts";
 
 const money=checkoutMoney;
@@ -107,27 +107,30 @@ export function BuyerWalletScreen({
                 style={styles.input}
                 keyboardType="number-pad"
                 maxLength={14}
-                editable={!state.busy&&!state.intent}
+                editable={!state.busy&&!state.intent&&state.destinations?.available===true&&state.destinations.destinations.length>0}
                 value={state.draft.amountRial?String(Number(state.draft.amountRial)/10):""}
                 onChangeText={value=>{const digits=normalizeDigits(value);if(!digits||/^[0-9]{1,14}$/.test(digits))controller.edit({amountRial:digits?digits+"0":""});}}
                 placeholder="مبلغ، تومان"
                 placeholderTextColor={colors.muted}
                 textAlign="right"/>
-              <TextInput
-                accessibilityLabel="مرجع درخواست تأیید مالکیت شبا"
-                style={styles.input}
-                maxLength={240}
-                editable={!state.busy&&!state.intent}
-                value={state.draft.ibanVerificationRequestReference}
-                onChangeText={value=>controller.edit({
-                  ibanVerificationRequestReference:value,
-                })}
-                placeholder="مرجع قابل پیگیری تأیید مالکیت"
-                placeholderTextColor={colors.muted}
-                textAlign="right"/>
+              <Text style={styles.text}>شبای تأییدشده متعلق به شما</Text>
+              {state.destinations===null?(
+                <Text style={styles.muted}>در حال بررسی حساب‌های بانکی…</Text>
+              ):!state.destinations.available?(
+                <Text style={styles.boundary}>ثبت و تأیید مالکیت شبا فعلاً در دسترس نیست. تا زمان تأیید، برداشتی ثبت نمی‌شود و موجودی نقدی شما محفوظ است.</Text>
+              ):!state.destinations.destinations.length?(
+                <Text style={styles.boundary}>شبای تأییدشده‌ای ندارید. برای برداشت، ابتدا مالکیت حساب بانکی شما باید تأیید شود.</Text>
+              ):state.destinations.destinations.map(destination=>(
+                <Pressable key={destination.id} accessibilityRole="radio"
+                  accessibilityState={{checked:state.draft.verifiedDestinationId===destination.id,disabled:state.busy||!!state.intent}}
+                  disabled={state.busy||!!state.intent}
+                  onPress={()=>controller.edit({verifiedDestinationId:destination.id})}
+                  style={[styles.outline,state.draft.verifiedDestinationId===destination.id&&styles.selected]}>
+                  <Text style={styles.outlineText}>شبا، چهار رقم آخر: {Number(destination.ibanLastFour).toLocaleString("fa-IR",{minimumIntegerDigits:4,useGrouping:false})}</Text>
+                </Pressable>
+              ))}
               <Text style={styles.boundary}>
-                مبلغ پس از ثبت از موجودی قابل برداشت کنار گذاشته می‌شود.
-                تأیید مالکیت شبا و انتقال بانکی هنوز فعال نیست.
+                فقط موجودی نقدی قابل برداشت است، نه اعتبار حمایتی. پس از تأیید شبا و ثبت درخواست، مبلغ برای بررسی واحد مالی کنار گذاشته می‌شود.
               </Text>
               <Pressable accessibilityRole="button"
                 accessibilityLabel="ثبت درخواست برداشت"
@@ -151,16 +154,15 @@ export function BuyerWalletScreen({
                 <View key={item.id} style={styles.withdrawal}>
                   <Text style={styles.amount}>{money(item.amountRial)}</Text>
                   <Text style={styles.text}>
-                    {item.state==="OWNERSHIP_VERIFICATION_PENDING"
-                      ?"در انتظار تأیید مالکیت شبا"
-                      :"لغوشده"}
+                    {withdrawalStateLabel(item.state)}
                   </Text>
                   <Text style={styles.meta}>
                     سررسید: {new Date(item.dueAtUtc)
                       .toLocaleString("fa-IR")}
                     {item.slaEscalated?" · نیازمند پیگیری":""}
                   </Text>
-                  {item.state==="OWNERSHIP_VERIFICATION_PENDING"&&(
+                  {item.ibanLastFour&&<Text style={styles.meta}>شبا، چهار رقم آخر: {Number(item.ibanLastFour).toLocaleString("fa-IR",{minimumIntegerDigits:4,useGrouping:false})}</Text>}
+                  {withdrawalPending(item.state)&&(
                     <Pressable accessibilityRole="button"
                       accessibilityLabel="لغو درخواست برداشت"
                       disabled={state.busy||state.intent!==null}
@@ -236,6 +238,7 @@ const styles=StyleSheet.create({
   outline:{minHeight:42,borderWidth:1,borderColor:colors.teal,
     borderRadius:9,justifyContent:"center",alignItems:"center",
     paddingHorizontal:10},
+  selected:{backgroundColor:colors.paleTeal,borderWidth:2},
   outlineText:{color:colors.teal,fontWeight:"700",...rtl},
   pager:{flexDirection:"row-reverse",alignItems:"center",
     justifyContent:"space-between",gap:10},

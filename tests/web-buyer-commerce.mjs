@@ -109,8 +109,9 @@ test("web/native share checkout eligibility, exact amounts, partial confirmation
  const id="60000000-0000-4000-8000-000000000001",other="60000000-0000-4000-8000-000000000002",now=Date.parse("2026-12-29T00:00:00Z");
  const quote={id,sellerId:id,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[{productId:id,quantity:2,unitPriceRial:1000},{productId:other,quantity:1,unitPriceRial:3000}],itemsTotalRial:5000,unavailable:[{productId:other,quantity:1}],used:false,expiresAtUtc:"2027-01-01T00:00:00Z"};
  const base={quote,purchaseType:"PERSONAL",credits:[{id,availableRial:4000,expiresAtUtc:quote.expiresAtUtc,categoryIds:[id]}],products:{[id]:{categoryId:id},[other]:{categoryId:other}},balanceRial:3000,creditId:id,requestedCredit:null,requestedWallet:null,disposition:"KEEP",confirmed:true,now};
+ assert.equal(buyerCheckoutPolicy({...base,quoteReviewRequired:true,quoteReviewConfirmed:true}).canPlace,true);
  const valid=buyerCheckoutPolicy(base);assert.equal(valid.credit,2000);assert.equal(valid.cash,3000);assert.equal(valid.canPlace,true);
- for(const patch of [{confirmed:false},{disposition:"OTHER"},{purchaseType:"LEGAL"},{requestedCredit:3000},{balanceRial:2999},{now:Date.parse(quote.expiresAtUtc)},{creditId:other}])assert.equal(buyerCheckoutPolicy({...base,...patch}).canPlace,false);
+ for(const patch of [{quoteReviewRequired:true,quoteReviewConfirmed:false},{confirmed:false},{disposition:"OTHER"},{purchaseType:"LEGAL"},{requestedCredit:3000},{balanceRial:2999},{now:Date.parse(quote.expiresAtUtc)},{creditId:other}])assert.equal(buyerCheckoutPolicy({...base,...patch}).canPlace,false);
  for(const pair of [["",""],[" ","51"],["91","51"],["35","Infinity"]])assert.equal(buyerAddressPoint(...pair),null);
  assert.deepEqual(buyerAddressPoint("0","0"),{latitude:0,longitude:0});
  assert.deepEqual(buyerAddressPoint("35.7","51.3"),{latitude:35.7,longitude:51.3});
@@ -123,4 +124,27 @@ test("credit cards normalize real PascalCase domain document and canonical web D
  assert.deepEqual(parseBuyerCreditsPage(p,1),p);
  assert.equal(parseBuyerCreditsPage({items:[{...raw,AvailableRial:3000}],page:1,pageSize:20},1),null);
  assert.equal(parseBuyerCreditsPage({items:[raw],page:2,pageSize:20},1),null);
+});
+
+
+test("full baskets precede cheaper partial offers in every sorting mode; only equivalent coverage is price-compared",async()=>{
+ const {rankBuyerComparisons,buyerComparisonLabel,buyerQuoteChanged,checkoutInvalidatesQuote,BuyerCommerceError}=await import("../packages/buyer-commerce/contracts.ts");
+ const a={productId:ID,quantity:2,unitPriceRial:1000,offerVersion:1,offerId:ID};
+ const b={productId:SELLER,quantity:1,unitPriceRial:5000,offerVersion:1,offerId:SELLER};
+ const base={sellerId:ID,storeName:"آزمون",distanceMeters:4000,pickupAvailable:true,deliveryAvailable:false,substitutes:[]};
+ const full={...base,available:[a,b],unavailable:[],itemsTotalRial:7000};
+ const partial={...base,sellerId:SELLER,distanceMeters:10,available:[a],unavailable:[{productId:SELLER,quantity:1}],itemsTotalRial:2000};
+ const cheaperFull={...full,sellerId:"other",distanceMeters:3000,available:[a,{...b,unitPriceRial:4000}],itemsTotalRial:6000};
+ for(const mode of ["CHEAPEST","COMPLETE","NEAREST","FASTEST"]){const ranked=rankBuyerComparisons([partial,full,cheaperFull],mode);assert.equal(ranked.at(-1),partial);assert.equal(buyerComparisonLabel(partial,0,mode),"جمع اقلام موجود");}
+ assert.equal(rankBuyerComparisons([partial,full,cheaperFull])[0],cheaperFull);
+ assert.equal(buyerComparisonLabel(cheaperFull,0,"CHEAPEST"),"ارزان‌ترین سبد کامل");
+ const q={items:[a,b],unavailable:[],itemsTotalRial:7000};assert.equal(buyerQuoteChanged(q,{...q,items:[b,a]}),false);assert.equal(buyerQuoteChanged(q,{...q,items:[a,{...b,unitPriceRial:4000}]}),true);assert.equal(buyerQuoteChanged(q,{...q,items:[a],unavailable:[{productId:SELLER,quantity:1}]}),true);
+ assert.equal(checkoutInvalidatesQuote(new BuyerCommerceError(409,"QUOTE_CHANGED")),true);assert.equal(checkoutInvalidatesQuote(new BuyerCommerceError(503,"QUOTE_CHANGED")),false);
+});
+
+
+test("shared quote response binding rejects a different store, purchase type or fulfillment mode",async()=>{
+ const {checkoutQuoteMatchesRequest}=await import("../packages/buyer-commerce/contracts.ts");
+ const request={sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP"};const q={id:ID,...request};assert.equal(checkoutQuoteMatchesRequest(q,request),true);
+ for(const mismatch of [{id:"invalid"},{sellerId:ID},{purchaseType:"LEGAL"},{fulfillmentMode:"DELIVERY"}])assert.equal(checkoutQuoteMatchesRequest({...q,...mismatch},request),false);
 });
