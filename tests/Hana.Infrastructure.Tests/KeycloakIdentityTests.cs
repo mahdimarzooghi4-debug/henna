@@ -293,7 +293,7 @@ public sealed class KeycloakIdentityTests
                     }
                     using var request = new HttpRequestMessage(HttpMethod.Post,"/api/internal/keycloak/otp-proof");
                     var buffer = new byte[8193];
-                    int length = await context.Request.InputStream.ReadAtLeastAsync(buffer, buffer.Length, throwIfEndOfStream:false);
+                    int length = await context.Request.InputStream.ReadAtLeastAsync(buffer, buffer.Length, false);
                     if (length > 8192) { context.Response.StatusCode=400; continue; }
                     request.Content = new ByteArrayContent(buffer,0,length);
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
