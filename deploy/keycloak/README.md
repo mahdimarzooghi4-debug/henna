@@ -57,8 +57,7 @@ API environment: `Keycloak__Enabled=false` initially; exact issuer
 `Keycloak__BuyerClientSecret`, `Keycloak__SellerClientSecret`,
 `Keycloak__IntrospectionClientSecret`, `Keycloak__OtpProofSecret` matching the
 independent realm. Set `Keycloak__TokenEncryptionKeyBase64` to an independent base64-encoded random 32-byte key. Apply DB migrations explicitly as before; no migration on
-startup. CI starts a disposable actual Keycloak and Hana HTTP host + PostgreSQL;
-test SMS sender exists only in test process, no live SMS.
+startup. CI starts a disposable actual Keycloak and PostgreSQL; a bound loopback HTTP bridge forwards the private callback unchanged to the actual Hana API test host. The test SMS sender exists only in the test process; no live SMS. The real gate checks one OTP across buyer/seller/web, exact immutable subject, baseline customer and all six additional database-issued role mappings, then removes the DB grants and verifies baseline-only. It checks encrypted credential persistence, the 24-hour bound, local logout clears ciphertext, disabled provider user denies local access, and a transient provider outage is recoverable without invalidating the local session. These are grouped mapping tests, not seven separately authenticated business endpoint tests. Upstream revocation is attempted on logout but the gate does not independently prove successful upstream token invalidation following that request.
 
 ## Release boundaries
 Activation needs accepted real Henna SMS provider, private service network/TLS,

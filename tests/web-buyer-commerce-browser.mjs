@@ -162,18 +162,37 @@ async function main(){
  assert.equal(await tracking.getByRole("link",{name:"تماس با پیک"}).count(),0);
  assert.equal(await page.getByTestId("landing-header-top").count(),1);
  assert.equal(await page.getByTestId("landing-footer-top").count(),1);
+ await page.getByRole("heading",{name:"سفارش شما در راه است",exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-testid="landing-account-link"]')?.getAttribute("href")==="/account");
+ assert.equal(await page.getByTestId("landing-account-link").getAttribute("href"),"/account");
+ assert.deepEqual(await page.getByRole("navigation",{name:"دسته‌بندی اصلی"}).getByRole("link").allTextContents(),["تخفیف‌های طلایی","کالابرگ الکترونیکی","طرح‌های ویژه حنا","همه دسته‌ها"]);
+ assert.equal(await page.locator('a[href="/cart"]').count(),1,"no duplicate cart link within detail");
+ assert.equal(await tracking.getByRole("button",{name:"تماس با پیک",exact:true}).isDisabled(),true);
+ const actionBar=page.getByRole("navigation",{name:"عملیات این سفارش"});
+ assert.equal(await actionBar.getByRole("button",{name:"دریافت وضعیت تازه",exact:true}).count(),1);
+ assert.equal(await actionBar.getByRole("link",{name:"تماس با پشتیبانی این سفارش",exact:true}).count(),1);
+ const mapCard=tracking.getByRole("heading",{name:"رهگیری سفارش روی نقشه"}).locator("..").locator("..");
+ const sideCard=tracking.getByRole("heading",{name:"پیک سفارش شما"}).locator("..");
+ const mapRect=await mapCard.boundingBox(),sideRect=await sideCard.boundingBox();assert.ok(mapRect&&sideRect&&mapRect.x>sideRect.x+sideRect.width-2&&Math.abs(mapRect.y-sideRect.y)<2,"approved two-column arrangement");
+ assert.ok(await actionBar.getByRole("button",{name:"دریافت وضعیت تازه"}).evaluate(el=>el.getBoundingClientRect().height>=42));
  await tracking.getByTestId("courier-map-pin").waitFor();
  assert.ok(trackingTileReads>0);
  assert.equal(requests.filter(u=>u.includes("tile.openstreetmap.org")).length,trackingExternalBefore);
+ // Capture settled map, not an intermediate zoom-loading placeholder.
+ const waitForPaintedMap=async()=>{
+  await page.waitForTimeout(300);
+  await tracking.getByTestId("courier-map-pin").waitFor();
+  await tracking.getByRole("group",{name:"نقشه آخرین موقعیت تأییدشده پیک"}).evaluate(el=>Promise.all([...el.querySelectorAll("img")].map(image=>image.decode())));
+  await page.evaluate(()=>document.fonts.ready);
+ };
+ if(process.env.CI){mkdirSync("artifacts/buyer-tracking",{recursive:true});await waitForPaintedMap();await page.screenshot({path:"artifacts/buyer-tracking/desktop.png",fullPage:true});}
+ await page.setViewportSize({width:390,height:970});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ if(process.env.CI){await waitForPaintedMap();await page.screenshot({path:"artifacts/buyer-tracking/mobile-web.png",fullPage:true});}
+ await page.setViewportSize({width:1440,height:1020});
  const tileBeforeZoom=trackingTileReads;
  await tracking.getByRole("button",{name:"بزرگ‌نمایی نقشه"}).click();
- await tracking.getByTestId("courier-map-pin").waitFor();
+ await waitForPaintedMap();
  assert.ok(trackingTileReads>tileBeforeZoom);
-
- if(process.env.CI){mkdirSync("artifacts/buyer-tracking",{recursive:true});await page.screenshot({path:"artifacts/buyer-tracking/desktop.png",fullPage:true});}
- await page.setViewportSize({width:390,height:970});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- if(process.env.CI)await page.screenshot({path:"artifacts/buyer-tracking/mobile-web.png",fullPage:true});
- await page.setViewportSize({width:1440,height:1020});
  trackingTileFailed=true;await tracking.getByRole("button",{name:"کوچک‌نمایی نقشه"}).click();await tracking.getByText("نقشه در دسترس نیست",{exact:true}).waitFor();assert.equal(await tracking.getByTestId("courier-map-pin").count(),0);trackingTileFailed=false;
  for(const mode of ["wrong","old","outage"]){
   trackingMode=mode;const previous=trackingReads;await Promise.all([page.waitForResponse(r=>r.url().endsWith("/tracking")),page.reload()]);await tracking.waitFor();

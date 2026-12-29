@@ -34,7 +34,7 @@ function CourierMap({point}:{point:TrackingPoint}){
    return <img alt="" key={tile.key} src={src} width={MAP_TILE_SIZE} height={MAP_TILE_SIZE}
     onError={()=>setFailed(true)} style={{position:"absolute",left:tile.left,top:tile.top}}/>;
   }):<p className={styles.empty}>{failed?"نقشه در دسترس نیست":"در حال دریافت نقشه…"}</p>}
-  {show&&<div className={styles.pin} aria-label="موقعیت پیک" data-testid="courier-map-pin"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="7" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><circle cx="25" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><path d="M7 21l8-12 6 12 4 0M15 9h6l4 4" fill="none" stroke="white" strokeWidth="2"/></svg></div>}
+  {show&&<div className={styles.pin} aria-label="موقعیت پیک" data-testid="courier-map-pin"><span className={styles.pinLabel}>موقعیت پیک</span><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="7" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><circle cx="25" cy="21" r="5" fill="none" stroke="white" strokeWidth="2"/><path d="M7 21l8-12 6 12 4 0M15 9h6l4 4" fill="none" stroke="white" strokeWidth="2"/></svg></div>}
   <div className={styles.tools}><button type="button" disabled={zoom>=18} aria-label="بزرگ‌نمایی نقشه" onClick={()=>setZoom(z=>Math.min(18,z+1))}>+</button><button type="button" disabled={zoom<=4} aria-label="کوچک‌نمایی نقشه" onClick={()=>setZoom(z=>Math.max(4,z-1))}>−</button></div>
  </div>{show&&<small>© OpenStreetMap contributors</small>}</>;
 }
@@ -74,13 +74,15 @@ export function BuyerLiveTracking({orderId}:{orderId:string}){
  const point=tracking?.location&&isFreshTrackingPoint(tracking.location)?tracking.location:null;
  const index=trackingStep(tracking?.missionStatus??null);
  return <section className={styles.layout} data-testid="buyer-live-tracking" dir="rtl" aria-label="رهگیری سفارش">
-  <article className={styles.card}>
+  <article className={`${styles.card} ${styles.mapCard}`}>
    <div className={styles.heading}><h2>رهگیری سفارش روی نقشه</h2><span role="status">{point?"موقعیت به‌روز":tracking?.state==="AVAILABLE"?trackingLabels.UNAVAILABLE:tracking?trackingLabels[tracking.state]:"موقعیت پیک در دسترس نیست"}</span></div>
-   {point?<><CourierMap point={point}/><p className={styles.muted}>آخرین به‌روزرسانی: {new Date(point.observedAtUtc).toLocaleTimeString("fa-IR")}</p></>:<div className={styles.empty}>با دریافت موقعیت تأییدشده پیک، نقشه در همین قسمت نمایش داده می‌شود.</div>}
+   {point?<><CourierMap point={point}/><p className={styles.updated}>آخرین به‌روزرسانی: {new Date(point.observedAtUtc).toLocaleTimeString("fa-IR")}</p></>:<div className={styles.empty}>با دریافت موقعیت تأییدشده پیک، نقشه در همین قسمت نمایش داده می‌شود.</div>}
+   <div className={styles.eta}><strong>زمان تقریبی رسیدن</strong><span>هنوز اعلام نشده</span></div>
+   <div className={styles.destination}><strong>مقصد</strong><span>نشانی ثبت‌شده سفارش شما</span></div>
   </article>
   <div className={styles.side}>
-   <article className={styles.card}><h2>پیک سفارش شما</h2><p className={styles.muted}>اطلاعات تماس پیک هنوز در دسترس نیست.</p></article>
-   <article className={styles.card}><h2>مراحل ارسال</h2><ol className={styles.steps}>{trackingSteps.map((label,i)=><li className={i===index?styles.active:""} key={label} aria-current={i===index?"step":undefined}><span aria-hidden="true">{i<index?"✓":i===index?"●":"○"}</span><span>{label}</span></li>)}</ol></article>
+   <article className={styles.card}><h2>پیک سفارش شما</h2><div className={styles.driver}><div className={styles.avatar} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></div><div><strong>اطلاعات پیک در دسترس نیست</strong><p>شماره تماس هنوز اعلام نشده است.</p></div></div><button type="button" className={styles.callButton} disabled>تماس با پیک</button></article>
+   <article className={styles.card}><h2>مراحل ارسال</h2><ol className={styles.steps}>{trackingSteps.map((label,i)=><li className={i===index?styles.active:i<index?styles.done:styles.waiting} key={label} aria-current={i===index?"step":undefined}><span className={styles.stepDot} aria-hidden="true">{i<index?"✓":i===index?"●":new Intl.NumberFormat("fa-IR").format(i+1)}</span><span><strong>{label}</strong><small>{i<index?"انجام شد":i===index?"در حال انجام":"در انتظار"}</small></span></li>)}</ol></article>
   </div>
  </section>;
 }
