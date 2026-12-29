@@ -5,7 +5,7 @@ import {parseSellerCourier,sellerCourierLabels,courierAssignmentNotice,courierPo
 export function SellerCourierNotice({actor,orderId,version}:{actor:string;orderId:string;version:number}){
  const [state,setState]=useState<SellerCourierState>();
  useEffect(()=>{
-  let active=true;let timer:ReturnType<typeof setTimeout>|undefined;
+  let active=true;let previous:SellerCourierState|undefined;let timer:ReturnType<typeof setTimeout>|undefined;
   const abort=new AbortController();
   setState(undefined);
   async function check(){
@@ -14,13 +14,13 @@ export function SellerCourierNotice({actor,orderId,version}:{actor:string;orderI
    let next:SellerCourierState="UNAVAILABLE";
    try{
     if(await resolveBuyerAccount(abort.signal)!==actor)throw Error();
-    const response=await fetch("/api/seller/courier/"+orderId,{headers:{"X-Hana-Expected-Account":actor},cache:"no-store",credentials:"same-origin",redirect:"error",signal:abort.signal});
+    const response=await fetch("/api/seller/courier/"+orderId,{method:"POST",headers:{"X-Hana-Expected-Account":actor},cache:"no-store",credentials:"same-origin",redirect:"error",signal:abort.signal});
     if(!response.ok)throw Error();
     const parsed=parseSellerCourier(await response.json(),orderId);
     if(!parsed||await resolveBuyerAccount(abort.signal)!==actor)throw Error();
     next=parsed.state;
    }catch{}
-   if(active){setState(next);if(courierPollable(next))timer=setTimeout(check,30000);}
+   if(active){setState(next);if(courierAssignmentNotice(next)&&next!==previous)window.dispatchEvent(new Event("hana:seller-courier-notices"));previous=next;if(courierPollable(next))timer=setTimeout(check,30000);}
   }
   void check();
   return()=>{active=false;abort.abort();if(timer)clearTimeout(timer);};

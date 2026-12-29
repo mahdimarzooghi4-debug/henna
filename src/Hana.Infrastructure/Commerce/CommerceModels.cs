@@ -1,4 +1,6 @@
 namespace Hana.Infrastructure.Commerce;
+// Seller's temporary intake switch; approval, suspension and existing orders are separate.
+public sealed record SellerAvailability(Guid SellerId,bool AcceptingOrders,int Version,DateTimeOffset? UpdatedAtUtc);
 public sealed record Offer(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,int Stock,int Version,bool Published);
 public sealed record ServiceListing(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,string AvailabilityNote,int Version,bool Published);
 public sealed record CartItem(Guid ProductId,int Quantity);
@@ -8,7 +10,7 @@ public sealed record BuyerAddress(Guid Id,Guid BuyerId,Guid CityId,string Text,d
 public sealed record QuoteItem(Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,int OfferVersion);
 public sealed record Quote(Guid Id,Guid BuyerId,Guid SellerId,Guid AddressId,string PurchaseType,
     string FulfillmentMode,List<QuoteItem> Items,List<CartItem> Unavailable,long ItemsTotalRial,
-    DateTimeOffset ExpiresAtUtc,bool Used,BuyerAddress? AddressSnapshot=null,int? CartVersion=null,int? CompanyVersion=null);
+    DateTimeOffset ExpiresAtUtc,bool Used,BuyerAddress? AddressSnapshot=null,int? CartVersion=null,int? CompanyVersion=null,int SellerAvailabilityVersion=0);
 public sealed record OrderItem(Guid Id,Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,long CashRial,long CreditRial,int RefundedQuantity,string? ProductName=null);
 public sealed record Order(Guid Id,Guid BuyerId,Guid SellerId,string PurchaseType,string FulfillmentMode,
     BuyerAddress Address,List<OrderItem> Items,long TotalRial,long CashPaidRial,long CreditPaidRial,

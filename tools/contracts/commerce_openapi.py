@@ -33,6 +33,8 @@ for name,parameters in records:
             t,n=part.strip().split(' ',1);n=n.split('=')[0].strip()
             fields[n[0].lower()+n[1:] if camel else n]=cstype(t,camel)
         S[('Public' if camel else '')+name]=obj(fields)
+for name in ('Quote','PublicQuote'):
+    S[name]['required'].remove('SellerAvailabilityVersion' if name=='Quote' else 'sellerAvailabilityVersion')
 # Legacy unverified wallet holds predate the optional verified-destination snapshot.
 for name in ('Withdrawal','PublicWithdrawal'):
     for field in ('VerifiedDestinationId','IbanLastFour','OwnershipVerifiedAtUtc'):
@@ -69,6 +71,7 @@ commands={}
 def command(action,fields,response,optional=(),permission='Authenticated owner'):
     S[action+'Input']=obj(fields,optional)
     commands[action]=(response,permission)
+command('SET_SELLER_AVAILABILITY',{'acceptingOrders':boolean,'expectedVersion':integer(0,2147483646)},ref('SellerAvailability'),permission='Own approved active seller only; pauses/resumes new orders, not existing orders or seller activation')
 command('SAVE_OFFER',{'offerId':uuid,'productId':uuid,'priceRial':integer(1),'stock':integer(0,1000000),'expectedVersion':integer(0,2147483647)},ref('Offer'),permission='Active SELLER')
 command('SAVE_SERVICE_LISTING',{'listingId':uuid,'productId':uuid,'priceRial':integer(1),'availabilityNote':text(500),'expectedVersion':integer(0,2147483647)},ref('ServiceListing'),permission='Active SERVICE/BOTH SELLER')
 command('SAVE_MONO_PACKAGING_PROFILE',{
@@ -191,6 +194,9 @@ paths['/api/v1/support/orders/{id}/shipping']={'get':operation('get',ref('Suppor
 paths['/api/v1/orders/{id}/shipping']={'get':operation('get',ref('SupportShippingRead'),'Exact authenticated buyer owner; provider inspection off by default, read only. No cancellation authorization or delivery promise.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 S['SellerCourierRead']=obj({'orderId':uuid,'state':enum('PICKUP','NOT_ACTIVE','DISABLED','NOT_RECORDED','NOT_CONFIRMED','UNAVAILABLE','RECEIVED','PROMISED','SEARCHING_COURIER','COURIER_ASSIGNED','ARRIVED_PICKUP','HANDED_TO_COURIER','PICKED_UP','IN_TRANSIT','ARRIVED_DROPOFF','DELIVERED','CANCELLED','FAILED')})
 paths['/api/v1/seller/orders/{id}/courier']={'get':operation('get',ref('SellerCourierRead'),'Active seller and exact owned sale only; read-only default-off verified Mono mission status, no identity/contact/location/ETA or dispatch.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
+paths['/api/v1/seller/notifications']={'get':operation('get',envelope('CommerceNotification'),'Active seller and exact account only, newest first; durable in-app notices.',parameters=[page])}
+# Refresh is bodyless and naturally idempotent by verified order/mission/stage, not a commerce command.
+paths['/api/v1/seller/orders/{id}/courier']['post']=operation('get',ref('SellerCourierRead'),'Bodyless authenticated refresh; verifies Mono mission and records an in-app assignment/arrival notice once per owned order, mission and observed stage. No dispatch or external notification.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])
 paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTrackingRead'),'Exact authenticated buyer owner and active linked delivery mission, read-only and default-off. Point strictly younger than 60 seconds; absent or invalid point unavailable. No provider identifiers, courier contact, address, route, ETA or history.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 S['LocalCatalogItem']=obj({'id':uuid,'categoryId':uuid,'name':text(200),'kind':enum('GOOD'),'description':{'anyOf':[text(2000),{'type':'null'}]},'imageUrl':{'anyOf':[text(200),{'type':'null'}]},'priceRial':integer(1,9007199254740991),'inStock':boolean})
 S['LocalCatalogPage']=obj({'addressId':uuid,'page':integer(1,10000),'pageSize':{'const':20},'total':integer(0,20000),'discountAvailable':{'const':False},'items':arr(ref('LocalCatalogItem'),maxItems=20)})
@@ -204,6 +210,7 @@ S['MonthlyImpactPublicRead']['required'].remove('PublishedBy')
 paths['/api/v1/social/reports']={'get':operation('get',obj({'items':arr(ref('MonthlyImpactPublicRead'),maxItems=12)}),'Published exact actual ledger snapshots; no beneficiary identities, donation attribution or publisher account.',public=True)}
 paths['/api/v1/content/{slug}']={'get':operation('get',ref('PublicCommerceContent'),'Only explicitly published content.',parameters=[{'name':'slug','in':'path','required':True,'schema':text(100)}],public=True)}
 paths['/api/v1/organization/dashboard']={'get':operation('get',ref('OrganizationDashboard'),'Organization manager only. No beneficiary identities, funding references or unrelated organization data are returned.')}
+paths.setdefault('/api/v1/seller/availability',{})['get']=operation('get',ref('SellerAvailability'),'Own approved seller only. Version 0/default acceptingOrders true; pause keeps existing orders and seller approval intact.')
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}
 S['LeadIntake']=obj({'organizationName':text(200),'cooperationType':enum('SUPPORTIVE','COMMERCIAL'),'coveredPeople':integer(1,100000000),'representativeName':text(120),'representativeMobile':text(11)})
 S['OrganizationLeadRead']=obj({**S['LeadIntake']['properties'],'id':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version,'createdAtUtc':utc,'updatedAtUtc':utc,'organizationId':{'anyOf':[uuid,{'type':'null'}]}})
@@ -227,6 +234,13 @@ paths['/api/v1/organization/{id}/roster']={'get':operation('get',obj({'organizat
 paths['/api/v1/evidence/{id}']={'get':operation('get',{},'Private evidence download; owner, current SUPPORT or active seller of the referenced incident. no-store, attachment, nosniff, CSP sandbox.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/evidence/{id}']['get']['responses']['200']['content']={mime:{'schema':{'type':'string','format':'binary'}} for mime in ('image/png','image/jpeg','image/webp')}
 # Resources expose heterogeneous aggregates; summary and audit have distinct envelopes.
+S['SellerSettlementCycle']=obj({
+ 'Id':uuid,'BusinessDate':{'type':'string','format':'date'},'CutoffUtc':utc,'RecordedAtUtc':utc,
+ 'State':enum('PREPARED_INTERNAL','FINANCE_REVIEW_REQUIRED'),
+ 'Reason':{'anyOf':[enum('CUTOFF_CHECKPOINT_MISSING','CUTOFF_EVIDENCE_CHANGED_OR_INVALID','FEE_POLICY_UNCONFIGURED'),{'type':'null'}]},
+ 'CheckpointId':{'anyOf':[uuid,{'type':'null'}]},'Fingerprint':{'anyOf':[{'type':'string','pattern':'^[0-9A-F]{64}$'},{'type':'null'}]},
+ 'SettlementIds':arr(uuid)
+})
 S['OperationalSummary']=obj({k:integer() for k in ('orders','cancelled','collected','openIncidents','preparedSettlements','grossRial')})
 S['SellerOperationalReport']=obj({
  'orders':integer(),'paid':integer(),'preparing':integer(),'readyForPickup':integer(),
@@ -235,8 +249,9 @@ S['SellerOperationalReport']=obj({
  'preparedSettlements':integer(),'settlementGrossRial':integer(),
  'settlementRefundRial':integer(),'settlementPenaltyRial':integer(),
  'settlementFeeRial':integer(),'settlementNetRial':{'type':'integer','format':'int64'},
- 'financeReviewRequired':integer()
-})
+ 'financeReviewRequired':integer(),
+ 'settlementReadiness':obj({k:integer() for k in ('awaitingIssueWindow','incidentHold','awaitingDailyCycle','feeUnconfigured','awaitingPreparation','deliveryEvidenceMissing','receiptEvidenceMissing')})
+}, optional=('settlementReadiness',))
 S['AuditPage']=obj({'items':arr(obj({'id':uuid,'actorId':uuid,'commandId':uuid,'resourceId':uuid,'event':text(64),'createdAtUtc':utc})),'page':integer(1)})
 S['CommerceIntegrityViolation']=obj({'code':text(80),'resourceKind':text(40),'resourceId':uuid})
 S['CommerceIntegrityCounts']=obj({k:integer() for k in ('wallets','credits','programs','orders','incidents','settlements','withdrawals','evidence')})
@@ -250,7 +265,7 @@ S['OrganizationDashboard']=obj({
  'programs':arr(obj({'id':uuid,'organizationId':uuid,'name':text(120),'fundedRial':integer(),'unallocatedRial':integer(),'expiresAtUtc':utc,'categoryCount':integer(1,100)})),
  'unreadNotifications':integer(),'openTickets':integer()
 })
-paths['/api/v1/commerce/resources/{kind}']={'get':operation('get',{'anyOf':[envelope(n) for n in resource_models.values()]+[ref('OperationalSummary'),ref('AuditPage'),ref('CommerceIntegrity')]},'Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.',parameters=[{'name':'kind','in':'path','required':True,'schema':enum(*resource_models,'AUDIT','SUMMARY','INTEGRITY')},{'name':'id','in':'query','schema':uuid},page])}
+paths['/api/v1/commerce/resources/{kind}']={'get':operation('get',{'anyOf':[envelope(n) for n in resource_models.values()]+[ref('OperationalSummary'),ref('AuditPage'),ref('CommerceIntegrity'),envelope('SellerSettlementCycle')]},'Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN; SETTLEMENT_CYCLE requires FINANCE or ADMIN and is a preparation/audit record, not bank transfer. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.',parameters=[{'name':'kind','in':'path','required':True,'schema':enum(*resource_models,'AUDIT','SUMMARY','INTEGRITY','SETTLEMENT_CYCLE')},{'name':'id','in':'query','schema':uuid},page])}
 spec={'openapi':'3.1.0','info':{'title':'Henna internal pilot commerce API','version':'2026-10-04','description':'Backend contract only; SMS, PSP and external delivery dispatch are not configured. Seller Mono packaging profiles are metadata only and do not create delivery requests. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints.'},'paths':paths,'components':{'securitySchemes':{'session':{'type':'http','scheme':'bearer','description':'Current server-backed opaque session; not a user-provided account ID.'}},'schemas':S}}
 output=json.dumps(spec,ensure_ascii=False,indent=2)+'\n'
 target=ROOT/'docs/api/HANA-COMMERCE-OPENAPI.json'

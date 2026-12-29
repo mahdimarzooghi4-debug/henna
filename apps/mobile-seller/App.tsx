@@ -11,6 +11,8 @@ import * as SecureStore from "expo-secure-store";
 import { MobileAuthClient } from "../mobile-consumer/src/mobile-auth.ts";
 import { normalizeIranianMobile } from "../mobile-consumer/src/phone.ts";
 import { validateOtpEntry } from "../mobile-consumer/src/otp-form-input.ts";
+import { SellerRegistrationClient } from "./src/seller-registration.ts";
+import { SellerRegistrationView } from "./src/seller-registration-view.tsx";
 import { SellerAccessClient, type SellerIdentity } from "./src/seller-access.ts";
 import { SellerProfileView } from "./src/seller-profile-view.tsx";
 import { sellerPendingStore } from "./src/seller-pending-store.ts";
@@ -32,10 +34,13 @@ const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__, "sel
 const sellerAccess = new SellerAccessClient(apiBase, store, fetch, __DEV__);
 const pendingKey="hana.seller.pending-commerce.v1";
 const commerce=new SellerCommerceClient(apiBase,store,sellerPendingStore(pendingKey,secureOptions),fetch,__DEV__);
+const registrationKey="hana.seller.registration.pending.v1";
+const registration=new SellerRegistrationClient(apiBase,store,{read:()=>SecureStore.getItemAsync(registrationKey,secureOptions),write:raw=>SecureStore.setItemAsync(registrationKey,raw,secureOptions),remove:()=>SecureStore.deleteItemAsync(registrationKey,secureOptions)},fetch,__DEV__);
 const logo = require("../mobile-consumer/assets/figma/logo-badge.png");
 
 type Gate =
-  | { kind: "checking" | "guest" | "denied" | "unavailable" | "preview" }
+  | { kind: "checking" | "guest" | "unavailable" | "preview" }
+  | { kind: "denied"; accountId:string }
   | { kind: "ready"; seller: SellerIdentity; accountId:string };
 const faNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 const parseFaNumber = (value: string) => Number(value.replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[^0-9]/g, "")) || 0;
@@ -50,7 +55,7 @@ const sellerPanelSections = [
   { label: "سفارش‌ها", detail: "فهرست سفارش‌ها و مرجوعی‌ها", tab: "orders", capability: "orders" },
   { label: "کالاهای فروشگاه", detail: "مدیریت کالاهای ثبت‌شده", tab: "products", capability: "listings" },
   { label: "موجودی و دسترس‌پذیری", detail: "وضعیت موجودی کالاها", tab: "inventory", capability: "inventory" },
-  { label: "قیمت‌گذاری", detail: "مدیریت قیمت کالاها", tab: "inventory", capability: "pricing" },
+  { label: "قیمت‌گذاری", detail: "مدیریت قیمت کالاها و خدمات", tab: "pricing", capability: "pricing" },
   { label: "محدوده فعالیت", detail: "مشاهده اطلاعات ثبت‌شده کسب‌وکار", tab: "activity", capability: null },
   { label: "تسویه‌حساب‌ها", detail: "تسویه‌های آماده‌شده", tab: "settlements", capability: "settlements" },
   { label: "گزارش‌ها", detail: "گزارش عملیاتی فروشگاه", tab: "reports", capability: "reports" },
@@ -58,7 +63,7 @@ const sellerPanelSections = [
   { label: "اطلاعات کسب‌وکار", detail: "مشاهده وضعیت و اطلاعات فروشندگی", tab: "business", capability: null },
   { label: "پشتیبانی", detail: "تیکت‌ها و پیگیری درخواست‌ها", tab: "support", capability: "orders" },
 ] as const;
-type SellerTab = "dashboard" | "orders" | "products" | "inventory" | "settlements" | "notifications" | "account" | "reports" | "business" | "activity" | "support";
+type SellerTab = "dashboard" | "orders" | "products" | "inventory" | "pricing" | "settlements" | "notifications" | "account" | "reports" | "business" | "activity" | "support";
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -111,7 +116,7 @@ export default function App() {
     setGate(access.kind === "ready"
       ? { kind: "ready", seller: access.seller, accountId:session.accountId }
       : access.kind === "guest" ? { kind: "guest" }
-      : access.kind === "denied" ? { kind: "denied" }
+      : access.kind === "denied" ? { kind: "denied", accountId:session.accountId }
       : { kind: "unavailable" });
   }
 
@@ -212,7 +217,7 @@ export default function App() {
 
   function accountPage(isPreview: boolean) {
     const capabilityIsReady = (capability: typeof sellerPanelSections[number]["capability"]) =>
-      isPreview || capability === null || seller?.capabilities[capability] === true;
+      isPreview || capability === null || seller?.capabilities[capability] === true || (capability==="inventory"&&seller?.capabilities.serviceListings===true);
     return <View style={styles.body}>
       <Text style={styles.heading}>حساب فروشنده</Text>
       <View style={styles.panel}>
@@ -221,7 +226,7 @@ export default function App() {
         <Text style={styles.muted}>{seller?.storeName ?? "اطلاعات نمایشی برای پیش‌نمایش"}</Text>
         {seller ? <>
           <Text style={styles.muted}>کد پیگیری: {seller.trackingCode}</Text>
-          <Text style={styles.muted}>نوع فعالیت: {seller.offeringType === "GOOD" ? "فروش کالا" : "فروشگاه"}</Text>
+          <Text style={styles.muted}>نوع فعالیت: {seller.offeringType === "GOOD" ? "فروش کالا" : seller.offeringType === "SERVICE" ? "ارائه خدمات" : "کالا و خدمات"}</Text>
           <Text style={styles.muted}>وضعیت فروشندگی: فعال</Text>
           <Text style={styles.muted}>زمان فعال‌سازی: {new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(new Date(seller.activatedAtUtc))}</Text>
         </> : <Text style={styles.hint}>این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند.</Text>}
@@ -349,7 +354,7 @@ export default function App() {
           </View> : null}
           {!previewAction && previewTab === "dashboard" && <>
             <View style={styles.metricGrid}>{[["سفارش‌های جدید", "۴ سفارش نمونه", "dashboardOrders", "#B94D35"], ["سفارش‌های در حال انجام", "۸ سفارش نمونه", "dashboardProgress", "#C98543"], ["موارد نیازمند رسیدگی", "۳ مورد نمونه", "dashboardAlert", "#B94D35"], ["کالاهای فعال", "۱۴۲ مورد نمونه", "dashboardProducts", "#204B43"]].map(([label, value, icon, color]) => <View key={label} style={styles.metricCard}><View style={styles.metricCaption}><View style={[styles.metricIcon, { backgroundColor: `${color}18` }]}><FigmaIcon name={icon as FigmaIconName} size={13} color={color} /></View><Text style={styles.metricLabel}>{label}</Text></View><Text style={[styles.metricValue, { color }]}>{value}</Text></View>)}</View>
-            <View style={styles.quickPanel}><Text style={styles.sectionTitle}>دسترسی سریع عملیاتی</Text><View style={styles.quickGrid}><Pressable style={styles.quickTileAccent} onPress={() => openAction("add")}><View style={styles.quickTileContent}><FigmaIcon name="plus" size={14} color="#B5523B"/><Text style={styles.quickTileAccentText}>افزودن کالا</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("inventory")}><View style={styles.quickTileContent}><FigmaIcon name="quickInventory" size={14}/><Text style={styles.quickTileText}>مدیریت موجودی</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("inventory")}><View style={styles.quickTileContent}><FigmaIcon name="price" size={14}/><Text style={styles.quickTileText}>ویرایش قیمت‌ها</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("orders")}><View style={styles.quickTileContent}><FigmaIcon name="orderAction" size={14}/><Text style={styles.quickTileText}>مشاهده سفارش‌ها</Text></View></Pressable></View></View>
+            <View style={styles.quickPanel}><Text style={styles.sectionTitle}>دسترسی سریع عملیاتی</Text><View style={styles.quickGrid}><Pressable style={styles.quickTileAccent} onPress={() => openAction("add")}><View style={styles.quickTileContent}><FigmaIcon name="plus" size={14} color="#B5523B"/><Text style={styles.quickTileAccentText}>افزودن کالا</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("inventory")}><View style={styles.quickTileContent}><FigmaIcon name="quickInventory" size={14}/><Text style={styles.quickTileText}>مدیریت موجودی</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("pricing")}><View style={styles.quickTileContent}><FigmaIcon name="price" size={14}/><Text style={styles.quickTileText}>ویرایش قیمت‌ها</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("orders")}><View style={styles.quickTileContent}><FigmaIcon name="orderAction" size={14}/><Text style={styles.quickTileText}>مشاهده سفارش‌ها</Text></View></Pressable></View></View>
             <Text style={styles.sectionTitle}>هشدارهای موجودی / دسترس‌پذیری</Text>
             {[["روغن آفتابگردان خالص ۱.۵ لیتری (نمونه)", "اتمام موجودی", "#F7ECE9", "#B94D35"], ["پنیر سفید ایرانی ممتاز ۴۰۰ گرم (نمونه)", "رو به اتمام", "#FFF3D4", "#9B6A12"]].map(([name, status, bg, color]) => <Pressable key={name} onPress={() => nav("inventory")} style={styles.stockAlert}><Text style={[styles.stockStatus, { backgroundColor: bg, color }]}>{status}</Text><Text style={styles.stockName}>{name}</Text></Pressable>)}
           </>}
@@ -363,7 +368,7 @@ export default function App() {
             {visibleProducts.map(item => <View key={item.code} style={styles.figmaProduct}><Image source={item.image} style={styles.figmaProductImage} resizeMode="cover"/><View style={styles.productInfo}><View style={styles.productNameRow}><Text style={styles.productName}>{item.title}</Text><Text style={[styles.productStatus, { backgroundColor: item.tone }]}>{item.status}</Text></View><Text style={styles.previewOrderDate}>دسته‌بندی: {item.category} · موجودی: {item.stock}</Text><Text style={styles.productPrice}>{item.price} تومان</Text></View><Pressable style={styles.editProduct} onPress={() => openAction(`product:${item.code}`, item.title)}><FigmaIcon name="edit" size={15} color="#2D2D2D"/></Pressable></View>)}
             <Pressable style={styles.figmaPrimaryButton} onPress={() => openAction("add")}><Text style={styles.primaryActionText}>＋  افزودن کالای جدید</Text></Pressable>
           </>}
-          {!previewAction && previewTab === "inventory" && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>موجودی و قیمت‌گذاری کالاها</Text><Text style={styles.infoText}>مقادیر برای نمایش رابط کاربری نمونه هستند.</Text></View>{products.map(item => <View key={item.code} style={styles.inventoryCard}><View style={styles.inventoryHead}><Text style={styles.productStatus}>{item.stock}</Text><Text style={styles.productName}>{item.title}</Text></View><Text style={styles.previewOrderDate}>{item.code} · قیمت فعلی: {item.price} تومان</Text><View style={styles.inventoryActions}><Pressable style={styles.smallAction} onPress={() => openAction(`stock:${item.code}`, item.stock.replace(/[^۰-۹]/g, ""))}><Text style={styles.smallActionText}>تغییر موجودی</Text></Pressable><Pressable style={styles.smallAction} onPress={() => openAction(`price:${item.code}`, item.price)}><Text style={styles.smallActionText}>ویرایش قیمت</Text></Pressable></View></View>)}</>}
+          {!previewAction && (previewTab === "inventory" || previewTab === "pricing") && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>{previewTab==="inventory"?"موجودی کالاها":"قیمت‌گذاری کالاها"}</Text><Text style={styles.infoText}>مقادیر برای نمایش رابط کاربری نمونه هستند.</Text></View>{products.map(item => <View key={item.code} style={styles.inventoryCard}><View style={styles.inventoryHead}><Text style={styles.productStatus}>{item.stock}</Text><Text style={styles.productName}>{item.title}</Text></View><Text style={styles.previewOrderDate}>{item.code} · قیمت فعلی: {item.price} تومان</Text><View style={styles.inventoryActions}>{previewTab==="inventory"&&<Pressable style={styles.smallAction} onPress={() => openAction(`stock:${item.code}`, item.stock.replace(/[^۰-۹]/g, ""))}><Text style={styles.smallActionText}>تغییر موجودی</Text></Pressable>}{previewTab==="pricing"&&<Pressable style={styles.smallAction} onPress={() => openAction(`price:${item.code}`, item.price)}><Text style={styles.smallActionText}>ویرایش قیمت</Text></Pressable>}</View></View>)}</>}
           {!previewAction && previewTab === "settlements" && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>خلاصهٔ مالی</Text></View>{[["در انتظار تسویه", "۱۸٬۴۰۰٬۰۰۰ تومان"], ["تسویه‌شده", "۱۰۶٬۴۶۰٬۰۰۰ تومان"], ["سفارش‌های تکمیل‌شده", "۲۳ سفارش"]].map(([label, value]) => <View key={label} style={styles.financeRow}><Text style={styles.financeValue}>{value}</Text><Text style={styles.productName}>{label}</Text></View>)}</>}
           {!previewAction && previewTab === "notifications" && <>{[["سفارش جدید دریافت شد", "سفارش HN-۴۰۹۱ ثبت شده و در انتظار تأیید شماست.", "۱۰:۲۵", "#F7ECE9"], ["موجودی کالا رو به اتمام است", "موجودی پنیر سفید به ۲ عدد رسیده است.", "دیروز · ۱۷:۴۰", "#FFF3D4"], ["تسویه با موفقیت انجام شد", "مبلغ ۱۲٬۶۰۰٬۰۰۰ تومان واریز شد.", "دیروز · ۱۲:۱۵", "#EAF3EC"]].map(([heading, body, time, color]) => <View key={heading} style={styles.notificationCard}><View style={[styles.notificationIcon, { backgroundColor: color }]}><Text style={styles.quickActionIcon}>•</Text></View><View style={styles.notificationContent}><Text style={styles.productName}>{heading}</Text><Text style={styles.infoText}>{body}</Text><Text style={styles.previewOrderDate}>{time}</Text></View></View>)}</>}
           {!previewAction && previewTab === "reports" && <>
@@ -391,18 +396,18 @@ export default function App() {
         <View style={styles.header}>
           <Image source={logo} style={styles.logo} resizeMode="contain" />
           <View style={styles.brand}>
-          <Text style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
-            <Text style={styles.headerSubtitle}>{gate.kind === "preview" ? ({ dashboard: "کسب‌وکار نمونه", orders: "پیگیری و مدیریت سفارش‌های روزانه", products: "مدیریت کالاها و دسترس‌پذیری کسب‌وکار", inventory: "مدیریت موجودی و قیمت کالاها", settlements: "گزارش فروش و تسویهٔ فروشگاه", notifications: "پیام‌ها و رویدادهای فروشگاه", account: "اطلاعات حساب و ابزارهای مدیریت فروشندگی", reports: "عملکرد نمونه فروشگاه", business: "اطلاعات نمایشی کسب‌وکار", activity: "محدوده نمونه فروشگاه", support: "تیکت‌های نمونه" } as const)[previewTab] : seller?.storeName ?? "ورود امن فروشنده"}</Text>
+          <Text style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
+            <Text style={styles.headerSubtitle}>{gate.kind === "preview" ? ({ dashboard: "کسب‌وکار نمونه", orders: "پیگیری و مدیریت سفارش‌های روزانه", products: "مدیریت کالاها و دسترس‌پذیری کسب‌وکار", inventory: "مدیریت موجودی کالاها", pricing: "مدیریت قیمت‌ها", settlements: "گزارش فروش و تسویهٔ فروشگاه", notifications: "پیام‌ها و رویدادهای فروشگاه", account: "اطلاعات حساب و ابزارهای مدیریت فروشندگی", reports: "عملکرد نمونه فروشگاه", business: "اطلاعات نمایشی کسب‌وکار", activity: "محدوده نمونه فروشگاه", support: "تیکت‌های نمونه" } as const)[previewTab] : seller?.storeName ?? "ورود امن فروشنده"}</Text>
           </View>
           {gate.kind === "preview" ? <View style={styles.profileAvatar}><Text style={styles.profileAvatarText}>م</Text></View> : null}
         </View>
         {gate.kind === "ready" ? <>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? <SellerProfileView client={commerce} actor={gate.accountId} section={tab} onBack={()=>setTab("account")}/> : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>} 
+            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? <SellerProfileView client={commerce} actor={gate.accountId} section={tab} onBack={()=>setTab("account")} onSupport={gate.seller.capabilities.orders?()=>setTab("support"):undefined}/> : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>}
           </ScrollView>
           <View style={styles.figmaBottomNav}>
             {([["account","tabAccount","حساب"],["notifications","tabNotifications","اعلان‌ها"],["products","tabProducts","کالاها"],["orders","tabOrders","سفارش‌ها"],["dashboard","tabHome","خانه"]] as const).map(([key,icon,label])=>{
-              const selected=key==="account"?["account","reports","settlements","business","activity","support"].includes(tab):key==="products"?["products","inventory"].includes(tab):tab===key;
+              const selected=key==="account"?["account","reports","settlements","business","activity","support"].includes(tab):key==="products"?["products","inventory","pricing"].includes(tab):tab===key;
               return <Pressable key={key} onPress={()=>setTab(key)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected}} style={styles.figmaNavItem}><FigmaIcon name={icon} size={20} color={selected?"#B5523B":"#706963"}/><Text style={selected?styles.figmaNavLabelActive:styles.figmaNavLabel}>{label}</Text></Pressable>;
             })}
           </View>
@@ -412,13 +417,7 @@ export default function App() {
         >
           <ScrollView contentContainerStyle={styles.gateBody} keyboardShouldPersistTaps="handled">
             {gate.kind === "checking" ? <Text style={styles.muted}>در حال تأیید نشست و دسترسی فروشنده…</Text>
-              : gate.kind === "denied" ? <>
-                  <Text style={styles.error}>این حساب دسترسی فروشندگی فعال و تأییدشده ندارد.</Text>
-                  <Text style={styles.muted}>ثبت‌نام یا فعال‌سازی را در پنل وب فروشنده پیگیری کنید.</Text>
-                  <Pressable style={styles.action} onPress={() => void signOut()} disabled={busy}>
-                    <Text style={styles.actionText}>خروج از حساب</Text>
-                  </Pressable>
-                </>
+              : gate.kind === "denied" ? <SellerRegistrationView key={gate.accountId} client={registration} actor={gate.accountId} onRefreshGate={()=>void refreshGate()} onSignOut={()=>void signOut()}/>
               : gate.kind === "unavailable" ? <>
                   <Text style={styles.error}>وضعیت نشست یا دسترسی فروشنده قابل تأیید نیست.</Text>
                   {sellerPreviewAllowed ? <Pressable accessibilityRole="button"
@@ -432,7 +431,7 @@ export default function App() {
                   </Pressable>
                 </>
               : <>
-                  <Text style={styles.heading}>ورود به حساب فروشنده</Text>
+                  <Text style={styles.heading}>ورود به حساب فروشنده</Text><Text style={styles.muted}>برای ثبت‌نام فروشگاه نیز با شماره موبایل خود وارد شوید.</Text>
                   {sellerPreviewAllowed && <>
                     <Text style={styles.muted}>برای بررسی ظاهری اپ، بدون شماره تلفن وارد پیش‌نمایش شوید؛ به داده‌های واقعی دسترسی ندارید.</Text>
                     <Pressable accessibilityRole="button"
@@ -442,7 +441,7 @@ export default function App() {
                       <Text style={styles.actionText}>ورود آزمایشی فروشنده بدون پیامک</Text>
                     </Pressable>
                   </>}
-                  {!sellerPreviewAllowed && (otpStep === "phone" ? <>
+                  {(!sellerPreviewAllowed || !!apiBase) && (otpStep === "phone" ? <>
                     <TextInput
                       style={styles.input}
                       placeholder="شماره موبایل ۰۹..."

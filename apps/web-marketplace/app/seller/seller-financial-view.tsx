@@ -10,6 +10,9 @@ export function SellerFinancialReport({report}:{report:StaffReport}){
     <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>فروش و سفارش‌ها</h4>
       <div className="seller-report-grid">{view.orderFields.map(f=><article key={f.label}><span>{f.label}</span><strong>{f.value}</strong></article>)}</div></div>
     <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>گزارش تسویه و کسورات</h4>{facts(view.settlementFields)}</div>
+    <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>وضعیت سفارش‌های در انتظار تسویه</h4>
+      {view.readinessFields?facts(view.readinessFields):<p className="form-status">جزئیات آمادگی تسویه هنوز در دسترس نیست.</p>}
+      <p className="form-status">{view.readinessNotice}</p></div>
     <p className="form-status">{view.schedule} {view.notice}</p>
   </div>;
 }

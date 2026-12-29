@@ -317,6 +317,11 @@ async function fakeApi(route) {
       ],
     }));
   }
+  if(path==="/api/seller/commerce/availability"&&req.method()==="GET"){
+    assert.equal(req.headers()["x-hana-expected-account"],cityId);
+    if(!signedIn||!draft?.activatedAtUtc||draft.reviewStatus!=="APPROVED")return route.fulfill(json({},403));
+    return route.fulfill(json({sellerId:cityId,acceptingOrders:true,version:0,updatedAtUtc:null}));
+  }
   if (path === "/api/seller/commerce/report" && req.method() === "GET") {
     assert.equal(req.headers()["x-hana-expected-account"], cityId);
     if (!signedIn || !draft?.activatedAtUtc || draft.reviewStatus !== "APPROVED") return route.fulfill(json({},403));
@@ -838,9 +843,10 @@ async function main() {
   await otherTab.getByText("کسب‌وکار مرورگر", {
     exact: true,
   }).first().waitFor();
-  await otherTab.getByText("فروشگاه پنجره اول", {
+  await otherTab.locator(".seller-panel__business-card").getByText("فروشگاه پنجره اول", {
     exact: true,
   }).waitFor();
+  await otherTab.getByRole("complementary").getByText("فروشگاه پنجره اول", {exact:true}).waitFor();
   assert.equal(await otherTab.getByText("هنوز متصل نشده", {
     exact: true,
   }).count(), 0);

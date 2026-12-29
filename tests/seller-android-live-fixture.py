@@ -21,14 +21,15 @@ STATE=Path(sys.argv[3])
 SELLER={"sellerAccess":True,"sellerPanelEnabled":True,"trackingCode":"HNA-0123456789ABCDEF","activatedAtUtc":NOW,"storeName":"فروشگاه آزمایشی اندروید","businessName":"فروشگاه آزمایشی اندروید","offeringType":"GOOD","capabilities":{"dashboard":True,"orders":True,"listings":True,"serviceListings":False,"inventory":True,"pricing":True,"settlements":True,"reports":True}}
 ORDER_ROW={"Id":ORDER,"State":"PAID","Version":1,"FulfillmentMode":"PICKUP","RefundState":"NONE","TotalRial":350000,"CreatedAtUtc":NOW,"Items":[{"ProductId":PRODUCT,"ProductName":"پنیر آزمایشی اندروید","Quantity":1,"UnitPriceRial":350000,"RefundedQuantity":0}]}
 OFFER_ROW={"Id":OFFER,"ProductId":PRODUCT,"CategoryId":ACTOR,"PriceRial":350000,"Stock":12,"Version":1,"Published":True}
+INTAKE_ROW={"SellerId":ACTOR,"AcceptingOrders":True,"Version":0,"UpdatedAtUtc":None}
 PRODUCT_ROW={"id":PRODUCT,"categoryId":ACTOR,"kind":"GOOD","name":"پنیر آزمایشی اندروید","description":None,"imageUrl":None}
 INVOICE={"orderId":ORDER,"invoiceId":OFFER,"number":15,"issuedAtUtc":NOW,"buyerName":"مشتری آزمایشی","sellerName":"فروشگاه آزمایشی اندروید","purchaseType":"PERSONAL","issuer":{"legalName":"شرکت حنا (آزمایشی)","stampPngBase64":None},"seller":{"applicantType":"NATURAL","name":"فروشنده آزمایشی","storeName":"فروشگاه آزمایشی اندروید","legalNationalId":None,"registrationNumber":None,"economicCode":None,"address":"نشانی نمونه","postalCode":"1234567890","businessPhone":"02112345678"},"buyerAddress":"نشانی نمونه خریدار","company":None,"items":[{"productName":"پنیر آزمایشی اندروید","quantity":1,"unitPriceRial":350000}],"totalRial":350000,"cashPaidRial":350000,"creditPaidRial":0,"state":"ISSUED","taxRegistrationState":"NOT_RECORDED"}
 lock=threading.Lock()
 auth=False
 receipts={}
-events={"otp":0,"orders":0,"offer":0,"invoice":0,"logout":0}
+events={"intake":0,"otp":0,"orders":0,"offer":0,"invoice":0,"logout":0}
 def record():
-    STATE.write_text(json.dumps(events|{"orderVersion":ORDER_ROW["Version"],"stock":OFFER_ROW["Stock"],"offerVersion":OFFER_ROW["Version"]}))
+    STATE.write_text(json.dumps(events|{"acceptingOrders":INTAKE_ROW["AcceptingOrders"],"intakeVersion":INTAKE_ROW["Version"],"orderVersion":ORDER_ROW["Version"],"stock":OFFER_ROW["Stock"],"offerVersion":OFFER_ROW["Version"]}))
 def page(items): return {"page":1,"pageSize":20,"items":items}
 def report():
     state=ORDER_ROW["State"]
@@ -53,12 +54,13 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             if path=="/api/v1/auth/session":return self.send(200,{"accountId":ACTOR})
             if path=="/api/v1/seller/access":return self.send(200,SELLER)
+            if path=="/api/v1/seller/availability":return self.send(200,INTAKE_ROW)
             if path=="/api/v1/seller/report":return self.send(200,report())
             if path=="/api/v1/seller/orders":return self.send(200,page([ORDER_ROW]))
             if path=="/api/v1/seller/offers":return self.send(200,page([OFFER_ROW]))
             if path=="/api/v1/seller/orders/"+ORDER+"/invoice":
                 events["invoice"]+=1;record();return self.send(200,INVOICE)
-            if path in ["/api/v1/seller/incidents","/api/v1/seller/settlements","/api/v1/me/notifications","/api/v1/me/tickets","/api/v1/seller/mono-packaging-profiles"]:return self.send(200,page([]))
+            if path in ["/api/v1/seller/incidents","/api/v1/seller/settlements","/api/v1/seller/notifications","/api/v1/me/tickets","/api/v1/seller/mono-packaging-profiles"]:return self.send(200,page([]))
             return self.failed(404)
     def do_POST(self):
         global auth
@@ -81,7 +83,10 @@ class Handler(BaseHTTPRequestHandler):
             if key in receipts:
                 old_path,old_raw,result=receipts[key]
                 return self.send(200,result) if (old_path,old_raw)==(path,raw) else self.failed(409)
-            if path=="/api/v1/seller/orders/"+ORDER+"/state":
+            if path=="/api/v1/seller/availability":
+                if self.headers.get("X-Hana-Expected-Actor")!=ACTOR or set(body)!={"acceptingOrders","expectedVersion"} or type(body["acceptingOrders"]) is not bool or body["expectedVersion"]!=INTAKE_ROW["Version"] or body["acceptingOrders"]==INTAKE_ROW["AcceptingOrders"]:return self.failed(409)
+                INTAKE_ROW.update(AcceptingOrders=body["acceptingOrders"],Version=INTAKE_ROW["Version"]+1,UpdatedAtUtc=NOW);events["intake"]+=1;result=dict(INTAKE_ROW)
+            elif path=="/api/v1/seller/orders/"+ORDER+"/state":
                 if body!={"expectedVersion":1,"state":"PREPARING"} or ORDER_ROW["Version"]!=1:return self.failed(409)
                 ORDER_ROW.update(State="PREPARING",Version=2);events["orders"]+=1;result=dict(ORDER_ROW)
             elif path=="/api/v1/seller/offers":

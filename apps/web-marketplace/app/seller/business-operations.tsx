@@ -1,4 +1,5 @@
 "use client";
+import {availabilityAcknowledged,ownAvailability,type SellerAvailability} from "../../../../packages/seller-commerce/availability";
 import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {CatalogRequestForm} from "./catalog-request-form";
@@ -157,6 +158,10 @@ function failure(error: unknown) {
 
 function notificationLabel(code: string) {
   const labels: Record<string, string> = {
+    MONO_COURIER_ASSIGNED: "پیک برای دریافت سفارش تعیین شد",
+    MONO_COURIER_ARRIVED_PICKUP: "پیک به فروشگاه رسید",
+    PLACE_ORDER: "سفارش جدید",
+    SELLER_ORDER_CANCELLED: "لغو فروشگاه",
     SELLER_ORDER_STATE: "تغییر وضعیت سفارش",
     CANCEL_ORDER: "لغو سفارش",
     CONFIRM_PICKUP: "تأیید دریافت سفارش",
@@ -190,18 +195,36 @@ async function publicProduct(
 }
 
 export function SellerBusinessOperations({
-  actor,offerManagementEnabled,
+  actor,focus=null,offerManagementEnabled,
   serviceListingEnabled,
   settlementsEnabled,
   reportsEnabled,
 }: {
   actor:string;
+  focus?:"catalog"|"inventory"|"pricing"|"settlements"|"reports"|"notifications"|"support"|null;
   offerManagementEnabled: boolean;
   serviceListingEnabled: boolean;
   settlementsEnabled: boolean;
   reportsEnabled: boolean;
 }) {
-  const [activated, setActivated] = useState(false);
+  const [activated, setActivated] = useState(!!focus);
+  useEffect(()=>{if(focus)setActivated(true);},[focus]);
+  const stockOnly=focus==="inventory",priceOnly=focus==="pricing";
+  const canCreate=!stockOnly&&!priceOnly;
+  const catalogVisible=!focus||["catalog","inventory","pricing"].includes(focus);
+  const focusAnchor=focus==="catalog"?"seller-offers":focus==="inventory"?"seller-inventory":focus==="pricing"?"seller-pricing":focus?"seller-"+focus:"seller-business";
+
+  const [availability,setAvailability]=useState<SellerAvailability|null>(null);
+  const [availabilityError,setAvailabilityError]=useState("");
+  const loadAvailability=useCallback(async(signal?:AbortSignal)=>{
+    setAvailability(null);setAvailabilityError("");
+    try {
+      const current=ownAvailability(await staffGet("seller","availability",signal,actor),actor);
+      if(!current)throw Error();
+      if(!signal?.aborted)setAvailability(current);
+    } catch { if(!signal?.aborted)setAvailabilityError("دریافت وضعیت پذیرش سفارش تأیید نشد."); }
+  },[actor]);
+  useEffect(()=>{const abort=new AbortController();void loadAvailability(abort.signal);return()=>abort.abort();},[loadAvailability]);
   const [offersPage, setOffersPage] = useState(1);
   const [serviceListingsPage, setServiceListingsPage] = useState(1);
   const [settlementsPage, setSettlementsPage] = useState(1);
@@ -341,7 +364,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setNotifications({ kind: "error", message: failure(error) });
     }
-  }, []);
+  }, [actor]);
 
   const loadTickets = useCallback(async (page: number, signal?: AbortSignal) => {
     setTickets({ kind: "loading" });
@@ -399,7 +422,24 @@ export function SellerBusinessOperations({
     serviceListingsPage, settlementsPage, ticketsPage,
   ]);
 
+  useEffect(() => {
+    if (!activated) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const update = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void loadNotifications(notificationsPage, controller.signal), 500);
+    };
+    window.addEventListener("hana:seller-courier-notices", update);
+    return () => {
+      if (timer) clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener("hana:seller-courier-notices", update);
+    };
+  }, [activated, actor, loadNotifications, notificationsPage]);
+
   const refreshBusinessPath = useCallback(async (path: string) => {
+    if(path==="availability"){await loadAvailability();return;}
     if (path === "offers") {
       setSelectedProduct(null);
       setNewPrice("");
@@ -424,7 +464,7 @@ export function SellerBusinessOperations({
     if (/^notifications\/[0-9a-f-]+\/read$/i.test(path))
       await loadNotifications(notificationsPage);
   }, [
-    loadNotifications, loadOffers, loadServiceListings, loadTickets,
+    loadAvailability,loadNotifications, loadOffers, loadServiceListings, loadTickets,
     notificationsPage, offersPage, serviceListingsPage, ticketsPage,
   ]);
 
@@ -438,6 +478,7 @@ export function SellerBusinessOperations({
     try {
       if(intent.accountId!==actor||await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       const value = await staffPost<T>("seller", intent);
+      if(intent.path==="availability"&&!availabilityAcknowledged(value,JSON.parse(intent.body),actor))throw new StaffCommerceError(503);
       if(await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       if (!clearSellerCommerceIntent(intent.key)) {
         setStorageFailure(
@@ -458,12 +499,13 @@ export function SellerBusinessOperations({
           return;
         }
         setPendingIntent(null);
+        if(intent.path==="availability")void loadAvailability();
         setNotice(failure(error));
       }
     } finally {
       setBusyPath(null);
     }
-  }, []);
+  }, [actor,loadAvailability]);
 
   const mutate = useCallback(async <T,>(
     path: string,
@@ -501,8 +543,8 @@ export function SellerBusinessOperations({
   async function saveExisting(offer: StaffOffer) {
     const draft = drafts[offer.id];
     if (!draft || draft.version !== offer.version) return;
-    const priceRial = sellerPriceRial(draft.price,offer.priceRial);
-    const stock = sellerInteger(draft.stock);
+    const priceRial = stockOnly?offer.priceRial:sellerPriceRial(draft.price,offer.priceRial);
+    const stock = priceOnly?offer.stock:sellerInteger(draft.stock);
     if (priceRial === null || priceRial < 1 ||
         stock === null || stock > 1000000) {
       setNotice("قیمت یا موجودی معتبر نیست.");
@@ -548,8 +590,8 @@ export function SellerBusinessOperations({
   async function saveExistingService(item: StaffServiceListing) {
     const draft = serviceDrafts[item.id];
     if (!draft || draft.version !== item.version) return;
-    const priceRial = sellerPriceRial(draft.price,item.priceRial);
-    const availabilityNote = draft.availability.trim();
+    const priceRial = stockOnly?item.priceRial:sellerPriceRial(draft.price,item.priceRial);
+    const availabilityNote = priceOnly?item.availabilityNote:draft.availability.trim();
     if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
       setNotice("قیمت یا توضیح دسترس‌پذیری خدمت معتبر نیست.");
@@ -619,9 +661,29 @@ export function SellerBusinessOperations({
     : null;
   const mutationFrozen = pendingIntent !== null;
 
+  const availabilityControl=<section className="seller-commerce__section" aria-label="پذیرش سفارش جدید">
+    <div className="seller-commerce__section-title">
+      <div>
+        <h3>پذیرش سفارش جدید</h3>
+        <p>در صورت تعطیلی موقت یا مشکل فنی، پذیرش سفارش‌های جدید را متوقف کنید. سفارش‌های قبلی لغو نمی‌شوند و همچنان قابل پیگیری و رسیدگی هستند.</p>
+      </div>
+      {availability&&<span className="seller-commerce__state">{availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است"}</span>}
+    </div>
+    {availabilityError?<><p role="status">{availabilityError}</p><button type="button" className="seller-commerce__refresh" disabled={busyPath!==null} onClick={()=>void loadAvailability()}>دریافت مجدد وضعیت</button></>:!availability?<p role="status">در حال دریافت وضعیت پذیرش…</p>:<>
+      <button type="button" className={availability.acceptingOrders?"seller-commerce__refresh":"primary-button"} disabled={mutationFrozen||busyPath!==null}
+        onClick={()=>{
+          const acceptingOrders=!availability.acceptingOrders;
+          if(!window.confirm(acceptingOrders?"پذیرش سفارش‌های جدید از سر گرفته شود؟":"پذیرش سفارش‌های جدید موقتاً متوقف شود؟ سفارش‌های قبلی لغو نمی‌شوند."))return;
+          setActivated(true);
+          void mutate<SellerAvailability>("availability",{acceptingOrders,expectedVersion:availability.version},async()=>{await loadAvailability();},"وضعیت پذیرش سفارش ثبت و تأیید شد.");
+        }}>{availability.acceptingOrders?"توقف موقت سفارش‌های جدید":"از سرگیری پذیرش سفارش‌ها"}</button>
+      {availability.updatedAtUtc&&<p>آخرین تغییر: {staffTime(availability.updatedAtUtc)}</p>}
+    </>}
+  </section>;
+
   if (storageFailure) {
     return (
-      <section id="seller-business" tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id={focusAnchor} tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <p className="form-status form-status--error" role="alert">
           {storageFailure}
         </p>
@@ -631,7 +693,7 @@ export function SellerBusinessOperations({
 
   if (!activated) {
     return (
-      <section id="seller-business" tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id={focusAnchor} tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <div className="seller-commerce__heading">
           <div>
             <p className="seller-panel__eyebrow">قیمت، موجودی و پیگیری</p>
@@ -646,6 +708,7 @@ export function SellerBusinessOperations({
             بارگیری عملیات تکمیلی
           </button>
         </div>
+        {availabilityControl}
       </section>
     );
   }
@@ -655,8 +718,9 @@ export function SellerBusinessOperations({
   const ticketFrozen = mutationFrozen;
 
   return (
-    <section id="seller-business" tabIndex={-1} className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
+    <section id={focusAnchor} tabIndex={-1} className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
       {notice && <p className="form-status" role="status">{notice}</p>}
+      {(!focus||focus==="inventory")&&availabilityControl}
       {pendingIntent && pendingArea === "business" && (
         <button type="button" className="primary-button seller-commerce__action"
           disabled={busyPath !== null}
@@ -667,8 +731,8 @@ export function SellerBusinessOperations({
         </button>
       )}
 
-      {reportsEnabled && (
-        <section id="seller-reports" tabIndex={-1} className="seller-commerce__section">
+      {reportsEnabled && (!focus||focus==="reports") && (
+        <section id={focus==="reports"?undefined:"seller-reports"} tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>گزارش عملیاتی فروشگاه</h3>
@@ -685,11 +749,11 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      {serviceListingEnabled && (
+      {serviceListingEnabled && catalogVisible && (
         <section id="seller-service-listings" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
-              <h3>خدمات و دسترس‌پذیری</h3>
+              <h3>{stockOnly?"دسترس‌پذیری خدمات":priceOnly?"قیمت‌گذاری خدمات":"خدمات و دسترس‌پذیری"}</h3>
               <p>
                 فقط SERVICEهای منتشرشده ثبت می‌شوند؛ این بخش موجودی کالایی،
                 ارسال یا رزرو زمان را جعل نمی‌کند.
@@ -700,6 +764,7 @@ export function SellerBusinessOperations({
             </span>
           </div>
 
+          {canCreate&&<>
           <PublishedSellerCatalog kind="SERVICE"
             disabled={serviceFrozen || busyPath !== null} selected={selectedService?.id ?? null}
             onSelect={product => {
@@ -740,6 +805,7 @@ export function SellerBusinessOperations({
             </div>
           )}
 
+          </>}
           {serviceListings.kind === "loading" &&
             <p className="form-status">در حال دریافت خدمات…</p>}
           {serviceListings.kind === "error" &&
@@ -772,8 +838,8 @@ export function SellerBusinessOperations({
                   <label className="field">
                     <span className="field__label">قیمت پایه، {sellerPriceUnit(item.priceRial)}</span>
                     <input className="field__input" inputMode="numeric"
-                      value={faDigits(draft.price)}
-                      disabled={serviceFrozen || busyPath !== null || changed}
+                      value={faDigits(stockOnly?sellerPriceText(item.priceRial):draft.price)}
+                      disabled={stockOnly||serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -786,8 +852,8 @@ export function SellerBusinessOperations({
                     <span className="field__label">دسترس‌پذیری</span>
                     <textarea className="field__input support-incident__reason"
                       maxLength={500}
-                      value={draft.availability}
-                      disabled={serviceFrozen || busyPath !== null || changed}
+                      value={priceOnly?item.availabilityNote:draft.availability}
+                      disabled={priceOnly||serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -830,11 +896,11 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      {offerManagementEnabled && (
-        <section id="seller-offers" tabIndex={-1} className="seller-commerce__section">
+      {offerManagementEnabled && catalogVisible && (
+        <section id={focus==="catalog"?undefined:"seller-offers"} tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
-              <h3>قیمت و موجودی کالاها</h3>
+              <h3>{stockOnly?"موجودی کالاها":priceOnly?"قیمت‌گذاری کالاها":"کالاهای فروشگاه"}</h3>
               <p>
                 فقط کالاهای منتشرشدهٔ کاتالوگ قابل ثبت‌اند. ثبت پیشنهاد، آن را منتشر می‌کند.
               </p>
@@ -847,6 +913,7 @@ export function SellerBusinessOperations({
             </div>
           </div>
 
+          {canCreate&&<>
           <PublishedSellerCatalog kind="GOOD"
             disabled={offerFrozen || busyPath !== null} selected={selectedProduct?.id ?? null}
             onSelect={product => {
@@ -889,6 +956,7 @@ export function SellerBusinessOperations({
             </div>
           )}
 
+          </>}
           {offers.kind === "loading" &&
             <p className="form-status">در حال دریافت پیشنهادها…</p>}
           {offers.kind === "error" &&
@@ -911,13 +979,13 @@ export function SellerBusinessOperations({
                   <p>
                     {offer.published ? "منتشر" : "غیرفعال"}
                   </p>
-                  {catalogProducts[offer.productId]&&!catalogImageBrowserPath(catalogProducts[offer.productId].imageUrl)&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
+                  {canCreate&&catalogProducts[offer.productId]&&!catalogImageBrowserPath(catalogProducts[offer.productId].imageUrl)&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
                 </div>
                 <label className="field">
                   <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
                   <input className="field__input" inputMode="numeric"
-                    value={faDigits(draft.price)}
-                    disabled={offerFrozen || busyPath !== null || changed}
+                    value={faDigits(stockOnly?sellerPriceText(offer.priceRial):draft.price)}
+                    disabled={stockOnly||offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, price: event.target.value },
@@ -926,8 +994,8 @@ export function SellerBusinessOperations({
                 <label className="field">
                   <span className="field__label">موجودی</span>
                   <input className="field__input" inputMode="numeric"
-                    value={faDigits(draft.stock)}
-                    disabled={offerFrozen || busyPath !== null || changed}
+                    value={faDigits(priceOnly?String(offer.stock):draft.stock)}
+                    disabled={priceOnly||offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, stock: event.target.value },
@@ -962,8 +1030,8 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      {settlementsEnabled && (
-        <section id="seller-settlements" tabIndex={-1} className="seller-commerce__section">
+      {settlementsEnabled && (!focus||focus==="settlements") && (
+        <section id={focus==="settlements"?undefined:"seller-settlements"} tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>تسویه‌های آماده‌شده</h3>
@@ -1000,7 +1068,7 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      <section id="seller-notifications" tabIndex={-1} className="seller-commerce__section">
+      {(!focus||focus==="notifications")&&<section id={focus==="notifications"?undefined:"seller-notifications"} tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <h3>اعلان‌های داخلی</h3>
           <span>بدون ادعای ارسال پیامک</span>
@@ -1017,6 +1085,7 @@ export function SellerBusinessOperations({
           <article className="seller-notification-card" key={item.id}>
             <div>
               <strong>{notificationLabel(item.code)}</strong>
+              {item.code.startsWith("MONO_COURIER_") && <p>سفارش <bdi>{item.resourceId}</bdi></p>}
               <p>{staffTime(item.createdAtUtc)}</p>
             </div>
             {item.read ? (
@@ -1032,9 +1101,14 @@ export function SellerBusinessOperations({
             )}
           </article>
         ))}
-      </section>
+        <nav className="seller-commerce__pager" aria-label="صفحه‌بندی اعلان‌ها">
+          <button type="button" disabled={notificationsPage<=1||busyPath!==null} onClick={()=>setNotificationsPage(p=>p-1)}>صفحه قبل</button>
+          <span>صفحه {new Intl.NumberFormat("fa-IR").format(notificationsPage)}</span>
+          <button type="button" disabled={notificationsPage>=10000||notifications.kind!=="ready"||notifications.items.length<20||busyPath!==null} onClick={()=>setNotificationsPage(p=>p+1)}>صفحه بعد</button>
+        </nav>
+      </section>}
 
-      <section id="seller-support" tabIndex={-1} className="seller-commerce__section">
+      {(!focus||focus==="support")&&<section id={focus==="support"?undefined:"seller-support"} tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <div>
             <h3>پشتیبانی</h3>
@@ -1058,7 +1132,7 @@ export function SellerBusinessOperations({
               onChange={event => setTicketMessage(event.target.value)} />
           </label>
           <button type="submit" className="primary-button"
-            disabled={busyPath !== null || !ticketSubject.trim() ||
+            disabled={ticketFrozen || busyPath !== null || !ticketSubject.trim() ||
               !ticketMessage.trim()}>
             {busyPath === "tickets"
               ? "در حال ثبت…"
@@ -1091,7 +1165,12 @@ export function SellerBusinessOperations({
             <SellerTicketThread ticket={item} disabled={busyPath!==null||pendingIntent!==null}/>
           </article>
         ))}
-      </section>
+        <nav className="seller-commerce__pager" aria-label="صفحه‌بندی تیکت‌ها">
+          <button type="button" disabled={ticketsPage<=1||busyPath!==null} onClick={()=>setTicketsPage(p=>p-1)}>صفحه قبل</button>
+          <span>صفحه {new Intl.NumberFormat("fa-IR").format(ticketsPage)}</span>
+          <button type="button" disabled={ticketsPage>=10000||tickets.kind!=="ready"||tickets.items.length<20||busyPath!==null} onClick={()=>setTicketsPage(p=>p+1)}>صفحه بعد</button>
+        </nav>
+      </section>}
     </section>
   );
 }

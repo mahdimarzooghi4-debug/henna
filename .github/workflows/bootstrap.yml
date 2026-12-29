@@ -743,7 +743,7 @@ jobs:
       - name: Test isolated offline preview cart quantity and total
         run: node --experimental-strip-types --test tests/mobile-preview-cart.mjs
       - name: Verify seller mobile seller-access and orders (CI-only mocked transport)
-        run: node --experimental-strip-types --test tests/mobile-seller-access-orders.mjs tests/mobile-seller-live-commerce.mjs
+        run: node --experimental-strip-types --test tests/mobile-seller-access-orders.mjs tests/mobile-seller-live-commerce.mjs tests/mobile-seller-registration.mjs
       - name: Bundle seller mobile app for Android (not installed APK)
         run: npm run seller-mobile:export:android
       - name: Test mobile OTP and SecureStore session semantics (CI-only mocked API/store)

@@ -1,3 +1,5 @@
+import {readinessLabels,type SellerSettlementReadiness} from "../../../packages/seller-commerce/finance.ts";
+import {availabilityFromUpstream} from "../../../packages/seller-commerce/availability.ts";
 import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
 import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
 export { commerceId };
@@ -152,6 +154,7 @@ export type StaffReport = {
   settlementFeeRial: number;
   settlementNetRial: number;
   financeReviewRequired: number;
+  settlementReadiness?:SellerSettlementReadiness;
 };
 
 export type StaffReturnSlaResult = {
@@ -308,6 +311,9 @@ const report = (value: unknown): StaffReport => {
   if (data.paid as number + (data.preparing as number) +
       (data.readyForPickup as number) + (data.collected as number) +
       (data.cancelled as number) !== data.orders) throw Error();
+  const readiness = data.settlementReadiness===undefined?undefined:row(data.settlementReadiness);
+  const settlementReadiness=readiness===undefined?undefined:Object.fromEntries(Object.keys(readinessLabels).map(k=>[k,integer(readiness[k])])) as SellerSettlementReadiness;
+  if(settlementReadiness&&Object.values(settlementReadiness).reduce((a,b)=>a+b,0)>(data.collected as number))throw Error();
   return {
     orders: data.orders as number,
     paid: data.paid as number,
@@ -325,6 +331,7 @@ const report = (value: unknown): StaffReport => {
     settlementFeeRial: data.settlementFeeRial as number,
     settlementNetRial: net,
     financeReviewRequired: data.financeReviewRequired as number,
+    ...(settlementReadiness===undefined?{}:{settlementReadiness}),
   };
 };
 
@@ -350,6 +357,7 @@ export function parseStaffCommerce(
   expectedPage = 1,
 ): unknown | null {
   return attempt(() => {
+    if(scope==="seller"&&path==="availability")return availabilityFromUpstream(value);
     if (scope === "seller" && /^orders\/[^/]+\/invoice$/.test(path) && method === "GET")
       return parsePurchaseInvoice(value,path.split("/")[1]);
     if (scope === "seller" && path === "orders" && method === "GET")
@@ -432,6 +440,8 @@ export function parseStaffCommerce(
 }
 
 export const staffMessages: Record<string, string> = {
+  SELLER_AVAILABILITY_VERSION_CHANGED: "وضعیت پذیرش سفارش تغییر کرده است؛ اطلاعات تازه را دریافت کنید.",
+  SELLER_AVAILABILITY_UNCHANGED: "وضعیت پذیرش سفارش از قبل همین است؛ اطلاعات تازه را دریافت کنید.",
   PACKAGING_ACCOUNT_CHANGED: "حساب فروشنده تغییر کرده است؛ به حساب اولیه برگردید.",
   PACKAGING_PROFILE_VERSION_CHANGED:
     "نسخه مشخصات بسته‌بندی تغییر کرده است؛ اطلاعات تازه را دریافت کنید.",

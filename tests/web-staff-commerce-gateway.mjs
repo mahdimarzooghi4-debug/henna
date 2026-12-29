@@ -17,7 +17,7 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
   "base64");
 let mode = "ok";
-let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", actorId=ORDER;
+let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", intakeMode="ok", actorId=ORDER;
 const packagingInput = {
   productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
   estimatedWeightKg: 1.25, fragile: null, liquid: false, keepUpright: true,
@@ -110,6 +110,12 @@ async function main() {
       if (req.method === "GET" && req.url === "/api/v1/support/incidents?page=1")
         return res.end(JSON.stringify({ items: [rawIncident()],
           page: 1, pageSize: 20 }));
+      if(req.url==="/api/v1/seller/availability"){
+        assert.equal(req.headers["x-hana-expected-actor"],ORDER);
+        if(intakeMode==="stale"){res.statusCode=409;return res.end(JSON.stringify({error:"SELLER_AVAILABILITY_VERSION_CHANGED"}));}
+        const state=req.method==="GET"?{SellerId:ORDER,AcceptingOrders:true,Version:0,UpdatedAtUtc:null}:{SellerId:ORDER,AcceptingOrders:false,Version:1,UpdatedAtUtc:"2026-12-29T10:00:00Z"};
+        return res.end(JSON.stringify(intakeMode==="foreign"?{...state,SellerId:ITEM}:intakeMode==="wrongVersion"?{...state,Version:5}:state));
+      }
       if (req.method === "GET" && req.url === "/api/v1/auth/session")
         return res.end(JSON.stringify({accountId:actorId}));
       if (req.method === "GET" && req.url === "/api/v1/seller/mono-packaging-profiles?page=2")
@@ -138,7 +144,7 @@ async function main() {
           settlementFeeRial: 200, settlementNetRial: 5300,
           financeReviewRequired: 1, BuyerIds: ["SECRET-BUYER"],
         }));
-      if (req.method === "GET" && req.url === "/api/v1/me/notifications?page=1")
+      if (req.method === "GET" && req.url === "/api/v1/seller/notifications?page=1")
         return res.end(JSON.stringify({ items: [rawNotification()],
           page: 1, pageSize: 20 }));
       if (req.method === "GET" && req.url === "/api/v1/me/tickets?page=1")
@@ -331,6 +337,23 @@ async function main() {
   assert.equal(stale.status,409);
   assert.equal((await stale.json()).code,"PACKAGING_PROFILE_VERSION_CHANGED");
   packagingMode="ok";
+
+  const intakeHeader={"X-Hana-Expected-Account":ORDER};
+  const intakeGet=()=>fetch(base+"/api/seller/commerce/availability",{headers:{...cookie,...intakeHeader}});
+  assert.equal((await sellerGet("availability")).status,400);
+  assert.equal((await fetch(base+"/api/seller/commerce/availability?page=1",{headers:{...cookie,...intakeHeader}})).status,400);
+  assert.deepEqual(await (await intakeGet()).json(),{sellerId:ORDER,acceptingOrders:true,version:0,updatedAtUtc:null});
+  const pause={acceptingOrders:false,expectedVersion:0};
+  assert.equal((await post("seller","availability",pause)).status,400);
+  assert.equal((await post("seller","availability",{...pause,sellerId:ITEM},intakeHeader)).status,400);
+  assert.equal((await post("seller","availability",pause,{...intakeHeader,Origin:"https://evil.test"})).status,403);
+  actorId=ITEM;assert.equal((await post("seller","availability",pause,intakeHeader)).status,409);actorId=ORDER;
+  const paused=await post("seller","availability",pause,intakeHeader);
+  assert.equal(paused.status,200);assert.equal((await paused.json()).acceptingOrders,false);
+  intakeMode="foreign";assert.equal((await intakeGet()).status,503);assert.equal((await post("seller","availability",pause,intakeHeader)).status,503);
+  intakeMode="wrongVersion";assert.equal((await post("seller","availability",pause,intakeHeader)).status,503);
+  intakeMode="stale";assert.equal((await post("seller","availability",pause,intakeHeader)).status,409);
+  intakeMode="ok";
 
   const services = await sellerGet("service-listings?page=1");
   assert.equal(services.status, 200);

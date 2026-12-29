@@ -6,6 +6,70 @@
     "description": "Backend contract only; SMS, PSP and external delivery dispatch are not configured. Seller Mono packaging profiles are metadata only and do not create delivery requests. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints."
   },
   "paths": {
+    "/api/v1/commerce/commands/SET_SELLER_AVAILABILITY": {
+      "post": {
+        "description": "Own approved active seller only; pauses/resumes new orders, not existing orders or seller activation; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_SELLER_AVAILABILITYInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SAVE_OFFER": {
       "post": {
         "description": "Active SELLER; persisted idempotency, all monetary values in IRR.",
@@ -4257,6 +4321,127 @@
         }
       }
     },
+    "/api/v1/seller/availability": {
+      "post": {
+        "description": "Own approved active seller only; pauses/resumes new orders, not existing orders or seller activation; alias of SET_SELLER_AVAILABILITY. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "acceptingOrders": {
+                    "type": "boolean"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  }
+                },
+                "required": [
+                  "acceptingOrders",
+                  "expectedVersion"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "Own approved seller only. Version 0/default acceptingOrders true; pause keeps existing orders and seller approval intact.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/seller/offers": {
       "post": {
         "description": "Active SELLER; alias of SAVE_OFFER. A supplied body ID must match the route ID.",
@@ -8296,6 +8481,134 @@
             "description": "Backend/integration unconfigured or temporarily unavailable"
           }
         }
+      },
+      "post": {
+        "description": "Bodyless authenticated refresh; verifies Mono mission and records an in-app assignment/arrival notice once per owned order, mission and observed stage. No dispatch or external notification.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerCourierRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/seller/notifications": {
+      "get": {
+        "description": "Active seller and exact account only, newest first; durable in-app notices.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CommerceNotification"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
       }
     },
     "/api/v1/orders/{id}/tracking": {
@@ -9601,7 +9914,7 @@
     },
     "/api/v1/commerce/resources/{kind}": {
       "get": {
-        "description": "Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.",
+        "description": "Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN; SETTLEMENT_CYCLE requires FINANCE or ADMIN and is a preparation/audit record, not bank transfer. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.",
         "security": [
           {
             "session": []
@@ -9640,7 +9953,8 @@
                 "MONTHLY_IMPACT_REPORT",
                 "AUDIT",
                 "SUMMARY",
-                "INTEGRITY"
+                "INTEGRITY",
+                "SETTLEMENT_CYCLE"
               ]
             }
           },
@@ -10230,6 +10544,30 @@
                     },
                     {
                       "$ref": "#/components/schemas/CommerceIntegrity"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SellerSettlementCycle"
+                          }
+                        },
+                        "page": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "pageSize": {
+                          "const": 20
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize"
+                      ]
                     }
                   ]
                 }
@@ -10270,6 +10608,74 @@
       }
     },
     "schemas": {
+      "SellerAvailability": {
+        "type": "object",
+        "properties": {
+          "SellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "AcceptingOrders": {
+            "type": "boolean"
+          },
+          "Version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "UpdatedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "SellerId",
+          "AcceptingOrders",
+          "Version",
+          "UpdatedAtUtc"
+        ]
+      },
+      "PublicSellerAvailability": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "acceptingOrders": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updatedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sellerId",
+          "acceptingOrders",
+          "version",
+          "updatedAtUtc"
+        ]
+      },
       "Offer": {
         "type": "object",
         "properties": {
@@ -10808,6 +11214,10 @@
                 "type": "null"
               }
             ]
+          },
+          "SellerAvailabilityVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "required": [
@@ -10907,6 +11317,10 @@
                 "type": "null"
               }
             ]
+          },
+          "sellerAvailabilityVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "required": [
@@ -13486,6 +13900,24 @@
           "UpdatedAtUtc"
         ]
       },
+      "SET_SELLER_AVAILABILITYInput": {
+        "type": "object",
+        "properties": {
+          "acceptingOrders": {
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "acceptingOrders",
+          "expectedVersion"
+        ]
+      },
       "SAVE_OFFERInput": {
         "type": "object",
         "properties": {
@@ -15922,6 +16354,91 @@
           "verified"
         ]
       },
+      "SellerSettlementCycle": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "BusinessDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "CutoffUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "RecordedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "State": {
+            "type": "string",
+            "enum": [
+              "PREPARED_INTERNAL",
+              "FINANCE_REVIEW_REQUIRED"
+            ]
+          },
+          "Reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CUTOFF_CHECKPOINT_MISSING",
+                  "CUTOFF_EVIDENCE_CHANGED_OR_INVALID",
+                  "FEE_POLICY_UNCONFIGURED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CheckpointId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9A-F]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SettlementIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "Id",
+          "BusinessDate",
+          "CutoffUtc",
+          "RecordedAtUtc",
+          "State",
+          "Reason",
+          "CheckpointId",
+          "Fingerprint",
+          "SettlementIds"
+        ]
+      },
       "OperationalSummary": {
         "type": "object",
         "properties": {
@@ -16046,6 +16563,55 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "settlementReadiness": {
+            "type": "object",
+            "properties": {
+              "awaitingIssueWindow": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "incidentHold": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "awaitingDailyCycle": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "feeUnconfigured": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "awaitingPreparation": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "deliveryEvidenceMissing": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "receiptEvidenceMissing": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "awaitingIssueWindow",
+              "incidentHold",
+              "awaitingDailyCycle",
+              "feeUnconfigured",
+              "awaitingPreparation",
+              "deliveryEvidenceMissing",
+              "receiptEvidenceMissing"
+            ]
           }
         },
         "required": [

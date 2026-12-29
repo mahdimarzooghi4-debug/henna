@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import {Pressable,StyleSheet,Text,View} from "react-native";
 import type {SellerCommerceClient} from "./seller-commerce.ts";
 import type {SellerPreflight} from "../../web-marketplace/lib/seller-draft-preflight.ts";
-export function SellerProfileView({client,actor,section,onBack}:{client:SellerCommerceClient;actor:string;section:"business"|"activity";onBack:()=>void}){
+export function SellerProfileView({client,actor,section,onBack,onSupport}:{client:SellerCommerceClient;actor:string;section:"business"|"activity";onBack:()=>void;onSupport?:()=>void}){
  const [profile,setProfile]=useState<Extract<SellerPreflight,{status:"submitted"}>|null>(null),[failed,setFailed]=useState(false),[revision,retry]=useState(0);
  useEffect(()=>{let active=true;setProfile(null);setFailed(false);void client.profile(actor).then(v=>{if(active)setProfile(v)}).catch(()=>{if(active)setFailed(true)});return()=>{active=false;};},[actor,client,revision]);
  const field=(label:string,value:string|null|undefined)=><View style={s.field} key={label}><Text style={s.label}>{label}</Text><Text style={s.text}>{value||"ثبت نشده"}</Text></View>;
@@ -14,6 +14,7 @@ export function SellerProfileView({client,actor,section,onBack}:{client:SellerCo
  {field("تلفن کاری",profile.businessPhone)}{field("نشانی ثبت‌شده",profile.fields.address)}{field("کد پستی",profile.fields.postalCode)}
  </>:<>{field("استان",profile.activityProvinceName)}{field("شهر",profile.activityCityName)}{field("نشانی فعالیت",profile.activityAddress)}{field("ساعات فعالیت",profile.activityHours)}{field("محدوده",profile.serviceArea)}{field("دریافت حضوری",profile.pickup===true?"بله":profile.pickup===false?"خیر":null)}</>}
  </View>}
+ {profile&&onSupport&&<><Text style={s.text}>برای درخواست تغییر اطلاعات تأییدشدهٔ کسب‌وکار و محدوده فعالیت، با پشتیبانی حنا در ارتباط باشید.</Text><Pressable accessibilityRole="button" onPress={onSupport} style={s.button}><Text style={s.label}>ارسال درخواست به پشتیبانی</Text></Pressable></>}
  <Pressable onPress={onBack} style={s.button}><Text style={s.label}>بازگشت به حساب فروشنده</Text></Pressable>
  </View>;
 }

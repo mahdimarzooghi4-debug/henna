@@ -51,8 +51,9 @@ function errorMessage(error: unknown) {
     : "دریافت اطلاعات عملیاتی تأیید نشد.";
 }
 
-export function SellerCommerceOperations({actor}:{actor:string}) {
-  const [activated, setActivated] = useState(false);
+export function SellerCommerceOperations({actor,autoActivate=false}:{actor:string;autoActivate?:boolean}) {
+  const [activated, setActivated] = useState(autoActivate);
+  useEffect(()=>{if(autoActivate)setActivated(true);},[autoActivate]);
   const [ordersPage, setOrdersPage] = useState(1);
   const [returnsPage, setReturnsPage] = useState(1);
   const [orders, setOrders] = useState<Load<StaffOrder>>({ kind: "loading" });
@@ -216,6 +217,7 @@ export function SellerCommerceOperations({actor}:{actor:string}) {
   if (storageFailure) {
     return (
       <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
+        <div id="seller-orders" tabIndex={-1}/>
         <p className="form-status form-status--error" role="alert">
           {storageFailure}
         </p>
@@ -226,6 +228,7 @@ export function SellerCommerceOperations({actor}:{actor:string}) {
   if (!activated) {
     return (
       <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
+        <div id="seller-orders" tabIndex={-1}/>
         <div className="seller-commerce__heading">
           <div>
             <p className="seller-panel__eyebrow">مدیریت سفارش</p>

@@ -18,7 +18,7 @@ public sealed partial class CommerceService
             minRial > maxRial || sort is not (null or "name" or "cheapest" or "expensive"))
             throw new ArgumentException("Local catalog query.");
         var address = await ActiveOwnedAddress(actor, addressId, ct);
-        var active = await ActiveSellers(ct);
+        var active = await AcceptingSellers(ct);
         var stores = await LocalSellerDb.RegistrationDrafts.AsNoTracking()
             .Where(s => active.Contains(s.AccountId) && s.ActivityCityId == address.CityId &&
                 (s.OfferingType == "GOOD" || s.OfferingType == "BOTH"))

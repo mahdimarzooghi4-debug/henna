@@ -22,6 +22,7 @@ let delayShipping = false;
 const delayedStarted = new Promise(resolve => { beginDelayedShipping = resolve; });
 const delayedReleased = new Promise(resolve => { releaseDelayedShipping = resolve; });
 const delayedSettled = new Promise(resolve => { finishDelayedShipping = resolve; });
+let intakeVersion=0,intakeAccepting=true,intakeAttempts=0,firstIntake=null;
 let offerVersion = 1, notificationRead = false, ticketState = "OPEN";
 let firstDecision = null, decisionAttempts = 0;
 let firstSla = null, slaAttempts = 0;
@@ -30,6 +31,7 @@ let firstTicketReply = null, ticketReplyAttempts = 0;
 let firstSellerState = null, sellerStateAttempts = 0;
 let firstOfferMutation = null, offerMutationAttempts = 0;
 let packagingAttempts=0, packagingRequest=null, packagingVersion=1, actorId=ORDER;
+let catalogAttempts=0,catalogRequest=null;
 const profile=()=>({id:EVIDENCE,productId:PRODUCT,version:packagingVersion,updatedAtUtc:"2026-12-11T12:00:00Z",shipmentModel:"BAG_BASED",bagCount:packagingVersion===1?2:3,loadClass:"M",estimatedWeightKg:1.25,estimatedVolumeM3:0.02,packageCount:null,fragile:null,liquid:false,keepUpright:true,temperatureClass:null});
 
 function json(data, status = 200) {
@@ -142,6 +144,18 @@ async function main() {
           settlements:true, reports: true },
       }));
 
+    if(path==="/api/seller/commerce/availability"){
+      assert.equal(request.headers()["x-hana-expected-account"],actorId);
+      const projection=()=>({sellerId:actorId,acceptingOrders:intakeAccepting,version:intakeVersion,updatedAtUtc:intakeVersion?"2026-12-29T10:00:00Z":null});
+      if(request.method()==="GET")return route.fulfill(json(projection()));
+      assert.equal(actorId,ORDER);
+      const current={key:request.headers()["idempotency-key"],body:request.postData()};
+      intakeAttempts++;
+      if(intakeAttempts===1){assert.deepEqual(request.postDataJSON(),{acceptingOrders:false,expectedVersion:0});firstIntake=current;return route.fulfill(json({},503));}
+      if(intakeAttempts===2){assert.deepEqual(current,firstIntake);intakeAccepting=false;intakeVersion=1;return route.fulfill(json(projection()));}
+      assert.deepEqual(request.postDataJSON(),{acceptingOrders:true,expectedVersion:1});
+      intakeAccepting=true;intakeVersion=2;return route.fulfill(json(projection()));
+    }
     if (path === "/api/seller/commerce/orders" && request.method() === "GET") {
       assert.equal(url.searchParams.get("page"), "1");
       return route.fulfill(json([order()]));
@@ -189,6 +203,18 @@ async function main() {
         id: PRODUCT, categoryId: ITEM, name: "کالای مرورگر",
         kind: "GOOD", description: "شرح CI",
       }));
+    if(path==="/api/seller/commerce/catalog-requests"&&request.method()==="POST"){
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
+      assert.ok(request.headers()["idempotency-key"]);
+      const body=request.postDataJSON();
+      assert.equal(body.productId,null);assert.equal(body.name,"کالای جدید آزمایشی");
+      assert.equal(body.details,"برند آزمایشی");assert.match(body.photoBase64,/^\/9j\//);
+      const exact={key:request.headers()["idempotency-key"],body:request.postData()};
+      catalogAttempts++;
+      if(catalogAttempts===1){catalogRequest=exact;return route.fulfill(json({message:"unknown outcome"},503));}
+      assert.deepEqual(exact,catalogRequest);
+      return route.fulfill(json({...ticket(),subject:"درخواست افزودن کالا",state:"OPEN",catalogEvidenceId:INCIDENT,catalogProductId:null}));
+    }
     if (path === "/api/seller/commerce/orders/" + ORDER + "/state" &&
         request.method() === "POST") {
       assert.equal(request.headers()["x-hana-expected-account"],ORDER);
@@ -396,10 +422,19 @@ async function main() {
   assert.equal(await sellerNav.locator('[aria-current="location"]').count(),1);
   assert.equal(await sellerNav.locator('[aria-current="location"]').evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(248, 233, 227)");
   assert.equal(await sellerNav.locator(".seller-panel__nav-icon").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(181, 82, 59)");
-  await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).click();
-  await page.waitForURL(base+"/seller#seller-commerce");
-  await sellerNav.getByRole("link",{name:"گزارش‌ها",exact:true}).click();
-  await page.waitForURL(base+"/seller#seller-business");
+  assert.equal(await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).getAttribute("href"),"#seller-orders");
+  assert.equal(await sellerNav.getByRole("link",{name:"گزارش‌ها",exact:true}).getAttribute("href"),"#seller-reports");
+  // Every direct link must work from a fresh authenticated page, without the
+  // legacy dashboard's manual activation buttons or another menu choice.
+  for(const [hash, heading] of [["seller-orders","سفارش‌های فروشگاه"],["seller-reports","گزارش عملیاتی فروشگاه"],["seller-inventory","موجودی کالاها"],["seller-pricing","قیمت‌گذاری کالاها"]]){
+    await page.goto(base+"/seller#"+hash);
+    await page.reload();
+    await page.locator("#"+hash).waitFor();
+    if(hash==="seller-orders")await page.getByText("کالای مرورگر",{exact:true}).waitFor();
+    else await page.getByRole("heading",{name:heading,exact:true}).waitFor();
+  }
+  await page.goto(base+"/seller");
+  await page.reload();
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
   }).waitFor();
@@ -462,15 +497,26 @@ async function main() {
   }).waitFor();
   for(const [label, target] of [
     ["سفارش‌ها", "seller-orders"], ["کالاها و خدمات","seller-offers"],
-    ["موجودی و دسترس‌پذیری","seller-offers"], ["قیمت‌گذاری","seller-offers"],
+    ["موجودی و دسترس‌پذیری","seller-inventory"], ["قیمت‌گذاری","seller-pricing"],
     ["تسویه‌حساب‌ها","seller-settlements"], ["گزارش‌ها","seller-reports"],
     ["اعلان‌ها","seller-notifications"], ["پشتیبانی","seller-support"],
+    ["اطلاعات کسب‌وکار","seller-profile"], ["محدوده فعالیت","seller-activity"],
     ["داشبورد","seller-dashboard"],
   ]) {
-    await page.locator("#"+target).waitFor();
     await sellerNav.getByRole("link",{name:label,exact:true}).click();
     await page.waitForURL(base+"/seller#"+target);
+    await page.locator("#"+target).waitFor();
     assert.ok(await page.locator("#"+target).isVisible());
+    assert.equal(await sellerNav.locator('[aria-current="location"]').innerText(),label);
+    if(target==="seller-inventory"||target==="seller-pricing"){
+      const card=page.locator("#"+target).locator(".seller-offer-card").first();
+      await card.waitFor();
+      assert.equal(await card.getByLabel("قیمت، تومان").isDisabled(),target==="seller-inventory");
+      assert.equal(await card.getByLabel("موجودی").isDisabled(),target==="seller-pricing");
+      assert.equal(await page.locator("#"+target).getByLabel("جست‌وجوی کالای منتشرشده").count(),0);
+    }
+    if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
+    if(target==="seller-notifications")await page.getByRole("navigation",{name:"صفحه‌بندی اعلان‌ها"}).waitFor();
   }
   await page.locator("#seller-profile").getByText("00123456",{exact:true}).waitFor();
   const goods = page.locator("#seller-offers");
@@ -523,6 +569,25 @@ async function main() {
     exact: true,
   }).waitFor();
   assert.equal(offerMutationAttempts, 2);
+  // New catalog image is a bounded private proposal, not a public offer. Exercise
+  // the real file picker and JPEG conversion, then retry the identical request.
+  await goods.getByRole("button",{name:"کالای موردنظر در کتابخانه نیست؟ درخواست افزودن کالا"}).click();
+  const catalogForm=goods.locator("form").filter({hasText:"پیشنهاد کالای جدید برای کاتالوگ حنا"});
+  await catalogForm.getByLabel("نام دقیق کالا").fill("کالای جدید آزمایشی");
+  await catalogForm.getByLabel("توضیحات (برند، بارکد یا مشخصات روی بسته)").fill("برند آزمایشی");
+  await catalogForm.getByLabel("عکس واقعی کالا").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:png});
+  await catalogForm.getByText("تصویر برای ارسال آماده است.").waitFor();
+  mkdirSync("artifacts",{recursive:true});
+  await catalogForm.screenshot({path:"artifacts/seller-catalog-review-form.png",animations:"disabled"});
+  await catalogForm.getByRole("button",{name:"ارسال برای بررسی"}).click();
+  await page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"}).waitFor();
+  assert.equal(catalogAttempts,1);
+  await page.reload();
+  await page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"}).click();
+  await page.getByText("درخواست قبلی با همان کلید و بدنه با موفقیت تأیید شد.",{exact:true}).waitFor();
+  assert.equal(catalogAttempts,2);
+  assert.equal(offerMutationAttempts,2,"catalog proposal cannot create a store offer");
+
   await page.getByRole("button", { name: "علامت خوانده" }).click();
   await page.getByText("خوانده‌شده", { exact: true }).waitFor();
   await page.getByLabel("موضوع").fill("موضوع مرورگر");
@@ -560,6 +625,29 @@ async function main() {
     await packaging.screenshot({path:"artifacts/mono-seller-packaging/"+width+".png",animations:"disabled"});
   }
   await page.setViewportSize({width:1440,height:1000});
+
+  // Actual seller dashboard accepts a durable pause and resume, while existing
+  // order area and listings remain accessible. First request is ambiguous.
+  await page.goto(base+"/seller");await page.reload();
+  const intake=page.getByRole("region",{name:"پذیرش سفارش جدید"});
+  const pause=intake.getByRole("button",{name:"توقف موقت سفارش‌های جدید"});
+  await pause.waitFor();
+  page.once("dialog",dialog=>dialog.dismiss());await pause.click();
+  assert.equal(intakeAttempts,0);
+  page.once("dialog",dialog=>dialog.accept());await pause.click();
+  await page.getByText("نتیجه درخواست هنوز قطعی نیست.",{exact:false}).waitFor();
+  await page.reload();
+  const intakeRetry=page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"});
+  await intakeRetry.click();
+  await intake.getByText("پذیرش موقتاً متوقف است",{exact:true}).waitFor();
+  assert.equal(intakeAttempts,2);
+  await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).click();
+  await page.locator("#seller-orders").getByText("کالای مرورگر",{exact:true}).waitFor();
+  await sellerNav.getByRole("link",{name:"داشبورد",exact:true}).click();
+  page.once("dialog",dialog=>dialog.accept());
+  await intake.getByRole("button",{name:"از سرگیری پذیرش سفارش‌ها"}).click();
+  await intake.getByText("در حال پذیرش",{exact:true}).waitFor();
+  assert.equal(intakeAttempts,3);
 
   await page.goto(base + "/support");
   await page.getByRole("heading", {

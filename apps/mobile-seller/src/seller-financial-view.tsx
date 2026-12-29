@@ -8,7 +8,8 @@ export function SellerFinancialReport({report}:{report:StaffReport}){
   const view=sellerFinancialView(report);
   if(!view)return <Text accessibilityRole="alert" style={styles.warn}>جمع مبالغ گزارش تأیید نشد؛ دوباره تلاش کنید.</Text>;
   return <View style={{gap:12}}><View style={styles.card}><Text style={styles.title}>فروش و سفارش‌ها</Text>{fields(view.orderFields)}</View>
-    <View style={styles.card}><Text style={styles.title}>گزارش تسویه و کسورات</Text>{fields(view.settlementFields)}<Text style={styles.note}>{view.notice}</Text><Text style={styles.note}>{view.schedule}</Text></View></View>;
+    <View style={styles.card}><Text style={styles.title}>گزارش تسویه و کسورات</Text>{fields(view.settlementFields)}<Text style={styles.note}>{view.notice}</Text><Text style={styles.note}>{view.schedule}</Text></View>
+    <View style={styles.card}><Text style={styles.title}>وضعیت سفارش‌های در انتظار تسویه</Text>{view.readinessFields?fields(view.readinessFields):<Text style={styles.note}>جزئیات آمادگی تسویه هنوز در دسترس نیست.</Text>}<Text style={styles.note}>{view.readinessNotice}</Text></View></View>;
 }
 export function SellerFinancialSettlementCard({item,client,actor}:{item:StaffSettlement;client:SellerCommerceClient;actor:string}){
   const view=settlementFinancialView(item);

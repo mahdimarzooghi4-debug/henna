@@ -1,3 +1,4 @@
+import {ownAvailability,type SellerAvailability} from "../../../packages/seller-commerce/availability.ts";
 import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view.tsx";
 import {useEffect,useRef,useState} from "react";
 import {SvgXml} from "react-native-svg";
@@ -23,30 +24,31 @@ const orderLabels={PAID:"پرداخت‌شده",PREPARING:"در حال آماد�
 const incidentLabels={UNDER_REVIEW:"در بررسی پشتیبانی",REJECTED:"رد شده",AWAITING_RETURN:"در انتظار جمع‌آوری",RESOLVED:"حل شده",COLLECTED:"مرجوعی دریافت شد",CUSTOMER_UNAVAILABLE_VERIFIED:"عدم حضور مشتری تأیید شد"};
 const reasons=[["STORE_CLOSED","فروشگاه امکان آماده‌سازی ندارد"],["STOCK_UNAVAILABLE","کالا در دسترس نیست"],["TECHNICAL_ISSUE","مشکل فنی"],["OTHER","سایر"]] as const;
 const ticketLabels={OPEN:"باز",ANSWERED:"پاسخ داده شد",RESOLVED:"بسته شد"};
-const noticeLabel:Record<string,string>={PLACE_ORDER:"سفارش جدید",SELLER_ORDER_STATE:"تغییر وضعیت سفارش",SELLER_ORDER_CANCELLED:"لغو فروشگاه",CANCEL_ORDER:"لغو سفارش مشتری",CONFIRM_PICKUP:"تأیید دریافت سفارش",DECIDE_INCIDENT:"تصمیم پشتیبانی درباره گزارش",REPLY_TICKET:"پاسخ پشتیبانی"};
+const noticeLabel:Record<string,string>={MONO_COURIER_ASSIGNED:"پیک برای دریافت سفارش تعیین شد",MONO_COURIER_ARRIVED_PICKUP:"پیک به فروشگاه رسید",PLACE_ORDER:"سفارش جدید",SELLER_ORDER_STATE:"تغییر وضعیت سفارش",SELLER_ORDER_CANCELLED:"لغو فروشگاه",CANCEL_ORDER:"لغو سفارش مشتری",CONFIRM_PICKUP:"تأیید دریافت سفارش",DECIDE_INCIDENT:"تصمیم پشتیبانی درباره گزارش",REPLY_TICKET:"پاسخ پشتیبانی"};
 type Row=StaffOrder|StaffIncident|StaffOffer|StaffServiceListing|StaffSettlement|StaffNotification|StaffTicket|StaffMonoPackagingProfile;
-type Props={client:SellerCommerceClient;actor:string;seller:SellerIdentity;section:"dashboard"|"orders"|"products"|"inventory"|"settlements"|"notifications"|"reports"|"support";onDenied:()=>void;onNavigate:(s:"products"|"inventory"|"orders"|"reports")=>void};
+type Props={client:SellerCommerceClient;actor:string;seller:SellerIdentity;section:"dashboard"|"orders"|"products"|"inventory"|"pricing"|"settlements"|"notifications"|"reports"|"support";onDenied:()=>void;onNavigate:(s:"products"|"inventory"|"pricing"|"orders"|"reports")=>void};
 const button=(label:string,onPress:()=>void,disabled=false,variant:"normal"|"primary"|"danger"="normal")=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.button,variant==="primary"&&styles.primary,variant==="danger"&&styles.danger,disabled&&styles.disabled]}><Text style={[styles.buttonText,variant==="primary"&&{color:"white"},variant==="danger"&&{color:"#A33E30"}]}>{label}</Text></Pressable>;
 const info=(s:string)=><Text style={styles.text}>{s}</Text>;
 const input=(label:string,value:string,set:(s:string)=>void,maxLength=120,numeric=false,locked=false)=><View style={{gap:4}}><Text style={styles.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholder={label} value={numeric?value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):value} onChangeText={set} maxLength={maxLength} editable={!locked} keyboardType={numeric?"number-pad":"default"} style={styles.input}/></View>;
 
-function OfferEditor({row,product,locked,mutate,client}:{client:SellerCommerceClient;row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
+function OfferEditor({row,product,locked,mutate,client,purpose="products"}:{purpose?:"products"|"inventory"|"pricing";client:SellerCommerceClient;row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
  const [price,setPrice]=useState(row?sellerPriceText(row.priceRial):""),[quantity,setQuantity]=useState(row&&"stock" in row?String(row.stock):""),[availability,setAvailability]=useState(row&&"availabilityNote" in row?row.availabilityNote:"");
- const priceRial=sellerPriceRial(price,row?.priceRial),stock=int(quantity);
+ const priceRial=purpose==="inventory"&&row?row.priceRial:sellerPriceRial(price,row?.priceRial),stock=purpose==="pricing"&&row&&"stock" in row?row.stock:int(quantity);
+ const note=purpose==="pricing"&&row&&"availabilityNote" in row?row.availabilityNote:availability.trim();
  const validPrice=priceRial!==null&&priceRial>0&&Number.isSafeInteger(priceRial);
  const isGood=product.kind==="GOOD";
- const valid=validPrice&&(isGood?stock!==null&&stock<=1000000:availability.trim().length>0);
+ const valid=validPrice&&(isGood?stock!==null&&stock<=1000000:note.length>0);
  return <View style={styles.card}>
   <Text style={styles.title}>{product.name}</Text>
   {isGood&&<CatalogThumbnail uri={client.catalogImage(product.imageUrl)}/>}
-  {isGood&&!client.catalogImage(product.imageUrl)&&<CatalogRequestForm product={product} locked={locked} mutate={mutate}/>}
+  {purpose==="products"&&isGood&&!client.catalogImage(product.imageUrl)&&<CatalogRequestForm product={product} locked={locked} mutate={mutate}/>}
   {row&&info("قیمت فعلی: "+money(row.priceRial))}
-  {input("قیمت ("+sellerPriceUnit(row?.priceRial)+")",price,setPrice,20,true,locked)}
-  {isGood?input("موجودی",quantity,setQuantity,12,true,locked):input("توضیح دسترس‌پذیری",availability,setAvailability,500,false,locked)}
+  {input("قیمت ("+sellerPriceUnit(row?.priceRial)+")",price,setPrice,20,true,locked||purpose==="inventory")}
+  {isGood?input("موجودی",quantity,setQuantity,12,true,locked||purpose==="pricing"):input("توضیح دسترس‌پذیری",availability,setAvailability,500,false,locked||purpose==="pricing")}
   {button(row?"ذخیره تغییرات":"افزودن به فروشگاه",()=>{
    if(!valid||priceRial===null)return;
    if(isGood)mutate("offers",{offerId:row?.id??Crypto.randomUUID(),productId:product.id,priceRial,stock,expectedVersion:row?.version??0});
-   else mutate("service-listings",{listingId:row?.id??Crypto.randomUUID(),productId:product.id,priceRial,availabilityNote:availability.trim(),expectedVersion:row?.version??0});
+   else mutate("service-listings",{listingId:row?.id??Crypto.randomUUID(),productId:product.id,priceRial,availabilityNote:note,expectedVersion:row?.version??0});
   },locked||!valid,"primary")}
  </View>;
 }
@@ -81,8 +83,18 @@ function ReturnCard({row,locked,mutate}:{row:StaffIncident;locked:boolean;mutate
  </View>;
 }
 export function SellerLiveOperations({client,actor,seller,section,onDenied,onNavigate}:Props){
- const [mode,setMode]=useState<SellerRead>(section==="orders"?"orders":section==="products"||section==="inventory"?(seller.offeringType==="SERVICE"?"service-listings":"offers"):section==="settlements"?"settlements":section==="notifications"?"notifications":section==="support"?"tickets":"report");
+ const [mode,setMode]=useState<SellerRead>(section==="orders"?"orders":section==="products"||section==="inventory"||section==="pricing"?(seller.offeringType==="SERVICE"?"service-listings":"offers"):section==="settlements"?"settlements":section==="notifications"?"notifications":section==="support"?"tickets":"report");
  const [page,setPage]=useState(1),[revision,refresh]=useState(0),[data,setData]=useState<Row[]|StaffReport|null>(null),[error,setError]=useState(""),[pending,setPending]=useState<SellerCommand|null|undefined>(undefined),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[names,setNames]=useState<Record<string,BuyerProduct|null>>({}),[query,setQuery]=useState(""),[results,setResults]=useState<BuyerPage|null>(null),[searchPage,setSearchPage]=useState(1),[selected,setSelected]=useState<BuyerProduct|null>(null),[searching,setSearching]=useState(false),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
+ const [availability,setAvailability]=useState<SellerAvailability|null>(null),[availabilityError,setAvailabilityError]=useState("");
+ useEffect(()=>{
+  if(!seller.capabilities.orders||(section!=="dashboard"&&section!=="inventory"))return;
+  let active=true;setAvailability(null);setAvailabilityError("");
+  void client.get<SellerAvailability>(actor,"availability").then(raw=>{
+    const checked=ownAvailability(raw,actor);if(!checked)throw Error();
+    if(active)setAvailability(checked);
+  }).catch((e)=>{if(!active)return;if(e instanceof StaffCommerceError&&[401,403].includes(e.status))onDenied();else setAvailabilityError("دریافت وضعیت پذیرش سفارش تأیید نشد.");});
+  return()=>{active=false;};
+ },[client,actor,section,revision]);
  const alive=useRef(true),lock=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{let current=true;void client.pendingCommand().then(v=>{if(current)setPending(v)}).catch(()=>{if(current){setPending(undefined);setError("درخواست قبلی قابل بازیابی نیست؛ تغییر جدید مجاز نیست.");}});return()=>{current=false}},[client,revision]);
@@ -99,27 +111,39 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {pending===undefined&&info("در حال بررسی درخواست قبلی…")}
  {pending&&<View style={styles.card}>{info(pending.accountId===actor?"نتیجه درخواست قبلی هنوز قطعی نیست. همان درخواست را بررسی کنید.":"درخواست قبلی متعلق به حساب دیگری است؛ به همان حساب برگردید.")}{button("بررسی همان درخواست",()=>void send(pending),busy||pending.accountId!==actor)}</View>}
  {notice&&<Text accessibilityRole="alert" style={styles.text}>{notice}</Text>}
+ {(section==="dashboard"||section==="inventory")&&seller.capabilities.orders&&<View style={styles.card}>
+  <Text style={styles.title}>پذیرش سفارش جدید</Text>
+  {info("در صورت تعطیلی موقت، پذیرش سفارش‌های جدید را متوقف کنید. سفارش‌های قبلی لغو نمی‌شوند و همچنان قابل رسیدگی هستند.")}
+  {availabilityError?<>{info(availabilityError)}{button("دریافت مجدد وضعیت",()=>refresh(v=>v+1),busy)}</>:!availability?info("در حال دریافت وضعیت پذیرش…"):<>
+   {info(availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است")}
+   {button(availability.acceptingOrders?"توقف موقت سفارش‌های جدید":"از سرگیری پذیرش سفارش‌ها",()=>{
+    const acceptingOrders=!availability.acceptingOrders;
+    Alert.alert("پذیرش سفارش جدید",acceptingOrders?"پذیرش سفارش‌های جدید از سر گرفته شود؟":"پذیرش سفارش‌های جدید موقتاً متوقف شود؟ سفارش‌های قبلی لغو نمی‌شوند.",[{text:"انصراف",style:"cancel"},{text:"تأیید",onPress:()=>mutate("availability",{acceptingOrders,expectedVersion:availability.version})}]);
+   },locked,availability.acceptingOrders?"normal":"primary")}
+   {availability.updatedAtUtc&&info("آخرین تغییر: "+time(availability.updatedAtUtc))}
+  </>}
+ </View>}
  {section==="orders"&&<View style={styles.row}>{button("سفارش‌ها",()=>switchMode("orders"),mode==="orders")}{button("مرجوعی‌ها",()=>switchMode("returns"),mode==="returns")}</View>}
- {(section==="products"||section==="inventory")&&seller.offeringType==="BOTH"&&<View style={styles.row}>{button("کالاها",()=>switchMode("offers"),mode==="offers")}{button("خدمات",()=>switchMode("service-listings"),mode==="service-listings")}</View>}
+ {(section==="products"||section==="inventory"||section==="pricing")&&seller.offeringType==="BOTH"&&<View style={styles.row}>{button("کالاها",()=>switchMode("offers"),mode==="offers")}{button("خدمات",()=>switchMode("service-listings"),mode==="service-listings")}</View>}
  {error?<View style={styles.card}>{info(error)}{button("تلاش دوباره",()=>refresh(v=>v+1),busy)}</View>:data===null?info("در حال دریافت اطلاعات…"):null}
  {list&&list.length===0&&info("موردی در این صفحه ثبت نشده است.")}
  {report&&<>
  <View style={styles.metricGrid}>{([["سفارش‌های جدید",report.paid,"dashboardOrders","#B94D35"],["در حال آماده‌سازی",report.preparing,"dashboardProgress","#C98543"],["نیازمند رسیدگی",report.openIncidents,"dashboardAlert","#B94D35"],["سفارش‌های تحویل‌شده",report.collected,"dashboardProducts","#204B43"]] as const).map(([label,count,icon,color])=><View key={label} style={styles.metricCard}><View style={styles.metricTop}><View style={[styles.metricIcon,{backgroundColor:color+"18"}]}><SvgXml xml={figmaIcons[icon].replace(/stroke="[^"]+"/g,'stroke="'+color+'"')} width={16} height={16}/></View><Text style={styles.metricLabel}>{label}</Text></View><Text style={[styles.metricValue,{color}]}>{fmt(count)}</Text></View>)}</View>
  {section==="reports"?<SellerFinancialReport report={report}/>:<View style={styles.card}><Text style={styles.title}>خلاصه فروش و تسویه</Text>{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("لغو شده: "+fmt(report.cancelled))}{info("فروش ناخالص سفارش‌های لغونشده: "+money(report.grossRial))}{info("خالص کل محاسبه‌شده: "+money(report.settlementNetRial))}{info("نیازمند بررسی مالی: "+fmt(report.financeReviewRequired))}</View>}
- {section==="dashboard"&&<View style={styles.card}>{button("افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings,"primary")}{button("مدیریت موجودی و قیمت",()=>onNavigate("inventory"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
+ {section==="dashboard"&&<View style={styles.card}>{button(seller.offeringType==="SERVICE"?"افزودن خدمت":"افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings,"primary")}{button("مدیریت موجودی و دسترس‌پذیری",()=>onNavigate("inventory"),!seller.capabilities.inventory&&!seller.capabilities.serviceListings)}{button("ویرایش قیمت‌ها",()=>onNavigate("pricing"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
  </>}
  {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
  {list&&(mode==="offers"||mode==="service-listings")&&<>
- {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor client={client} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
- <View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,locked||searching)}{button("جست‌وجو",()=>void search(1),locked||searching||!query.trim())}
+ {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor purpose={section==="inventory"||section==="pricing"?section:"products"} client={client} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{section==="products"&&mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
+ {section==="products"&&<View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,locked||searching)}{button("جست‌وجو",()=>void search(1),locked||searching||!query.trim())}
  {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{mode==="offers"&&<CatalogThumbnail uri={client.catalogImage(p.imageUrl)}/>} {button(p.name+" · انتخاب",()=>setSelected(p),locked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||locked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||locked||searching)}</View></>}
  {mode==="offers"&&<CatalogRequestForm key={"catalog-request:"+revision} product={null} locked={locked} mutate={mutate}/>}
  {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
- </View>
+ </View>}
  </>}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><SellerFinancialSettlementCard key={r.id} item={r} client={client} actor={actor}/>)}
- {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
+ {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{r.code.startsWith("MONO_COURIER_")&&info("سفارش "+r.resourceId)}{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
  {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim(),"primary")}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
  {list&&<View style={styles.row}>{button("قبلی",()=>setPage(p=>p-1),page<=1||busy)}{info("صفحه "+fmt(page))}{button("بعدی",()=>setPage(p=>p+1),list.length<20||page>=10000||busy)}</View>}
  </View>;

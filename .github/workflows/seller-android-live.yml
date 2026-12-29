@@ -15,7 +15,7 @@ concurrency:
 jobs:
   seller-installed-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CI: 'true'
       EXPO_NO_TELEMETRY: '1'
@@ -113,13 +113,15 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: true
-          script: python3 tests/mobile-seller-live-android-smoke.py "$RUNNER_TEMP/seller-fixture/state.json"
+          script: bash tests/run-seller-android-live-fixtures.sh
       - name: Retain UI screenshots only (not the fixture APK)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: seller-android-live-fixture-screenshots
-          path: artifacts/seller-live-android/*.png
+          path: |
+            artifacts/seller-live-android/*.png
+            artifacts/seller-registration-android/*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Remove disposable private key, generated trusted app, and server

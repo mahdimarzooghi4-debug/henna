@@ -48,8 +48,8 @@ const sellerSection: Record<SellerNavLabel, string> = {
   "داشبورد": "seller-dashboard",
   "سفارش‌ها": "seller-orders",
   "کالاها و خدمات": "seller-offers",
-  "موجودی و دسترس‌پذیری": "seller-offers",
-  "قیمت‌گذاری": "seller-offers",
+  "موجودی و دسترس‌پذیری": "seller-inventory",
+  "قیمت‌گذاری": "seller-pricing",
   "تسویه‌حساب‌ها": "seller-settlements",
   "گزارش‌ها": "seller-reports",
   "اعلان‌ها": "seller-notifications",
@@ -87,12 +87,22 @@ export function SellerDashboardView() {
     const syncHash=()=>{
       const hash=window.location.hash.slice(1);
       const target=hash==="seller-commerce"?"سفارش‌ها":hash==="seller-business"?"کالاها و خدمات":hash==="seller-service-listings"?"کالاها و خدمات":navigation.find(([label])=>sellerSection[label]===hash)?.[0];
-      setActiveNav(current=>(sellerSection[current]===hash||(current==="سفارش‌ها"&&hash==="seller-commerce")||(hash==="seller-business"&&["کالاها و خدمات","موجودی و دسترس‌پذیری","قیمت‌گذاری","تسویه‌حساب‌ها","گزارش‌ها","اعلان‌ها","پشتیبانی"].includes(current))||(["کالاها و خدمات","موجودی و دسترس‌پذیری","قیمت‌گذاری"].includes(current)&&hash==="seller-service-listings"))?current:(target??"داشبورد"));
+      setActiveNav(target??"داشبورد");
     };
     syncHash();
     window.addEventListener("hashchange",syncHash);
     return()=>window.removeEventListener("hashchange",syncHash);
   },[]);
+  // The chosen section may not exist until the authenticated panel loads.
+  useEffect(()=>{
+    if(state.kind!=="ready")return;
+    if(!window.location.hash)return;
+    const frame=requestAnimationFrame(()=>{
+      const target=document.getElementById(sellerSection[activeNav]);
+      target?.scrollIntoView({block:"start"});
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[activeNav,state.kind]);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
   async function logout(){if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
@@ -215,8 +225,7 @@ export function SellerDashboardView() {
             {groupTitles.map(group=><div className="seller-panel__nav-group" key={group}>
               <p className="seller-panel__nav-heading">{group}</p>
               {sellerNavigation.filter(item=>item[2]===group).map(([label, enabled, , icon])=>{
-                const sectionId=(label==="کالاها و خدمات"||label==="موجودی و دسترس‌پذیری"||label==="قیمت‌گذاری")
-                  ? seller.capabilities.inventory?"seller-offers":"seller-service-listings" : sellerSection[label];
+                const sectionId=sellerSection[label];
                 const current=enabled&&activeNav===label;
                 const itemParts=<><span className="seller-panel__nav-icon" aria-hidden="true" style={{maskImage:`url(${icon})`,WebkitMaskImage:`url(${icon})`}}/><span>{label}</span>{!enabled&&<small>متصل نشده</small>}</>;
                 return enabled
@@ -224,11 +233,8 @@ export function SellerDashboardView() {
                       onClick={event=>{
                         setActiveNav(label);
                         setNavExpanded(false);
-                        if(document.getElementById(sectionId)||label==="اطلاعات کسب‌وکار"||label==="محدوده فعالیت")return;
-                        const fallback=label==="سفارش‌ها"?"seller-commerce":"seller-business";
-                        if(!document.getElementById(fallback))return;
-                        event.preventDefault();
-                        window.location.hash=fallback;
+                        // Allow the hash to identify focused sections even before their data loads.
+                        requestAnimationFrame(()=>document.getElementById(sectionId)?.scrollIntoView({block:"start"}));
                       }} className={`seller-panel__nav-item${current?" seller-panel__nav-item--active":""}`}>
                       {itemParts}
                     </a>
@@ -304,10 +310,11 @@ export function SellerDashboardView() {
         {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__summary">
           {([["سفارش‌های جدید",summary?.paid],["در حال آماده‌سازی",summary?.preparing],["نیازمند رسیدگی",summary?.openIncidents],["سفارش‌های تحویل‌شده",summary?.collected]] as const).map(([label,count])=><article className="seller-panel__capability" key={label}><p>{label}</p><strong style={{fontSize:24,color:"#1C3F3A"}}>{typeof count==="number"?new Intl.NumberFormat("fa-IR").format(count):"—"}</strong></article>)}
         </section>}
-        {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} />}
+        {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} autoActivate={activeNav==="سفارش‌ها"} />}
         {seller.capabilities.orders && (
           <SellerBusinessOperations
             actor={state.actor}
+            focus={activeNav==="کالاها و خدمات"?"catalog":activeNav==="موجودی و دسترس‌پذیری"?"inventory":activeNav==="قیمت‌گذاری"?"pricing":activeNav==="تسویه‌حساب‌ها"?"settlements":activeNav==="گزارش‌ها"?"reports":activeNav==="اعلان‌ها"?"notifications":activeNav==="پشتیبانی"?"support":null}
             offerManagementEnabled={seller.capabilities.inventory}
             serviceListingEnabled={seller.capabilities.serviceListings}
             settlementsEnabled={seller.capabilities.settlements}
@@ -315,9 +322,9 @@ export function SellerDashboardView() {
           />
         )}
 
-        {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && <SellerMonoPackaging />}
+        {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && (activeNav==="داشبورد"||activeNav==="کالاها و خدمات") && <SellerMonoPackaging />}
 
-        <SellerProfileDetails actor={state.actor}/>
+        <SellerProfileDetails actor={state.actor} supportEnabled={seller.capabilities.orders}/>
 
         <section className="seller-panel__capabilities"
           aria-labelledby="seller-capabilities-heading">

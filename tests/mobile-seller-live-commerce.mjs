@@ -81,3 +81,38 @@ test("web/native seller price conversion keeps existing odd Rials exactly and en
  assert.equal(sellerPriceText(1801),"1801");assert.equal(sellerPriceUnit(1801),"ریال");
  assert.equal(sellerMoney(1800),"۱۸۰ تومان");assert.equal(sellerPriceRial("12.5"),null);
 });
+test("courier refresh is bodyless and seller-scoped; durable notices use seller route",async()=>{
+ const store=memory(original),pending=memory();let refreshCount=0;
+ const client=mocked(store,pending,(url,opt)=>{
+  if(url===api+"/api/v1/seller/orders/"+id+"/courier"){
+   assert.equal(opt.method,"POST");assert.equal(opt.body,undefined);
+   refreshCount++;
+   return response({orderId:id,state:"COURIER_ASSIGNED"});
+  }
+  assert.equal(url,api+"/api/v1/seller/notifications?page=1");
+  return response({page:1,pageSize:20,items:[{Id:key,AccountId:actor,Code:"MONO_COURIER_ASSIGNED",ResourceId:id,Read:false,CreatedAtUtc:"2026-10-05T11:00:00Z"}]});
+ });
+ assert.equal((await client.courierStatus(actor,id)).state,"COURIER_ASSIGNED");
+ assert.equal((await client.get(actor,"notifications",1))[0].resourceId,id);
+ await assert.rejects(client.courierStatus(item,id));
+ assert.equal(refreshCount,1);
+ assert.equal(await pending.read(),null);
+});
+test("seller intake availability uses exact own account, durable same-command retry and version acknowledgement",async()=>{
+ const store=memory(original),pending=memory();let writes=0,mode="normal";
+ const initial={SellerId:actor,AcceptingOrders:true,Version:0,UpdatedAtUtc:null};
+ const paused={SellerId:actor,AcceptingOrders:false,Version:1,UpdatedAtUtc:"2026-12-29T10:00:00Z"};
+ const command={path:"availability",body:'{"acceptingOrders":false,"expectedVersion":0}',key,accountId:actor};
+ const client=mocked(store,pending,(url,opt)=>{
+  assert.equal(url,api+"/api/v1/seller/availability");
+  if(opt.method==="GET")return response(mode==="foreign"?{...initial,SellerId:item}:initial);
+  writes++;assert.equal(opt.headers["X-Hana-Expected-Actor"],actor);assert.equal(opt.headers["Idempotency-Key"],key);assert.equal(opt.body,command.body);
+  return writes===1?response({},503):writes===2?response({...paused,SellerId:item}):response(paused);
+ });
+ assert.deepEqual(await client.get(actor,"availability"),{sellerId:actor,acceptingOrders:true,version:0,updatedAtUtc:null});
+ mode="foreign";await assert.rejects(client.get(actor,"availability"));
+ assert.throws(()=>parseSellerPending(JSON.stringify({...command,body:'{"acceptingOrders":false,"expectedVersion":0,"sellerId":"bad"}'})));
+ await assert.rejects(client.submit(command));assert.deepEqual(await client.pendingCommand(),command);
+ await assert.rejects(client.submit(command));assert.deepEqual(await client.pendingCommand(),command);
+ const resumed=await client.submit(command);assert.equal(resumed.acceptingOrders,false);assert.equal(resumed.version,1);assert.equal(await client.pendingCommand(),null);
+});
