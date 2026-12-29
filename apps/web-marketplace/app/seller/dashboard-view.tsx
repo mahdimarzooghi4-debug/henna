@@ -263,7 +263,7 @@ export function SellerDashboardView() {
           </dl>
         </section>
 
-        {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__capability-grid" style={{marginBottom:24}}>
+        {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__summary">
           {([["سفارش‌های جدید",summary?.paid],["در حال آماده‌سازی",summary?.preparing],["نیازمند رسیدگی",summary?.openIncidents],["سفارش‌های تحویل‌شده",summary?.collected]] as const).map(([label,count])=><article className="seller-panel__capability" key={label}><p>{label}</p><strong style={{fontSize:24,color:"#1C3F3A"}}>{typeof count==="number"?new Intl.NumberFormat("fa-IR").format(count):"—"}</strong></article>)}
         </section>}
         {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} />}

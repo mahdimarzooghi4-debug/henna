@@ -5300,3 +5300,10 @@ a { color: inherit; }
 
 /* Keep the shared account canvas stable across short and long tabs. */
 html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
+
+/* Seller dashboard counters: one group, aligned across desktop and mobile. */
+.seller-panel__summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:24px; }
+.seller-panel__summary .seller-panel__capability { min-height:94px; padding:16px; display:flex; flex-direction:column; justify-content:space-between; }
+.seller-panel__summary .seller-panel__capability p { margin:0; }
+@media (max-width: 1050px) { .seller-panel__summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 350px) { .seller-panel__summary .seller-panel__capability { padding:10px; } }
