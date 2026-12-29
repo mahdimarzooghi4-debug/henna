@@ -708,6 +708,15 @@ jobs:
         run: node tests/web-buyer-navigation-browser-smoke.mjs
       - name: Browser test scoped organization directory and status
         run: node tests/web-organization-directory-browser.mjs
+      - name: Retain seller web visual evidence from actual browser scenarios
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-seller-web-pages-visual
+          path: |
+            artifacts/seller-web-pages/*.png
+            artifacts/seller-catalog-review-form.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain synthetic Mono seller packaging visual evidence
         if: always()
         uses: actions/upload-artifact@v4

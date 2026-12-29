@@ -495,6 +495,9 @@ async function main() {
   await page.getByText("این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.", {
     exact: true,
   }).waitFor();
+  const visualViewport = page.viewportSize();
+  await page.setViewportSize({width:1440,height:1000});
+  mkdirSync("artifacts/seller-web-pages",{recursive:true});
   for(const [label, target] of [
     ["سفارش‌ها", "seller-orders"], ["کالاها و خدمات","seller-offers"],
     ["موجودی و دسترس‌پذیری","seller-inventory"], ["قیمت‌گذاری","seller-pricing"],
@@ -517,7 +520,10 @@ async function main() {
     }
     if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
     if(target==="seller-notifications")await page.getByRole("navigation",{name:"صفحه‌بندی اعلان‌ها"}).waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:`artifacts/seller-web-pages/${target}.png`,animations:"disabled",fullPage:false});
   }
+  if(visualViewport)await page.setViewportSize(visualViewport);
   await page.locator("#seller-profile").getByText("00123456",{exact:true}).waitFor();
   const goods = page.locator("#seller-offers");
   const picker = goods.getByLabel("جست‌وجوی کالای منتشرشده");

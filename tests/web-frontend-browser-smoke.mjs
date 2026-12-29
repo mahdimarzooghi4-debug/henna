@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3006";
@@ -759,6 +760,9 @@ async function main() {
   await otherTab.getByRole("heading", {
     name: "بازبینی اطلاعات وارد شده",
   }).waitFor();
+  mkdirSync("artifacts/seller-web-pages",{recursive:true});
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-review.png",animations:"disabled",fullPage:true});
   const finalSubmit = otherTab.getByRole("button", {
     name: "ثبت نهایی درخواست",
   });
@@ -804,6 +808,8 @@ async function main() {
     exact: true,
   }).waitFor();
   await otherTab.getByText("بررسی درخواست", { exact: true }).waitFor();
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-status.png",animations:"disabled",fullPage:true});
   const panelButton = otherTab.getByRole("button", {
     name: "ورود به پنل فروشنده",
   });
