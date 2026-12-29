@@ -114,11 +114,11 @@ function parse(raw: string | null): StaffIntent | null {
     throw Error("Pending seller commerce state is invalid.");
   }
   const value = row(parsed);
-  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...(requiresActor(value.path) ? ["accountId"] : [])]) ||
+  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...("accountId" in value ? ["accountId"] : [])]) ||
       value.version !== 1 || value.scope !== "seller-commerce" ||
       typeof value.path !== "string" || typeof value.body !== "string" ||
       value.body.length > 8192 || !commerceId(value.key) ||
-      (requiresActor(value.path) && !commerceId(value.accountId)))
+      (("accountId" in value || requiresActor(value.path)) && !commerceId(value.accountId)))
     throw Error("Pending seller commerce state is invalid.");
 
   let body: unknown;
@@ -132,7 +132,7 @@ function parse(raw: string | null): StaffIntent | null {
     path: value.path,
     body: value.body,
     key: value.key,
-    ...(requiresActor(value.path) ? {accountId: value.accountId as string} : {}),
+    ...(commerceId(value.accountId) ? {accountId: value.accountId as string} : {}),
   });
 }
 
@@ -152,7 +152,7 @@ export function restoreSellerCommerceIntent(): StaffIntent | null {
 
 export function persistSellerCommerceIntent(intent: StaffIntent) {
   if (!commerceId(intent.key) || intent.body.length > 8192 ||
-      (requiresActor(intent.path) ? !commerceId(intent.accountId) : intent.accountId !== undefined))
+      ((requiresActor(intent.path)||intent.accountId!==undefined) && !commerceId(intent.accountId)))
     throw Error("Pending seller commerce intent is invalid.");
 
   let body: unknown;
@@ -178,7 +178,7 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
     path: intent.path,
     body: intent.body,
     key: intent.key,
-    ...(requiresActor(intent.path) ? {accountId:intent.accountId} : {}),
+    ...(commerceId(intent.accountId) ? {accountId:intent.accountId} : {}),
   });
   if (record.length > maxStored)
     throw Error("Pending seller commerce state is too large.");

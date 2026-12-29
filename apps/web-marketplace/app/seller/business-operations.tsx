@@ -1,4 +1,5 @@
 "use client";
+import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {SellerTicketThread} from "./ticket-thread";
 import {sellerMoney as staffRial,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../../packages/seller-commerce/money";
 
@@ -184,11 +185,12 @@ async function publicProduct(
 }
 
 export function SellerBusinessOperations({
-  offerManagementEnabled,
+  actor,offerManagementEnabled,
   serviceListingEnabled,
   settlementsEnabled,
   reportsEnabled,
 }: {
+  actor:string;
   offerManagementEnabled: boolean;
   serviceListingEnabled: boolean;
   settlementsEnabled: boolean;
@@ -233,20 +235,20 @@ export function SellerBusinessOperations({
     if (!reportsEnabled) return;
     setReport({ kind: "loading" });
     try {
-      const value = await staffGet<StaffReport>("seller", "report", signal);
+      const value = await staffGet<StaffReport>("seller", "report", signal, actor);
       setReport({ kind: "ready", value });
     } catch (error) {
       if (!signal?.aborted)
         setReport({ kind: "error", message: failure(error) });
     }
-  }, [reportsEnabled]);
+  }, [actor,reportsEnabled]);
 
   const loadOffers = useCallback(async (page: number, signal?: AbortSignal) => {
     if (!offerManagementEnabled) return;
     setOffers({ kind: "loading" });
     try {
       const items = await staffGet<StaffOffer[]>(
-        "seller", "offers?page=" + page, signal);
+        "seller", "offers?page=" + page, signal, actor);
       setOffers({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
@@ -268,7 +270,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setOffers({ kind: "error", message: failure(error) });
     }
-  }, [offerManagementEnabled, productNames]);
+  }, [actor,offerManagementEnabled, productNames]);
 
   const loadServiceListings = useCallback(async (
     page: number,
@@ -278,7 +280,7 @@ export function SellerBusinessOperations({
     setServiceListings({ kind: "loading" });
     try {
       const items = await staffGet<StaffServiceListing[]>(
-        "seller", "service-listings?page=" + page, signal);
+        "seller", "service-listings?page=" + page, signal, actor);
       setServiceListings({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
@@ -300,7 +302,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setServiceListings({ kind: "error", message: failure(error) });
     }
-  }, [serviceListingEnabled, productNames]);
+  }, [actor,serviceListingEnabled, productNames]);
 
   const loadSettlements = useCallback(async (
     page: number,
@@ -310,13 +312,13 @@ export function SellerBusinessOperations({
     setSettlements({ kind: "loading" });
     try {
       const items = await staffGet<StaffSettlement[]>(
-        "seller", "settlements?page=" + page, signal);
+        "seller", "settlements?page=" + page, signal, actor);
       setSettlements({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setSettlements({ kind: "error", message: failure(error) });
     }
-  }, [settlementsEnabled]);
+  }, [actor,settlementsEnabled]);
 
   const loadNotifications = useCallback(async (
     page: number,
@@ -325,7 +327,7 @@ export function SellerBusinessOperations({
     setNotifications({ kind: "loading" });
     try {
       const items = await staffGet<StaffNotification[]>(
-        "seller", "notifications?page=" + page, signal);
+        "seller", "notifications?page=" + page, signal, actor);
       setNotifications({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
@@ -337,7 +339,7 @@ export function SellerBusinessOperations({
     setTickets({ kind: "loading" });
     try {
       const items = await staffGet<StaffTicket[]>(
-        "seller", "tickets?page=" + page, signal);
+        "seller", "tickets?page=" + page, signal, actor);
       setTickets({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
@@ -357,7 +359,7 @@ export function SellerBusinessOperations({
       if (area === "business") setActivated(true);
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }, []);
 
@@ -367,7 +369,7 @@ export function SellerBusinessOperations({
       setPendingIntent(restoreSellerCommerceIntent());
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }), []);
 
@@ -425,10 +427,12 @@ export function SellerBusinessOperations({
     setBusyPath(intent.path);
     setNotice(null);
     try {
+      if(intent.accountId!==actor||await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       const value = await staffPost<T>("seller", intent);
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       if (!clearSellerCommerceIntent(intent.key)) {
         setStorageFailure(
-          "پاسخ سرور دریافت شد، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+          "نتیجه دریافت شد؛ قبل از تغییر دیگر وضعیت درخواست را بررسی کنید.");
         return;
       }
       setPendingIntent(null);
@@ -437,12 +441,11 @@ export function SellerBusinessOperations({
     } catch (error) {
       if (error instanceof StaffCommerceError && ([401,429,503].includes(error.status)||error.code==="PACKAGING_ACCOUNT_CHANGED")) {
         setPendingIntent(intent);
-        setNotice(
-          "نتیجه درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
+        setNotice(error.code==="PACKAGING_ACCOUNT_CHANGED"?"حساب فروشنده تغییر کرده؛ برای بررسی درخواست قبلی به حساب اولیه برگردید.":"نتیجه درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
       } else {
         if (!clearSellerCommerceIntent(intent.key)) {
           setStorageFailure(
-            "نتیجه سرور قطعی است، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+            "نتیجه درخواست مشخص شد؛ قبل از تغییر دیگر صفحه را تازه‌سازی کنید.");
           return;
         }
         setPendingIntent(null);
@@ -460,17 +463,18 @@ export function SellerBusinessOperations({
     successMessage: string,
   ) => {
     if (pendingIntent) return;
-    const intent = staffIntent(null, path, input);
+    const intent = {...staffIntent(null, path, input),accountId:actor};
     try {
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw Error();
       persistSellerCommerceIntent(intent);
     } catch {
       setStorageFailure(
-        "ذخیره retry امن فروشنده تأیید نشد؛ هیچ تغییری به سرور ارسال نشد.");
+        "درخواست ثبت نشد؛ هیچ تغییری انجام نشده است.");
       return;
     }
     setPendingIntent(intent);
     await sendIntent(intent, onSuccess, successMessage);
-  }, [pendingIntent, sendIntent]);
+  }, [actor,pendingIntent, sendIntent]);
 
   const retryPending = useCallback(async () => {
     if (!pendingIntent || sellerCommerceIntentArea(pendingIntent) !== "business")
@@ -622,8 +626,7 @@ export function SellerBusinessOperations({
             <p className="seller-panel__eyebrow">قیمت، موجودی و پیگیری</p>
             <h2>عملیات تکمیلی فروشگاه</h2>
             <p>
-              پیشنهاد کالا، تسویه آماده‌شده، اعلان و تیکت فقط با اقدام صریح شما
-              از سرور حنا خوانده می‌شوند.
+              قیمت و موجودی، گزارش‌های مالی و درخواست‌های پشتیبانی فروشگاه را مدیریت کنید.
             </p>
           </div>
           <button type="button" className="seller-commerce__refresh"
@@ -659,8 +662,7 @@ export function SellerBusinessOperations({
             <div>
               <h3>گزارش عملیاتی فروشگاه</h3>
               <p>
-                این گزارش از read-model سرور ساخته می‌شود و پرداخت بانکی را
-                انجام‌شده فرض نمی‌کند.
+                خلاصه فروش، سفارش‌ها و تسویه‌های در انتظار انتقال را ببینید.
               </p>
             </div>
           </div>
@@ -776,8 +778,6 @@ export function SellerBusinessOperations({
                         "در حال دریافت نام خدمت…"}
                     </strong>
                     <p>
-                      نسخه {new Intl.NumberFormat("fa-IR").format(item.version)}
-                      {" · "}
                       {item.published ? "منتشر" : "غیرفعال"}
                     </p>
                   </div>
@@ -917,8 +917,6 @@ export function SellerBusinessOperations({
                 <div>
                   <strong>{productNames[offer.productId] ?? "در حال دریافت نام کالا…"}</strong>
                   <p>
-                    نسخه {new Intl.NumberFormat("fa-IR").format(offer.version)}
-                    {" · "}
                     {offer.published ? "منتشر" : "غیرفعال"}
                   </p>
                 </div>
@@ -1013,7 +1011,6 @@ export function SellerBusinessOperations({
                 <div><dt>جریمه</dt><dd>{staffRial(item.penaltyRial)}</dd></div>
                 <div><dt>کارمزد</dt><dd>{staffRial(item.fixedFeeRial)}</dd></div>
                 <div><dt>خالص</dt><dd>{staffRial(item.netRial)}</dd></div>
-                <div><dt>نسخه تعرفه</dt><dd>{item.feeVersion}</dd></div>
               </dl>
             </article>
           ))}

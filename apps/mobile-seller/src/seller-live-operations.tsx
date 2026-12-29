@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from "react";
+import {SvgXml} from "react-native-svg";
+import {figmaIcons} from "./figma-icons";
 import {Alert,Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import * as Crypto from "expo-crypto";
 import {sellerMoney as money,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../packages/seller-commerce/money.ts";
@@ -21,9 +23,9 @@ const ticketLabels={OPEN:"باز",ANSWERED:"پاسخ داده شد",RESOLVED:"ب
 const noticeLabel:Record<string,string>={PLACE_ORDER:"سفارش جدید",SELLER_ORDER_STATE:"تغییر وضعیت سفارش",SELLER_ORDER_CANCELLED:"لغو فروشگاه",CANCEL_ORDER:"لغو سفارش مشتری",CONFIRM_PICKUP:"تأیید دریافت سفارش",DECIDE_INCIDENT:"تصمیم پشتیبانی درباره گزارش",REPLY_TICKET:"پاسخ پشتیبانی"};
 type Row=StaffOrder|StaffIncident|StaffOffer|StaffServiceListing|StaffSettlement|StaffNotification|StaffTicket|StaffMonoPackagingProfile;
 type Props={client:SellerCommerceClient;actor:string;seller:SellerIdentity;section:"dashboard"|"orders"|"products"|"inventory"|"settlements"|"notifications"|"reports"|"support";onDenied:()=>void;onNavigate:(s:"products"|"inventory"|"orders"|"reports")=>void};
-const button=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.button,disabled&&styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+const button=(label:string,onPress:()=>void,disabled=false,variant:"normal"|"primary"|"danger"="normal")=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.button,variant==="primary"&&styles.primary,variant==="danger"&&styles.danger,disabled&&styles.disabled]}><Text style={[styles.buttonText,variant==="primary"&&{color:"white"},variant==="danger"&&{color:"#A33E30"}]}>{label}</Text></Pressable>;
 const info=(s:string)=><Text style={styles.text}>{s}</Text>;
-const input=(label:string,value:string,set:(s:string)=>void,maxLength=120,numeric=false,locked=false)=><TextInput accessibilityLabel={label} placeholder={label} value={value} onChangeText={set} maxLength={maxLength} editable={!locked} keyboardType={numeric?"number-pad":"default"} style={styles.input}/>;
+const input=(label:string,value:string,set:(s:string)=>void,maxLength=120,numeric=false,locked=false)=><View style={{gap:4}}><Text style={styles.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} placeholder={label} value={numeric?value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):value} onChangeText={set} maxLength={maxLength} editable={!locked} keyboardType={numeric?"number-pad":"default"} style={styles.input}/></View>;
 
 function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceListing|null;product:BuyerProduct;locked:boolean;mutate:(path:string,body:object)=>void}){
  const [price,setPrice]=useState(row?sellerPriceText(row.priceRial):""),[quantity,setQuantity]=useState(row&&"stock" in row?String(row.stock):""),[availability,setAvailability]=useState(row&&"availabilityNote" in row?row.availabilityNote:"");
@@ -40,23 +42,26 @@ function OfferEditor({row,product,locked,mutate}:{row:StaffOffer|StaffServiceLis
    if(!valid||priceRial===null)return;
    if(isGood)mutate("offers",{offerId:row?.id??Crypto.randomUUID(),productId:product.id,priceRial,stock,expectedVersion:row?.version??0});
    else mutate("service-listings",{listingId:row?.id??Crypto.randomUUID(),productId:product.id,priceRial,availabilityNote:availability.trim(),expectedVersion:row?.version??0});
-  },locked||!valid)}
+  },locked||!valid,"primary")}
  </View>;
 }
 function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boolean;mutate:(path:string,body:object)=>void;client:SellerCommerceClient;actor:string}){
- const [reason,setReason]=useState("");
+ const [reason,setReason]=useState(""),[cancelling,setCancelling]=useState(false);
  const path="orders/"+row.id+"/state";
  return <View style={styles.card}>
- <Text style={styles.title}>سفارش {row.id.slice(0,8)}</Text>
+ <Text style={styles.title}>سفارش {row.id.slice(0,8).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</Text>
  {info(row.deliveryResolution?"عدم تحویل تأیید شد":orderLabels[row.state])}{info(time(row.createdAtUtc))}{info("مبلغ سفارش: "+money(row.totalRial))}
  {row.items.map((item,k)=><Text key={item.productId+k} style={styles.text}>{item.productName??"کالای ثبت‌شده"} · {fmt(item.quantity)} × {money(item.unitPriceRial)}</Text>)}
  <SellerInvoiceButton client={client} actor={actor} orderId={row.id}/>
- {!row.deliveryResolution&&row.state==="PAID"&&button("شروع آماده‌سازی",()=>mutate(path,{expectedVersion:row.version,state:"PREPARING"}),locked)}
- {!row.deliveryResolution&&row.state==="PREPARING"&&button("اعلام آماده دریافت",()=>mutate(path,{expectedVersion:row.version,state:"READY_FOR_PICKUP"}),locked)}
+ {!row.deliveryResolution&&row.state==="PAID"&&button("شروع آماده‌سازی",()=>mutate(path,{expectedVersion:row.version,state:"PREPARING"}),locked,"primary")}
+ {!row.deliveryResolution&&row.state==="PREPARING"&&button("اعلام آماده دریافت",()=>mutate(path,{expectedVersion:row.version,state:"READY_FOR_PICKUP"}),locked,"primary")}
  {!row.deliveryResolution&&row.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<>
- <Text style={styles.text}>علت لغو سفارش</Text>
+ {button(cancelling?"انصراف از لغو":"لغو سفارش",()=>{setCancelling(v=>!v);setReason("");},locked,"danger")}
+ {cancelling&&<>
+ <Text style={styles.fieldLabel}>علت لغو سفارش</Text>
  {reasons.map(([key,label])=><View key={key}>{button((key===reason?"✓ ":"")+label,()=>setReason(key),locked)}</View>)}
- {button("لغو سفارش",()=>Alert.alert("لغو سفارش","از لغو سفارش و بازپرداخت به مشتری مطمئن هستید؟",[{text:"انصراف",style:"cancel"},{text:"تأیید لغو",style:"destructive",onPress:()=>mutate(path,{expectedVersion:row.version,state:"CANCELLED",reason})}]),locked||!reason)}
+ {button("تأیید لغو سفارش",()=>Alert.alert("لغو سفارش","از لغو سفارش و بازپرداخت به مشتری مطمئن هستید؟",[{text:"انصراف",style:"cancel"},{text:"تأیید لغو",style:"destructive",onPress:()=>mutate(path,{expectedVersion:row.version,state:"CANCELLED",reason})}]),locked||!reason,"danger")}
+ </>}
  </>}
  </View>;
 }
@@ -93,8 +98,9 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {error?<View style={styles.card}>{info(error)}{button("تلاش دوباره",()=>refresh(v=>v+1),busy)}</View>:data===null?info("در حال دریافت اطلاعات…"):null}
  {list&&list.length===0&&info("موردی در این صفحه ثبت نشده است.")}
  {report&&<>
- <View style={styles.card}><Text style={styles.title}>آمار فروشگاه</Text>{info("سفارش‌های جدید: "+fmt(report.paid))}{info("در حال آماده‌سازی: "+fmt(report.preparing))}{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("تحویل‌شده: "+fmt(report.collected))}{info("لغو شده: "+fmt(report.cancelled))}{info("گزارش‌های باز: "+fmt(report.openIncidents))}{info("فروش ناخالص: "+money(report.grossRial))}{info("تسویه آماده: "+money(report.settlementNetRial))}</View>
- {section==="dashboard"&&<View style={styles.card}>{button("افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings)}{button("مدیریت موجودی و قیمت",()=>onNavigate("inventory"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
+ <View style={styles.metricGrid}>{([["سفارش‌های جدید",report.paid,"dashboardOrders","#B94D35"],["در حال آماده‌سازی",report.preparing,"dashboardProgress","#C98543"],["نیازمند رسیدگی",report.openIncidents,"dashboardAlert","#B94D35"],["سفارش‌های تحویل‌شده",report.collected,"dashboardProducts","#204B43"]] as const).map(([label,count,icon,color])=><View key={label} style={styles.metricCard}><View style={styles.metricTop}><View style={[styles.metricIcon,{backgroundColor:color+"18"}]}><SvgXml xml={figmaIcons[icon].replace(/stroke="[^"]+"/g,'stroke="'+color+'"')} width={16} height={16}/></View><Text style={styles.metricLabel}>{label}</Text></View><Text style={[styles.metricValue,{color}]}>{fmt(count)}</Text></View>)}</View>
+ <View style={styles.card}><Text style={styles.title}>خلاصه فروش و تسویه</Text>{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("لغو شده: "+fmt(report.cancelled))}{info("فروش ناخالص: "+money(report.grossRial))}{info("تسویه آماده: "+money(report.settlementNetRial))}</View>
+ {section==="dashboard"&&<View style={styles.card}>{button("افزودن کالا",()=>onNavigate("products"),!seller.capabilities.listings,"primary")}{button("مدیریت موجودی و قیمت",()=>onNavigate("inventory"),!seller.capabilities.pricing)}{button("مشاهده سفارش‌ها",()=>onNavigate("orders"),!seller.capabilities.orders)}</View>}
  </>}
  {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
@@ -107,9 +113,9 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  </>}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>تسویه سفارش {r.orderId.slice(0,8)}</Text>{info(r.state==="READY_FOR_BANK_TRANSFER"?"آماده انتقال بانکی":"نیازمند بررسی مالی")}{info("ناخالص: "+money(r.grossRial))}{info("بازپرداخت: "+money(r.refundRial))}{info("جریمه: "+money(r.penaltyRial))}{info("کارمزد: "+money(r.fixedFeeRial))}{info("خالص: "+money(r.netRial))}{info(time(r.createdAtUtc))}</View>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
- {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim())}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
+ {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim(),"primary")}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
  {list&&<View style={styles.row}>{button("قبلی",()=>setPage(p=>p-1),page<=1||busy)}{info("صفحه "+fmt(page))}{button("بعدی",()=>setPage(p=>p+1),list.length<20||page>=10000||busy)}</View>}
  </View>;
 }
 const rtl={writingDirection:"rtl",textAlign:"right",fontFamily:"Vazirmatn_400Regular"} as const;
-const styles=StyleSheet.create({body:{padding:16,gap:12},card:{padding:14,backgroundColor:"#fff",borderColor:"#EAE6E1",borderWidth:1,borderRadius:14,gap:8},title:{...rtl,fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A",fontSize:16},text:{...rtl,color:"#393632",fontSize:13,lineHeight:23},button:{padding:12,borderRadius:10,backgroundColor:"#EAF3EC",minHeight:44,justifyContent:"center"},buttonText:{...rtl,fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A",fontSize:13,textAlign:"center"},disabled:{opacity:.4},input:{...rtl,borderWidth:1,borderColor:"#EAE6E1",padding:10,borderRadius:10,minHeight:44,color:"#2D2D2D"},row:{flexDirection:"row-reverse",gap:8,flexWrap:"wrap",justifyContent:"space-between",alignItems:"center"}});
+const styles=StyleSheet.create({metricGrid:{flexDirection:"row-reverse",flexWrap:"wrap",justifyContent:"space-between",gap:10},metricCard:{width:"48%",minHeight:96,backgroundColor:"#fff",borderWidth:1,borderColor:"#EAE6E1",borderRadius:14,padding:12,justifyContent:"space-between"},metricTop:{flexDirection:"row-reverse",gap:7,alignItems:"center"},metricIcon:{width:28,height:28,borderRadius:14,alignItems:"center",justifyContent:"center"},metricLabel:{...rtl,flex:1,color:"#827970",fontSize:12},metricValue:{...rtl,fontFamily:"Vazirmatn_700Bold",fontSize:22},body:{padding:16,gap:12},card:{padding:14,backgroundColor:"#fff",borderColor:"#EAE6E1",borderWidth:1,borderRadius:14,gap:8},title:{...rtl,fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A",fontSize:16},text:{...rtl,color:"#393632",fontSize:13,lineHeight:23},button:{padding:12,borderRadius:10,backgroundColor:"#EAF3EC",minHeight:44,justifyContent:"center"},buttonText:{...rtl,fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A",fontSize:13,textAlign:"center"},primary:{backgroundColor:"#1C3F3A"},danger:{backgroundColor:"#F8ECE9"},fieldLabel:{...rtl,fontFamily:"Vazirmatn_700Bold",color:"#393632",fontSize:12},disabled:{opacity:.4},input:{...rtl,borderWidth:1,borderColor:"#EAE6E1",padding:10,borderRadius:10,minHeight:44,color:"#2D2D2D"},row:{flexDirection:"row-reverse",gap:8,flexWrap:"wrap",justifyContent:"space-between",alignItems:"center"}});

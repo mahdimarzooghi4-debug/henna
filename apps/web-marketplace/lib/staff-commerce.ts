@@ -518,6 +518,7 @@ export async function staffPost<T>(
   intent: StaffIntent,
 ): Promise<T> {
   try {
+    if(scope==="seller"&&!commerceId(intent.accountId))throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
     const response = await fetch(
       `/api/${scope}/commerce/${intent.path}`, {
         method: "POST",

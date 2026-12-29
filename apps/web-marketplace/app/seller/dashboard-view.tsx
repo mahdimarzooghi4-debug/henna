@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import {SellerProfileDetails} from "./profile-details";
+import {resolveBuyerAccount,BuyerCommerceError} from "../../lib/buyer-commerce";
 import { useEffect, useState } from "react";
 import { sellerPanelRedirectForStatus } from "../../lib/seller-panel-access-redirect";
 import { SellerCommerceOperations } from "./commerce-operations";
@@ -69,16 +71,20 @@ function offeringLabel(value: SellerAccess["offeringType"]) {
 export function SellerDashboardView() {
   const [state, setState] = useState<
     | { kind: "loading" }
-    | { kind: "ready"; value: SellerAccess }
+    | { kind: "ready"; value: SellerAccess; actor:string }
     | { kind: "denied"; message: string }
   >({ kind: "loading" });
+  const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
+  async function logout(){if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/seller/access", {
+    void (async()=>{
+      const actor=await resolveBuyerAccount(controller.signal);
+      const response=await fetch("/api/seller/access", {
       cache: "no-store",
       signal: controller.signal,
-    }).then(async (response) => {
+    });
       if (controller.signal.aborted) return;
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok || !body || typeof body !== "object") {
@@ -89,14 +95,16 @@ export function SellerDashboardView() {
         }
         setState({
           kind: "denied",
-          message: typeof (body as Record<string, unknown>).message === "string"
+          message: body&&typeof (body as Record<string, unknown>).message === "string"
             ? (body as Record<string, unknown>).message as string
             : "دسترسی پنل فروشنده قابل تأیید نیست.",
         });
         return;
       }
-      setState({ kind: "ready", value: body as SellerAccess });
-    }).catch(() => {
+      if(await resolveBuyerAccount(controller.signal)!==actor)throw Error();
+      setState({ kind: "ready", value: body as SellerAccess, actor });
+    })().catch((e) => {
+      if(e instanceof BuyerCommerceError&&e.status===401){window.location.replace("/seller/login");return;}
       if (!controller.signal.aborted)
         setState({
           kind: "denied",
@@ -106,6 +114,13 @@ export function SellerDashboardView() {
     return () => controller.abort();
   }, []);
 
+  useEffect(()=>{
+    if(state.kind!=="ready")return;
+    const actor=state.actor;let active=true;
+    const verify=()=>{if(document.visibilityState!=="visible")return;void resolveBuyerAccount().then(id=>{if(active&&id!==actor)setState({kind:"denied",message:"حساب کاربری تغییر کرده است؛ دوباره وارد پنل شوید."});}).catch(()=>{if(active)setState({kind:"denied",message:"نشست قابل تأیید نیست؛ دوباره تلاش کنید."});});};
+    document.addEventListener("visibilitychange",verify);window.addEventListener("focus",verify);
+    return()=>{active=false;document.removeEventListener("visibilitychange",verify);window.removeEventListener("focus",verify);};
+  },[state]);
   if (state.kind === "loading") {
     return (
       <main className="seller-panel-gate">
@@ -150,9 +165,9 @@ export function SellerDashboardView() {
     <main className="seller-panel">
       <aside className="seller-panel__sidebar">
         <div className="seller-panel__identity">
-          <span className="seller-panel__avatar" aria-hidden="true">م‌آ</span>
+          <img src="/hana-logo.png" alt="حنا" width={73} height={30} style={{objectFit:"contain"}}/>
           <div>
-            <strong>مدیریت پنل</strong>
+            <strong>پنل فروشنده</strong>
             <p>{seller.businessName}</p>
           </div>
         </div>
@@ -160,10 +175,7 @@ export function SellerDashboardView() {
         <nav className="seller-panel__nav" aria-label="ناوبری پنل فروشنده">
           {sellerNavigation.map(([label, enabled]) => {
             if (label === "اطلاعات کسب‌وکار" || label === "محدوده فعالیت")
-              return <Link key={label} href="/seller/register/status"
-                className="seller-panel__nav-item seller-panel__nav-item--active">
-                {label}
-              </Link>;
+              return <a key={label} href={label==="اطلاعات کسب‌وکار"?"#seller-profile":"#seller-activity"} className="seller-panel__nav-item seller-panel__nav-item--active">{label}</a>;
             const sectionId = label === "کالاها و خدمات" || label === "موجودی و دسترس‌پذیری"
               ? seller.capabilities.inventory ? "seller-offers" : "seller-service-listings"
               : sellerSection[label];
@@ -189,6 +201,8 @@ export function SellerDashboardView() {
                 </span>;
           })}
         </nav>
+        <button type="button" className="seller-panel__nav-item" style={{marginTop:16,color:"#A33E30",width:"100%",textAlign:"right",cursor:"pointer"}} disabled={logoutBusy} onClick={()=>void logout()}>{logoutBusy?"در حال خروج…":"خروج از حساب"}</button>
+        {logoutError&&<p role="alert">{logoutError}</p>}
       </aside>
 
       <section className="seller-panel__content">
@@ -199,8 +213,7 @@ export function SellerDashboardView() {
             </p>
             <h1>پیشخوان مدیریت کسب‌وکار</h1>
             <p>
-              وضعیت فعال‌سازی و قابلیت‌های متصل‌شده کسب‌وکار شما
-              در این صفحه نمایش داده می‌شود.
+              سفارش‌ها، کالاها و امور مالی فروشگاه را اینجا مدیریت کنید.
             </p>
           </div>
           <Link className="auth-card__secondary"
@@ -242,9 +255,10 @@ export function SellerDashboardView() {
           </dl>
         </section>
 
-        {seller.capabilities.orders && <SellerCommerceOperations />}
+        {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} />}
         {seller.capabilities.orders && (
           <SellerBusinessOperations
+            actor={state.actor}
             offerManagementEnabled={seller.capabilities.inventory}
             serviceListingEnabled={seller.capabilities.serviceListings}
             settlementsEnabled={seller.capabilities.settlements}
@@ -254,13 +268,15 @@ export function SellerDashboardView() {
 
         {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && <SellerMonoPackaging />}
 
+        <SellerProfileDetails actor={state.actor}/>
+
         <section className="seller-panel__capabilities"
           aria-labelledby="seller-capabilities-heading">
           <div className="seller-panel__section-heading">
             <div>
               <h2 id="seller-capabilities-heading">قابلیت‌های عملیاتی</h2>
               <p>
-                فقط قابلیت‌هایی که backend واقعی دارند فعال می‌شوند.
+                خدمات در دسترس فروشگاه شما
               </p>
             </div>
           </div>
@@ -282,10 +298,10 @@ export function SellerDashboardView() {
                   </span>
                   <p>
                     {serviceOnlyAvailability
-                      ? "برای خدمت، موجودی کالایی وجود ندارد؛ متن دسترس‌پذیری نسخه‌دار از سرویس واقعی حنا مدیریت می‌شود."
+                      ? "برای خدمات، زمان و شرایط دسترس‌پذیری را مشخص کنید."
                       : ready
-                        ? "این قابلیت از سرویس واقعی حنا تغذیه می‌شود."
-                        : "برای این بخش هنوز قرارداد اجرایی متصل نشده است؛ داده نمونه نمایش داده نمی‌شود."}
+                        ? "آماده استفاده"
+                        : "این بخش فعلاً در دسترس نیست."}
                   </p>
                 </article>
               );
@@ -295,12 +311,12 @@ export function SellerDashboardView() {
         <section className="seller-panel__notice">
           <strong>دسترسی فروشندگی فعال است.</strong>
           <p>
-            فعال‌شدن نقش فروشنده فقط دسترسی این پنل را باز کرده است.
+            
             {seller.capabilities.orders
               ? seller.capabilities.listings
-                ? "سفارش، مرجوعی، قیمت، موجودی، تسویه آماده‌شده، اعلان و تیکت به backend واقعی حنا متصل‌اند. انتقال بانکی و سرویس بیرونی جعل نمی‌شوند."
-                : "سفارش، مرجوعی، تسویه آماده‌شده، اعلان و تیکت متصل‌اند؛ برای فروشنده صرفاً خدماتی، مدیریت offer کالای GOOD عمداً فعال نیست."
-              : "CommerceDb در این محیط آماده نیست؛ عملیات تجاری عمداً غیرفعال مانده‌اند و داده نمونه نمایش داده نمی‌شود."}
+                ? "از منوی پنل، فروشگاه و سفارش‌ها را مدیریت کنید."
+                : "خدمات، سفارش‌ها و امور مالی را مدیریت کنید."
+              : "بخش عملیاتی فعلاً در دسترس نیست."}
           </p>
         </section>
       </section>

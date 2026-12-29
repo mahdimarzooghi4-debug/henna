@@ -245,7 +245,8 @@ export async function forwardStaffCommerce(
   const expectedAccount = request.headers.get("X-Hana-Expected-Account");
   const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
   const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
-  if ((packaging || boundOfferRead || boundTicket) && !commerceId(expectedAccount)) return failure(400);
+  const boundSeller=scope==="seller"&&expectedAccount!==null;
+  if ((packaging || boundOfferRead || boundTicket || boundSeller) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
   let packagingCommand: MonoPackagingCommand | null = null;
@@ -290,7 +291,7 @@ export async function forwardStaffCommerce(
   if (!target) return failure(503);
 
   try {
-    if (packaging || boundOfferRead || boundTicket) {
+    if (packaging || boundOfferRead || boundTicket || boundSeller) {
       const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");
       if (!identityTarget) return failure(503);
       // Same captured cookie/bearer is used for identity and the command. Do not trust caller identity.

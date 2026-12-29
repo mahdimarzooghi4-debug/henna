@@ -12,6 +12,7 @@ import { MobileAuthClient } from "../mobile-consumer/src/mobile-auth.ts";
 import { normalizeIranianMobile } from "../mobile-consumer/src/phone.ts";
 import { validateOtpEntry } from "../mobile-consumer/src/otp-form-input.ts";
 import { SellerAccessClient, type SellerIdentity } from "./src/seller-access.ts";
+import { SellerProfileView } from "./src/seller-profile-view.tsx";
 import { SellerCommerceClient } from "./src/seller-commerce.ts";
 import { SellerLiveOperations } from "./src/seller-live-operations.tsx";
 import { figmaIcons } from "./src/figma-icons";
@@ -260,28 +261,6 @@ export default function App() {
     </View>;
   }
 
-  function mobileSectionPage(section: SellerTab) {
-    if (!seller) return null;
-    const title = sellerPanelSections.find((item) => item.tab === section)?.label ?? "حساب فروشنده";
-    const capability = sellerPanelSections.find((item) => item.tab === section)?.capability;
-    return <View style={styles.body}>
-      <Text style={styles.heading}>{title}</Text>
-      {section === "business" || section === "activity" ? <View style={styles.panel}>
-        <Text style={styles.cardTitle}>{seller.businessName}</Text>
-        <Text style={styles.muted}>نام فروشگاه: {seller.storeName}</Text>
-        <Text style={styles.muted}>کد پیگیری: {seller.trackingCode}</Text>
-        <Text style={styles.muted}>وضعیت فروشندگی: فعال</Text>
-        <Text style={styles.muted}>زمان فعال‌سازی: {new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(new Date(seller.activatedAtUtc))}</Text>
-      </View> : <View style={styles.panel}>
-        <Text style={styles.kicker}>{capability && seller.capabilities[capability] ? "قابلیت پنل وب فعال است" : "این قابلیت متصل نشده است"}</Text>
-        <Text style={styles.hint}>این بخش داخل اپ باز شده است. عملیات واقعی این قسمت هنوز در نسخه موبایل پیاده‌سازی نشده؛ داده یا تغییر ساختگی نمایش داده نمی‌شود.</Text>
-      </View>}
-      <Pressable style={styles.outlineAction} onPress={() => setTab("account")}>
-        <Text style={styles.outlineActionText}>بازگشت به حساب فروشنده</Text>
-      </Pressable>
-    </View>;
-  }
-
   function previewPage() {
     const demoOrders = [
       { id: "HN-۴۰۹۱", title: "روغن آفتابگردان خالص ۱.۵ لیتری (نمونه)", price: "۱۴۲٬۰۰۰", status: "جدید", tone: "#F7ECE9" },
@@ -418,24 +397,13 @@ export default function App() {
         </View>
         {gate.kind === "ready" ? <>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? mobileSectionPage(tab) : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>} 
+            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? <SellerProfileView client={commerce} actor={gate.accountId} section={tab} onBack={()=>setTab("account")}/> : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>} 
           </ScrollView>
-          <View style={styles.bottomNav}>
-            <Pressable onPress={() => setTab("dashboard")} style={styles.navItem} accessibilityRole="button">
-              <Text style={tab === "dashboard" ? styles.navSelected : styles.navLabel}>پیشخوان</Text>
-            </Pressable>
-            <Pressable onPress={() => { setTab("orders"); }} style={styles.navItem} accessibilityRole="button">
-              <Text style={tab === "orders" ? styles.navSelected : styles.navLabel}>سفارش‌ها</Text>
-            </Pressable>
-            <Pressable onPress={() => setTab("products")} style={styles.navItem} accessibilityRole="button">
-              <Text style={tab === "products" ? styles.navSelected : styles.navLabel}>کالاها</Text>
-            </Pressable>
-            <Pressable onPress={() => setTab("notifications")} style={styles.navItem} accessibilityRole="button">
-              <Text style={tab === "notifications" ? styles.navSelected : styles.navLabel}>اعلان‌ها</Text>
-            </Pressable>
-            <Pressable onPress={() => setTab("account")} style={styles.navItem} accessibilityRole="button">
-              <Text style={tab === "account" ? styles.navSelected : styles.navLabel}>حساب</Text>
-            </Pressable>
+          <View style={styles.figmaBottomNav}>
+            {([["account","tabAccount","حساب"],["notifications","tabNotifications","اعلان‌ها"],["products","tabProducts","کالاها"],["orders","tabOrders","سفارش‌ها"],["dashboard","tabHome","خانه"]] as const).map(([key,icon,label])=>{
+              const selected=key==="account"?["account","reports","settlements","business","activity","support"].includes(tab):key==="products"?["products","inventory"].includes(tab):tab===key;
+              return <Pressable key={key} onPress={()=>setTab(key)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected}} style={styles.figmaNavItem}><FigmaIcon name={icon} size={20} color={selected?"#B5523B":"#706963"}/><Text style={selected?styles.figmaNavLabelActive:styles.figmaNavLabel}>{label}</Text></Pressable>;
+            })}
           </View>
         </> : gate.kind === "preview" ? previewPage() : <KeyboardAvoidingView
           style={styles.flex}

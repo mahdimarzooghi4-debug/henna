@@ -84,6 +84,10 @@ export async function GET(request: NextRequest) {
     const legalNationalId = "legalNationalId" in payload
       ? payload.legalNationalId : null;
     const legalName = "legalName" in payload ? payload.legalName : null;
+    const legalRegistrationNumber="legalRegistrationNumber" in payload?payload.legalRegistrationNumber:null;
+    const legalEconomicCode="legalEconomicCode" in payload?payload.legalEconomicCode:null;
+    if([legalRegistrationNumber,legalEconomicCode].some(v=>v!==null&&(typeof v!=="string"||!/^\d{1,20}$/.test(v))))return error(unavailable,503);
+    if((completedStep<3||applicantType!=="LEGAL")&&(legalRegistrationNumber!==null||legalEconomicCode!==null))return error(unavailable,503);
     const legalRepresentativeName = "legalRepresentativeName" in payload
       ? payload.legalRepresentativeName : null;
     const legalRepresentativePhone = "legalRepresentativePhone" in payload
@@ -281,6 +285,8 @@ export async function GET(request: NextRequest) {
           nationalCodeMasked,
           legalNationalId,
           legalName,
+          ...("legalRegistrationNumber" in payload?{legalRegistrationNumber}:{}),
+          ...("legalEconomicCode" in payload?{legalEconomicCode}:{}),
           legalRepresentativeName,
           legalRepresentativePhone,
           businessCategoryId,
@@ -318,6 +324,8 @@ export async function GET(request: NextRequest) {
           nationalCodeMasked,
           legalNationalId,
           legalName,
+          ...("legalRegistrationNumber" in payload?{legalRegistrationNumber}:{}),
+          ...("legalEconomicCode" in payload?{legalEconomicCode}:{}),
           legalRepresentativeName,
           legalRepresentativePhone,
           businessCategoryId,

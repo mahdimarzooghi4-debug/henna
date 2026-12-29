@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {sellerMoney as staffRial} from "../../../../packages/seller-commerce/money";
 import {
   StaffCommerceError,
@@ -49,7 +50,7 @@ function errorMessage(error: unknown) {
     : "دریافت اطلاعات عملیاتی تأیید نشد.";
 }
 
-export function SellerCommerceOperations() {
+export function SellerCommerceOperations({actor}:{actor:string}) {
   const [activated, setActivated] = useState(false);
   const [ordersPage, setOrdersPage] = useState(1);
   const [returnsPage, setReturnsPage] = useState(1);
@@ -68,7 +69,7 @@ export function SellerCommerceOperations() {
     setOrders({ kind: "loading" });
     try {
       const items = await staffGet<StaffOrder[]>(
-        "seller", "orders?page=" + page, signal);
+        "seller", "orders?page=" + page, signal, actor);
       setOrders({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
@@ -80,7 +81,7 @@ export function SellerCommerceOperations() {
     setReturns({ kind: "loading" });
     try {
       const items = await staffGet<StaffIncident[]>(
-        "seller", "returns?page=" + page, signal);
+        "seller", "returns?page=" + page, signal, actor);
       setReturns({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
@@ -107,7 +108,7 @@ export function SellerCommerceOperations() {
       setActivated(true);
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }, []);
 
@@ -117,7 +118,7 @@ export function SellerCommerceOperations() {
       setPendingIntent(restoreSellerCommerceIntent());
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }), []);
 
@@ -142,7 +143,9 @@ export function SellerCommerceOperations() {
     setBusyPath(intent.path);
     setNotice(null);
     try {
+      if(intent.accountId!==actor||await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       const response = await staffPost<unknown>("seller", intent);
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       const orderMutation = /^orders\/([0-9a-f-]+)\/state$/i.exec(intent.path);
       if (orderMutation && (!response || typeof response !== "object" ||
           !("id" in response) || typeof response.id !== "string" ||
@@ -150,7 +153,7 @@ export function SellerCommerceOperations() {
         throw new StaffCommerceError(503);
       if (!clearSellerCommerceIntent(intent.key)) {
         setStorageFailure(
-          "پاسخ سرور دریافت شد، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+          "نتیجه دریافت شد؛ قبل از تغییر دیگر، وضعیت درخواست را بررسی کنید.");
         return;
       }
       setPendingIntent(null);
@@ -160,9 +163,9 @@ export function SellerCommerceOperations() {
         loadReturns(returnsPage),
       ]);
     } catch (error) {
-      if (error instanceof StaffCommerceError && [401, 429, 503].includes(error.status)) {
+      if (error instanceof StaffCommerceError && ([401, 429, 503].includes(error.status)||error.code==="PACKAGING_ACCOUNT_CHANGED")) {
         setPendingIntent(intent);
-        setNotice(error.status === 429
+        setNotice(error.code==="PACKAGING_ACCOUNT_CHANGED"?"حساب فروشنده تغییر کرده؛ برای بررسی درخواست قبلی به حساب اولیه برگردید.":error.status === 429
           ? "سرور موقتاً درخواست را نپذیرفت. کمی بعد همان درخواست را تکرار کنید."
           : error.status === 401
           ? "نشست پایان یافته و نتیجهٔ درخواست هنوز قطعی نیست. با همان حساب وارد شوید و همان درخواست را بررسی کنید."
@@ -170,7 +173,7 @@ export function SellerCommerceOperations() {
       } else {
         if (!clearSellerCommerceIntent(intent.key)) {
           setStorageFailure(
-            "نتیجه سرور قطعی است، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+            "نتیجه درخواست مشخص شد؛ قبل از تغییر دیگر صفحه را تازه‌سازی کنید.");
           return;
         }
         setPendingIntent(null);
@@ -184,7 +187,7 @@ export function SellerCommerceOperations() {
     } finally {
       setBusyPath(null);
     }
-  }, [loadOrders, loadReturns, ordersPage, returnsPage]);
+  }, [actor,loadOrders, loadReturns, ordersPage, returnsPage]);
 
   const mutate = useCallback(async (
     path: string,
@@ -192,17 +195,18 @@ export function SellerCommerceOperations() {
     successMessage: string,
   ) => {
     if (pendingIntent) return;
-    const intent = staffIntent(null, path, body);
+    const intent = {...staffIntent(null, path, body),accountId:actor};
     try {
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw Error();
       persistSellerCommerceIntent(intent);
     } catch {
       setStorageFailure(
-        "ذخیره retry امن فروشنده تأیید نشد؛ هیچ تغییری به سرور ارسال نشد.");
+        "درخواست ثبت نشد؛ هیچ تغییری انجام نشده است.");
       return;
     }
     setPendingIntent(intent);
     await sendIntent(intent, successMessage);
-  }, [pendingIntent, sendIntent]);
+  }, [actor,pendingIntent, sendIntent]);
 
   const pendingArea = pendingIntent
     ? sellerCommerceIntentArea(pendingIntent)
@@ -223,10 +227,10 @@ export function SellerCommerceOperations() {
       <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
         <div className="seller-commerce__heading">
           <div>
-            <p className="seller-panel__eyebrow">عملیات واقعی فروشگاه</p>
+            <p className="seller-panel__eyebrow">مدیریت سفارش</p>
             <h2>سفارش‌ها و مرجوعی‌ها</h2>
             <p>
-              اطلاعات عملیاتی فقط با اقدام صریح شما از سرور حنا خوانده می‌شود.
+              سفارش‌های فروشگاه و درخواست‌های مرجوعی را مشاهده کنید.
             </p>
           </div>
           <button type="button" className="seller-commerce__refresh"
@@ -242,11 +246,10 @@ export function SellerCommerceOperations() {
     <section id="seller-commerce" tabIndex={-1} className="seller-commerce" aria-label="عملیات سفارش و مرجوعی">
       <div className="seller-commerce__heading">
         <div>
-          <p className="seller-panel__eyebrow">عملیات واقعی فروشگاه</p>
+          <p className="seller-panel__eyebrow">مدیریت سفارش</p>
           <h2>سفارش‌ها و مرجوعی‌ها</h2>
           <p>
-            وضعیت‌ها از سرور حنا خوانده می‌شوند. تغییر وضعیت سفارش با نسخه فعلی
-            و عملیات مرجوعی با درخواست idempotent ثبت می‌شود.
+            سفارش‌ها را آماده کنید و وضعیت مرجوعی‌ها را پیگیری کنید.
           </p>
         </div>
         <button type="button" className="seller-commerce__refresh"
@@ -302,9 +305,8 @@ export function SellerCommerceOperations() {
                 </span>
               </div>
               <dl className="seller-commerce__facts">
-                <div><dt>نسخه سفارش</dt><dd>{order.version}</dd></div>
                 <div><dt>مبلغ</dt><dd>{staffRial(order.totalRial)}</dd></div>
-                <div><dt>بازپرداخت</dt><dd>{order.refundState}</dd></div>
+                <div><dt>بازپرداخت</dt><dd>{order.refundState==="NONE"?"ندارد":order.refundState==="REFUNDED"?"بازپرداخت کامل":order.refundState==="PARTIAL"?"بازپرداخت بخشی":"نیازمند بررسی"}</dd></div>
               </dl>
               <ul className="seller-commerce__items">
                 {order.items.map((item, index) => (

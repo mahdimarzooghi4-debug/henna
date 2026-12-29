@@ -116,6 +116,11 @@ async function main() {
     const path = url.pathname;
 
     if(path==="/api/auth/session"&&request.method()==="GET")return route.fulfill(json({authenticated:true,accountId:actorId}));
+    if(path==="/api/seller/registration"&&request.method()==="GET")return route.fulfill(json({
+      status:"SUBMITTED",revision:6,completedStep:6,storeName:"فروشگاه مرورگر",ownerName:"نماینده آزمایشی",phone:"09123456789",city:"تهران",address:"نشانی آزمایشی",postalCode:"1234567890",applicantType:"LEGAL",identityStatus:"RECORDED",nationalCodeMasked:null,legalNationalId:"12345678901",legalName:"شرکت نمونه",legalRegistrationNumber:"00123",legalEconomicCode:"00123456",legalRepresentativeName:"نماینده آزمایشی",legalRepresentativePhone:"09123456789",
+      businessCategoryId:PRODUCT,businessCategoryName:"مواد غذایی",businessName:"کسب‌وکار مرورگر",businessDescription:"فروش آزمایشی",businessPhone:"02112345678",offeringType:"GOOD",
+      activityProvinceId:ITEM,activityProvinceName:"تهران",activityCityId:PRODUCT,activityCityName:"تهران",activityAddress:"نشانی محل فعالیت آزمایشی",activityLatitude:35,activityLongitude:51,activityHours:"۸ تا ۲۰",sellerDelivery:false,pickup:true,serviceArea:"محله آزمایشی",registrationContactName:"نماینده آزمایشی",registrationContactRole:null,backupPhone:null,websiteOrSocial:null,businessEmail:null,responseHours:"۸ تا ۲۰",documentsRequired:false,submittedAtUtc:"2026-10-05T02:00:00Z",trackingCode:"HNA-A1B2C3D4E5F60718"
+    }));
     if(path==="/api/seller/commerce/mono-packaging-profiles"){
       assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       if(request.method()==="GET")return route.fulfill(json([profile()]));
@@ -186,6 +191,7 @@ async function main() {
       }));
     if (path === "/api/seller/commerce/orders/" + ORDER + "/state" &&
         request.method() === "POST") {
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       sellerStateAttempts++;
       const current = {
         key: request.headers()["idempotency-key"],
@@ -228,6 +234,7 @@ async function main() {
       }));
     }
     if (path === "/api/seller/commerce/offers" && request.method() === "POST") {
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       offerMutationAttempts++;
       const body = request.postDataJSON();
       const current = {
@@ -401,6 +408,11 @@ async function main() {
   await page.getByText("نتیجه این درخواست هنوز قطعی نیست.", {
     exact: false,
   }).waitFor();
+  actorId=ITEM;await page.reload();
+  await page.getByRole("button",{name:"تکرار امن درخواست قبلی",exact:true}).click();
+  await page.getByText("حساب فروشنده تغییر کرده؛", {exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,1,"different account must not replay");
+  actorId=ORDER;
   await page.reload();
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
@@ -439,7 +451,7 @@ async function main() {
     name: "بارگیری عملیات تکمیلی",
   }).click();
   await page.getByRole("heading", { name: "گزارش عملیاتی فروشگاه" }).waitFor();
-  await page.getByText("۹٬۰۰۰ ریال", { exact: true }).waitFor();
+  await page.getByText("۹۰۰ تومان", { exact: true }).waitFor();
   await page.getByText("آماده انتقال بانکی", { exact: true }).waitFor();
   await page.getByText("این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.", {
     exact: true,
@@ -456,6 +468,7 @@ async function main() {
     await page.waitForURL(base+"/seller#"+target);
     assert.ok(await page.locator("#"+target).isVisible());
   }
+  await page.locator("#seller-profile").getByText("00123456",{exact:true}).waitFor();
   const goods = page.locator("#seller-offers");
   const picker = goods.getByLabel("جست‌وجوی کالای منتشرشده");
   await picker.fill("نمونه CI");
@@ -523,6 +536,7 @@ async function main() {
   await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").fill("3");
   await packaging.getByRole("button",{name:"ذخیره مشخصات"}).click();
   await packaging.getByRole("button",{name:"تکرار امن درخواست بسته‌بندی"}).waitFor();
+  await packaging.getByText("اگر نتیجه نامعلوم است فقط همان درخواست را تکرار کنید.",{exact:false}).waitFor();
   assert.equal(packagingAttempts,1);
   actorId=ITEM;await page.reload();
   await packaging.getByRole("alert").waitFor();

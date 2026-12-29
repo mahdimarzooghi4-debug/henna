@@ -29,8 +29,10 @@ validation as the web panel.
 
 - Optional legal registration number and economic code added to seller onboarding, admin review projection, database migration, and order-time invoice snapshot. Existing legal sellers without submitted values remain unrecorded; no invented identity or fiscal registration. New prices entered in Toman across web/mobile; odd legacy Rial values preserved exactly.
 
+- Web seller pending operations now capture a verified account, include identity on requests, retain ambiguous results and never replay under a different account. Browser scenario tested account switch and original intent retry. Native and web profile reads use the existing seller registration projection. Plain Persian copy, grouped actions, existing logo, logout and native tabs.
+
 Remaining QA and scope: exact-head CI and installed authenticated Android
-scenario, actual Figma/visual capture, web seller pending account binding beyond packaging and ticket followup, real
+scenario, actual Figma/visual capture, real
 bank/Mono/SMS provider credentials. Seller registration workflow remains web
 with OTP and pending review/activation. Never mark the seller journey complete
 until these internal gaps are closed and tested; provider features remain gated.

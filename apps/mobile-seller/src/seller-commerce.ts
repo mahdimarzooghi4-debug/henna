@@ -1,3 +1,4 @@
+import {loadSellerDraft} from "../../web-marketplace/lib/seller-draft-preflight.ts";
 import {parseSellerIdentity} from "./seller-access.ts";
 import {safeApiBaseUrl} from "../../mobile-consumer/src/api-base.ts";
 import type {TokenStore} from "../../mobile-consumer/src/mobile-auth.ts";
@@ -85,6 +86,13 @@ export class SellerCommerceClient{
   if(!value)throw new StaffCommerceError(503);return value;
  }
  async product(id:string):Promise<BuyerProduct|null>{if(!commerceId(id))throw new StaffCommerceError(400);const raw=await this.request("/catalog/products/"+id,null);return parseBuyerProduct(raw,id);}
+ async profile(accountId:string){
+  const token=await this.tokenFor(accountId);
+  const raw=await this.request("/seller/registration",token);
+  const result=await loadSellerDraft(async()=>new Response(JSON.stringify(raw),{status:200,headers:{"Content-Type":"application/json"}}));
+  if(result.status!=="submitted"||await this.store.read()!==token)throw new StaffCommerceError(503);
+  return result;
+ }
  async ticketThread(accountId:string,id:string,cursor:string|null=null){
   if(!commerceId(id)||!commerceId(accountId)||cursor!==null&&!commerceId(cursor))throw new StaffCommerceError(400);
   const path="tickets/"+id+"/messages";
