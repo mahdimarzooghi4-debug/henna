@@ -204,10 +204,17 @@ public sealed class KeycloakIdentityTests
             await CheckRealmRoles(binding.Subject, KeycloakIdentityOptions.RealmRoles);
             Assert.Equal(binding.Subject, (await identity.KeycloakSubjects.SingleAsync(x => x.AccountId == accountId)).Subject);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondToken);
+            Assert.True(SessionTokenCodec.TryComputeDigest(secondToken,out var secondDigest));
+            var secondStored=await identity.AuthSessions.AsNoTracking().SingleAsync(x=>x.TokenDigest==secondDigest);
+            var isolatedProviderToken=factory.Services.GetRequiredService<KeycloakTokenProtector>().Unprotect(
+                secondStored.Id,accountId,"hana-seller",secondStored.KeycloakTokenCiphertext);
+            Assert.NotNull(isolatedProviderToken);
+            var issuerClient=factory.Services.GetRequiredService<KeycloakIdentityClient>();
+            Assert.NotNull(await issuerClient.IntrospectAsync("hana-seller",accountId,isolatedProviderToken,default));
             Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/v1/auth/session")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/session")).StatusCode);
-            Assert.True(SessionTokenCodec.TryComputeDigest(secondToken, out var secondDigest));
             Assert.Null((await identity.AuthSessions.AsNoTracking().SingleAsync(x => x.TokenDigest == secondDigest)).KeycloakTokenCiphertext);
+            Assert.Null(await issuerClient.IntrospectAsync("hana-seller",accountId,isolatedProviderToken,default));
 
             // Revoke authority in local DB and verify it is not resurrected by
             // remnant realm role mappings or malicious supplied client claims.
@@ -221,6 +228,117 @@ public sealed class KeycloakIdentityTests
             Assert.Equal(1, await identity.KeycloakSubjects.CountAsync(x => x.AccountId == accountId));
             var callback = await client.PostAsJsonAsync("/api/internal/keycloak/otp-proof", new { accountId, proof=thirdToken });
             Assert.Equal(HttpStatusCode.Unauthorized,callback.StatusCode);
+            // Independently sign in seven distinct synthetic accounts with only
+            // their own approved role; check real API permission boundaries.
+            // These fixtures are disposable PostgreSQL state, never live profiles.
+            string[] distinctRoles = ["customer","unapproved-seller","seller","organization-manager",
+                "support","operations","finance","admin"];
+            var principals = new Dictionary<string, (Guid Id,string Phone)>();
+            foreach (var role in distinctRoles)
+            {
+                var id=Guid.NewGuid();
+                var mobile="09"+RandomNumberGenerator.GetInt32(1_000_000_000).ToString("D9",CultureInfo.InvariantCulture);
+                principals.Add(role,(id,mobile));
+                identity.Accounts.Add(new AccountRecord { Id=id, NormalizedPhone=mobile,
+                    CreatedAtUtc=DateTimeOffset.UtcNow, PhoneVerifiedAtUtc=DateTimeOffset.UtcNow });
+                if(role=="admin" || role is "seller" or "unapproved-seller")
+                    identity.RoleAssignments.Add(new RoleAssignmentRecord { AccountId=id,
+                        Role=role=="admin"?HanaRoles.Admin:HanaRoles.Seller, GrantedAtUtc=DateTimeOffset.UtcNow });
+                if(role is "support" or "operations" or "finance")
+                {
+                    var permissionId=Guid.NewGuid();
+                    commerce.Documents.Add(new CommerceDocument { Id=permissionId, OwnerId=id, Kind="PERMISSION", Revision=1,
+                        Body=JsonSerializer.Serialize(new CommerceStaffPermission(permissionId,id,role.ToUpperInvariant(),true)) });
+                }
+            }
+            await identity.SaveChangesAsync();
+            var activeSeller=principals["seller"];
+            seller.RegistrationDrafts.Add(new SellerRegistrationDraft { AccountId=activeSeller.Id,
+                StoreName="CI isolated individual", OwnerName="CI isolated individual", Phone=activeSeller.Phone,
+                City="تهران", Address="CI isolated", PostalCode="1234567890",UpdatedAtUtc=DateTimeOffset.UtcNow });
+            await seller.SaveChangesAsync();
+            seller.SellerActivations.Add(new SellerActivationRecord { Id=Guid.NewGuid(),
+                ApplicationAccountId=activeSeller.Id, ActivatedByAccountId=principals["admin"].Id,
+                ActivationKey=Guid.NewGuid(), ExpectedRevision=1,CreatedAtUtc=DateTimeOffset.UtcNow });
+            await seller.SaveChangesAsync();
+            var ownOrganization=Guid.NewGuid();var otherOrganization=Guid.NewGuid();var memberId=Guid.NewGuid();
+            foreach(var org in new[]{ownOrganization,otherOrganization})
+                commerce.Documents.Add(new CommerceDocument { Id=org, OwnerId=principals["admin"].Id, Kind="ORGANIZATION",Revision=1,
+                    Body=JsonSerializer.Serialize(new CommerceOrganization(org,"CI isolated organization","ci")) });
+            commerce.Documents.Add(new CommerceDocument { Id=memberId,OwnerId=principals["organization-manager"].Id,
+                Kind="MEMBERSHIP",Revision=1,Body=JsonSerializer.Serialize(new OrganizationMembership(
+                    memberId,ownOrganization,principals["organization-manager"].Id,"MANAGER")) });
+            await commerce.SaveChangesAsync();
+            var distinctSubjects=new HashSet<string>();
+            var distinctTokens=new Dictionary<string,string>();
+            var identityCrypto=factory.Services.GetRequiredService<OtpCodeCryptography>();
+            async Task<HttpStatusCode> Command(string action,object payload)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Post,"/api/v1/commerce/commands/"+action);
+                request.Headers.Add("Idempotency-Key",Guid.NewGuid().ToString());
+                request.Content=JsonContent.Create(payload);
+                using var reply=await client.SendAsync(request);
+                return reply.StatusCode;
+            }
+            foreach (var role in distinctRoles)
+            {
+                var principal=principals[role];var challengeId=Guid.NewGuid();var time=DateTimeOffset.UtcNow;
+                const string fixtureCode="012345";
+                // Move only disposable CI's rate window clock back so eight
+                // synthetic customers can exercise the unchanged verify route.
+                await identity.Database.ExecuteSqlRawAsync("UPDATE identity.otp_ip_windows SET window_started_at_utc=now()-interval '61 seconds'");
+                identity.OtpChallenges.Add(new OtpChallengeRecord { Id=challengeId, NormalizedPhone=principal.Phone,
+                    CodeDigest=identityCrypto.ComputeDigest(challengeId,principal.Phone,fixtureCode),
+                    IssuedAtUtc=time.AddSeconds(-1), ExpiresAtUtc=time.AddMinutes(2),
+                    DeliveryStatus=OtpDeliveryStates.Accepted, ProviderMessageReference="ci-isolated" });
+                await identity.SaveChangesAsync();
+                using var signed=await client.PostAsJsonAsync("/api/v1/auth/otp/verify",new {
+                    phone=principal.Phone,challengeId,code=fixtureCode,
+                    application=role.Contains("seller")?"seller":"buyer",
+                    roles=KeycloakIdentityOptions.RealmRoles // client claims must never grant roles
+                });
+                Assert.Equal(HttpStatusCode.OK,signed.StatusCode);
+                var tokenBody=await signed.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(principal.Id,tokenBody.GetProperty("accountId").GetGuid());
+                var subject=await identity.KeycloakSubjects.AsNoTracking().SingleAsync(x=>x.AccountId==principal.Id);
+                Assert.True(distinctSubjects.Add(subject.Subject));
+                var wanted=role is "customer" or "unapproved-seller"?new[]{"hana-customer"}:new[]{"hana-customer","hana-"+role};
+                await CheckRealmRoles(subject.Subject,wanted);
+                var sessionToken=tokenBody.GetProperty("accessToken").GetString()!;
+                distinctTokens.Add(role,sessionToken);
+                client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",sessionToken);
+                Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/auth/session")).StatusCode);
+                var isAdmin=role=="admin";
+                Assert.Equal(role=="seller"?HttpStatusCode.OK:HttpStatusCode.Forbidden,
+                    (await client.GetAsync("/api/v1/seller/report")).StatusCode);
+                Assert.Equal(role=="support"||isAdmin?HttpStatusCode.OK:HttpStatusCode.Forbidden,
+                    (await client.GetAsync("/api/v1/support/tickets")).StatusCode);
+                Assert.Equal(role=="operations"||isAdmin?HttpStatusCode.OK:HttpStatusCode.Forbidden,
+                    (await client.GetAsync("/api/v1/workforce/orders")).StatusCode);
+                Assert.Equal(role=="finance"||isAdmin?HttpStatusCode.OK:HttpStatusCode.Forbidden,
+                    await Command("LINK_HOUSEHOLD",new {accountId=principals["customer"].Id,householdKey=Guid.NewGuid(),evidenceReference="CI isolated only"}));
+                Assert.Equal(isAdmin?HttpStatusCode.OK:HttpStatusCode.Forbidden,
+                    await Command("SET_STAFF_PERMISSION",new {accountId=principals["customer"].Id,permission="SUPPORT",active=true}));
+                Assert.Equal(role=="organization-manager"||isAdmin?HttpStatusCode.OK:HttpStatusCode.NotFound,
+                    (await client.GetAsync("/api/v1/commerce/resources/ORGANIZATION?id="+ownOrganization)).StatusCode);
+                Assert.Equal(isAdmin?HttpStatusCode.OK:HttpStatusCode.NotFound,
+                    (await client.GetAsync("/api/v1/commerce/resources/ORGANIZATION?id="+otherOrganization)).StatusCode);
+            }
+            Assert.Equal(8,distinctSubjects.Count);
+            // Grant and revoke via the administrator's real protected endpoint,
+            // then verify DB permission changes against the already signed-in
+            // customer's local session without trusting stale realm role claims.
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",distinctTokens["customer"]);
+            Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/support/tickets")).StatusCode);
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",distinctTokens["admin"]);
+            Assert.Equal(HttpStatusCode.OK,await Command("SET_STAFF_PERMISSION",new {
+                accountId=principals["customer"].Id,permission="SUPPORT",active=false}));
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",distinctTokens["customer"]);
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync("/api/v1/support/tickets")).StatusCode);
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",distinctTokens["organization-manager"]);
+            Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/organization/"+ownOrganization+"/roster")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync("/api/v1/organization/"+otherOrganization+"/roster")).StatusCode);
+
             // Admin disable in actual Keycloak must revoke active local session.
             await DisableRealmUser(binding.Subject);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", thirdToken);
