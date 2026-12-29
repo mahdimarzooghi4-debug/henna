@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function SellerLoginPage() {
   return (
     <>
-      <LandingHeader />
+      <LandingHeader authFormOwnsSession />
       <main className={styles.page} dir="rtl">
         <div className={styles.container}>
           <div className={styles.intro}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { HEADER_SESSION_EVENT } from "../../components/header-account-link";
 import type { AuthReturnTo } from "../../lib/auth-return";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -105,6 +106,13 @@ export function AuthForm({ returnTo, audience = "buyer" }: {
       "visibilitychange", onVisibilityChange,
     );
   }, [stage, returnTo]);
+
+  // The form already verifies its own session. Update the shared header without
+  // a second competing request; no account identifier is broadcast.
+  useEffect(() => {
+    const detail=stage==="authenticated"?"authenticated":stage==="phone"||stage==="code"?"anonymous":"unknown";
+    window.dispatchEvent(new CustomEvent(HEADER_SESSION_EVENT,{detail}));
+  },[stage]);
 
   useEffect(() => {
     // Focus follows the real state, including a 202 RESEND with a fresh

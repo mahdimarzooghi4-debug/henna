@@ -22,7 +22,38 @@ try{
   attempts++;if(attempts===1){first=intent;return route.fulfill(json({message:"نامشخص"},503));}
   assert.deepEqual(intent,first);return route.fulfill(json({accepted:true},202));
  });
- await page.goto(base+"/cooperation");await page.getByRole("heading",{name:"همکاری سازمانی",exact:true}).waitFor();await assertResponsivePanel(page);
+ let headerSession="anonymous";
+ await page.route("**/api/auth/session",route=>{
+  assert.equal(route.request().headers().authorization,undefined);
+  return route.fulfill(headerSession==="active"?json({authenticated:true,accountId:ACCOUNT}):headerSession==="unknown"?json({},503):headerSession==="malformed"?json({authenticated:true,accountId:"unverified"}):json({authenticated:false},401));
+ });
+ const approvedCategories=["تخفیف‌های طلایی","کالابرگ الکترونیکی","طرح‌های ویژه حنا","همه دسته‌ها"];
+ await page.goto(base+"/cooperation");await page.getByRole("heading",{name:"همکاری سازمانی",exact:true}).waitFor();
+ const accountLink=page.getByTestId("landing-account-link");
+ const assertAccount=async(state,label,href)=>{
+  await page.waitForFunction(state=>document.querySelector('[data-testid="landing-account-link"]')?.getAttribute("data-account-state")===state,state);
+  assert.equal(await accountLink.textContent(),label);assert.equal(await accountLink.getAttribute("href"),href);assert.equal(await accountLink.count(),1);
+ };
+ await assertAccount("anonymous","ورود یا ثبت‌نام","/auth");
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.deepEqual(await page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true}).getByRole("link").allTextContents(),approvedCategories);
+  const header=page.getByTestId("landing-header-top");
+  const rects=await header.evaluate(el=>[...el.querySelectorAll('a[href="/cart"], [data-testid="landing-account-link"]')].map(a=>{const box=a.getBoundingClientRect(),icon=a.querySelector("svg").getBoundingClientRect();return {left:box.left,right:box.right,iconLeft:icon.left,iconRight:icon.right};}));
+  assert.equal(rects.length,2);assert.ok(rects[0].right<=rects[1].left+1||rects[1].right<=rects[0].left+1,"cart/account cannot overlap at "+width);
+  assert.ok(rects.every(r=>r.left>=0&&r.right<=width+1&&r.iconLeft>=r.left-1&&r.iconRight<=r.right+1),"icons stay inside their aligned controls at "+width);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ }
+ for(const [mode,state,label,href] of [["active","authenticated","حساب کاربری","/account"],["unknown","unknown","بررسی حساب","/auth"],["malformed","unknown","بررسی حساب","/auth"]]){
+  headerSession=mode;
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/auth/session")),page.reload()]);
+  // Let the response parser and React update commit before checking the state.
+  await page.waitForTimeout(100);
+  await assertAccount(state,label,href);
+ }
+ headerSession="active";await page.reload();await assertAccount("authenticated","حساب کاربری","/account");
+ headerSession="anonymous";await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));await assertAccount("anonymous","ورود یا ثبت‌نام","/auth");
+ await assertResponsivePanel(page);
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/cooperation-desktop.png",fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:"artifacts/henna-workforce/cooperation-mobile.png",fullPage:true});
  await page.getByLabel("نام سازمان یا شرکت").fill("شرکت نمونه");
