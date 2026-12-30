@@ -6,7 +6,7 @@ export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"د�
 export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
 export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null};
 export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean};
-export type Staff={accountId:string,permissions:Permission[],administrator:boolean};
+export type Staff={accountId:string,permissions:Permission[],administrator:boolean,name?:string|null};
 export type StaffListItem=Staff&{mobileMasked:string,verified:boolean};
 export type OpsOrder={orderId:string,sellerId:string,orderState:string,fulfillmentMode:string};
 export const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
@@ -34,7 +34,7 @@ export function parseCapabilities(input:unknown):Capabilities|null{
  return {accountId:r.accountId,admin:r.admin,support:r.support,operations:r.operations,finance:r.finance};
 }
 export function parseStaff(input:unknown):Staff|null{
- const r=row(input);return r&&uuid(r.accountId)&&validPermissionList(r.permissions)&&typeof r.administrator==="boolean"?{accountId:r.accountId,permissions:r.permissions,administrator:r.administrator}:null;
+ const r=row(input);return r&&uuid(r.accountId)&&validPermissionList(r.permissions)&&typeof r.administrator==="boolean"&&(r.name===undefined||r.name===null||clean(r.name,120))?{accountId:r.accountId,permissions:r.permissions,administrator:r.administrator,...(r.name===undefined?{}:{name:r.name as string|null})}:null;
 }
 export function parseStaffListItem(input:unknown):StaffListItem|null{
  const r=row(input),staff=parseStaff(input);
@@ -62,3 +62,6 @@ export type WorkforceCustomer={accountId:string;name:string|null;mobileMasked:st
 export function parseWorkforceCustomer(v:unknown):WorkforceCustomer|null{const x=row(v);if(!x||!uuid(x.accountId)||!(x.name===null||clean(x.name,120))||typeof x.mobileMasked!=="string"||!/^09[0-9]••••[0-9]{4}$/.test(x.mobileMasked)||!date(x.createdAtUtc)||!validPermissionList(x.permissions)||typeof x.verified!=="boolean"||typeof x.administrator!=="boolean"||typeof x.seller!=="boolean"||typeof x.corporate!=="boolean"||typeof x.organizationManager!=="boolean"||typeof x.organizationMember!=="boolean")return null;
  return {accountId:x.accountId,name:x.name as string|null,mobileMasked:x.mobileMasked,verified:x.verified,createdAtUtc:x.createdAtUtc,administrator:x.administrator,seller:x.seller,corporate:x.corporate,organizationManager:x.organizationManager,organizationMember:x.organizationMember,permissions:x.permissions};
 }
+
+export const accountRoles=["ALL","REGULAR","SELLER","STAFF","ORGANIZATION","CORPORATE","ADMIN"] as const;export const accountVerifications=["ALL","VERIFIED","PENDING"] as const;export type AccountRole=typeof accountRoles[number];export type AccountVerification=typeof accountVerifications[number];
+export function accountMatchesFilter(a:WorkforceCustomer,role:AccountRole,verification:AccountVerification){if(verification==="VERIFIED"&&!a.verified||verification==="PENDING"&&a.verified)return false;switch(role){case "ALL":return true;case "SELLER":return a.seller;case "STAFF":return a.permissions.length>0;case "ORGANIZATION":return a.organizationManager||a.organizationMember;case "CORPORATE":return a.corporate;case "ADMIN":return a.administrator;case "REGULAR":return !a.administrator&&!a.seller&&!a.corporate&&!a.organizationManager&&!a.organizationMember&&a.permissions.length===0;}}

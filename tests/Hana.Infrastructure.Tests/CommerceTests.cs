@@ -1046,6 +1046,11 @@ public sealed class CommerceTests
  var dash=await dashResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(await identity.Accounts.AsNoTracking().CountAsync(),dash.GetProperty("users").GetInt32());Assert.Equal(JsonValueKind.Null,dash.GetProperty("receivedRevenueRial").ValueKind);
  Assert.True(dash.GetProperty("activeSellers").GetInt32()>0);Assert.True(dash.GetProperty("orders").GetInt32()>0);
  Assert.True(dash.GetProperty("supportConsumedRial").ValueKind is JsonValueKind.Null or JsonValueKind.Number);
+ Assert.Equal(HttpStatusCode.BadRequest,(await operatorClient.GetAsync("/api/v1/workforce/accounts?role=INVALID")).StatusCode);
+ var sellerAccountFilter=await operatorClient.GetAsync("/api/v1/workforce/accounts?page=1&role=SELLER&verification=VERIFIED");Assert.Equal(HttpStatusCode.OK,sellerAccountFilter.StatusCode);
+ Assert.All((await sellerAccountFilter.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),a=>{Assert.True(a.GetProperty("seller").GetBoolean());Assert.True(a.GetProperty("verified").GetBoolean());});
+ var staffAccountFilter=await operatorClient.GetAsync("/api/v1/workforce/accounts?page=1&role=STAFF");Assert.Equal(HttpStatusCode.OK,staffAccountFilter.StatusCode);
+ Assert.All((await staffAccountFilter.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),a=>Assert.True(a.GetProperty("permissions").GetArrayLength()>0));
  var adminAccountPage=await operatorClient.GetAsync("/api/v1/workforce/accounts?page=1");Assert.Equal(HttpStatusCode.OK,adminAccountPage.StatusCode);
  var adminAccountItems=(await adminAccountPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();Assert.InRange(adminAccountItems.Length,1,20);
  Assert.All(adminAccountItems,a=>{Assert.Contains("••••",a.GetProperty("mobileMasked").GetString()!);Assert.False(a.TryGetProperty("normalizedPhone",out _));Assert.False(a.TryGetProperty("nationalId",out _));});

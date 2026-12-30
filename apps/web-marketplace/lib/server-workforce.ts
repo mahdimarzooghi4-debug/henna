@@ -1,7 +1,7 @@
 import { NextRequest,NextResponse } from "next/server";
 import {parseAdminDashboard} from "./admin-dashboard";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "./server-auth";
-import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,row,uuid,validPermissionList} from "./workforce-contract";
+import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,accountMatchesFilter,accountRoles,accountVerifications,type AccountRole,type AccountVerification,row,uuid,validPermissionList} from "./workforce-contract";
 const fail=(status:number)=>NextResponse.json({message:({
   400:"اطلاعات واردشده معتبر نیست.",401:"برای ادامه وارد حساب کاربری شوید.",403:"دسترسی لازم را ندارید.",
   404:"موردی پیدا نشد.",409:"اطلاعات تغییر کرده است؛ دوباره بررسی کنید.",429:"تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
@@ -46,7 +46,15 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
  if(method==="GET"){
   if(kind==="dashboard"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/dashboard";parse=parseAdminDashboard;}
   else if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
-  else if(["staff","organization-leads","orders","stores","accounts","shipments"].includes(kind)){
+  else if(kind==="accounts"){
+   const params=request.nextUrl.searchParams;
+   if([...params.keys()].some(k=>!["page","role","verification"].includes(k)||params.getAll(k).length!==1))return fail(400);
+   const pRaw=params.get("page")??"1",role=(params.get("role")??"ALL") as AccountRole,verification=(params.get("verification")??"ALL") as AccountVerification;
+   if(!/^[1-9][0-9]{0,4}$/.test(pRaw)||Number(pRaw)>10000||!accountRoles.includes(role)||!accountVerifications.includes(verification))return fail(400);
+   p=Number(pRaw);upstream="/api/v1/workforce/accounts?page="+p+"&role="+role+"&verification="+verification;
+   parse=raw=>list(raw,p,v=>{const a=parseWorkforceCustomer(v);return a&&accountMatchesFilter(a,role,verification)?a:null;});
+  }
+  else if(["staff","organization-leads","orders","stores","shipments"].includes(kind)){
    const n=page(request);if(n===null)return fail(400);p=n;
    upstream="/api/v1/workforce/"+kind+"?page="+p;
    parse=raw=>list(raw,p,kind==="staff"?parseStaffListItem:kind==="organization-leads"?parseLead:kind==="stores"?parseOpsStore:kind==="accounts"?parseWorkforceCustomer:kind==="shipments"?(raw=>{const x=parseOpsOrder(raw);return x?.fulfillmentMode==="DELIVERY"?x:null;}):parseOpsOrder);

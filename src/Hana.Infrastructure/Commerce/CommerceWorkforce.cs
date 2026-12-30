@@ -123,7 +123,8 @@ public sealed partial class CommerceService
   var account=await identity.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.NormalizedPhone==phone.Value&&a.PhoneVerifiedAtUtc!=null,ct)??throw new CommerceMissing();
   var administrator=await roles.HasRoleAsync(account.Id,HanaRoles.Admin,ct);
   var grants=await StaffGrantRows(account.Id,ct);
-  return new{accountId=account.Id,administrator,permissions=grants.Where(p=>p.Active).Select(p=>p.Permission).Order().ToArray()};
+  var name=await StaffAccountName(account.Id,ct);await Admin(actor,ct);
+  return new{accountId=account.Id,administrator,name,permissions=grants.Where(p=>p.Active).Select(p=>p.Permission).Order().ToArray()};
  }
  public async Task<object> WorkforceStaffAsync(Guid actor,int page,CancellationToken ct)
  {
@@ -140,11 +141,12 @@ public sealed partial class CommerceService
    var grants=await StaffGrantRows(id,ct);
    var verified=account.PhoneVerifiedAtUtc!=null;
    result.Add(new{accountId=id,mobileMasked=account.NormalizedPhone[..3]+"••••"+account.NormalizedPhone[^4..],
-    verified,administrator=await roles.HasRoleAsync(id,HanaRoles.Admin,ct),
+    verified,administrator=await roles.HasRoleAsync(id,HanaRoles.Admin,ct),name=await StaffAccountName(id,ct),
     permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()});
   }
-  return new{items=result,page,pageSize=20};
+  await Admin(actor,ct);return new{items=result,page,pageSize=20};
  }
+ private async Task<string?> StaffAccountName(Guid accountId,CancellationToken ct){var d=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==ProfileKind&&d.OwnerId==accountId,ct);if(d==null)return null;var n=JsonSerializer.Deserialize<BuyerName>(d.Body);if(n==null||n.Id!=d.Id||n.AccountId!=accountId||string.IsNullOrWhiteSpace(n.Name)||n.Name.Length>120||n.Name.Any(char.IsControl))throw new CommerceConflict("BUYER_PROFILE_INCONSISTENT");return n.Name;}
  private async Task<object[]> ProjectAdminAccounts(List<AccountRecord> accounts,CancellationToken ct)
  {
   var ids=accounts.Select(a=>a.Id).ToArray();
@@ -162,10 +164,34 @@ public sealed partial class CommerceService
     return (object)new{accountId=a.Id,name=nameMap.GetValueOrDefault(a.Id),mobileMasked=a.NormalizedPhone[..3]+"••••"+a.NormalizedPhone[^4..],verified=a.PhoneVerifiedAtUtc!=null,createdAtUtc=a.CreatedAtUtc,administrator=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Admin),seller=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Seller),corporate=companyIds.Contains(a.Id),organizationManager=memberMap[a.Id].Any(m=>m.Role=="MANAGER"),organizationMember=memberMap[a.Id].Any(m=>m.Role=="BENEFICIARY"),permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()};
   }).ToArray();
  }
- public async Task<object> WorkforceAccountsAsync(Guid actor,int page,CancellationToken ct)
+ public async Task<object> WorkforceAccountsAsync(Guid actor,int page,CancellationToken ct,string role="ALL",string verification="ALL")
  {
-  await Admin(actor,ct);if(page is <1 or >10000)throw new ArgumentException("Page.");
-  var accounts=await identity.Accounts.AsNoTracking().OrderByDescending(a=>a.CreatedAtUtc).ThenBy(a=>a.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  await Admin(actor,ct);if(page is <1 or >10000||role is not("ALL" or "REGULAR" or "SELLER" or "STAFF" or "ORGANIZATION" or "CORPORATE" or "ADMIN")||verification is not("ALL" or "VERIFIED" or "PENDING"))throw new ArgumentException("Account filters.");
+  var query=identity.Accounts.AsNoTracking();
+  if(verification=="VERIFIED")query=query.Where(a=>a.PhoneVerifiedAtUtc!=null);
+  if(verification=="PENDING")query=query.Where(a=>a.PhoneVerifiedAtUtc==null);
+  if(role is "ADMIN" or "SELLER"){
+   var exact=role=="ADMIN"?HanaRoles.Admin:HanaRoles.Seller;
+   query=query.Where(a=>identity.RoleAssignments.Any(r=>r.AccountId==a.Id&&r.Role==exact));
+  }else if(role!="ALL"){
+   // Commerce and identity can use separate database contexts. Resolve only
+   // exact role owner IDs; refuse a silently truncated filter at volume.
+   var selection=db.Documents.AsNoTracking();
+   var staff=JsonSerializer.Serialize(new{Active=true});
+   var mgr=JsonSerializer.Serialize(new{Role="MANAGER"});
+   var member=JsonSerializer.Serialize(new{Role="BENEFICIARY"});
+   selection=role switch{
+    "STAFF"=>selection.Where(d=>d.Kind=="PERMISSION"&&EF.Functions.JsonContains(d.Body,staff)),
+    "ORGANIZATION"=>selection.Where(d=>d.Kind=="MEMBERSHIP"&&(EF.Functions.JsonContains(d.Body,mgr)||EF.Functions.JsonContains(d.Body,member))),
+    "CORPORATE"=>selection.Where(d=>d.Kind==CompanyKind),
+    _=>selection.Where(d=>d.Kind==CompanyKind||(d.Kind=="PERMISSION"&&EF.Functions.JsonContains(d.Body,staff))||(d.Kind=="MEMBERSHIP"&&(EF.Functions.JsonContains(d.Body,mgr)||EF.Functions.JsonContains(d.Body,member))))
+   };
+   var ids=await selection.Select(d=>d.OwnerId).Distinct().Take(10001).ToArrayAsync(ct);
+   if(ids.Length>10000)throw new CommerceConflict("ACCOUNT_FILTER_VOLUME_REQUIRES_AGGREGATION");
+   if(role=="REGULAR")query=query.Where(a=>!ids.Contains(a.Id)&&!identity.RoleAssignments.Any(r=>r.AccountId==a.Id&&(r.Role==HanaRoles.Admin||r.Role==HanaRoles.Seller)));
+   else query=query.Where(a=>ids.Contains(a.Id));
+  }
+  var accounts=await query.OrderByDescending(a=>a.CreatedAtUtc).ThenBy(a=>a.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
   var items=await ProjectAdminAccounts(accounts,ct);await Admin(actor,ct);
   return new{items,page,pageSize=20};
  }

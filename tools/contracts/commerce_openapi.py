@@ -259,8 +259,8 @@ paths.setdefault('/api/v1/seller/availability',{})['get']=operation('get',ref('S
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}
 S['LeadIntake']=obj({'organizationName':text(200),'cooperationType':enum('SUPPORTIVE','COMMERCIAL'),'coveredPeople':integer(1,100000000),'representativeName':text(120),'representativeMobile':text(11)})
 S['OrganizationLeadRead']=obj({**S['LeadIntake']['properties'],'id':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version,'createdAtUtc':utc,'updatedAtUtc':utc,'organizationId':{'anyOf':[uuid,{'type':'null'}]}})
-S['WorkforceStaff']=obj({'accountId':uuid,'permissions':staff_permissions,'administrator':boolean})
-S['WorkforceStaffList']=obj({**S['WorkforceStaff']['properties'],'mobileMasked':text(11),'verified':boolean})
+S['WorkforceStaff']=obj({'accountId':uuid,'permissions':staff_permissions,'administrator':boolean,'name':{'anyOf':[text(120),{'type':'null'}]}},optional=('name',))
+S['WorkforceStaffList']=obj({**S['WorkforceStaff']['properties'],'mobileMasked':text(11),'verified':boolean},optional=('name',))
 S['WorkforceOrder']=obj({'orderId':uuid,'sellerId':uuid,'orderState':text(48),'fulfillmentMode':text(48)})
 public_intake=operation('post',obj({'accepted':{'const':True}}),'Anonymous contact request; no OTP, account or membership; persistent rate limits; exact retries accepted, no status disclosure.',ref('LeadIntake'),public=True)
 public_intake['responses']['202']=public_intake['responses'].pop('200')
@@ -273,7 +273,7 @@ lookup=operation('post',ref('WorkforceStaff'),'ADMIN only; exact verified mobile
 lookup['parameters']=[]
 paths['/api/v1/workforce/find-account']={'post':lookup}
 S['WorkforceCustomer']=obj({'accountId':uuid,'name':{'anyOf':[text(120),{'type':'null'}]},'mobileMasked':text(11),'verified':boolean,'createdAtUtc':utc,'administrator':boolean,'seller':boolean,'corporate':boolean,'organizationManager':boolean,'organizationMember':boolean,'permissions':staff_permissions})
-paths['/api/v1/workforce/accounts']={'get':operation('get',envelope('WorkforceCustomer'),'ADMIN only; paginated masked account directory, no national IDs or private addresses.',parameters=[page])}
+paths['/api/v1/workforce/accounts']={'get':operation('get',envelope('WorkforceCustomer'),'ADMIN only; globally filtered paginated masked account directory, no national IDs or private addresses.',parameters=[page,{'name':'role','in':'query','schema':enum('ALL','REGULAR','SELLER','STAFF','ORGANIZATION','CORPORATE','ADMIN')},{'name':'verification','in':'query','schema':enum('ALL','VERIFIED','PENDING')}])}
 paths['/api/v1/workforce/find-customer']={'post':operation('post',ref('WorkforceCustomer'),'ADMIN only; exact mobile lookup with masked response.',obj({'mobile':text(11)}))}
 paths['/api/v1/workforce/shipments']={'get':operation('get',envelope('WorkforceOrder'),'OPERATIONS or ADMIN; delivery orders only, no location or contact data.',parameters=[page])}
 

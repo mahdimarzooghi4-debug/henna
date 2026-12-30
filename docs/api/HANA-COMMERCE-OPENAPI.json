@@ -11231,7 +11231,7 @@
     },
     "/api/v1/workforce/accounts": {
       "get": {
-        "description": "ADMIN only; paginated masked account directory, no national IDs or private addresses.",
+        "description": "ADMIN only; globally filtered paginated masked account directory, no national IDs or private addresses.",
         "security": [
           {
             "session": []
@@ -11246,6 +11246,34 @@
               "format": "int64",
               "minimum": 1,
               "maximum": 10000
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "REGULAR",
+                "SELLER",
+                "STAFF",
+                "ORGANIZATION",
+                "CORPORATE",
+                "ADMIN"
+              ]
+            }
+          },
+          {
+            "name": "verification",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "VERIFIED",
+                "PENDING"
+              ]
             }
           }
         ],
@@ -20262,6 +20290,18 @@
           },
           "administrator": {
             "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20292,6 +20332,18 @@
           },
           "administrator": {
             "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mobileMasked": {
             "type": "string",

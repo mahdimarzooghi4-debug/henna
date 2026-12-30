@@ -71,12 +71,12 @@ try{
   const request=route.request(),path=new URL(request.url()).pathname.split("/").at(-1);
   if(path==="capabilities")return route.fulfill(json({accountId:ACCOUNT,admin,support:true,operations:admin,finance:admin}));
   if(path==="dashboard")return route.fulfill(admin?json({users:180,activeSellers:8,activeOrganizations:3,orders:12,cancelled:2,collected:8,openIncidents:3,preparedSettlements:4,grossRial:12000000,supportConsumedRial:4300000,fixedFeeRial:400000,receivedRevenueRial:null,checkedAtUtc:"2026-12-30T12:00:00Z"}):json({},403));
-  if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",permissions:active}])));
+  if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",name:"کارمند نمونه",permissions:active}])));
   if(path==="organization-leads")return route.fulfill(json(paged([{id:LEAD,organizationName:"شرکت نمونه",cooperationType:"COMMERCIAL",coveredPeople:50,representativeName:"نماینده نمونه",representativeMobile:"09123456789",status:leadStatus,version:leadVersion,createdAtUtc:"2026-12-28T12:00:00Z",updatedAtUtc:"2026-12-28T12:00:00Z",organizationId:null}])));
-  if(path==="accounts"||path==="find-customer"){if(!admin)return route.fulfill(json({},403));const a={accountId:STAFF,name:"کاربر نمونه",mobileMasked:"091••••6789",verified:true,createdAtUtc:"2026-12-29T12:00:00Z",administrator:false,seller:false,corporate:false,organizationManager:false,organizationMember:false,permissions:active};return route.fulfill(json(path==="accounts"?paged([a]):a));}
+  if(path==="accounts"||path==="find-customer"){if(!admin)return route.fulfill(json({},403));const baseUser={verified:true,createdAtUtc:"2026-12-29T12:00:00Z",administrator:false,seller:false,corporate:false,organizationManager:false,organizationMember:false,permissions:[]};const users=[{...baseUser,accountId:STAFF,name:"کاربر نمونه",mobileMasked:"091••••6789",permissions:active},{...baseUser,accountId:LEAD,name:"فروشنده نمونه",mobileMasked:"093••••4321",seller:true},{...baseUser,accountId:"70000000-0000-4000-8000-000000000044",name:"خریدار نمونه",mobileMasked:"090••••1111",verified:false},{...baseUser,accountId:"70000000-0000-4000-8000-000000000045",name:"مدیر سازمان نمونه",mobileMasked:"092••••2222",organizationManager:true}];const params=new URL(request.url()).searchParams;const role=params.get("role")??"ALL",verification=params.get("verification")??"ALL";const filtered=users.filter(a=>(verification==="ALL"||verification==="VERIFIED"&&a.verified||verification==="PENDING"&&!a.verified)&&(role==="ALL"||role==="SELLER"&&a.seller||role==="STAFF"&&a.permissions.length||role==="ORGANIZATION"&&a.organizationManager||role==="REGULAR"&&!a.seller&&!a.organizationManager&&!a.permissions.length));return route.fulfill(json(path==="accounts"?paged(filtered):users[0]));}
   if(path==="shipments")return route.fulfill(json(paged([{orderId:LEAD,sellerId:STAFF,orderState:"PAID",fulfillmentMode:"DELIVERY"}])));
   if(path==="orders"||path==="stores")return route.fulfill(json(paged([])));
-  if(path==="find-account")return route.fulfill(json({accountId:STAFF,administrator:false,permissions:active}));
+  if(path==="find-account")return route.fulfill(json({accountId:STAFF,administrator:false,name:"کارمند نمونه",permissions:active}));
   if(path==="set-access"){const now={key:request.headers()["idempotency-key"],body:request.postData()};
    assert.equal(request.headers()["x-hana-expected-actor"],ACCOUNT);writeAttempts++;
    if(writeAttempts===1){writeIntent=now;return route.fulfill(json({message:"unknown"},503));}
@@ -114,10 +114,17 @@ try{
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-mobile.png",fullPage:true});
  await page.getByRole("button",{name:"منوی مدیریت"}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-menu-mobile.png"});
  await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).click();
- await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("کاربر نمونه",{exact:true}).waitFor();await page.getByLabel("جست‌وجو با موبایل").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی کاربر"}).click();await page.getByText("کاربر نمونه",{exact:true}).waitFor();await page.getByRole("button",{name:"نمایش همه"}).click();
- assert.equal(await page.getByRole("heading",{name:"درخواست‌های همکاری"}).count(),0);
- await page.screenshot({path:"artifacts/henna-workforce/admin-users-mobile.png"});
+ await page.getByRole("heading",{name:"فهرست کاربران حنا"}).waitFor();await page.getByText("کاربر نمونه",{exact:true}).waitFor();await page.getByText("فروشنده نمونه",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"مدیریت کارکنان"}).count(),0);
+ await page.getByLabel("نوع کاربر",{exact:true}).selectOption("SELLER");await page.getByText("فروشنده نمونه",{exact:true}).waitFor();assert.equal(await page.getByText("کاربر نمونه",{exact:true}).count(),0);
+ await page.getByLabel("نوع کاربر",{exact:true}).selectOption("ALL");await page.getByLabel("وضعیت احراز",{exact:true}).selectOption("PENDING");await page.getByText("خریدار نمونه",{exact:true}).waitFor();assert.equal(await page.getByText("فروشنده نمونه",{exact:true}).count(),0);
+ await page.getByLabel("جست‌وجو با موبایل").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی کاربر"}).click();await page.getByText("کاربر نمونه",{exact:true}).waitFor();assert.equal(await page.getByText("خریدار نمونه",{exact:true}).count(),0);await page.getByRole("button",{name:"نمایش همه"}).click();await page.getByText("فروشنده نمونه",{exact:true}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-users-mobile.png",fullPage:true});
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-users-desktop.png"});
+ await page.getByRole("tab",{name:"کارکنان",exact:true}).click();await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("کارمند نمونه",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-staff-desktop.png"});
+ await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.getByRole("button",{name:"ذخیره دسترسی‌ها"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-staff-edit-desktop.png"});
+ await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-staff-mobile.png",fullPage:true});
+ await page.setViewportSize({width:1440,height:1000});
  await page.goto(base+"/admin/orders");await page.getByRole("heading",{name:"عملیات سفارش‌ها"}).waitFor();
  await page.screenshot({path:"artifacts/henna-workforce/admin-orders-desktop.png"});
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-orders-mobile.png"});
