@@ -43,6 +43,11 @@ try{
   assert.equal(rects.length,2);assert.ok(rects[0].right<=rects[1].left+1||rects[1].right<=rects[0].left+1,"cart/account cannot overlap at "+width);
   assert.ok(rects.every(r=>r.left>=0&&r.right<=width+1&&r.iconLeft>=r.left-1&&r.iconRight<=r.right+1),"icons stay inside their aligned controls at "+width);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  for(const name of ["footer-cooperation","footer-quick-links"]){
+   const footerColumn=page.getByTestId(name);await footerColumn.waitFor();
+   const alignment=await footerColumn.evaluate(el=>({direction:getComputedStyle(el).direction,right:el.getBoundingClientRect().right,children:[...el.querySelectorAll("h3,a")].map(node=>({right:node.getBoundingClientRect().right,align:getComputedStyle(node).textAlign}))}));
+   assert.equal(alignment.direction,"rtl");assert.ok(alignment.children.every(child=>Math.abs(child.right-alignment.right)<=2&&child.align==="right"),`footer ${name} is right-aligned at ${width}`);
+  }
  }
  for(const [mode,state,label,href] of [["active","authenticated","حساب کاربری","/account"],["unknown","unknown","بررسی حساب","/auth"],["malformed","unknown","بررسی حساب","/auth"]]){
   headerSession=mode;

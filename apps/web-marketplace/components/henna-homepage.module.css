@@ -478,8 +478,11 @@
   column-gap:32px;
   row-gap:24px;
 }
-.chrome .footer .footerGrid > div { min-width:0; }
-.chrome .footer .footerGrid > div:not(:last-child) { align-items:flex-end; text-align:right; }
+.chrome .footer .footerGrid > div { min-width:0; direction:rtl; text-align:right; }
+.chrome .footer .footerGrid > div:not(:last-child) { align-items:flex-start; text-align:right; }
+/* Keep the existing desktop column order, but use RTL for the content of every column.
+   In particular the mobile cooperation and quick-links lists must align physically right. */
+.chrome .footer .footerGrid > div > :is(h3,a) { align-self:flex-start; text-align:right; }
 /* RTL flex-start is the physical right edge: keep contact heading over the details. */
 .chrome .footer .footerGrid > div.footerContact { display:flex; flex-direction:column; align-items:flex-start; text-align:right; direction:rtl; }
 .chrome .footer .footerContact h3 { align-self:flex-start; }
