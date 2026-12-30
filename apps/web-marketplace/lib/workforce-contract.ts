@@ -4,7 +4,7 @@ export const permissionLabels:Record<Permission,string>={SUPPORT:"پشتیبان
 export type LeadStatus="NEW"|"FOLLOW_UP"|"AGREED"|"REJECTED";
 export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"در حال پیگیری",AGREED:"توافق‌شده",REJECTED:"ردشده"};
 export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
-export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null};
+export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null,onboardingId:string|null,onboardingState:"DRAFT"|"SUBMITTED"|"CORRECTION"|"APPROVED"|"REJECTED"|null};
 export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean,displayName?:string|null,jobTitle?:string|null,operationsManager?:boolean};
 export type WorkforceProfile={firstName:string,lastName:string,jobTitle:string,operationsManager:boolean,version:number};
 export type Staff={accountId:string,permissions:Permission[],administrator:boolean,name?:string|null,profile?:WorkforceProfile|null};
@@ -28,7 +28,9 @@ export function parseLead(input:unknown):Lead|null{
  const r=row(input);if(!r)return null;
  const lead=parseLeadInput({organizationName:r.organizationName,cooperationType:r.cooperationType,coveredPeople:r.coveredPeople,representativeName:r.representativeName,representativeMobile:r.representativeMobile});
  if(!lead||!uuid(r.id)||!Object.hasOwn(leadLabels,String(r.status))||typeof r.version!=="number"||!Number.isSafeInteger(r.version)||r.version<1||!date(r.createdAtUtc)||!date(r.updatedAtUtc)||!(r.organizationId===null||uuid(r.organizationId)))return null;
- return {...lead,id:r.id,status:r.status as LeadStatus,version:r.version,createdAtUtc:r.createdAtUtc,updatedAtUtc:r.updatedAtUtc,organizationId:r.organizationId};
+ const onboardingId=r.onboardingId??null,onboardingState=r.onboardingState??null;
+ if(!(onboardingId===null||uuid(onboardingId))||!(onboardingState===null||["DRAFT","SUBMITTED","CORRECTION","APPROVED","REJECTED"].includes(String(onboardingState)))||(onboardingId===null)!==(onboardingState===null))return null;
+ return {...lead,id:r.id,status:r.status as LeadStatus,version:r.version,createdAtUtc:r.createdAtUtc,updatedAtUtc:r.updatedAtUtc,organizationId:r.organizationId,onboardingId,onboardingState:onboardingState as Lead["onboardingState"]};
 }
 export function parseCapabilities(input:unknown):Capabilities|null{
  const r=row(input);if(!r||!uuid(r.accountId)||typeof r.admin!=="boolean"||typeof r.support!=="boolean"||typeof r.operations!=="boolean"||typeof r.finance!=="boolean")return null;

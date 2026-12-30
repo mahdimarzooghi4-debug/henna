@@ -1,5 +1,5 @@
 "use client";
-import type {ReactNode} from "react";
+import {useEffect,useState,type ReactNode} from "react";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import styles from "./organization-shell.module.css";
@@ -20,9 +20,11 @@ function current(path:string,href:string){
  return path===href||path.startsWith(href+"/");
 }
 export function OrganizationShell({children}:{children:ReactNode}){
- const path=usePathname();
+ const path=usePathname();const [identity,setIdentity]=useState<{displayName:string|null;jobTitle:string}|null>(null);
+ useEffect(()=>{if(path==="/organization/onboarding")return;setIdentity(null);const controller=new AbortController();let generation=0;async function load(){const request=++generation;try{const r=await fetch("/api/organization/identity",{cache:"no-store",credentials:"same-origin",redirect:"error",signal:controller.signal});const x=await r.json().catch(()=>null);if(controller.signal.aborted||generation!==request)return;setIdentity(r.ok&&x?.jobTitle==="مدیر سازمان"&&(x.displayName===null||typeof x.displayName==="string"&&x.displayName.trim())?{displayName:x.displayName,jobTitle:x.jobTitle}:null);}catch{if(!controller.signal.aborted&&generation===request)setIdentity(null);}}void load();const focus=()=>{if(document.visibilityState==="visible")void load();};window.addEventListener("focus",focus);document.addEventListener("visibilitychange",focus);return()=>{controller.abort();window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",focus);};},[path]);
+ if(path==="/organization/onboarding")return <>{children}</>;
  const nav=(mobile:boolean)=><nav aria-label="مسیرهای پنل سازمان" className={mobile?styles.mobileNav:styles.nav}>{tabs.map(tab=><Link className={current(path,tab.href)?styles.active:undefined} key={tab.href} href={tab.href} aria-current={current(path,tab.href)?"page":undefined} aria-label={tab.label}>{icon(tab.icon)}<span>{mobile?tab.short:tab.label}</span></Link>)}</nav>;
- const brand=<Link href="/organization" className={styles.brand} aria-label="داشبورد حنا"><img src="/hana-logo.png" alt="حنا"/><span>پنل سازمان</span></Link>;
+ const brand=<Link href="/organization" className={styles.brand} aria-label="داشبورد حنا"><img src="/hana-logo.png" alt="حنا"/><div className={styles.identity}><strong>{identity?.displayName??(identity?"نام حساب ثبت نشده":"مشخصات حساب")}</strong>{identity&&<span>{identity.jobTitle}</span>}</div></Link>;
  const bell=<Link className={styles.action} href="/organization/notifications" aria-label="اعلان‌ها">{icon("M5 8a7 7 0 0 1 14 0c0 5 2 7 2 8H3c0-1 2-3 2-8M9 20h6")}</Link>;
  const account=<Link className={styles.action} href="/organization/account" aria-label="اطلاعات و دسترسی‌ها">{icon("M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z M3 21v-3a9 9 0 0 1 18 0v3")}</Link>;
  return <div dir="rtl" className={styles.shell}><aside className={styles.sidebar}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div><span className={styles.group}>مدیریت سازمان</span>{nav(false)}<OrganizationSignOut sidebar/></aside><div className={styles.content}><header className={styles.mobileHeader}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div></header>{children}</div>{nav(true)}</div>;

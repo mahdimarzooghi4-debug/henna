@@ -139,6 +139,54 @@ try{
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-orders-mobile.png"});
  await page.route("**/api/support/commerce/orders/**/shipping",route=>route.fulfill(json({orderId:LEAD,shippingState:"IN_TRANSIT"})));await page.goto(base+"/admin/orders/logistics");await page.getByRole("heading",{name:"لجستیک و وضعیت ارسال"}).waitFor();await page.getByRole("button",{name:"بررسی وضعیت ارسال"}).click();await page.getByText("در حال ارسال",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-logistics-mobile.png"});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-logistics-desktop.png"});
  await page.goto(base+"/admin/finance");await page.getByRole("heading",{name:"تسویه روزانه فروشندگان"}).waitFor();await page.getByText("فروشگاه آزمایشی",{exact:true}).waitFor();await page.getByText("جزئیات ۱ فاکتور",{exact:true}).click();await page.getByText("در انتظار اتصال و تأیید بانکی",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-mobile.png"});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-finance-desktop.png"});
+
+ // Restricted onboarding views: exact BFF-scoped fixture; actual API ownership
+ // and encrypted storage are independently exercised by CommerceTests.
+ const ONBOARD="70000000-0000-4000-8000-000000000050",FILE_A="70000000-0000-4000-8000-000000000051",FILE_B="70000000-0000-4000-8000-000000000052",FILE_C="70000000-0000-4000-8000-000000000053";
+ const now="2026-12-30T12:00:00Z";let fileCounter=0;
+ let caseData={onboardingId:ONBOARD,leadId:LEAD,organizationName:"سازمان نیکوکاری نمونه",cooperationType:"SUPPORTIVE",representativeName:"علی رضایی",representativeMobileMasked:"091••••6789",state:"DRAFT",version:1,createdAtUtc:now,updatedAtUtc:now,nationalIdentifier:null,nationalIdentifierRegistered:false,contactDetails:"نشانی سازمان",additionalRequired:false,reviewNote:null,organizationId:null,messages:[],documents:["REGISTRATION","REPRESENTATIVE","ADDITIONAL"].map(kind=>({kind,fileId:null,state:"MISSING",uploadedAtUtc:null,note:null}))};
+ await page.route("**/api/organization/onboarding/**",async route=>{
+  const req=route.request(),parts=new URL(req.url()).pathname.split("/"),reviewer=parts[4]==="reviewer",part=parts[5],actor=reviewer?ACCOUNT:STAFF;
+  if(req.method()==="GET"){
+   const c={...caseData,nationalIdentifier:reviewer?null:caseData.nationalIdentifier};
+   if(part==="list")return route.fulfill(json({accountId:actor,items:[c],page:1,pageSize:20}));
+   if(part===ONBOARD)return route.fulfill(json(c));return route.fulfill(json({},404));
+  }
+  assert.equal(req.headers()["x-hana-expected-actor"],actor);assert.ok(req.headers()["idempotency-key"]);
+  const b=req.postDataJSON();assert.equal(b.onboardingId,ONBOARD);assert.equal(b.expectedVersion,caseData.version);
+  if(part==="details"){assert.ok(!reviewer);caseData={...caseData,organizationName:b.organizationName,representativeName:b.representativeName,nationalIdentifier:b.nationalIdentifier,nationalIdentifierRegistered:!!b.nationalIdentifier,contactDetails:b.contactDetails};}
+  else if(part==="upload"){assert.ok(!reviewer);assert.equal(b.contentType,"application/pdf");const fileId=[FILE_A,FILE_B,FILE_C][fileCounter++];caseData.documents=caseData.documents.map(d=>d.kind===b.kind?{...d,state:"PENDING",fileId,uploadedAtUtc:now,note:null}:d);}
+  else if(part==="submit"){assert.ok(!reviewer);caseData.state="SUBMITTED";}
+  else if(part==="decide"){assert.ok(reviewer);caseData.state=b.decision==="APPROVE"?"APPROVED":b.decision;caseData.reviewNote=b.note;caseData.documents=caseData.documents.map(d=>{const v=b.documentDecisions.find(x=>x.kind===d.kind);return v?{...d,state:v.decision==="APPROVE"?"APPROVED":"CORRECTION",note:v.note}:d;});if(caseData.state==="APPROVED")caseData.organizationId="70000000-0000-4000-8000-000000000054";}
+  else throw Error("Unexpected onboarding route "+part);
+  caseData.version++;return route.fulfill(json({onboardingId:ONBOARD,state:caseData.state,version:caseData.version,organizationId:caseData.organizationId}));
+ });
+ await page.goto(base+"/organization/onboarding");
+ await page.getByRole("heading",{name:"تکمیل پرونده سازمان",exact:true}).waitFor();
+ assert.equal(await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).count(),0);
+ await page.screenshot({path:"artifacts/henna-workforce/organization-onboarding-desktop.png",fullPage:true});await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/organization-onboarding-mobile.png",fullPage:true});
+ await page.getByLabel("نام حقوقی سازمان *").fill("سازمان نیکوکاری نمونه");
+ await page.getByRole("button",{name:"ذخیره پیش‌نویس"}).click();await page.getByText("تغییر با موفقیت ثبت شد.",{exact:true}).waitFor();await page.waitForFunction(()=>[...document.querySelectorAll("button")].some(b=>b.textContent==="ذخیره پیش‌نویس"&&!b.disabled));
+ const doc={name:"fixture.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4\\nCI document\\n%%EOF")};
+ await page.getByLabel("مدرک ثبت یا مجوز فعالیت",{exact:true}).setInputFiles(doc);
+ await page.getByRole("link",{name:"مشاهده مدرک"}).first().waitFor();
+ await page.getByLabel("معرفی‌نامه نماینده",{exact:true}).setInputFiles(doc);await page.getByRole("link",{name:"مشاهده مدرک"}).nth(1).waitFor();
+ await page.getByRole("button",{name:"ارسال پرونده برای بررسی"}).click();await page.getByRole("heading",{name:"وضعیت پرونده سازمان",exact:true}).waitFor();
+ await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/organizations?onboarding="+ONBOARD+"#onboarding-queue");
+ await page.getByRole("heading",{name:"تصمیم بررسی نهایی",exact:true}).waitFor();
+ await page.locator("#onboarding-queue").scrollIntoViewIfNeeded();
+ await page.screenshot({path:"artifacts/henna-workforce/organization-final-review-desktop.png",fullPage:true});
+ await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).nth(0).selectOption("APPROVE");await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).nth(1).selectOption("CORRECTION");
+ await page.getByLabel("توضیحات و دلیل تصمیم").fill("معرفی‌نامه نماینده نیازمند اصلاح است");
+ await page.getByRole("button",{name:"درخواست اصلاح",exact:true}).click();await page.getByText("تغییر با موفقیت ثبت شد.",{exact:true}).waitFor();
+ await page.goto(base+"/organization/onboarding");await page.getByRole("heading",{name:"تکمیل پرونده سازمان",exact:true}).waitFor();await page.getByRole("button",{name:"وضعیت بررسی",exact:true}).filter({visible:true}).click();
+ await page.getByText("معرفی‌نامه نماینده نیازمند اصلاح است",{exact:true}).first().waitFor();await page.screenshot({path:"artifacts/henna-workforce/organization-correction-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"اصلاح و ارسال مجدد"}).click();
+ assert.equal(await page.getByLabel("مدرک ثبت یا مجوز فعالیت",{exact:true}).count(),0);
+ await page.getByLabel("معرفی‌نامه نماینده",{exact:true}).setInputFiles(doc);await page.getByRole("button",{name:"ارسال پرونده برای بررسی"}).click();await page.getByRole("heading",{name:"وضعیت پرونده سازمان",exact:true}).waitFor();
+ await page.goto(base+"/admin/organizations?onboarding="+ONBOARD+"#onboarding-queue");await page.getByRole("heading",{name:"تصمیم بررسی نهایی",exact:true}).waitFor();
+ await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).selectOption("APPROVE");await page.getByLabel("توضیحات و دلیل تصمیم").fill("مدارک کامل و تأیید شد");await page.getByRole("button",{name:"تأیید نهایی",exact:true}).click();await page.getByText("دسترسی پنل سازمان فعال شده است.",{exact:true}).waitFor();
+ await page.goto(base+"/organization/onboarding");await page.getByRole("link",{name:"ورود به پنل سازمان"}).waitFor();
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
 }finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

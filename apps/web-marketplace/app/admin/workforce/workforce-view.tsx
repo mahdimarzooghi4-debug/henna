@@ -5,6 +5,7 @@ import {type Capabilities,type Lead,type OpsOrder,type OpsStore,type Staff,type 
 import {adminRial,adminTime,parseAdminClientResourceList,type AdminSettlement,type AdminWithdrawal} from "../../../lib/admin-operations";
 import styles from "./page.module.css";
 import userStyles from "../../../components/admin-users.module.css";
+import {onboardingLabels} from "../../../lib/organization-onboarding";
 
 class AccessError extends Error{constructor(public status:number,message:string){super(message);}}
 async function read(path:string,signal?:AbortSignal):Promise<unknown>{
@@ -35,7 +36,7 @@ export function Workforce({view="all",embedded=false}:{view?:"all"|"users"|"orga
  const [firstName,setFirstName]=useState(""),[lastName,setLastName]=useState(""),[jobTitle,setJobTitle]=useState(""),[operationsManager,setOperationsManager]=useState(false);
  function selectStaff(account:Staff,verified=true){setSelected(account);setChosen(account.permissions);setUnverified(!verified);setFirstName(account.profile?.firstName??"");setLastName(account.profile?.lastName??"");setJobTitle(account.profile?.jobTitle??"");setOperationsManager(account.profile?.operationsManager===true);}
  const [managerPhone,setManagerPhone]=useState(""),[manager,setManager]=useState<Staff|null>(null),[organizationId,setOrganizationId]=useState("");
- const [references,setReferences]=useState<Record<string,string>>({}),[shipping,setShipping]=useState<Record<string,string>>({});
+ const [shipping,setShipping]=useState<Record<string,string>>({});
  const lock=useRef(false),intent=useRef<Intent|null>(null);
  const clear=()=>{setStaff([]);setLeads([]);setOrders([]);setStores([]);setSettlements([]);setWithdrawals([]);setSelected(null);setManager(null);setShipping({});setCaps(null);};
  function parseList<T,>(value:unknown,p:number,parser:(v:unknown)=>T|null):T[]{
@@ -93,7 +94,7 @@ export function Workforce({view="all",embedded=false}:{view?:"all"|"users"|"orga
    const data=await response.json().catch(()=>null);
    if(response.status===200&&data&&typeof data==="object"){
     intent.current=null;setPending(false);setNotice("تغییر ثبت شد.");setSelected(null);setManager(null);
-    if(current.path==="create-organization"&&typeof data.organizationId==="string")setOrganizationId(data.organizationId);
+    if(current.path==="open-onboarding")setNotice("تأیید اولیه ثبت شد. نماینده احراز‌شده می‌تواند مدارک را در پنل خود تکمیل کند.");
     await refresh();
    }else if([400,401,403,404,409,429].includes(response.status)){
     intent.current=null;setPending(false);setSelected(null);setManager(null);await refresh();setNotice(data?.message||"درخواست انجام نشد.");
@@ -139,7 +140,8 @@ export function Workforce({view="all",embedded=false}:{view?:"all"|"users"|"orga
     {lead.status==="NEW"&&<button disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"FOLLOW_UP" satisfies LeadStatus})}>شروع پیگیری</button>}
     {lead.status==="FOLLOW_UP"&&<button disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"AGREED" satisfies LeadStatus})}>ثبت توافق</button>}
     {["NEW","FOLLOW_UP"].includes(lead.status)&&<button className={styles.danger} disabled={disabled} onClick={()=>void mutate("lead-status",{leadId:lead.id,expectedVersion:lead.version,status:"REJECTED" satisfies LeadStatus})}>رد درخواست</button>}
-    {caps.admin&&lead.status==="AGREED"&&!lead.organizationId&&<><label>مرجع قرارداد یا توافق<input value={references[lead.id]||""} onChange={e=>setReferences(r=>({...r,[lead.id]:e.target.value}))} maxLength={1000}/></label><button disabled={disabled||!references[lead.id]?.trim()} onClick={()=>void mutate("create-organization",{leadId:lead.id,expectedVersion:lead.version,registrationReference:references[lead.id]})}>ایجاد سازمان</button></>}
+    {caps.admin&&lead.status==="AGREED"&&!lead.organizationId&&!lead.onboardingId&&<button disabled={disabled} onClick={()=>void mutate("open-onboarding",{leadId:lead.id,expectedVersion:lead.version})}>تأیید اولیه و تکمیل مدارک توسط سازمان</button>}
+    {lead.onboardingId&&lead.onboardingState&&<><span className={styles.badge}>{onboardingLabels[lead.onboardingState]}</span>{caps.admin&&<a href={"/admin/organizations?onboarding="+lead.onboardingId+"#onboarding-queue"}>مشاهده پرونده</a>}</>}
     {caps.admin&&lead.organizationId&&<button disabled={disabled} onClick={()=>{setOrganizationId(lead.organizationId!);setManager(null);}}>تعیین مدیر سازمان</button>}
    </div></article>)}<Pager page={leadPage} count={leads.length} set={setLeadPage} disabled={disabled}/>
     {caps.admin&&organizationId&&<div className={styles.inner}><h3>تعیین مدیر سازمان</h3><p>مدیر سازمان باید ابتدا با موبایل خودش وارد حنا شده باشد.</p><form className={styles.form} onSubmit={e=>void lookup(e,true)}><label>شماره موبایل مدیر<input value={managerPhone} onChange={e=>{setManagerPhone(e.target.value);setManager(null);}} dir="ltr" inputMode="tel" required maxLength={11}/></label><button disabled={disabled}>جست‌وجو</button></form>{manager&&<><p>حساب مدیر تأیید شد.</p><button disabled={disabled} onClick={()=>void mutate("appoint-manager",{organizationId,accountId:manager.accountId})}>ثبت دسترسی مدیر سازمان</button></>}</div>}

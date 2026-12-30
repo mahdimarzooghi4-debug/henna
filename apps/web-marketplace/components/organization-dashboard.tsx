@@ -98,6 +98,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
               ورود به حساب سازمانی
             </a>
           )}
+          <a className="auth-card__secondary" href="/organization/onboarding">تکمیل پرونده سازمان پس از تأیید اولیه</a>
           <a className="auth-card__secondary" href="/">بازگشت به حنا</a>
         </section>
       </main>

@@ -135,6 +135,27 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().FindVerifiedWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
  rest.MapGet("/workforce/organization-leads",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OrganizationLeadsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/organization/identity",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationManagerIdentityAsync((Guid)http.Items["CommerceActor"]!,ct));
+ rest.MapGet("/organization/onboarding",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationOnboardingsAsync((Guid)http.Items["CommerceActor"]!,page??1,false,ct));
+ rest.MapGet("/workforce/organization-onboarding",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationOnboardingsAsync((Guid)http.Items["CommerceActor"]!,page??1,true,ct));
+ rest.MapGet("/organization/onboarding/{id:guid}",(Guid id,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationOnboardingDetailAsync((Guid)http.Items["CommerceActor"]!,id,false,ct));
+ rest.MapGet("/workforce/organization-onboarding/{id:guid}",(Guid id,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationOnboardingDetailAsync((Guid)http.Items["CommerceActor"]!,id,true,ct));
+ rest.MapPost("/organization/onboarding/files",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  SendCommand(http,s,"UPLOAD_ORGANIZATION_ONBOARDING_FILE",input,ct))
+  .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2850000));
+ rest.MapGet("/organization/onboarding/{id:guid}/files/{fileId:guid}",async(Guid id,Guid fileId,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,false,ct);
+  http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
+ });
+ rest.MapGet("/workforce/organization-onboarding/{id:guid}/files/{fileId:guid}",async(Guid id,Guid fileId,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
+  http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
+ });
  rest.MapGet("/workforce/orders",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/workforce/stores",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>

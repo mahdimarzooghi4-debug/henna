@@ -33,6 +33,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
+  await AuthorizeOnboardingCommand(actor,action,input,ct);
   if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
   else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -47,6 +48,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await using var tx=await db.Database.BeginTransactionAsync(ct);
   await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48710261004)",ct);
   // Re-read permissions after waiting for another transaction, including cached command replay.
+  await AuthorizeOnboardingCommand(actor,action,input,ct);
   if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
   else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -64,6 +66,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
+   "OPEN_ORGANIZATION_ONBOARDING"=>await OpenOrganizationOnboarding(actor,input,ct),
+   "SAVE_ORGANIZATION_ONBOARDING_DETAILS"=>await SaveOrganizationOnboardingDetails(actor,input,ct),
+   "UPLOAD_ORGANIZATION_ONBOARDING_FILE"=>await UploadOrganizationOnboardingFile(actor,input,ct),
+   "SUBMIT_ORGANIZATION_ONBOARDING"=>await SubmitOrganizationOnboarding(actor,input,ct),
+   "DECIDE_ORGANIZATION_ONBOARDING"=>await DecideOrganizationOnboarding(actor,input,ct),
+   "SEND_ORGANIZATION_ONBOARDING_MESSAGE"=>await SendOrganizationOnboardingMessage(actor,input,false,ct),
+   "REPLY_ORGANIZATION_ONBOARDING"=>await SendOrganizationOnboardingMessage(actor,input,true,ct),
    "REQUEST_BUYER_RESTRICTION"=>await RequestBuyerRestriction(actor,input,ct),
    "CREATE_SELLER_OVERSIGHT_CASE"=>await CreateSellerOversightCase(actor,input,ct),
    "RECORD_QUALITY_REPLACEMENT"=>await RecordQualityReplacement(actor,input,ct),
@@ -109,7 +118,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);

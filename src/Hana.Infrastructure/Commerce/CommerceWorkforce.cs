@@ -301,7 +301,12 @@ public sealed partial class CommerceService
    ORDER BY ("Body"->>'CreatedAtUtc')::timestamptz DESC, "Id"
    LIMIT 20 OFFSET {(page-1)*20}
    """).AsNoTracking().ToListAsync(ct);
-  var items=rows.Select(d=>JsonSerializer.Deserialize<OrganizationLead>(d.Body)!).ToList();
+  var items=new List<object>();
+  foreach(var row in rows){
+   var lead=JsonSerializer.Deserialize<OrganizationLead>(row.Body)!;
+   var onboarding=await FindOnboardingByLead(lead.Id,ct);
+   items.Add(new{lead.Id,lead.OrganizationName,lead.CooperationType,lead.CoveredPeople,lead.RepresentativeName,lead.RepresentativeMobile,lead.Status,lead.Version,lead.CreatedAtUtc,lead.UpdatedAtUtc,lead.OrganizationId,onboardingId=onboarding?.Id,onboardingState=onboarding?.State});
+  }
   return new{items,page,pageSize=20};
  }
  private async Task<object> UpdateOrganizationLead(Guid actor,JsonElement input,CancellationToken ct)
@@ -310,7 +315,7 @@ public sealed partial class CommerceService
   var id=Id(input,"leadId");var lead=await Get<OrganizationLead>(id,LeadKind,ct);
   var status=LeadText(input,"status",16);
   if(!LeadStatuses.Contains(status))throw new ArgumentException("Status.");
-  if(lead.Version!=Count(input,"expectedVersion",1,int.MaxValue)||lead.OrganizationId!=null)
+  if(lead.Version!=Count(input,"expectedVersion",1,int.MaxValue)||lead.OrganizationId!=null||await FindOnboardingByLead(lead.Id,ct)!=null)
    throw new CommerceConflict("LEAD_CHANGED");
   if(!(lead.Status=="NEW"&&(status is "FOLLOW_UP" or "REJECTED") ||
        lead.Status=="FOLLOW_UP"&&(status is "AGREED" or "REJECTED")))
@@ -323,16 +328,10 @@ public sealed partial class CommerceService
  }
  private async Task<object> CreateOrganizationFromLead(Guid actor,JsonElement input,CancellationToken ct)
  {
+  // Legacy direct-create endpoint retained only to reject bypasses of the
+  // preliminary approval, own-document submission and final review workflow.
   await Admin(actor,ct);ExactFields(input,"leadId","expectedVersion","registrationReference");
-  var lead=await Get<OrganizationLead>(Id(input,"leadId"),LeadKind,ct);
-  if(lead.Status!="AGREED"||lead.OrganizationId!=null||lead.Version!=Count(input,"expectedVersion",1,int.MaxValue))
-   throw new CommerceConflict("LEAD_NOT_AGREED_OR_CHANGED");
-  var reference=LeadText(input,"registrationReference",1000);
-  var org=new CommerceOrganization(Guid.NewGuid(),lead.OrganizationName,reference,lead.CooperationType,lead.Id);
-  await Put(org.Id,actor,"ORGANIZATION",org,ct);
-  var changed=lead with{OrganizationId=org.Id,Version=checked(lead.Version+1),UpdatedAtUtc=clock.UtcNow};
-  await Put(lead.Id,Guid.Empty,LeadKind,changed,ct);
-  return new{leadId=lead.Id,organizationId=org.Id,version=changed.Version};
+  throw new CommerceConflict("ORGANIZATION_ONBOARDING_REQUIRED");
  }
  public async Task<object> OperationsOrdersAsync(Guid actor,int page,CancellationToken ct,bool deliveryOnly=false)
  {

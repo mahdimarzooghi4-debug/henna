@@ -42,6 +42,7 @@ try {
   await page.route("**/api/catalog/categories",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:categoryId,name:"مواد غذایی",slug:"food"}]})}));
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
+    if(url.pathname==="/api/organization/identity")return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({accountId:FOREIGN,displayName:"مدیر نمونه سازمان",jobTitle:"مدیر سازمان"})});
     if(url.pathname.startsWith("/api/organization/credit-workspace/")){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       const seg=url.pathname.split("/").filter(Boolean).slice(3),scope=seg[0],org=seg[1],action=seg[2],req=route.request();

@@ -1,4 +1,4 @@
-type OrganizationReturnTo = "/organization" | "/organization/programs" |
+type OrganizationReturnTo = "/organization" | "/organization/onboarding" | "/organization/programs" |
   "/organization/programs/requests" | "/organization/status" | "/organization/roster" | "/organization/usage" | "/organization/reports" |
   "/organization/finance" | "/organization/support" | "/organization/account" | "/organization/notifications" |
   `/organization/programs/${string}`;
@@ -13,7 +13,7 @@ export function safeAuthReturnTo(value: unknown): AuthReturnTo | null {
   switch (value) {
     case "/seller/register": case "/seller": case "/cart": case "/checkout":
     case "/orders": case "/admin/dashboard": case "/admin/workforce": case "/account": case "/account/addresses": case "/buyer/profile": case "/wallet":
-    case "/organization": case "/organization/programs": case "/organization/programs/requests": case "/organization/status":
+    case "/organization": case "/organization/onboarding": case "/organization/programs": case "/organization/programs/requests": case "/organization/status":
     case "/organization/usage": case "/organization/reports": case "/organization/roster":
     case "/organization/finance": case "/organization/support": case "/organization/account": case "/organization/notifications":
       return value;
