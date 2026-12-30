@@ -77,7 +77,7 @@ export type DailyPayout=SettlementAmounts&{id:string;cycleId:string;sellerId:str
 export function dailyPayoutView(p:DailyPayout){
  if(!validSettlementAmounts(p)||!p.lines.length||p.lines.some(l=>!validSettlementAmounts(l)||l.netRial<0)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(p.state)||(p.state==="NO_BANK_TRANSFER_REQUIRED"?p.netRial!==0:p.netRial<=0))return null;
  if(new Set(p.lines.map(l=>l.settlementId)).size!==p.lines.length||new Set(p.lines.map(l=>l.orderId)).size!==p.lines.length)return null;
- for(const k of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(p.lines.reduce((a,l)=>a+BigInt(l[k]),0n)!==BigInt(p[k]))return null;
+ for(const k of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(p.lines.reduce((a,l)=>a+BigInt(l[k]),BigInt(0))!==BigInt(p[k]))return null;
  const facts=(a:SettlementAmounts)=>[money("فروش ناخالص",a.grossRial),money("بازپرداخت مشتری",a.refundRial),money("جریمه",a.penaltyRial),money("کارمزد حنا",a.fixedFeeRial),money("خالص محاسبه‌شده",a.netRial)];
  return {date:new Intl.DateTimeFormat("fa-IR",{dateStyle:"long",timeZone:"Asia/Tehran"}).format(new Date(p.businessDate)),status:p.state==="NO_BANK_TRANSFER_REQUIRED"?"بدون مبلغ قابل انتقال":"در انتظار اتصال و تأیید بانکی",fields:[count("تعداد فاکتور",p.lines.length),...facts(p)],lines:p.lines.map(l=>({id:l.settlementId,orderId:l.orderId,fields:facts(l)})),notice:"هنوز انتقال بانکی تأیید نشده است."};
 }

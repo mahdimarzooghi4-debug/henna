@@ -24,10 +24,14 @@ OFFER_ROW={"Id":OFFER,"ProductId":PRODUCT,"CategoryId":ACTOR,"PriceRial":350000,
 INTAKE_ROW={"SellerId":ACTOR,"AcceptingOrders":True,"Version":0,"UpdatedAtUtc":None}
 PRODUCT_ROW={"id":PRODUCT,"categoryId":ACTOR,"kind":"GOOD","name":"پنیر آزمایشی اندروید","description":None,"imageUrl":None}
 INVOICE={"orderId":ORDER,"invoiceId":OFFER,"number":15,"issuedAtUtc":NOW,"buyerName":"مشتری آزمایشی","sellerName":"فروشگاه آزمایشی اندروید","purchaseType":"PERSONAL","issuer":{"legalName":"شرکت حنا (آزمایشی)","stampPngBase64":None},"seller":{"applicantType":"NATURAL","name":"فروشنده آزمایشی","storeName":"فروشگاه آزمایشی اندروید","legalNationalId":None,"registrationNumber":None,"economicCode":None,"address":"نشانی نمونه","postalCode":"1234567890","businessPhone":"02112345678"},"buyerAddress":"نشانی نمونه خریدار","company":None,"items":[{"productName":"پنیر آزمایشی اندروید","quantity":1,"unitPriceRial":350000}],"totalRial":350000,"cashPaidRial":350000,"creditPaidRial":0,"state":"ISSUED","taxRegistrationState":"NOT_RECORDED"}
+PAYOUT_ID="60000000-0000-4000-8000-000000000033"
+HISTORICAL_ORDER="60000000-0000-4000-8000-000000000034"
+PAYOUT_AMOUNTS={"GrossRial":400000,"RefundRial":20000,"PenaltyRial":10000,"FixedFeeRial":10000,"NetRial":360000}
+PAYOUT={**PAYOUT_AMOUNTS,"Id":PAYOUT_ID,"CycleId":"60000000-0000-4000-8000-000000000035","SellerId":ACTOR,"BusinessDate":"2026-12-28","CutoffUtc":"2026-12-28T20:30:00Z","PreparedAtUtc":"2026-12-28T20:31:00Z","State":"AWAITING_VERIFIED_BANK_DESTINATION","Lines":[{**PAYOUT_AMOUNTS,"SettlementId":"60000000-0000-4000-8000-000000000036","OrderId":HISTORICAL_ORDER,"FeeVersion":"fee-fixture"}]}
 lock=threading.Lock()
 auth=False
 receipts={}
-events={"intake":0,"otp":0,"orders":0,"offer":0,"invoice":0,"logout":0}
+events={"intake":0,"otp":0,"orders":0,"offer":0,"invoice":0,"logout":0,"payouts":0}
 def record():
     STATE.write_text(json.dumps(events|{"acceptingOrders":INTAKE_ROW["AcceptingOrders"],"intakeVersion":INTAKE_ROW["Version"],"orderVersion":ORDER_ROW["Version"],"stock":OFFER_ROW["Stock"],"offerVersion":OFFER_ROW["Version"]}))
 def page(items): return {"page":1,"pageSize":20,"items":items}
@@ -60,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/v1/seller/offers":return self.send(200,page([OFFER_ROW]))
             if path=="/api/v1/seller/orders/"+ORDER+"/invoice":
                 events["invoice"]+=1;record();return self.send(200,INVOICE)
+            if path=="/api/v1/seller/payout-batches":
+                events["payouts"]+=1;record();return self.send(200,page([PAYOUT]))
             if path in ["/api/v1/seller/incidents","/api/v1/seller/settlements","/api/v1/seller/notifications","/api/v1/me/tickets","/api/v1/seller/mono-packaging-profiles"]:return self.send(200,page([]))
             return self.failed(404)
     def do_POST(self):

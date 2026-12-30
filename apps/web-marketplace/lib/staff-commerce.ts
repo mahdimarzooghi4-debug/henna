@@ -277,7 +277,7 @@ const payout = (value:unknown):DailyPayout=>{
     (x.State==="NO_BANK_TRANSFER_REQUIRED"?a.netRial!==0:a.netRial<=0))throw Error();
   const lines=list(x.Lines,(entry):DailyPayoutLine=>{const l=row(entry),v=amounts(l);if(!validSettlementAmounts(v))throw Error();return {...v,settlementId:id(l.SettlementId),orderId:id(l.OrderId),feeVersion:text(l.FeeVersion,120)};},2000);
   if(!lines.length||new Set(lines.map(l=>l.settlementId.toLowerCase())).size!==lines.length||new Set(lines.map(l=>l.orderId.toLowerCase())).size!==lines.length)throw Error();
-  for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),0n)!==BigInt(a[key]))throw Error();
+  for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),BigInt(0))!==BigInt(a[key]))throw Error();
   const date=text(x.BusinessDate,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error();
   const cutoffUtc=time(x.CutoffUtc),preparedAtUtc=time(x.PreparedAtUtc);if(Date.parse(preparedAtUtc)<Date.parse(cutoffUtc))throw Error();
   return {...a,id:id(x.Id),cycleId:id(x.CycleId),sellerId:id(x.SellerId),businessDate:date,cutoffUtc,preparedAtUtc,state:x.State as DailyPayout["state"],lines};

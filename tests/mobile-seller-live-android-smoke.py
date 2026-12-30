@@ -109,11 +109,41 @@ def main():
     tap_text("از سرگیری پذیرش سفارش‌ها");tap_text("تأیید")
     wait_screen("توقف موقت سفارش‌های جدید")
     verify_state(intake=2,acceptingOrders=True,intakeVersion=2,orderVersion=2)
+    # Exercise the actual daily settlement read and per-invoice proof before the
+    # existing native Android PDF chooser (which is separately required).
+    tap_text("حساب")
+    wait_screen("حساب فروشنده")
+    for _ in range(6):
+        _,screen=hierarchy()
+        if "تسویه‌حساب‌ها" in screen:break
+        execute("adb","shell","input","swipe","500","1450","500","500","300")
+    tap_text("تسویه‌حساب‌ها")
+    wait_screen("تسویه تجمیعی روزانه","در انتظار اتصال و تأیید بانکی")
+    verify_state(payouts=1)
+    assert_navigation()
+    capture("daily-payout")
+    for _ in range(6):
+        _,screen=hierarchy()
+        if "ریز فاکتورهای این تسویه" in screen:break
+        execute("adb","shell","input","swipe","500","1450","500","500","300")
+    tap_text("ریز فاکتورهای این تسویه")
+    for _ in range(6):
+        _,screen=hierarchy()
+        if "فاکتور 60000000" in screen:break
+        execute("adb","shell","input","swipe","500","1450","500","500","300")
+    wait_screen("فاکتور 60000000")
+    capture("daily-payout-detail")
     tap_text("سفارش‌ها")
     wait_screen("دریافت PDF فاکتور")
     tap_text("دریافت PDF فاکتور")
     # Sharing is delegated to the real Android OS chooser, not a JS mock.
-    wait_screen("Sharing 1 file",".pdf",timeout=90)
+    try:
+        wait_screen("Sharing 1 file",".pdf",timeout=90)
+    except AssertionError:
+        print("PDF fixture evidence:",FIXTURE.read_text(),flush=True)
+        print(execute("adb","logcat","-d","-t","300",check=False),flush=True)
+        capture("invoice-share-failure")
+        raise
     verify_state(invoice=1)
     capture("invoice-share")
     execute("adb","shell","input","keyevent","4")
