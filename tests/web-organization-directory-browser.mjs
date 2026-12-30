@@ -8,8 +8,8 @@ const base = "http://127.0.0.1:3032";
 const ids = Array.from({length: 5}, (_, i) => "60000000-0000-4000-8000-00000000003" + (i+1));
 const [ORG, OTHER, PROGRAM, SECOND, FOREIGN] = ids;
 const organizations = [
-  {id:ORG, name:"سازمان پایدار", managerCount:1, beneficiaryCount:7, programCount:1},
-  {id:OTHER, name:"سازمان دوم", managerCount:2, beneficiaryCount:0, programCount:1},
+  {id:ORG, name:"سازمان پایدار", cooperationType:"SUPPORTIVE", managerCount:1, beneficiaryCount:7, programCount:1},
+  {id:OTHER, name:"سازمان دوم", cooperationType:"COMMERCIAL", managerCount:2, beneficiaryCount:0, programCount:1},
 ];
 const programs = [
   {id:PROGRAM, organizationId:ORG, name:"طرح قدیمی", fundedRial:5000, unallocatedRial:2000,
@@ -17,7 +17,7 @@ const programs = [
   {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2},
 ];
-let web, browser, logs = "", accessStatus = 200, calls = 0;
+let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
     detached:true, stdio:["ignore","pipe","pipe"], env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
@@ -39,6 +39,23 @@ try {
   // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
+      const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
+      if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
+      if(url.pathname.endsWith("/enrollments"))return answer({organizationId:ORG,page:1,pageSize:20,items:enrollmentItems});
+      const req=route.request(),bulk=(req.headers()["content-type"]??"").startsWith("multipart/form-data");
+      if(url.pathname.endsWith("/preview")){
+        previewGroup=bulk?"EMPLOYEE":req.postDataJSON().memberGroup;previewBulk=bulk;
+        return answer({organizationId:ORG,memberGroup:previewGroup,totalRows:1,valid:true,previewToken:"a".repeat(64),rows:[{row:1,displayName:bulk?"کارمند نمونه":"مددجوی نمونه",mobileMasked:"091••••1234"}],errors:[]});
+      }
+      if(url.pathname.endsWith("/commit")){
+        assert.ok(req.headers()["idempotency-key"]);
+        assert.equal(bulk,previewBulk);
+        const item={id:bulk?SECOND:PROGRAM,displayName:bulk?"کارمند نمونه":"مددجوی نمونه",memberGroup:previewGroup,mobileMasked:"091••••1234",state:"PENDING_VERIFICATION",createdAtUtc:"2026-12-30T12:00:00Z"};
+        enrollmentItems=[...enrollmentItems,item];return answer({organizationId:ORG,createdCount:1,items:[item]});
+      }
+      throw Error("Unexpected enrollment route "+url.pathname);
+    }
     assert.equal(url.pathname, "/api/organization/dashboard");
     assert.equal(url.search, "");
     assert.equal(route.request().method(), "GET");
@@ -142,6 +159,27 @@ try {
   await page.getByRole("button",{name:"تأیید کد و ورود"}).click();
   await page.waitForURL(base + detailPath);
   await page.getByRole("heading",{name:"طرح آینده",exact:true}).waitFor();
+  await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).getByRole("link",{name:"افراد سازمان",exact:true}).click();
+  await page.getByRole("heading",{name:"تعریف افراد سازمان",exact:true}).waitFor();
+  await page.getByLabel("گروه فرد",{exact:true}).selectOption("SUPPORT_RECIPIENT");
+  await page.getByLabel("نام و نام خانوادگی",{exact:true}).fill("مددجوی نمونه");
+  await page.getByLabel("شماره موبایل",{exact:true}).fill("09129999123");
+  await page.getByLabel("کد ملی",{exact:true}).fill("0012345679");
+  await page.getByRole("button",{name:"بررسی پیش از ثبت"}).click();
+  await page.getByRole("heading",{name:"پیش‌نمایش ۱ ردیف"}).waitFor();
+  await page.screenshot({path:"artifacts/henna-organization/enrollment-manual.png",fullPage:true});
+  await page.getByRole("button",{name:"تأیید نهایی ثبت"}).click();
+  await page.getByText("۱ فرد ثبت شد و در انتظار احراز است.").waitFor();
+  await page.getByRole("button",{name:"ثبت گروهی اکسل"}).click();
+  await page.getByLabel("گروه فرد",{exact:true}).selectOption("EMPLOYEE");
+  await page.getByLabel("فایل افراد (XLSX یا CSV)").setInputFiles({name:"people.csv",mimeType:"text/csv",buffer:Buffer.from("displayName,externalReference,phone\nکارمند نمونه,0001,09129999124")});
+  await page.getByRole("button",{name:"بررسی پیش از ثبت"}).click();
+  await page.getByRole("heading",{name:"پیش‌نمایش ۱ ردیف"}).waitFor();
+  await page.screenshot({path:"artifacts/henna-organization/enrollment-bulk.png",fullPage:true});
+  await page.getByRole("button",{name:"تأیید نهایی ثبت"}).click();
+  await page.getByText("۱ فرد ثبت شد و در انتظار احراز است.").waitFor();
+  await page.getByText("کارمند نمونه",{exact:true}).waitFor();
+  assert.equal(enrollmentItems.length,2);
   assert.equal(requests,1);
   assert.equal(verifications,1);
   assert.ok(calls >= 10);

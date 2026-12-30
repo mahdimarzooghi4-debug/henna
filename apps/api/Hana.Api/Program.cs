@@ -169,6 +169,13 @@ if (hasCommerceDb)
         invoiceIssuerName=null; // Never issue an operational invoice with the preview placeholder.
     builder.Services.AddSingleton(new InvoiceIssuerOptions(invoiceIssuerName,
         builder.Configuration["Commerce:InvoiceIssuer:StampPngBase64"]));
+    // Dedicated organization roster key: never reuse OTP or user secrets.
+    var rosterKey=builder.Configuration["Organization:RecipientKeyBase64"];
+    if(!string.IsNullOrWhiteSpace(rosterKey))
+    {
+        var rosterBytes=Convert.FromBase64String(rosterKey);
+        builder.Services.AddSingleton(new Hana.Infrastructure.Organization.OrganizationRecipientCryptography(rosterBytes));
+    }
     builder.Services.AddScoped<CommerceService>();
     builder.Services.AddScoped<IMonoDeliveryCorrelationStore, MonoDeliveryCorrelationStore>();
     builder.Services.AddScoped<MonoSellerBranchMappingService>();

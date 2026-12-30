@@ -100,6 +100,16 @@ public sealed class OrganizationRecipientCryptography
         return HexHmac(canonical);
     }
 
+    // Roster identifiers are organization-scoped, not program membership
+    // and never identity proof. Different domains prevent cross-purpose joins.
+    public string RosterFingerprint(Guid organizationId,string domain,string normalizedValue)
+    {
+        if(organizationId==Guid.Empty||domain is not("PHONE" or "NATIONAL_CODE" or "EMPLOYEE_REFERENCE" or "PREVIEW")||
+           string.IsNullOrEmpty(normalizedValue)||normalizedValue.Contains('\0'))
+            throw new ArgumentException("Invalid roster fingerprint inputs.");
+        return HexHmac(string.Join('\0',"hana:organization:roster:v1",organizationId.ToString("N"),domain,normalizedValue));
+    }
+
     private string HexHmac(string canonical) =>
         Convert.ToHexString(
             HMACSHA256.HashData(

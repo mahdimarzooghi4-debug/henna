@@ -10003,6 +10003,252 @@
         }
       }
     },
+    "/api/v1/organization/{id}/enrollments": {
+      "get": {
+        "description": "Verified manager of exact organization; pending declarations only, masked identifiers.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationEnrollmentItem"
+                      },
+                      "maxItems": 20
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "organizationId",
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/{id}/enrollments/{operation}": {
+      "post": {
+        "description": "Verified manager of exact organization; preview and atomic confirmed commit, one group per import; no identity or credit activation. Commit requires preview token and idempotency key.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "commit"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Required for commit; not used for preview."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationEnrollmentPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationEnrollmentCommit"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "memberGroup": {
+                    "type": "string",
+                    "enum": [
+                      "EMPLOYEE",
+                      "SUPPORT_RECIPIENT"
+                    ]
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "previewToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "memberGroup",
+                  "displayName",
+                  "reference",
+                  "mobile"
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "memberGroup": {
+                    "type": "string",
+                    "enum": [
+                      "EMPLOYEE",
+                      "SUPPORT_RECIPIENT"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "previewToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "memberGroup",
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/evidence/{id}": {
       "get": {
         "description": "Private evidence download; owner, current SUPPORT or active seller of the referenced incident. no-store, attachment, nosniff, CSP sandbox.",
@@ -16718,6 +16964,189 @@
           "memberGroup",
           "mobileMasked",
           "verified"
+        ]
+      },
+      "OrganizationEnrollmentItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "memberGroup": {
+            "type": "string",
+            "enum": [
+              "EMPLOYEE",
+              "SUPPORT_RECIPIENT"
+            ]
+          },
+          "mobileMasked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 11
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING_VERIFICATION"
+            ]
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "memberGroup",
+          "mobileMasked",
+          "state",
+          "createdAtUtc"
+        ]
+      },
+      "OrganizationEnrollmentError": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "row",
+          "field",
+          "code",
+          "message"
+        ]
+      },
+      "OrganizationEnrollmentPreview": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberGroup": {
+            "type": "string",
+            "enum": [
+              "EMPLOYEE",
+              "SUPPORT_RECIPIENT"
+            ]
+          },
+          "totalRows": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "previewToken": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                },
+                "displayName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "mobileMasked": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 11
+                }
+              },
+              "required": [
+                "row",
+                "displayName",
+                "mobileMasked"
+              ]
+            },
+            "maxItems": 500
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationEnrollmentError"
+            }
+          }
+        },
+        "required": [
+          "organizationId",
+          "memberGroup",
+          "totalRows",
+          "valid",
+          "previewToken",
+          "rows",
+          "errors"
+        ]
+      },
+      "OrganizationEnrollmentCommit": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationEnrollmentItem"
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "organizationId",
+          "createdCount",
+          "items"
         ]
       },
       "SellerSettlementCycle": {

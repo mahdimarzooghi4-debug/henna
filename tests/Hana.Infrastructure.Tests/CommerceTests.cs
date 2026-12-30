@@ -660,7 +660,7 @@ public sealed class CommerceTests
    services.RemoveAll<HanaGeographyDbContext>();services.AddScoped(_=>new HanaGeographyDbContext(new DbContextOptionsBuilder<HanaGeographyDbContext>().UseNpgsql(connection).Options));
    services.RemoveAll<HanaCommerceDbContext>();services.AddScoped(_=>Context(connection));
   });
-  b.UseEnvironment("Development");b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:IdentityDb"]=connection,["ConnectionStrings:CommerceDb"]=connection,["Commerce:InvoiceIssuer:LegalName"]="CI Hana legal issuer"}));
+  b.UseEnvironment("Development");b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:IdentityDb"]=connection,["ConnectionStrings:CommerceDb"]=connection,["Commerce:InvoiceIssuer:LegalName"]="CI Hana legal issuer",["Organization:RecipientKeyBase64"]=Convert.ToBase64String(Enumerable.Repeat((byte)39,32).ToArray())}));
  });
  using var anonymous=factory.CreateClient();using var customer=factory.CreateClient();using var other=factory.CreateClient();using var operatorClient=factory.CreateClient();using var storeClient=factory.CreateClient();
  customer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[buyer]);other.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[stranger]);operatorClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[admin]);storeClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",tokens[seller]);
@@ -1428,6 +1428,43 @@ public sealed class CommerceTests
  Assert.Equal(2,rosterBody.GetProperty("items").GetArrayLength());
  Assert.All(rosterBody.GetProperty("items").EnumerateArray(),m=>Assert.Equal(5,m.EnumerateObject().Count()));
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/organization/"+Guid.NewGuid()+"/roster")).StatusCode);
+ // Enrollment declarations through the actual API are organization-scoped,
+ // remain pending verification, and never leak a raw phone or national ID.
+ var enrollmentPath="/api/v1/organization/"+organizationId+"/enrollments";
+ var enrollmentInput=new{memberGroup="SUPPORT_RECIPIENT",displayName="CI declared recipient",reference="0012345679",mobile="09129999123"};
+ Assert.Equal(HttpStatusCode.NotFound,(await PostPath(customer,enrollmentPath+"/preview",enrollmentInput)).StatusCode);
+ var previewResponse=await PostPath(other,enrollmentPath+"/preview",enrollmentInput);Assert.Equal(HttpStatusCode.OK,previewResponse.StatusCode);
+ var preview=await previewResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.True(preview.GetProperty("valid").GetBoolean());
+ var previewKey=preview.GetProperty("previewToken").GetString()!;
+ var enrollmentCommit=new{enrollmentInput.memberGroup,enrollmentInput.displayName,enrollmentInput.reference,enrollmentInput.mobile,previewToken=previewKey};
+ var enrollmentCommand=Guid.NewGuid();
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,enrollmentPath+"/commit",enrollmentCommit with{displayName="modified"},enrollmentCommand)).StatusCode);
+ var enrolled=await PostPath(other,enrollmentPath+"/commit",enrollmentCommit,enrollmentCommand);Assert.Equal(HttpStatusCode.OK,enrolled.StatusCode);
+ var enrolledJson=await enrolled.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(1,enrolledJson.GetProperty("createdCount").GetInt32());
+ Assert.Equal("PENDING_VERIFICATION",enrolledJson.GetProperty("items")[0].GetProperty("state").GetString());
+ Assert.DoesNotContain("0012345679",enrolledJson.GetRawText());Assert.DoesNotContain("09129999123",enrolledJson.GetRawText());
+ var retryEnrollment=await PostPath(other,enrollmentPath+"/commit",enrollmentCommit,enrollmentCommand);Assert.Equal(HttpStatusCode.OK,retryEnrollment.StatusCode);
+ Assert.Equal(enrolledJson.GetProperty("items")[0].GetProperty("id").GetGuid(),(await retryEnrollment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0].GetProperty("id").GetGuid());
+ Assert.Equal(HttpStatusCode.Conflict,(await PostPath(other,enrollmentPath+"/commit",enrollmentCommit)).StatusCode);
+ var duplicatePreview=await PostPath(other,enrollmentPath+"/preview",enrollmentInput);Assert.False((await duplicatePreview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("valid").GetBoolean());
+ async Task<HttpResponseMessage> ImportEnrollment(string operation,byte[] bytes,string fileName,string? token=null,Guid? command=null)
+ {
+  using var form=new MultipartFormDataContent();form.Add(new StringContent("EMPLOYEE"),"memberGroup");form.Add(new ByteArrayContent(bytes),"file",fileName);
+  if(token!=null)form.Add(new StringContent(token),"previewToken");
+  using var req=new HttpRequestMessage(HttpMethod.Post,enrollmentPath+"/"+operation){Content=form};if(command is Guid key)req.Headers.Add("Idempotency-Key",key.ToString());
+  return await other.SendAsync(req);
+ }
+ var excelRows=OrganizationImportFoundationTests.RosterXlsxForIntegration();
+ var excelPreviewResponse=await ImportEnrollment("preview",excelRows,"people.xlsx");Assert.Equal(HttpStatusCode.OK,excelPreviewResponse.StatusCode);
+ var excelPreview=await excelPreviewResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.True(excelPreview.GetProperty("valid").GetBoolean());Assert.Equal(2,excelPreview.GetProperty("totalRows").GetInt32());
+ var excelCommit=await ImportEnrollment("commit",excelRows,"people.xlsx",excelPreview.GetProperty("previewToken").GetString(),Guid.NewGuid());Assert.Equal(HttpStatusCode.OK,excelCommit.StatusCode);
+ Assert.Equal(2,(await excelCommit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("createdCount").GetInt32());
+ var listedEnrollments=await other.GetAsync(enrollmentPath);Assert.Equal(HttpStatusCode.OK,listedEnrollments.StatusCode);
+ Assert.Equal(3,(await listedEnrollments.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength());
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(enrollmentPath)).StatusCode);
+ var storedEnrollment=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORGANIZATION_ENROLLMENT"&&d.OwnerId==organizationId).ToListAsync());
+ Assert.Equal(3,storedEnrollment.Count);Assert.All(storedEnrollment,d=>{Assert.DoesNotContain("0012345679",d.Body);Assert.DoesNotContain("09129999123",d.Body);});
+
  var orgProgram=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI organization program",fundingReference="private-funding-ref",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId});
  Assert.Equal(HttpStatusCode.OK,orgProgram.StatusCode);
  var organizationDashboard=await other.GetAsync("/api/v1/organization/dashboard");

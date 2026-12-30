@@ -125,6 +125,35 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().OperationsStoresAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/organization/{id:guid}/roster",(Guid id,int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OrganizationRosterAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapGet("/organization/{id:guid}/enrollments",(Guid id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().OrganizationEnrollmentsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapPost("/organization/{id:guid}/enrollments/{operation}",async(Guid id,string operation,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  if(operation is not("preview" or "commit"))return Results.NotFound();
+  var service=services.GetRequiredService<CommerceService>();var actor=(Guid)http.Items["CommerceActor"]!;
+  await service.EnsureOrganizationEnrollmentAccessAsync(actor,id,ct);
+  var max=OrganizationRecipientImportParser.MaxFileBytes+64*1024;if(http.Request.ContentLength>max)return Results.BadRequest();
+  string group;string? previewToken;List<OrganizationEnrollmentInput> rows;
+  if(http.Request.HasFormContentType)
+  {
+   var form=await http.Request.ReadFormAsync(ct);
+   if(form.Files.Count!=1||form.Keys.Any(k=>k!="memberGroup"&&k!="previewToken")||form["memberGroup"].Count!=1||form["previewToken"].Count>1)return Results.BadRequest();
+   group=form["memberGroup"].ToString();previewToken=form["previewToken"].ToString();
+   var parsed=await OrganizationRecipientImportParser.ParseAsync(form.Files[0],ct);
+   if(parsed.Errors.Count>0)return Results.BadRequest(new{errors=parsed.Errors});
+   rows=parsed.Rows.Select(r=>new OrganizationEnrollmentInput(r.RowNumber,r.DisplayName.Value,r.ExternalReference.Value,r.Phone.Value)).ToList();
+  }
+  else
+  {
+   if(http.Request.ContentLength>8192)return Results.BadRequest();
+   var x=await http.Request.ReadFromJsonAsync<JsonElement>(cancellationToken:ct);
+   if(x.ValueKind!=JsonValueKind.Object||x.EnumerateObject().Any(p=>p.Name is not("memberGroup" or "displayName" or "reference" or "mobile" or "previewToken")))return Results.BadRequest();
+   group=x.GetProperty("memberGroup").GetString()??"";previewToken=x.TryGetProperty("previewToken",out var token)?token.GetString():null;
+   rows=[new(1,x.GetProperty("displayName").GetString()??"",x.GetProperty("reference").GetString()??"",x.GetProperty("mobile").GetString()??"")];
+  }
+  if(operation=="preview")return Results.Ok(await service.PreviewOrganizationEnrollmentsAsync(actor,id,group,rows,ct));
+  if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var command)||command==Guid.Empty||string.IsNullOrWhiteSpace(previewToken))return Results.BadRequest();
+  return Results.Ok(await service.CommitOrganizationEnrollmentsAsync(actor,id,group,rows,previewToken,command,ct));
+ }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2162688)).DisableAntiforgery();
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().OrganizationDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapSellerCourier(app);

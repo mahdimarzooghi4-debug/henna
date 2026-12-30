@@ -63,6 +63,10 @@ public sealed class OrganizationImportFoundationTests
         Assert.Contains(badUtf8.Errors, e => e.Code == "CSV_ENCODING");
     }
 
+    internal static byte[] RosterXlsxForIntegration()=>Xlsx(
+        "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>CI Employee One</t></is></c><c r=\"B2\" t=\"inlineStr\"><is><t>0001</t></is></c><c r=\"C2\" t=\"inlineStr\"><is><t>09129999124</t></is></c></row>"+
+        "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>CI Employee Two</t></is></c><c r=\"B3\" t=\"inlineStr\"><is><t>0002</t></is></c><c r=\"C3\" t=\"inlineStr\"><is><t>09129999125</t></is></c></row>");
+
     private static byte[] Xlsx(string data, bool duplicateEntry = false,
         string? relationships = null, int expandedPadding = 0)
     {
