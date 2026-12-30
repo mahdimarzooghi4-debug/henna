@@ -1,1 +1,4 @@
-"use client";import {AdminAccess} from "../../../components/admin-shell";import {Workforce} from "../workforce/workforce-view";import Link from "next/link";import styles from "../../../components/admin-shell.module.css";export default function Page(){return <AdminAccess roles={["admin","operations"]}><main className={styles.workspace}><section className={styles.card}><h1>کالا و سفارش‌ها</h1><div className={styles.cards}><Link href="/admin/orders/logistics">لجستیک و وضعیت ارسال<span>رهگیری سفارش‌های ارسالی و وضعیت مونو ←</span></Link></div></section></main><Workforce view="orders"/></AdminAccess>}
+"use client";
+import {AdminAccess} from "../../../components/admin-shell";
+import {AdminOrderDirectory} from "../../../components/admin-order-directory";
+export default function Page(){return <AdminAccess roles={["admin","operations"]}><AdminOrderDirectory/></AdminAccess>}

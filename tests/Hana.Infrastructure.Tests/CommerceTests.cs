@@ -995,6 +995,21 @@ public sealed class CommerceTests
  foreach(var nonSupport in new[]{customer,storeClient,other})
   Assert.Equal(HttpStatusCode.Forbidden,(await nonSupport.GetAsync(supportShippingPath)).StatusCode);
  var grantSupport=await Post(operatorClient,"SET_STAFF_PERMISSION",new{accountId=stranger,permission="SUPPORT",active=true});Assert.Equal(HttpStatusCode.OK,grantSupport.StatusCode);
+ var opsOrderListPath="/api/v1/workforce/order-directory?search="+sellerCancelId.ToString("N")[..8]+"&sellerSearch=CI&state=CANCELLED&mode=PICKUP";
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(opsOrderListPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(opsOrderListPath)).StatusCode);Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderListPath)).StatusCode);
+ var adminOrderListResponse=await operatorClient.GetAsync(opsOrderListPath);Assert.Equal(HttpStatusCode.OK,adminOrderListResponse.StatusCode);
+ var adminOrderListBody=await adminOrderListResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var adminOrderRow=Assert.Single(adminOrderListBody.GetProperty("items").EnumerateArray());Assert.Equal(sellerCancelId,adminOrderRow.GetProperty("orderId").GetGuid());Assert.Equal("CANCELLED",adminOrderRow.GetProperty("orderState").GetString());Assert.Equal(sellerCancelId.ToString("N")[..8].ToUpperInvariant(),adminOrderRow.GetProperty("orderReference").GetString());
+ Assert.Equal(sellerCancelOrder.GetProperty("TotalRial").GetInt64(),adminOrderRow.GetProperty("totalRial").GetInt64());Assert.DoesNotContain("buyerAddress",adminOrderRow.GetRawText());
+ var opsOrderDetailPath="/api/v1/workforce/order-directory/"+sellerCancelId;
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderDetailPath)).StatusCode);
+ var adminOrderDetailResponse=await operatorClient.GetAsync(opsOrderDetailPath);Assert.Equal(HttpStatusCode.OK,adminOrderDetailResponse.StatusCode);
+ var adminOrderDetail=await adminOrderDetailResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("STORE_CLOSED",adminOrderDetail.GetProperty("cancellationReason").GetString());
+ Assert.Contains(adminOrderDetail.GetProperty("history").EnumerateArray(),h=>h.GetProperty("code").GetString()=="CANCELLED");Assert.NotEmpty(adminOrderDetail.GetProperty("items").EnumerateArray());
+ Assert.Equal(HttpStatusCode.NotFound,(await operatorClient.GetAsync("/api/v1/workforce/order-directory/"+Guid.NewGuid())).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderDetailPath+"/invoice")).StatusCode);
+
  // Cooperation requests are anonymous leads, not account registration. Exact
  // replay, duplicate payload, rate bounds and current role checks are exercised
  // through the real HTTP entry points and disposable PostgreSQL.
@@ -1126,6 +1141,8 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"FINANCE"}})).StatusCode);
  var opsGrant=new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"OPERATIONS"}};
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",opsGrant)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await other.GetAsync(opsOrderListPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderDetailPath+"/invoice")).StatusCode);
  var namedStaff=new{accountId=stranger,expectedPermissions=new[]{"OPERATIONS"},permissions=new[]{"OPERATIONS"},firstName="نام",lastName="خانوادگی",jobTitle="مدیر عملیات حنا",operationsManager=true,expectedProfileVersion=0};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff)).StatusCode);
  var staffProfileKey=Guid.NewGuid();
@@ -1134,6 +1151,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff)).StatusCode);
  var staffCaps=await other.GetAsync("/api/v1/workforce/capabilities");Assert.Equal(HttpStatusCode.OK,staffCaps.StatusCode);
  var staffIdentity=await staffCaps.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("نام خانوادگی",staffIdentity.GetProperty("displayName").GetString());Assert.True(staffIdentity.GetProperty("operationsManager").GetBoolean());
+ Assert.Equal(HttpStatusCode.OK,(await other.GetAsync(opsOrderDetailPath+"/invoice")).StatusCode);
  var managerCaps=await operatorClient.GetAsync("/api/v1/workforce/capabilities");Assert.False((await managerCaps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operationsManager").GetBoolean());
  // Restriction is a purchase-only maker/checker workflow, never an administrator action.
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_STAFF_PERMISSION",new{accountId=seller,permission="SUPPORT",active=true})).StatusCode);
@@ -1921,6 +1939,7 @@ public sealed class CommerceTests
  Assert.Equal("CI Hana legal issuer",actualInvoice.GetProperty("issuer").GetProperty("legalName").GetString());
  Assert.Equal("CI company updated",actualInvoice.GetProperty("company").GetProperty("name").GetString());
  Assert.Equal("10000123456",actualInvoice.GetProperty("company").GetProperty("nationalId").GetString());
+ var adminLegalInvoice=await operatorClient.GetAsync("/api/v1/workforce/order-directory/"+legalOrder.GetProperty("Id").GetGuid()+"/invoice");Assert.Equal(HttpStatusCode.OK,adminLegalInvoice.StatusCode);Assert.True(JsonElement.DeepEquals(actualInvoice,await adminLegalInvoice.Content.ReadFromJsonAsync<JsonElement>()));
  Assert.Equal(legalOrder.GetProperty("TotalRial").GetInt64(),actualInvoice.GetProperty("totalRial").GetInt64());
  Assert.True(actualInvoice.GetProperty("number").GetInt64()>receiptPersonal.GetProperty("number").GetInt64());
  Assert.True(JsonElement.DeepEquals(actualInvoice,await (await customer.GetAsync(invoicePath)).Content.ReadFromJsonAsync<JsonElement>()));

@@ -162,6 +162,12 @@ internal static class CommerceEndpoints
   var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
  });
+ rest.MapGet("/workforce/order-directory",(int? page,string? search,string? sellerSearch,string? state,string? mode,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OperationsOrderListAsync((Guid)http.Items["CommerceActor"]!,page??1,search,sellerSearch,state??"ALL",mode??"ALL",ct));
+ rest.MapGet("/workforce/order-directory/{id:guid}",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OperationsOrderDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/workforce/order-directory/{id:guid}/invoice",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OperationsPurchaseInvoiceAsync((Guid)http.Items["CommerceActor"]!,id,ct));
  rest.MapGet("/workforce/orders",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/workforce/stores",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>

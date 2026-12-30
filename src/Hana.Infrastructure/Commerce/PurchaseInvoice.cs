@@ -89,6 +89,11 @@ public sealed partial class CommerceService
   var orderRow=await orderQuery.SingleOrDefaultAsync(ct)??throw new CommerceMissing();
   var order=JsonSerializer.Deserialize<Order>(orderRow.Body)??throw new CommerceMissing();
   if(order.Id!=orderId||orderRow.OwnerId!=order.BuyerId||(sellerView?order.SellerId!=actor:order.BuyerId!=actor))throw new CommerceMissing();
+  return await ProjectPurchaseInvoiceAsync(order,ct);
+ }
+ private async Task<object> ProjectPurchaseInvoiceAsync(Order order,CancellationToken ct)
+ {
+  var orderId=order.Id;
   var selector=JsonSerializer.Serialize(new{OrderId=orderId});
   var row=await LocalCommerceDb.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==PurchaseInvoiceKind&&d.OwnerId==order.BuyerId&&
    EF.Functions.JsonContains(d.Body,selector),ct)??throw new CommerceMissing();
