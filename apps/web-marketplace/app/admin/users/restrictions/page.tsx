@@ -1,0 +1,3 @@
+"use client";
+import {useEffect,useState} from "react";import {BuyerRestrictionPanel} from "../../../../components/buyer-restriction-panel";import {AdminAccess} from "../../../../components/admin-shell";import {uuid} from "../../../../lib/workforce-contract";import styles from "../../../../components/admin-shell.module.css";
+export default function Page(){const [id,setId]=useState<string|undefined>();useEffect(()=>{const raw=new URLSearchParams(window.location.search).get("accountId");if(uuid(raw))setId(raw);},[]);return <AdminAccess roles={["admin","support","operations"]}><main className={styles.workspace}><BuyerRestrictionPanel accountId={id}/></main></AdminAccess>}

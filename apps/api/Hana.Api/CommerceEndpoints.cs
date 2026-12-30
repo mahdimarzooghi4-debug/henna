@@ -117,10 +117,14 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().WorkforceCapabilitiesAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/staff",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().WorkforceStaffAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
- rest.MapGet("/workforce/accounts",(int? page,string? role,string? verification,HttpContext http,IServiceProvider s,CancellationToken ct)=>
-  s.GetRequiredService<CommerceService>().WorkforceAccountsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,role??"ALL",verification??"ALL"));
+ rest.MapGet("/workforce/accounts",(int? page,string? role,string? verification,string? purchaseState,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().WorkforceAccountsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,role??"ALL",verification??"ALL",purchaseState??"ALL"));
  rest.MapPost("/workforce/find-customer",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().FindWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
+ rest.MapGet("/workforce/buyer-restrictions",(int? page,Guid? accountId,string? view,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().BuyerRestrictionRequestsAsync((Guid)http.Items["CommerceActor"]!,page??1,accountId,view??"ALL",ct));
+ rest.MapPost("/workforce/find-restriction-target",(JsonElement input,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().FindBuyerRestrictionTargetAsync((Guid)http.Items["CommerceActor"]!,input,ct));
  rest.MapGet("/workforce/shipments",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,true));
  rest.MapPost("/workforce/find-account",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>

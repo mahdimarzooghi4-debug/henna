@@ -1,7 +1,7 @@
 import { NextRequest,NextResponse } from "next/server";
 import {parseAdminDashboard} from "./admin-dashboard";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "./server-auth";
-import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,accountMatchesFilter,accountRoles,accountVerifications,type AccountRole,type AccountVerification,row,uuid,validPermissionList} from "./workforce-contract";
+import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,accountMatchesFilter,accountRoles,accountVerifications,type AccountRole,type AccountVerification,row,uuid,validPermissionList,purchaseStates,type PurchaseState,purchaseMatches,parseRestrictionTarget,parseRestrictionRequest} from "./workforce-contract";
 const fail=(status:number)=>NextResponse.json({message:({
   400:"اطلاعات واردشده معتبر نیست.",401:"برای ادامه وارد حساب کاربری شوید.",403:"دسترسی لازم را ندارید.",
   404:"موردی پیدا نشد.",409:"اطلاعات تغییر کرده است؛ دوباره بررسی کنید.",429:"تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
@@ -48,11 +48,15 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
   else if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
   else if(kind==="accounts"){
    const params=request.nextUrl.searchParams;
-   if([...params.keys()].some(k=>!["page","role","verification"].includes(k)||params.getAll(k).length!==1))return fail(400);
-   const pRaw=params.get("page")??"1",role=(params.get("role")??"ALL") as AccountRole,verification=(params.get("verification")??"ALL") as AccountVerification;
-   if(!/^[1-9][0-9]{0,4}$/.test(pRaw)||Number(pRaw)>10000||!accountRoles.includes(role)||!accountVerifications.includes(verification))return fail(400);
-   p=Number(pRaw);upstream="/api/v1/workforce/accounts?page="+p+"&role="+role+"&verification="+verification;
-   parse=raw=>list(raw,p,v=>{const a=parseWorkforceCustomer(v);return a&&accountMatchesFilter(a,role,verification)?a:null;});
+   if([...params.keys()].some(k=>!["page","role","verification","purchaseState"].includes(k)||params.getAll(k).length!==1))return fail(400);
+   const pRaw=params.get("page")??"1",role=(params.get("role")??"ALL") as AccountRole,verification=(params.get("verification")??"ALL") as AccountVerification,purchaseState=(params.get("purchaseState")??"ALL") as PurchaseState;
+   if(!/^[1-9][0-9]{0,4}$/.test(pRaw)||Number(pRaw)>10000||!accountRoles.includes(role)||!accountVerifications.includes(verification)||!purchaseStates.includes(purchaseState))return fail(400);
+   p=Number(pRaw);upstream="/api/v1/workforce/accounts?page="+p+"&role="+role+"&verification="+verification+"&purchaseState="+purchaseState;
+   parse=raw=>list(raw,p,v=>{const a=parseWorkforceCustomer(v);return a&&accountMatchesFilter(a,role,verification)&&purchaseMatches(a,purchaseState)?a:null;});
+  }
+  else if(kind==="buyer-restrictions"){
+   const params=request.nextUrl.searchParams;if([...params.keys()].some(k=>!["page","accountId","view"].includes(k)||params.getAll(k).length!==1))return fail(400);
+   const rawPage=params.get("page")??"1",accountId=params.get("accountId"),view=params.get("view")??"ALL";if(!["ALL","PENDING","HISTORY"].includes(view)||!/^[1-9][0-9]{0,4}$/.test(rawPage)||Number(rawPage)>10000||accountId!==null&&!uuid(accountId))return fail(400);p=Number(rawPage);upstream="/api/v1/workforce/buyer-restrictions?page="+p+"&view="+view+(accountId?"&accountId="+accountId:"");parse=raw=>list(raw,p,v=>{const item=parseRestrictionRequest(v);return item&&(!accountId||item.accountId===accountId)&&(view==="ALL"||view==="PENDING"&&item.status==="PENDING"||view==="HISTORY"&&item.status!=="PENDING")?item:null;});
   }
   else if(["staff","organization-leads","orders","stores","shipments"].includes(kind)){
    const n=page(request);if(n===null)return fail(400);p=n;
@@ -64,13 +68,19 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
   if(request.nextUrl.searchParams.size!==0||!request.headers.get("content-type")?.startsWith("application/json"))return fail(400);
   try{requestBody=row(await jsonBound(request,8192));if(!requestBody)return fail(400);}catch{return fail(400);}
   const x=requestBody;
-  if(kind==="find-account"&&exact(x,["mobile"])&&mobile(x.mobile)){
+  if(kind==="find-restriction-target"&&exact(x,["mobile"])&&mobile(x.mobile)){
+   body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-restriction-target";parse=parseRestrictionTarget;
+  }else if(kind==="find-account"&&exact(x,["mobile"])&&mobile(x.mobile)){
    body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-account";parse=parseStaff;
   }else if(kind==="find-customer"&&exact(x,["mobile"])&&mobile(x.mobile)){
    body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-customer";parse=parseWorkforceCustomer;
   }else{
    const candidate=request.headers.get("Idempotency-Key"),actor=request.headers.get("X-Hana-Expected-Actor");if(!uuid(candidate)||!uuid(actor))return fail(400);key=candidate;expectedActor=actor;
-   if(kind==="set-profile-access"&&exact(x,["accountId","expectedPermissions","permissions","firstName","lastName","jobTitle","operationsManager","expectedProfileVersion"])&&uuid(x.accountId)&&validPermissionList(x.expectedPermissions)&&validPermissionList(x.permissions)&&typeof x.firstName==="string"&&x.firstName.trim().length>0&&x.firstName.length<=60&&reference(x.firstName)&&typeof x.lastName==="string"&&x.lastName.trim().length>0&&x.lastName.length<=60&&reference(x.lastName)&&typeof x.jobTitle==="string"&&x.jobTitle.trim().length>0&&x.jobTitle.length<=120&&reference(x.jobTitle)&&typeof x.operationsManager==="boolean"&&(!x.operationsManager||x.permissions.includes("OPERATIONS"))&&typeof x.expectedProfileVersion==="number"&&Number.isSafeInteger(x.expectedProfileVersion)&&x.expectedProfileVersion>=0&&x.expectedProfileVersion<2147483647){
+   if(kind==="request-buyer-restriction"&&exact(x,["accountId","kind","durationHours","reason","caseReference","expectedStateVersion"])&&uuid(x.accountId)&&(x.kind==="RESTRICT"||x.kind==="RESTORE")&&typeof x.durationHours==="number"&&Number.isSafeInteger(x.durationHours)&&x.durationHours>=0&&x.durationHours<=8760&&(x.kind==="RESTRICT"?x.durationHours>=1:x.durationHours===0)&&reference(x.reason)&&reference(x.caseReference)&&String(x.caseReference).length<=120&&typeof x.expectedStateVersion==="number"&&Number.isSafeInteger(x.expectedStateVersion)&&x.expectedStateVersion>=0&&x.expectedStateVersion<2147483647){
+    upstream="/api/v1/commerce/commands/REQUEST_BUYER_RESTRICTION";parse=raw=>{const r=row(raw);return r&&uuid(r.requestId)&&r.accountId===x.accountId&&r.status==="PENDING"?{requestId:r.requestId,accountId:r.accountId,status:r.status}:null;};
+   }else if(kind==="decide-buyer-restriction"&&exact(x,["requestId","decision","reason"])&&uuid(x.requestId)&&(x.decision==="APPROVE"||x.decision==="REJECT")&&reference(x.reason)){
+    upstream="/api/v1/commerce/commands/DECIDE_BUYER_RESTRICTION";parse=raw=>{const r=row(raw);return r&&r.requestId===x.requestId&&uuid(r.accountId)&&r.status===(x.decision==="APPROVE"?"APPROVED":"REJECTED")?{requestId:r.requestId,accountId:r.accountId,status:r.status}:null;};
+   }else if(kind==="set-profile-access"&&exact(x,["accountId","expectedPermissions","permissions","firstName","lastName","jobTitle","operationsManager","expectedProfileVersion"])&&uuid(x.accountId)&&validPermissionList(x.expectedPermissions)&&validPermissionList(x.permissions)&&typeof x.firstName==="string"&&x.firstName.trim().length>0&&x.firstName.length<=60&&reference(x.firstName)&&typeof x.lastName==="string"&&x.lastName.trim().length>0&&x.lastName.length<=60&&reference(x.lastName)&&typeof x.jobTitle==="string"&&x.jobTitle.trim().length>0&&x.jobTitle.length<=120&&reference(x.jobTitle)&&typeof x.operationsManager==="boolean"&&(!x.operationsManager||x.permissions.includes("OPERATIONS"))&&typeof x.expectedProfileVersion==="number"&&Number.isSafeInteger(x.expectedProfileVersion)&&x.expectedProfileVersion>=0&&x.expectedProfileVersion<2147483647){
     upstream="/api/v1/commerce/commands/SET_WORKFORCE_PROFILE_ACCESS";parse=raw=>{const r=row(raw);return r&&r.accountId===x.accountId&&r.profileVersion===Number(x.expectedProfileVersion)+1&&validPermissionList(r.permissions)&&JSON.stringify([...r.permissions].sort())===JSON.stringify([...(x.permissions as string[])].sort())?{accountId:r.accountId,permissions:r.permissions,profileVersion:r.profileVersion}:null;};
    }else if(kind==="set-access"&&exact(x,["accountId","expectedPermissions","permissions"])&&uuid(x.accountId)&&validPermissionList(x.expectedPermissions)&&validPermissionList(x.permissions)){
     upstream="/api/v1/commerce/commands/SET_WORKFORCE_ACCESS";parse=raw=>{const r=row(raw);return r&&r.accountId===x.accountId&&validPermissionList(r.permissions)&&JSON.stringify([...r.permissions].sort())===JSON.stringify([...(x.permissions as string[])].sort())?{accountId:r.accountId,permissions:r.permissions}:null;};

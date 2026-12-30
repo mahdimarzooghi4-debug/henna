@@ -4113,6 +4113,177 @@
         }
       }
     },
+    "/api/v1/commerce/commands/REQUEST_BUYER_RESTRICTION": {
+      "post": {
+        "description": "Explicit SUPPORT grant, not administrator; verified target. No purchase restriction applied until distinct operations manager approves.; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "accountId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "accountId",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/REQUEST_BUYER_RESTRICTIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/DECIDE_BUYER_RESTRICTION": {
+      "post": {
+        "description": "Explicit operations manager and current OPERATIONS grant; not administrator, no self approval.; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "accountId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "APPROVED",
+                        "REJECTED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "accountId",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DECIDE_BUYER_RESTRICTIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/UPDATE_ORGANIZATION_LEAD": {
       "post": {
         "description": "SUPPORT or ADMIN; recorded allowed state transition; persisted idempotency, all monetary values in IRR.",
@@ -11392,6 +11563,18 @@
                 "PENDING"
               ]
             }
+          },
+          {
+            "name": "purchaseState",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "ACTIVE",
+                "RESTRICTED"
+              ]
+            }
           }
         ],
         "responses": {
@@ -11520,6 +11703,176 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/find-restriction-target": {
+      "post": {
+        "description": "Explicit support only; exact verified mobile lookup for purchase restriction review.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestrictionTarget"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mobile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 11
+                  }
+                },
+                "required": [
+                  "mobile"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/buyer-restrictions": {
+      "get": {
+        "description": "Scoped history: admin read-only, explicit support own requests, operations manager all requests; no raw phone.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PENDING",
+                "HISTORY"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RestrictionRequest"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
           }
         }
       }
@@ -18961,6 +19314,78 @@
           "expectedProfileVersion"
         ]
       },
+      "REQUEST_BUYER_RESTRICTIONInput": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RESTRICT",
+              "RESTORE"
+            ]
+          },
+          "durationHours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 8760
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "caseReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "expectedStateVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "accountId",
+          "kind",
+          "durationHours",
+          "reason",
+          "caseReference",
+          "expectedStateVersion"
+        ]
+      },
+      "DECIDE_BUYER_RESTRICTIONInput": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVE",
+              "REJECT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "decision",
+          "reason"
+        ]
+      },
       "UPDATE_ORGANIZATION_LEADInput": {
         "type": "object",
         "properties": {
@@ -20742,7 +21167,7 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 121
               },
               {
                 "type": "null"
@@ -20761,6 +21186,18 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp with zero offset."
+          },
+          "restrictedUntilUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "administrator": {
             "type": "boolean"
@@ -20797,12 +21234,211 @@
           "mobileMasked",
           "verified",
           "createdAtUtc",
+          "restrictedUntilUtc",
           "administrator",
           "seller",
           "corporate",
           "organizationManager",
           "organizationMember",
           "permissions"
+        ]
+      },
+      "RestrictionTarget": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mobileMasked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 11
+          },
+          "stateVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "restrictedUntilUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "accountId",
+          "name",
+          "mobileMasked",
+          "stateVersion",
+          "restrictedUntilUtc"
+        ]
+      },
+      "RestrictionRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mobileMasked": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 11
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RESTRICT",
+              "RESTORE"
+            ]
+          },
+          "durationHours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 8760
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "caseReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "requestedByName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedByName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restrictedUntilUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mayDecide": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "accountId",
+          "name",
+          "mobileMasked",
+          "kind",
+          "durationHours",
+          "reason",
+          "caseReference",
+          "createdAtUtc",
+          "status",
+          "requestedByName",
+          "decidedByName",
+          "decisionReason",
+          "decidedAtUtc",
+          "restrictedUntilUtc",
+          "mayDecide"
         ]
       },
       "WorkforceStore": {

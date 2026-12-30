@@ -26,6 +26,8 @@ type Load<T> =
 
 const notificationLabels: Record<string, string> = {
   SELLER_ORDER_STATE: "وضعیت سفارش شما تغییر کرد.",
+  BUYER_PURCHASE_RESTRICTED:"خرید جدید موقتاً محدود شد. برای پیگیری از پشتیبانی استفاده کنید.",
+  BUYER_PURCHASE_RESTORED:"محدودیت خرید شما رفع شد.",
   NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",
   SELLER_ORDER_CANCELLED: "فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET: "پشتیبانی به تیکت شما پاسخ داد.",

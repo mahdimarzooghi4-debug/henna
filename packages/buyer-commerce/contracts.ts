@@ -55,7 +55,7 @@ export function checkoutQuoteMatchesRequest(value:unknown,request:{sellerId?:unk
  return commerceId(q.id)&&q.sellerId===request.sellerId&&q.purchaseType===request.purchaseType&&q.fulfillmentMode===request.fulfillmentMode;
 }
 export function checkoutInvalidatesQuote(error:BuyerCommerceError){
- return error.status===409&&["SELLER_NOT_ACCEPTING_ORDERS","QUOTE_CHANGED","QUOTE_EXPIRED_OR_USED","PRODUCT_NOT_PUBLISHED","CATEGORY_NOT_PUBLISHED","PICKUP_COVERAGE_UNAVAILABLE","SUBSTITUTE_CHANGED","CART_VERSION_CHANGED","NO_AVAILABLE_ITEMS","CART_EMPTY"].includes(error.code);
+ return error.status===409&&["BUYER_PURCHASE_TEMPORARILY_RESTRICTED","SELLER_NOT_ACCEPTING_ORDERS","QUOTE_CHANGED","QUOTE_EXPIRED_OR_USED","PRODUCT_NOT_PUBLISHED","CATEGORY_NOT_PUBLISHED","PICKUP_COVERAGE_UNAVAILABLE","SUBSTITUTE_CHANGED","CART_VERSION_CHANGED","NO_AVAILABLE_ITEMS","CART_EMPTY"].includes(error.code);
 }
 export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number; label?: string|null; isDefault?: boolean; version?: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[]; fundKind?:"WELFARE" };
@@ -309,6 +309,7 @@ export const commerceMessages: Record<string, string> = {
   CATEGORY_NOT_PUBLISHED: "این گروه کالا دیگر در دسترس نیست؛ پیش‌فاکتور تازه بگیرید.",
   ADDRESS_VERSION_CHANGED:"نشانی تغییر کرده است. اطلاعات تازه را دریافت کنید.",
   SELLER_NOT_ACCEPTING_ORDERS: "این فروشگاه موقتاً سفارش جدید نمی‌پذیرد. فروشگاه دیگری را انتخاب کنید.",
+  BUYER_PURCHASE_TEMPORARILY_RESTRICTED: "امکان ثبت خرید جدید موقتاً محدود است. برای پیگیری سفارش‌های قبلی یا رفع محدودیت از پشتیبانی استفاده کنید.",
   QUOTE_CHANGED: "قیمت، موجودی یا وضعیت فروشگاه تغییر کرده است؛ پیش‌فاکتور تازه بگیرید.",
   QUOTE_EXPIRED_OR_USED: "این پیش‌فاکتور منقضی شده یا قبلاً استفاده شده است.",
   PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED: "موجودی قابل استفاده کافی نیست. پرداخت از درگاه هنوز فعال نشده است.",

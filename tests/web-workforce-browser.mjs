@@ -66,10 +66,14 @@ try{
  await page.getByRole("button",{name:"ثبت درخواست همکاری"}).click();
  await page.getByRole("button",{name:"تلاش دوباره"}).click();
  await page.getByRole("heading",{name:"درخواست شما ثبت شد"}).waitFor();assert.equal(attempts,2);
- let admin=true,active=["SUPPORT"],leadStatus="NEW",leadVersion=1,writeAttempts=0,writeIntent=null,profile={firstName:"کارمند",lastName:"نمونه",jobTitle:"پشتیبان حنا",operationsManager:false,version:1};
+ let admin=true,operatorMode=false,restrictionStatus="PENDING",restrictionSubmitted=false,active=["SUPPORT"],leadStatus="NEW",leadVersion=1,writeAttempts=0,writeIntent=null,profile={firstName:"کارمند",lastName:"نمونه",jobTitle:"پشتیبان حنا",operationsManager:false,version:1};
  await page.route("**/api/admin/workforce/**",async route=>{
   const request=route.request(),path=new URL(request.url()).pathname.split("/").at(-1);
-  if(path==="capabilities")return route.fulfill(json({accountId:ACCOUNT,admin,support:true,operations:admin,finance:admin}));
+  if(path==="capabilities")return route.fulfill(json({accountId:operatorMode?LEAD:ACCOUNT,admin,support:!operatorMode,operations:admin||operatorMode,finance:admin,operationsManager:operatorMode}));
+  if(path==="buyer-restrictions"){return route.fulfill(json(paged(restrictionSubmitted&&(new URL(request.url()).searchParams.get("view")!=="PENDING"||restrictionStatus==="PENDING")?[{requestId:"70000000-0000-4000-8000-000000000046",accountId:STAFF,name:"خریدار نمونه",mobileMasked:"091••••6789",kind:"RESTRICT",durationHours:24,reason:"CI reason",caseReference:"CI case",createdAtUtc:"2026-12-30T12:00:00Z",status:restrictionStatus,requestedByName:"کارمند نمونه",decidedByName:restrictionStatus==="PENDING"?null:"مدیر عملیات",decisionReason:restrictionStatus==="PENDING"?null:"CI decision",decidedAtUtc:restrictionStatus==="PENDING"?null:"2026-12-30T12:30:00Z",restrictedUntilUtc:restrictionStatus==="APPROVED"?"2026-12-31T12:30:00Z":null,mayDecide:operatorMode&&restrictionStatus==="PENDING"}]:[])));}
+  if(path==="find-restriction-target")return route.fulfill(json({accountId:STAFF,name:"خریدار نمونه",mobileMasked:"091••••6789",stateVersion:0,restrictedUntilUtc:null}));
+  if(path==="request-buyer-restriction"){assert.equal(request.headers()["x-hana-expected-actor"],ACCOUNT);assert.equal(request.postDataJSON().accountId,STAFF);assert.equal(request.postDataJSON().durationHours,24);restrictionSubmitted=true;return route.fulfill(json({requestId:"70000000-0000-4000-8000-000000000046",accountId:STAFF,status:"PENDING"}));}
+  if(path==="decide-buyer-restriction"){assert.equal(request.headers()["x-hana-expected-actor"],LEAD);assert.equal(request.postDataJSON().decision,"APPROVE");restrictionStatus="APPROVED";return route.fulfill(json({requestId:"70000000-0000-4000-8000-000000000046",accountId:STAFF,status:restrictionStatus}));}
   if(path==="dashboard")return route.fulfill(admin?json({users:180,activeSellers:8,activeOrganizations:3,orders:12,cancelled:2,collected:8,openIncidents:3,preparedSettlements:4,grossRial:12000000,supportConsumedRial:4300000,fixedFeeRial:400000,receivedRevenueRial:null,checkedAtUtc:"2026-12-30T12:00:00Z"}):json({},403));
   if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",name:"کارمند نمونه",profile,permissions:active}])));
   if(path==="organization-leads")return route.fulfill(json(paged([{id:LEAD,organizationName:"شرکت نمونه",cooperationType:"COMMERCIAL",coveredPeople:50,representativeName:"نماینده نمونه",representativeMobile:"09123456789",status:leadStatus,version:leadVersion,createdAtUtc:"2026-12-28T12:00:00Z",updatedAtUtc:"2026-12-28T12:00:00Z",organizationId:null}])));
@@ -105,8 +109,13 @@ try{
  const nav=page.getByRole("navigation",{name:"بخش‌های پنل مدیریت"});
  await nav.getByRole("link",{name:"سازمان‌ها",exact:true}).waitFor();
  assert.equal(await nav.getByRole("link",{name:"امور مالی",exact:true}).count(),0);
- assert.equal(await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).count(),0);
+ assert.equal(await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).count(),1);
  await page.goto(base+"/admin/finance");await page.getByRole("heading",{name:"دسترسی به این بخش فعال نیست"}).waitFor();
+ await page.goto(base+"/admin/users");await page.getByRole("heading",{name:"رسیدگی به محدودیت خرید"}).waitFor();
+ await page.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجو",exact:true}).click();
+ await page.getByLabel("پرونده مرتبط").fill("CI case");await page.getByLabel("دلیل و توضیحات").fill("CI reason");await page.getByRole("button",{name:"ارسال برای تأیید عملیات"}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"مشاهده پرونده"}).click();assert.equal(await page.getByRole("button",{name:"تأیید درخواست"}).count(),0);
+ operatorMode=true;await page.reload();await page.getByRole("button",{name:"مشاهده پرونده"}).click();await page.getByLabel("دلیل تصمیم").fill("CI decision");await page.getByRole("button",{name:"تأیید درخواست"}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();operatorMode=false;
  admin=true;await page.goto(base+"/admin/dashboard");
  await page.getByRole("heading",{name:"خلاصه عملکرد"}).waitFor();await page.getByText("۱٬۲۰۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("۴۳۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("۴۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("تأیید بانکی ندارد",{exact:true}).waitFor();
  assert.equal(await nav.getByRole("link").count(),10);

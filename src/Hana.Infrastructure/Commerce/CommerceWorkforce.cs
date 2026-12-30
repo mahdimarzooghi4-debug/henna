@@ -182,7 +182,11 @@ public sealed partial class CommerceService
  private async Task<object[]> ProjectAdminAccounts(List<AccountRecord> accounts,CancellationToken ct)
  {
   var ids=accounts.Select(a=>a.Id).ToArray();
+  var restrictionRows=await db.Documents.AsNoTracking().Where(d=>d.Kind==BuyerRestrictionKind&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var restricted=restrictionRows.ToDictionary(d=>d.OwnerId,d=>{var v=JsonSerializer.Deserialize<BuyerPurchaseRestriction>(d.Body);if(v is null||v.Id!=d.Id||v.AccountId!=d.OwnerId||v.Version<1)throw new CommerceConflict("BUYER_RESTRICTION_INCONSISTENT");return v.RestrictedUntilUtc>clock.UtcNow?v.RestrictedUntilUtc:null;});
   var names=await db.Documents.AsNoTracking().Where(d=>d.Kind==ProfileKind&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var staffNames=await db.Documents.AsNoTracking().Where(d=>d.Kind==WorkforceProfileKind&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var staffNameMap=staffNames.ToDictionary(d=>d.OwnerId,d=>{var v=JsonSerializer.Deserialize<WorkforceProfile>(d.Body);if(v is null||v.Id!=d.Id||v.AccountId!=d.OwnerId||!ValidStaffText(v.FirstName,60)||!ValidStaffText(v.LastName,60))throw new CommerceConflict("WORKFORCE_PROFILE_INCONSISTENT");return v.FirstName+" "+v.LastName;});
   var companyIds=await db.Documents.AsNoTracking().Where(d=>d.Kind==CompanyKind&&ids.Contains(d.OwnerId)).Select(d=>d.OwnerId).Distinct().ToListAsync(ct);
   var memberships=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&ids.Contains(d.OwnerId)).ToListAsync(ct);
   var activeGrants=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PERMISSION"&&ids.Contains(d.OwnerId)).ToListAsync(ct);
@@ -193,15 +197,24 @@ public sealed partial class CommerceService
   return accounts.Select(a=>{
     if(a.NormalizedPhone.Length!=11)throw new CommerceConflict("ACCOUNT_INCONSISTENT");
     var grants=grantMap[a.Id].ToArray();if(grants.Select(g=>g.Permission).Distinct().Count()!=grants.Length)throw new CommerceConflict("STAFF_PERMISSION_INTEGRITY");
-    return (object)new{accountId=a.Id,name=nameMap.GetValueOrDefault(a.Id),mobileMasked=a.NormalizedPhone[..3]+"••••"+a.NormalizedPhone[^4..],verified=a.PhoneVerifiedAtUtc!=null,createdAtUtc=a.CreatedAtUtc,administrator=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Admin),seller=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Seller),corporate=companyIds.Contains(a.Id),organizationManager=memberMap[a.Id].Any(m=>m.Role=="MANAGER"),organizationMember=memberMap[a.Id].Any(m=>m.Role=="BENEFICIARY"),permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()};
+    return (object)new{accountId=a.Id,name=staffNameMap.GetValueOrDefault(a.Id)??nameMap.GetValueOrDefault(a.Id),restrictedUntilUtc=restricted.GetValueOrDefault(a.Id),mobileMasked=a.NormalizedPhone[..3]+"••••"+a.NormalizedPhone[^4..],verified=a.PhoneVerifiedAtUtc!=null,createdAtUtc=a.CreatedAtUtc,administrator=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Admin),seller=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Seller),corporate=companyIds.Contains(a.Id),organizationManager=memberMap[a.Id].Any(m=>m.Role=="MANAGER"),organizationMember=memberMap[a.Id].Any(m=>m.Role=="BENEFICIARY"),permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()};
   }).ToArray();
  }
- public async Task<object> WorkforceAccountsAsync(Guid actor,int page,CancellationToken ct,string role="ALL",string verification="ALL")
+ public async Task<object> WorkforceAccountsAsync(Guid actor,int page,CancellationToken ct,string role="ALL",string verification="ALL",string purchaseState="ALL")
  {
-  await Admin(actor,ct);if(page is <1 or >10000||role is not("ALL" or "REGULAR" or "SELLER" or "STAFF" or "ORGANIZATION" or "CORPORATE" or "ADMIN")||verification is not("ALL" or "VERIFIED" or "PENDING"))throw new ArgumentException("Account filters.");
+  await Admin(actor,ct);if(page is <1 or >10000||role is not("ALL" or "REGULAR" or "SELLER" or "STAFF" or "ORGANIZATION" or "CORPORATE" or "ADMIN")||verification is not("ALL" or "VERIFIED" or "PENDING")||purchaseState is not("ALL" or "ACTIVE" or "RESTRICTED"))throw new ArgumentException("Account filters.");
   var query=identity.Accounts.AsNoTracking();
   if(verification=="VERIFIED")query=query.Where(a=>a.PhoneVerifiedAtUtc!=null);
   if(verification=="PENDING")query=query.Where(a=>a.PhoneVerifiedAtUtc==null);
+  if(purchaseState!="ALL")
+  {
+   var now=clock.UtcNow;
+   var restrictedIds=await db.Documents.FromSqlInterpolated($"""
+    SELECT * FROM commerce.documents WHERE "Kind"={BuyerRestrictionKind} AND ("Body"->>'RestrictedUntilUtc')::timestamptz>{now}
+    """).AsNoTracking().Select(d=>d.OwnerId).Distinct().Take(10001).ToArrayAsync(ct);
+   if(restrictedIds.Length>10000)throw new CommerceConflict("ACCOUNT_FILTER_VOLUME_REQUIRES_AGGREGATION");
+   query=purchaseState=="RESTRICTED"?query.Where(a=>restrictedIds.Contains(a.Id)):query.Where(a=>!restrictedIds.Contains(a.Id));
+  }
   if(role is "ADMIN" or "SELLER"){
    var exact=role=="ADMIN"?HanaRoles.Admin:HanaRoles.Seller;
    query=query.Where(a=>identity.RoleAssignments.Any(r=>r.AccountId==a.Id&&r.Role==exact));

@@ -21,7 +21,7 @@ type AdminState={kind:"loading"|"denied"|"error"}|{kind:"ready";caps:Capabilitie
 const Context=createContext<AdminState>({kind:"loading"});
 export const useAdminAccess=()=>useContext(Context);
 export const allowed=(caps:Capabilities,roles:readonly Role[])=>roles.some(r=>caps[r]);
-export const adminTabs=(caps:Capabilities)=>tabs.filter(tab=>allowed(caps,tab.roles));
+export const adminTabs=(caps:Capabilities)=>tabs.filter(tab=>tab.href==="/admin/users"?caps.admin||caps.support||caps.operationsManager===true:allowed(caps,tab.roles));
 function activePath(path:string,href:string){if(path===href||path.startsWith(href+"/"))return true;if(href==="/admin/allocation-ai"&&path.startsWith("/admin/allocation-"))return true;if(href==="/admin/finance"&&path==="/admin/workforce/organization-credit-requests")return true;if(href==="/admin/settings"&&["/admin/operations","/admin/integrations"].includes(path))return true;if(href==="/admin/users"&&path==="/admin/workforce")return true;return false;}
 const icon=(d:string)=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
 export function AdminShell({children}:{children:ReactNode}){
