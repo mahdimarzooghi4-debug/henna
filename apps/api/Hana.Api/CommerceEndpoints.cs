@@ -162,6 +162,16 @@ internal static class CommerceEndpoints
   var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
  });
+ rest.MapGet("/finance/overview",(int? days,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOverviewAsync((Guid)http.Items["CommerceActor"]!,days??1,ct));
+ rest.MapGet("/finance/payout-directory",(int? page,string? sellerSearch,string? businessDate,string? state,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinancePayoutsAsync((Guid)http.Items["CommerceActor"]!,page??1,sellerSearch,businessDate,state??"ALL",ct));
+ rest.MapGet("/finance/unbatched-review",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceUnbatchedReviewAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/finance/payout-directory/{id:guid}",(Guid id,int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinancePayoutDetailAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapGet("/finance/cases",(int? page,string? search,string? kind,string? state,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceCaseListAsync((Guid)http.Items["CommerceActor"]!,page??1,search,kind??"ALL",state??"ALL",ct));
+ rest.MapGet("/finance/cases/{id:guid}/withdrawal",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceWithdrawalDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/finance/cases/{id:guid}/refund",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceRefundDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/finance/organization-directory",(int? page,string? organizationSearch,string? kind,string? state,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOrganizationListAsync((Guid)http.Items["CommerceActor"]!,page??1,organizationSearch,kind??"ALL",state??"ALL",ct));
+ rest.MapGet("/finance/organization-directory/{id:guid}",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOrganizationDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/finance/policy",(HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinancePolicyReadAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/catalog/requests",(int? page,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().AdminCatalogRequestsAsync((Guid)http.Items["CommerceActor"]!,page??1,state??"ALL",ct));
  rest.MapGet("/workforce/catalog/requests/{id:guid}/evidence",async(Guid id,HttpContext http,IServiceProvider s,CancellationToken ct)=>{

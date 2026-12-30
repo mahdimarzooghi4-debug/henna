@@ -17239,6 +17239,736 @@
           }
         }
       }
+    },
+    "/api/v1/finance/overview": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Tehran reporting range; invoice gross, recorded fees, refunds and prepared/confirmed amounts use their own actual timestamps.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                1,
+                7,
+                30
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/payout-directory": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "sellerSearch",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "businessDate",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "AWAITING_VERIFIED_BANK_DESTINATION",
+                "AWAITING_BANK_RECONCILIATION",
+                "FINANCE_REVIEW_REQUIRED",
+                "CONFIRMED_RECONCILED",
+                "NO_BANK_TRANSFER_REQUIRED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FinancePayoutItem"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/payout-directory/{id}": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Exact batch and original invoice line.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePayoutDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/unbatched-review": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Negative settlements remain separate and are never offset against another batch.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FinanceUnbatchedReview"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cases": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "REFUND",
+                "WITHDRAWAL"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "REFUNDED",
+                "FINANCE_REVIEW_PENDING",
+                "OWNERSHIP_VERIFICATION_PENDING",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FinanceCaseRow"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cases/{id}/refund": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Exact recorded order-fund reversal, coupon receipt and settlement effect.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceRefundDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cases/{id}/withdrawal": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. No full bank account or unverified payout.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceWithdrawalDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/organization-directory": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "organizationSearch",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PLAN",
+                "ALLOCATION"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "SUBMITTED",
+                "APPROVED_PENDING_FUNDING",
+                "FUNDED_RECORDED",
+                "REJECTED",
+                "ALLOCATED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FinanceOrgRow"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/organization-directory/{id}": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Current authorized plan and exact roster review, never raw national ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceOrgDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/policy": {
+      "get": {
+        "description": "ADMIN; current fee and actual server issuer readiness, not a taxpayer-system registration.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -22137,6 +22867,18 @@
                 "type": "null"
               }
             ]
+          },
+          "fundingNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22442,6 +23184,18 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 240
+          },
+          "fundingNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -28735,6 +29489,958 @@
           "reviewNote",
           "reviewedAtUtc",
           "messages"
+        ]
+      },
+      "FinanceOverview": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "string",
+            "enum": [
+              1,
+              7,
+              30
+            ]
+          },
+          "startUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "endUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "recordedFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "preparedSellerNetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "preparedAwaitingBankRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "confirmedBankRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "bankTransferAvailable": {
+            "const": false
+          }
+        },
+        "required": [
+          "days",
+          "startUtc",
+          "endUtc",
+          "grossRial",
+          "recordedFeeRial",
+          "preparedSellerNetRial",
+          "refundRial",
+          "preparedAwaitingBankRial",
+          "confirmedBankRial",
+          "bankTransferAvailable"
+        ]
+      },
+      "FinancePayoutItem": {
+        "type": "object",
+        "properties": {
+          "payoutId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "businessDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "preparedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "penaltyRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fixedFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "netRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "invoiceCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "bankStatus": {
+            "type": "string",
+            "enum": [
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "AWAITING_BANK_RECONCILIATION",
+              "FINANCE_REVIEW_REQUIRED",
+              "CONFIRMED_RECONCILED",
+              "NO_BANK_TRANSFER_REQUIRED"
+            ]
+          },
+          "bankConfirmedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "payoutId",
+          "sellerName",
+          "businessDate",
+          "preparedAtUtc",
+          "grossRial",
+          "refundRial",
+          "penaltyRial",
+          "fixedFeeRial",
+          "netRial",
+          "invoiceCount",
+          "bankStatus",
+          "bankConfirmedAtUtc"
+        ]
+      },
+      "FinancePayoutLine": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "invoiceNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "penaltyRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fixedFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "netRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "feeVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "invoiceNumber",
+          "grossRial",
+          "refundRial",
+          "penaltyRial",
+          "fixedFeeRial",
+          "netRial",
+          "feeVersion"
+        ]
+      },
+      "FinanceUnbatchedReview": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "sellerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "penaltyRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fixedFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "netRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": -1
+          },
+          "state": {
+            "const": "FINANCE_REVIEW_REQUIRED"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "sellerName",
+          "invoiceNumber",
+          "grossRial",
+          "refundRial",
+          "penaltyRial",
+          "fixedFeeRial",
+          "netRial",
+          "state"
+        ]
+      },
+      "FinancePayoutDetail": {
+        "type": "object",
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/FinancePayoutItem"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinancePayoutLine"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          }
+        },
+        "required": [
+          "batch",
+          "items",
+          "page",
+          "pageSize"
+        ]
+      },
+      "FinanceCaseRow": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "REFUND",
+              "WITHDRAWAL"
+            ]
+          },
+          "buyerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amountRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "REFUNDED",
+              "FINANCE_REVIEW_PENDING",
+              "OWNERSHIP_VERIFICATION_PENDING",
+              "CANCELLED"
+            ]
+          },
+          "atUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "caseId",
+          "caseReference",
+          "kind",
+          "buyerName",
+          "amountRial",
+          "state",
+          "atUtc"
+        ]
+      },
+      "FinanceRefundDetail": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "orderReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "buyerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sellerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SELLER_CANCELLED",
+              "BUYER_CANCELLED",
+              "DELIVERY_RESOLUTION",
+              "ITEM_REFUND"
+            ]
+          },
+          "incidentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 20
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "cashRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "supportRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "welfareRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "couponState": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "CONSUMED",
+              "RESTORATION_RECORDED"
+            ]
+          },
+          "settlementState": {
+            "type": "string",
+            "enum": [
+              "NOT_PREPARED",
+              "REFUND_RECORDED",
+              "REVIEW_REQUIRED"
+            ]
+          },
+          "settlementRefundRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settlementOtherDeductionsRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "caseReference",
+          "orderReference",
+          "buyerName",
+          "sellerName",
+          "reason",
+          "incidentTypes",
+          "refundRial",
+          "cashRial",
+          "supportRial",
+          "welfareRial",
+          "refundedAtUtc",
+          "couponState",
+          "settlementState",
+          "settlementRefundRial",
+          "settlementOtherDeductionsRial",
+          "invoiceNumber"
+        ]
+      },
+      "FinanceWithdrawalDetail": {
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "buyerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amountRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "FINANCE_REVIEW_PENDING",
+              "OWNERSHIP_VERIFICATION_PENDING",
+              "CANCELLED"
+            ]
+          },
+          "requestedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "dueAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "slaEscalated": {
+            "type": "boolean"
+          },
+          "ibanLastFour": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownershipVerifiedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bankConfirmed": {
+            "const": false
+          }
+        },
+        "required": [
+          "caseId",
+          "caseReference",
+          "buyerName",
+          "amountRial",
+          "state",
+          "requestedAtUtc",
+          "dueAtUtc",
+          "slaEscalated",
+          "ibanLastFour",
+          "ownershipVerifiedAtUtc",
+          "bankConfirmed"
+        ]
+      },
+      "FinanceOrgRow": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PLAN",
+              "ALLOCATION"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "programKind": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "WELFARE"
+            ]
+          },
+          "fundingOrigin": {
+            "type": "string",
+            "enum": [
+              "HANA",
+              "ORGANIZATION"
+            ]
+          },
+          "allocationMode": {
+            "type": "string",
+            "enum": [
+              "HANA_MODEL",
+              "ORGANIZATION_DEFINED"
+            ]
+          },
+          "amountRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "APPROVED_PENDING_FUNDING",
+              "FUNDED_RECORDED",
+              "REJECTED",
+              "ALLOCATED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "requestId",
+          "organizationId",
+          "organizationName",
+          "kind",
+          "name",
+          "programKind",
+          "fundingOrigin",
+          "allocationMode",
+          "amountRial",
+          "state",
+          "version",
+          "updatedAtUtc"
+        ]
+      },
+      "FinanceOrgDetail": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/FinanceOrgRow"
+          },
+          "durationDays": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "maximum": 365
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categoryNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "maxItems": 100
+          },
+          "expiresAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fundingNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fundedRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unallocatedRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "membershipId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "displayName": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "memberGroup": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "EMPLOYEE",
+                        "SUPPORT_RECIPIENT"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amountRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                },
+                "eligible": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "membershipId",
+                "displayName",
+                "memberGroup",
+                "amountRial",
+                "eligible"
+              ]
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "summary",
+          "durationDays",
+          "categoryNames",
+          "expiresAtUtc",
+          "reviewNote",
+          "fundingNote",
+          "fundedRial",
+          "unallocatedRial",
+          "members"
+        ]
+      },
+      "FinancePolicy": {
+        "type": "object",
+        "properties": {
+          "fee": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "fixedInvoiceFeeRial": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  },
+                  "approvalReference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "version",
+                  "fixedInvoiceFeeRial",
+                  "approvalReference"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "legalName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "stampConfigured": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "legalName",
+                  "stampConfigured"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fee",
+          "issuer"
         ]
       }
     }

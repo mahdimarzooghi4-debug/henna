@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hana.Infrastructure.Commerce;
 
-public sealed record OrganizationPlanRequest(Guid Id,Guid OrganizationId,string Name,string ProgramKind,string FundingOrigin,string AllocationMode,long RequestedRial,int DurationDays,List<Guid> CategoryIds,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,DateTimeOffset? ExpiresAtUtc=null,string? ReviewNote=null,Guid? ProgramId=null);
+public sealed record OrganizationPlanRequest(Guid Id,Guid OrganizationId,string Name,string ProgramKind,string FundingOrigin,string AllocationMode,long RequestedRial,int DurationDays,List<Guid> CategoryIds,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,DateTimeOffset? ExpiresAtUtc=null,string? ReviewNote=null,Guid? ProgramId=null,string? FundingNote=null);
 public sealed record OrganizationAllocationLine(Guid MembershipId,long AmountRial);
 public sealed record OrganizationAllocationRequest(Guid Id,Guid OrganizationId,Guid ProgramId,List<OrganizationAllocationLine> Lines,long TotalRial,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,string? ReviewNote=null);
 public sealed partial class CommerceService
@@ -19,7 +19,7 @@ public sealed partial class CommerceService
   var x=await db.Documents.SingleOrDefaultAsync(d=>d.Kind==OrgAllocationKind&&d.OwnerId==org&&d.Id==id,ct)??throw new CommerceMissing();
   var a=JsonSerializer.Deserialize<OrganizationAllocationRequest>(x.Body);if(a is null||a.Id!=id||a.OrganizationId!=org)throw new CommerceConflict("ORGANIZATION_ALLOCATION_INCONSISTENT");return a;
  }
- private static object OrgPlanPublic(OrganizationPlanRequest p)=>new{id=p.Id,organizationId=p.OrganizationId,name=p.Name,programKind=p.ProgramKind,fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode,requestedRial=p.RequestedRial,durationDays=p.DurationDays,categoryIds=p.CategoryIds,state=p.State,version=p.Version,createdAtUtc=p.CreatedAtUtc,updatedAtUtc=p.UpdatedAtUtc,expiresAtUtc=p.ExpiresAtUtc,reviewNote=p.ReviewNote,programId=p.ProgramId};
+ private static object OrgPlanPublic(OrganizationPlanRequest p)=>new{id=p.Id,organizationId=p.OrganizationId,name=p.Name,programKind=p.ProgramKind,fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode,requestedRial=p.RequestedRial,durationDays=p.DurationDays,categoryIds=p.CategoryIds,state=p.State,version=p.Version,createdAtUtc=p.CreatedAtUtc,updatedAtUtc=p.UpdatedAtUtc,expiresAtUtc=p.ExpiresAtUtc,reviewNote=p.ReviewNote,programId=p.ProgramId,fundingNote=p.FundingNote};
  private static object OrgAllocationPublic(OrganizationAllocationRequest a)=>new{id=a.Id,organizationId=a.OrganizationId,programId=a.ProgramId,lines=a.Lines.Select(l=>new{membershipId=l.MembershipId,amountRial=l.AmountRial}),totalRial=a.TotalRial,state=a.State,version=a.Version,createdAtUtc=a.CreatedAtUtc,updatedAtUtc=a.UpdatedAtUtc,reviewNote=a.ReviewNote};
  private static void EnsureRequestedPolicy(CommerceOrganization org,string kind,string origin,string mode){
   if(org.CooperationType is not("SUPPORTIVE" or "COMMERCIAL")||kind is not("SUPPORTIVE" or "WELFARE")||origin is not("HANA" or "ORGANIZATION")||mode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Plan policy.");
@@ -58,7 +58,10 @@ public sealed partial class CommerceService
   await Put(p.Id,orgId,OrgPlanKind,p,ct);await NotifyOrganizationChange(orgId,p.Id,approve?"PLAN_APPROVED":"PLAN_REJECTED",ct);return OrgPlanPublic(p);
  }
  private async Task<object> FundOrganizationPlan(Guid actor,JsonElement input,CancellationToken ct){
-  await Permission(actor,"FINANCE",ct);ExactFields(input,"organizationId","requestId","expectedVersion","fundingReference");
+  await Permission(actor,"FINANCE",ct);
+  if(input.TryGetProperty("fundingNote",out _))ExactFields(input,"organizationId","requestId","expectedVersion","fundingReference","fundingNote");
+  else ExactFields(input,"organizationId","requestId","expectedVersion","fundingReference");
+  var fundingNote=OptionalText(input,"fundingNote",1000);if(fundingNote!=null&&fundingNote.Any(char.IsControl))throw new ArgumentException("Funding note.");
   var orgId=Id(input,"organizationId");var p=await ExactOrgPlan(orgId,Id(input,"requestId"),ct);
   if(p.State!="APPROVED_PENDING_FUNDING"||p.ProgramId!=null||p.Version!=Count(input,"expectedVersion",1,int.MaxValue)||p.ExpiresAtUtc is not DateTimeOffset expires||expires<=clock.UtcNow)throw new CommerceConflict("ORGANIZATION_PLAN_CHANGED");
   var funding=Text(input,"fundingReference",240);var selector=JsonSerializer.Serialize(new{FundingReference=funding});
@@ -67,7 +70,7 @@ public sealed partial class CommerceService
   // ledger command. This action never initiates a bank transfer.
   var result=await CreateProgram(actor,JsonSerializer.SerializeToElement(new{name=p.Name,fundingReference=funding,fundedRial=p.RequestedRial,expiresAtUtc=expires,categoryIds=p.CategoryIds,organizationId=orgId,programKind=p.ProgramKind,fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode}),ct);
   if(result is not CreditProgram funded)throw new CommerceConflict("ORGANIZATION_PLAN_INCONSISTENT");
-  p=p with{State="FUNDED_RECORDED",ProgramId=funded.Id,Version=checked(p.Version+1),UpdatedAtUtc=clock.UtcNow};
+  p=p with{State="FUNDED_RECORDED",ProgramId=funded.Id,FundingNote=fundingNote,Version=checked(p.Version+1),UpdatedAtUtc=clock.UtcNow};
   await Put(p.Id,orgId,OrgPlanKind,p,ct);await NotifyOrganizationChange(orgId,p.Id,"PLAN_FUNDED",ct);return OrgPlanPublic(p);
  }
  private async Task<CreditProgram> ExactManualProgram(Guid org,Guid id,CancellationToken ct){

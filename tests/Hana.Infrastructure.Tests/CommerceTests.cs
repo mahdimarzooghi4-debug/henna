@@ -1019,6 +1019,14 @@ public sealed class CommerceTests
  foreach(var nonSupport in new[]{customer,storeClient,other})
   Assert.Equal(HttpStatusCode.Forbidden,(await nonSupport.GetAsync(supportShippingPath)).StatusCode);
  var grantSupport=await Post(operatorClient,"SET_STAFF_PERMISSION",new{accountId=stranger,permission="SUPPORT",active=true});Assert.Equal(HttpStatusCode.OK,grantSupport.StatusCode);
+ var refundPath="/api/v1/finance/cases/"+sellerCancelId+"/refund";
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(refundPath)).StatusCode);
+ var refundHttp=await operatorClient.GetAsync(refundPath);Assert.True(refundHttp.StatusCode==HttpStatusCode.OK,await refundHttp.Content.ReadAsStringAsync());
+ var financeRefund=await refundHttp.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("SELLER_CANCELLED",financeRefund.GetProperty("reason").GetString());
+ Assert.Equal(sellerCancelOrder.GetProperty("CashPaidRial").GetInt64(),financeRefund.GetProperty("cashRial").GetInt64());
+ Assert.Equal(sellerCancelOrder.GetProperty("TotalRial").GetInt64(),financeRefund.GetProperty("refundRial").GetInt64());Assert.Equal("NOT_PREPARED",financeRefund.GetProperty("settlementState").GetString());
+ var financeCaseHttp=await operatorClient.GetAsync("/api/v1/finance/cases?kind=REFUND&state=REFUNDED&search="+sellerCancelId.ToString("N")[..8]);
+ Assert.True(financeCaseHttp.StatusCode==HttpStatusCode.OK,await financeCaseHttp.Content.ReadAsStringAsync());Assert.Equal(sellerCancelId,Assert.Single((await financeCaseHttp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()).GetProperty("caseId").GetGuid());
  var opsOrderListPath="/api/v1/workforce/order-directory?search="+sellerCancelId.ToString("N")[..8]+"&sellerSearch=CI&state=CANCELLED&mode=PICKUP";
  Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(opsOrderListPath)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(opsOrderListPath)).StatusCode);Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderListPath)).StatusCode);
@@ -1559,6 +1567,9 @@ public sealed class CommerceTests
  var accepted=await PostPath(verifiedCustomer,withdrawalPath,requestInput,withdrawalKey);
  Assert.Equal(HttpStatusCode.OK,accepted.StatusCode);
  var withdrawal=await accepted.Content.ReadFromJsonAsync<JsonElement>();
+ var financeWithdrawal=await operatorClient.GetAsync("/api/v1/finance/cases/"+withdrawal.GetProperty("Id").GetGuid()+"/withdrawal");Assert.True(financeWithdrawal.StatusCode==HttpStatusCode.OK,await financeWithdrawal.Content.ReadAsStringAsync());
+ var wd=await financeWithdrawal.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("0042",wd.GetProperty("ibanLastFour").GetString());Assert.False(wd.GetProperty("bankConfirmed").GetBoolean());Assert.False(wd.TryGetProperty("verifiedDestinationId",out _));
+
  Assert.Equal("FINANCE_REVIEW_PENDING",withdrawal.GetProperty("State").GetString());
  Assert.Equal(destinationId,withdrawal.GetProperty("VerifiedDestinationId").GetGuid());
  Assert.Equal(evidenceReference.ToString(),withdrawal.GetProperty("IbanVerificationRequestReference").GetString());
@@ -1895,9 +1906,12 @@ public sealed class CommerceTests
  var planReview=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=2,approve=true,note="CI terms approved"};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"REVIEW_ORGANIZATION_PLAN",planReview)).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVIEW_ORGANIZATION_PLAN",planReview)).StatusCode);
- var planFunding=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=3,fundingReference="CI employer plan verified funding"};
+ var planFunding=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=3,fundingReference="CI employer plan verified funding",fundingNote="CI documented fund review"};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"FUND_ORGANIZATION_PLAN",planFunding)).StatusCode);
  var fundedPlan=await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding);Assert.True(fundedPlan.StatusCode==HttpStatusCode.OK,await fundedPlan.Content.ReadAsStringAsync());
+ var financePlan=await operatorClient.GetAsync("/api/v1/finance/organization-directory/"+planRequestId);Assert.True(financePlan.StatusCode==HttpStatusCode.OK,await financePlan.Content.ReadAsStringAsync());
+ var financePlanDetail=await financePlan.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(8000L,financePlanDetail.GetProperty("fundedRial").GetInt64());Assert.Equal("CI documented fund review",financePlanDetail.GetProperty("fundingNote").GetString());Assert.NotEmpty(financePlanDetail.GetProperty("categoryNames").EnumerateArray());
+
  var fundedPlanJson=await fundedPlan.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("FUNDED_RECORDED",fundedPlanJson.GetProperty("state").GetString());var fundedProgramId=fundedPlanJson.GetProperty("programId").GetGuid();
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="Duplicate funding CI",fundingReference=planFunding.fundingReference,fundedRial=8000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category},organizationId=commercialId,programKind="WELFARE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED"})).StatusCode);
@@ -1908,6 +1922,13 @@ public sealed class CommerceTests
  var amountProposal=new{organizationId=commercialId,programId=fundedProgramId,lines=new[]{new{membershipId=renewedMemberId,amountRial=2500L}}};
  var allocationRequestResponse=await Post(other,"SUBMIT_ORGANIZATION_ALLOCATION",amountProposal);Assert.True(allocationRequestResponse.StatusCode==HttpStatusCode.OK,await allocationRequestResponse.Content.ReadAsStringAsync());
  var allocationRequest=await allocationRequestResponse.Content.ReadFromJsonAsync<JsonElement>();var allocationRequestId=allocationRequest.GetProperty("id").GetGuid();
+ var financeAllocationHttp=await operatorClient.GetAsync("/api/v1/finance/organization-directory/"+allocationRequestId);Assert.True(financeAllocationHttp.StatusCode==HttpStatusCode.OK,await financeAllocationHttp.Content.ReadAsStringAsync());
+ var faDetail=await financeAllocationHttp.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(8000L,faDetail.GetProperty("fundedRial").GetInt64());
+ var financeMember=Assert.Single(faDetail.GetProperty("members").EnumerateArray());Assert.Equal("EMPLOYEE",financeMember.GetProperty("memberGroup").GetString());Assert.True(financeMember.GetProperty("eligible").GetBoolean());
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/finance/organization-directory/"+allocationRequestId)).StatusCode);
+ var financeOrgFiltered=await operatorClient.GetAsync("/api/v1/finance/organization-directory?kind=ALLOCATION&state=SUBMITTED");
+ Assert.True(financeOrgFiltered.StatusCode==HttpStatusCode.OK,await financeOrgFiltered.Content.ReadAsStringAsync());Assert.Contains((await financeOrgFiltered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),x=>x.GetProperty("requestId").GetGuid()==allocationRequestId);
+
  Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"SUBMIT_ORGANIZATION_ALLOCATION",amountProposal)).StatusCode);
  var employerReview=new{organizationId=commercialId,requestId=allocationRequestId,expectedVersion=1,approve=true,note="CI employer approved 2500 Rial"};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"REVIEW_ORGANIZATION_ALLOCATION",employerReview)).StatusCode);
@@ -2079,6 +2100,13 @@ public sealed class CommerceTests
  Assert.Equal("CONFIRMED_RECONCILED",confirmedItem.GetProperty("BankStatus").GetString());Assert.Equal(clock.UtcNow,confirmedItem.GetProperty("BankConfirmedAtUtc").GetDateTimeOffset());
  Assert.DoesNotContain("verified-ci-destination",confirmedItem.GetRawText());Assert.DoesNotContain("ci-receipt",confirmedItem.GetRawText());
  var originalSnapshot=JsonSerializer.Deserialize<SellerDailyPayout>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==payoutId)).Body)!;Assert.Null(originalSnapshot.BankStatus);Assert.Equal(SellerDailyPayoutEngine.AwaitingBank,originalSnapshot.State);
+ var actualFinancePayout=JsonSerializer.SerializeToElement(await service.FinancePayoutDetailAsync(admin,payoutId,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+ Assert.Equal("CONFIRMED_RECONCILED",actualFinancePayout.GetProperty("batch").GetProperty("bankStatus").GetString());
+ Assert.Equal(persistedPayout.NetRial,actualFinancePayout.GetProperty("batch").GetProperty("netRial").GetInt64());Assert.Equal(Math.Min(20,persistedPayout.Lines.Count),actualFinancePayout.GetProperty("items").GetArrayLength());
+ var filteredFinancePayouts=JsonSerializer.SerializeToElement(await service.FinancePayoutsAsync(admin,1,null,persistedPayout.BusinessDate,"CONFIRMED_RECONCILED",default));
+ Assert.Contains(filteredFinancePayouts.GetProperty("items").EnumerateArray(),x=>x.GetProperty("payoutId").GetGuid()==payoutId);
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinancePayoutDetailAsync(buyer,payoutId,1,default));
+
  Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_REVIEW_REQUIRED"));
  Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_RECONCILED"));
  db.ChangeTracker.Clear();
@@ -2203,6 +2231,12 @@ public sealed class CommerceTests
  var changedQuote=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=revisionQuote.GetProperty("Id").GetGuid(),creditGrantId=qualityCreditId,unavailableDisposition="KEEP",confirmUnavailable=true}));
  Assert.Equal("QUOTE_CHANGED",changedQuote.Message);
  Assert.Equal(offerSnapshot,(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body);
+ var financeOverview=JsonSerializer.SerializeToElement(await service.FinanceOverviewAsync(admin,30,default));
+ Assert.False(financeOverview.GetProperty("bankTransferAvailable").GetBoolean());Assert.True(financeOverview.GetProperty("grossRial").GetInt64()>0);Assert.True(financeOverview.GetProperty("refundRial").GetInt64()>=sellerCancelOrder.GetProperty("TotalRial").GetInt64());
+ var financePolicy=JsonSerializer.SerializeToElement(await service.FinancePolicyReadAsync(admin,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal("CI Hana legal issuer",financePolicy.GetProperty("issuer").GetProperty("legalName").GetString());
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinancePolicyReadAsync(plainOps,default));
+ await service.FinanceUnbatchedReviewAsync(admin,1,default);
+
 
 
 
