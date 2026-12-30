@@ -1798,8 +1798,8 @@ public sealed class CommerceTests
   var scenarioId=hanaProgramId;
   var beforeProgram=(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==scenarioId)).Body;
   var beforeGrantCount=await db.Documents.CountAsync(d=>d.Kind=="CREDIT");
-  var preview=JsonSerializer.SerializeToElement(await service.AdminCreditPreviewAsync(admin,scenarioId,1234,new[]{eligibleMember.Id},learningPreviewDb,default));
-  Assert.False(preview.GetProperty("active").GetBoolean());Assert.Equal(1234L,preview.GetProperty("allocatedRial").GetInt64());Assert.Equal("RESEARCH_ONLY",preview.GetProperty("items")[0].GetProperty("state").GetString());
+  var creditScenarioPreview=JsonSerializer.SerializeToElement(await service.AdminCreditPreviewAsync(admin,scenarioId,1234,new[]{eligibleMember.Id},learningPreviewDb,default));
+  Assert.False(creditScenarioPreview.GetProperty("active").GetBoolean());Assert.Equal(1234L,creditScenarioPreview.GetProperty("allocatedRial").GetInt64());Assert.Equal("RESEARCH_ONLY",creditScenarioPreview.GetProperty("items")[0].GetProperty("state").GetString());
   Assert.Equal(beforeProgram,(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==scenarioId)).Body);
   Assert.Equal(beforeGrantCount,await db.Documents.CountAsync(d=>d.Kind=="CREDIT"));
   await Assert.ThrowsAsync<CommerceConflict>(()=>service.AdminCreditPreviewAsync(admin,manualProgramId,100,new[]{eligibleMember.Id},learningPreviewDb,default));
