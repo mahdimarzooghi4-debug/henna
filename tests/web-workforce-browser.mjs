@@ -176,7 +176,7 @@ try{
  await page.getByRole("heading",{name:"تصمیم بررسی نهایی",exact:true}).waitFor();
  await page.locator("#onboarding-queue").scrollIntoViewIfNeeded();
  await page.screenshot({path:"artifacts/henna-workforce/organization-final-review-desktop.png",fullPage:true});
- await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).nth(0).selectOption("APPROVE");await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).nth(1).selectOption("CORRECTION");
+ assert.equal(caseData.state,"SUBMITTED");assert.equal(caseData.documents.filter(d=>d.state==="PENDING").length,2);await page.getByLabel("نتیجه بررسی مدرک ثبت یا مجوز فعالیت",{exact:true}).selectOption("APPROVE");await page.getByLabel("نتیجه بررسی معرفی‌نامه نماینده",{exact:true}).selectOption("CORRECTION");
  await page.getByLabel("توضیحات و دلیل تصمیم").fill("معرفی‌نامه نماینده نیازمند اصلاح است");
  await page.getByRole("button",{name:"درخواست اصلاح",exact:true}).click();await page.getByText("تغییر با موفقیت ثبت شد.",{exact:true}).waitFor();
  await page.goto(base+"/organization/onboarding");await page.getByRole("heading",{name:"تکمیل پرونده سازمان",exact:true}).waitFor();await page.getByRole("button",{name:"وضعیت بررسی",exact:true}).filter({visible:true}).click();
@@ -185,7 +185,7 @@ try{
  assert.equal(await page.getByLabel("مدرک ثبت یا مجوز فعالیت",{exact:true}).count(),0);
  await page.getByLabel("معرفی‌نامه نماینده",{exact:true}).setInputFiles(doc);await page.getByRole("button",{name:"ارسال پرونده برای بررسی"}).click();await page.getByRole("heading",{name:"وضعیت پرونده سازمان",exact:true}).waitFor();
  await page.goto(base+"/admin/organizations?onboarding="+ONBOARD+"#onboarding-queue");await page.getByRole("heading",{name:"تصمیم بررسی نهایی",exact:true}).waitFor();
- await page.getByLabel("نتیجه بررسی مدرک",{exact:true}).selectOption("APPROVE");await page.getByLabel("توضیحات و دلیل تصمیم").fill("مدارک کامل و تأیید شد");await page.getByRole("button",{name:"تأیید نهایی",exact:true}).click();await page.getByText("دسترسی پنل سازمان فعال شده است.",{exact:true}).waitFor();
+ assert.equal(caseData.state,"SUBMITTED");await page.getByLabel("نتیجه بررسی معرفی‌نامه نماینده",{exact:true}).selectOption("APPROVE");await page.getByLabel("توضیحات و دلیل تصمیم").fill("مدارک کامل و تأیید شد");await page.getByRole("button",{name:"تأیید نهایی",exact:true}).click();await page.getByText("دسترسی پنل سازمان فعال شده است.",{exact:true}).waitFor();
  await page.goto(base+"/organization/onboarding");await page.getByRole("link",{name:"ورود به پنل سازمان"}).waitFor();
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
