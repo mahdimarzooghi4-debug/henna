@@ -18,6 +18,7 @@ const programs = [
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
+let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
     detached:true, stdio:["ignore","pipe","pipe"], env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
@@ -39,6 +40,21 @@ try {
   // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.startsWith("/api/organization/workspace/")){
+      const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
+      const seg=url.pathname.split("/").filter(Boolean).slice(3),scope=seg[0],org=seg[1],action=seg[2],req=route.request();
+      if(req.method()==="POST"){
+        assert.ok(req.headers()["idempotency-key"]);const input=req.postDataJSON();
+        if(action==="open"){assert.equal(scope,"manager");assert.equal(org,ORG);supportTicket={id:supportTicketId,organizationId:ORG,subject:input.subject,state:"OPEN",messageCount:1,openedAtUtc:stamp,updatedAtUtc:stamp};supportMessages=[{id:"60000000-0000-4000-8000-000000000093",sequence:1,sender:"ORGANIZATION",message:input.message,createdAtUtc:stamp}];return answer(supportTicket);}
+        if(action==="reply"||action==="followup"){assert.equal(org,ORG);assert.equal(input.ticketId,supportTicketId);assert.equal(input.expectedMessageCount,supportTicket.messageCount);supportTicket={...supportTicket,messageCount:supportTicket.messageCount+1,state:action==="reply"?"ANSWERED":"OPEN"};supportMessages.push({id:"60000000-0000-4000-8000-00000000009"+(3+supportMessages.length),sequence:supportTicket.messageCount,sender:action==="reply"?"SUPPORT":"ORGANIZATION",message:input.message,createdAtUtc:stamp});if(action==="reply")notices=[{id:noticeId,organizationId:ORG,ticketId:supportTicketId,code:"TICKET_REPLY",createdAtUtc:stamp,read:false}];return answer(supportTicket);}
+        if(action==="read"){assert.equal(input.noticeId,noticeId);notices=notices.map(n=>({...n,read:true}));return answer({organizationId:ORG,noticeId,read:true});}
+        throw Error("unexpected support action "+action);
+      }
+      if(scope==="support"&&org==="list")return answer({page:1,pageSize:20,items:supportTicket?[{ticket:supportTicket,organizationName:"سازمان پایدار"}]:[]});
+      if(action==="list")return answer({organizationId:org,page:1,pageSize:20,tickets:org===ORG&&supportTicket?[supportTicket]:[],notices:org===ORG?notices:[],openTickets:org===ORG&&supportTicket?1:0,unreadNotifications:org===ORG?notices.filter(n=>!n.read).length:0});
+      if(action==="tickets"&&seg[3]===supportTicketId)return answer({organizationId:ORG,ticket:supportTicket,page:1,pageSize:20,items:supportMessages});
+      throw Error("unexpected support path "+url.pathname);
+    }
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
@@ -198,6 +214,28 @@ try {
   await page.getByText("۱ فرد ثبت شد و در انتظار احراز است.").waitFor();
   await page.getByText("کارمند نمونه",{exact:true}).waitFor();
   assert.equal(enrollmentItems.length,2);
+  await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).getByRole("link",{name:"پشتیبانی",exact:true}).click();
+  await page.getByLabel("موضوع",{exact:true}).fill("درخواست آزمایشی سازمان");
+  await page.getByLabel("شرح درخواست",{exact:true}).fill("سوال درباره اعتبار سازمان");
+  await page.getByRole("button",{name:"ثبت درخواست",exact:true}).click();
+  await page.getByText("سوال درباره اعتبار سازمان",{exact:true}).waitFor();
+  await page.getByLabel("پیام جدید",{exact:true}).fill("پیگیری در همین گفتگو");
+  await page.getByRole("button",{name:"ارسال پاسخ",exact:true}).click();
+  await page.getByText("پیگیری در همین گفتگو",{exact:true}).waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/support-mobile.png"});
+  await page.goto(base+"/support/organizations");
+  await page.getByRole("button",{name:"مشاهده گفتگو",exact:true}).click();
+  await page.getByText("پیگیری در همین گفتگو",{exact:true}).waitFor();
+  await page.getByLabel("پیام جدید",{exact:true}).fill("پاسخ آزمایشی از حنا");
+  await page.getByRole("button",{name:"ارسال پاسخ",exact:true}).click();
+  await page.getByText("پاسخ آزمایشی از حنا",{exact:true}).waitFor();
+  await page.goto(base+"/organization/notifications");
+  await page.getByText("پاسخ جدید پشتیبانی",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"خواندم",exact:true}).click();
+  await page.getByText("خوانده شده",{exact:true}).waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/notifications-mobile.png"});
+  assert.equal(supportMessages.length,3);
+
   assert.equal(requests,1);
   assert.equal(verifications,1);
   assert.ok(calls >= 10);

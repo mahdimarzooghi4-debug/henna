@@ -32,7 +32,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
-  var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD"};
+  var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
@@ -52,6 +52,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
@@ -80,6 +81,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
    "CLASSIFY_ORGANIZATION"=>await ClassifyOrganization(actor,input,ct), "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
+   "OPEN_ORGANIZATION_TICKET"=>await OpenOrganizationTicket(actor,input,ct),"FOLLOWUP_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,false,ct),"REPLY_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,true,ct),"READ_ORGANIZATION_NOTIFICATION"=>await ReadOrganizationNotice(actor,input,ct),
    "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
@@ -91,7 +93,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD"?Id(input,"leadId"):action=="SET_WORKFORCE_ACCESS"?Id(input,"accountId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action is "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -870,10 +872,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   programs=programs.OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id).ToList();
   var usage=new Dictionary<Guid,OrganizationProgramUsage?>();
   if(programs.Count<=1000)foreach(var program in programs)usage[program.Id]=await ReadOrganizationProgramUsage(program,ct);
-  var notifications=await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==actor).ToListAsync(ct);
-  var unreadNotifications=notifications.Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!).Count(n=>!n.Read);
-  var tickets=await db.Documents.AsNoTracking().Where(d=>d.Kind=="TICKET"&&d.OwnerId==actor).ToListAsync(ct);
-  var openTickets=tickets.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Count(t=>t.State=="OPEN");
+  var orgCounts=await OrganizationSupportCounts(actor,managed,ct);var unreadNotifications=orgCounts.Unread;var openTickets=orgCounts.Open;
   var result=new {
    organizations=organizations.Select(o=>new {
     id=o.Id,name=o.Name,cooperationType=o.CooperationType,

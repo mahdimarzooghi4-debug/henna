@@ -1602,11 +1602,49 @@ public sealed class CommerceTests
  var declaredEntry=JsonSerializer.Deserialize<OrganizationEnrollment>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==declaredId)).Body)!;
  var reviewedRecipient=new{organizationId,accountId=declaredAccount,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT",enrollmentId=declaredId,approvalReference="CI recipient review"};
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient)).StatusCode);
- var declaredProof=new SupportIdentityProof(Guid.NewGuid(),declaredAccount,organizationId,declaredHousehold,"CI trusted national verification",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(1),declaredEntry.ReferenceFingerprint);
+ var declaredProof=new SupportIdentityProof(Guid.NewGuid(),declaredAccount,organizationId,declaredHousehold,"CI trusted national verification",DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddDays(1),declaredEntry.ReferenceFingerprint);
  db.Documents.Add(new(){Id=declaredProof.Id,OwnerId=declaredAccount,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(declaredProof),Revision=1});await db.SaveChangesAsync();
- var linkedRecipient=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient);Assert.Equal(HttpStatusCode.OK,linkedRecipient.StatusCode);
+ var linkedRecipient=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient);Assert.True(linkedRecipient.StatusCode==HttpStatusCode.OK,await linkedRecipient.Content.ReadAsStringAsync());
  Assert.Equal("LINKED",await EnrollmentState(declaredId));
  Assert.DoesNotContain(declaredEntry.ReferenceFingerprint,await (await other.GetAsync(enrollmentPath)).Content.ReadAsStringAsync());
+ // Organization support is separate from all personal buyer/seller tickets.
+ var orgSupportPath="/api/v1/organization/"+organizationId+"/support";
+ var orgOpen=new{organizationId,subject="CI organization support",message="Initial organization request"};
+ var orgTicketKey=Guid.NewGuid();
+ Assert.Equal(HttpStatusCode.NotFound,(await Post(customer,"OPEN_ORGANIZATION_TICKET",orgOpen)).StatusCode);
+ var orgTicketResp=await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen,orgTicketKey);
+ Assert.Equal(HttpStatusCode.OK,orgTicketResp.StatusCode);
+ var orgTicket=await orgTicketResp.Content.ReadFromJsonAsync<JsonElement>();var orgTicketId=orgTicket.GetProperty("id").GetGuid();
+ var sameOrgTicket=await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen,orgTicketKey);
+ Assert.True(JsonElement.DeepEquals(orgTicket,await sameOrgTicket.Content.ReadFromJsonAsync<JsonElement>()));
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await storeClient.GetAsync(orgSupportPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/support/organization-tickets")).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await operatorClient.GetAsync("/api/v1/support/organization-tickets")).StatusCode);
+ var orgReply=new{organizationId,ticketId=orgTicketId,expectedMessageCount=1,message="Support answer",resolve=false};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"REPLY_ORGANIZATION_TICKET",orgReply)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_ORGANIZATION_TICKET",orgReply)).StatusCode);
+ var workspaceOrg=await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal(1,workspaceOrg.GetProperty("unreadNotifications").GetInt32());
+ var orgNoticeId=Assert.Single(workspaceOrg.GetProperty("notices").EnumerateArray()).GetProperty("id").GetGuid();
+ Assert.Equal(HttpStatusCode.NotFound,(await Post(storeClient,"READ_ORGANIZATION_NOTIFICATION",new{organizationId,noticeId=orgNoticeId})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"READ_ORGANIZATION_NOTIFICATION",new{organizationId,noticeId=orgNoticeId})).StatusCode);
+ Assert.Equal(0,(await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32());
+ var secondManager=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="MANAGER"});Assert.Equal(HttpStatusCode.OK,secondManager.StatusCode);
+ Assert.Equal(1,(await (await storeClient.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32());
+ var secondManagerId=(await secondManager.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=secondManagerId})).StatusCode);
+ var orgFollow=new{organizationId,ticketId=orgTicketId,expectedMessageCount=2,message="Further organization question"};
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"FOLLOWUP_ORGANIZATION_TICKET",orgFollow)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"FOLLOWUP_ORGANIZATION_TICKET",orgFollow)).StatusCode);
+ var orgResolve=orgReply with{expectedMessageCount=3,message="Resolved",resolve=true};
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_ORGANIZATION_TICKET",orgResolve)).StatusCode);
+ var orgThread=await (await other.GetAsync(orgSupportPath+"/"+orgTicketId+"/messages")).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("RESOLVED",orgThread.GetProperty("ticket").GetProperty("state").GetString());Assert.Equal(4,orgThread.GetProperty("items").GetArrayLength());
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"FOLLOWUP_ORGANIZATION_TICKET",orgFollow with{expectedMessageCount=4})).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await storeClient.GetAsync(orgSupportPath+"/"+orgTicketId+"/messages")).StatusCode);
+ Assert.DoesNotContain(orgTicketId.ToString(),await (await other.GetAsync("/api/v1/me/tickets")).Content.ReadAsStringAsync(),StringComparison.OrdinalIgnoreCase);
+
 
 
  // Legal quote is bound to the exact company revision; the stored invoice request

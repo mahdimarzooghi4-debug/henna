@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { SupportCommerceView } from "./support-view";
 
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function SupportPage() {
-  return <SupportCommerceView />;
+  return <><div dir="rtl" style={{padding:"12px 24px"}}><Link href="/support/organizations" className="auth-card__secondary">درخواست‌های سازمان‌ها</Link></div><SupportCommerceView /></>;
 }

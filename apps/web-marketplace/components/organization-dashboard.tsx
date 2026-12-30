@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
+import {OrganizationSupportPanel} from "./organization-support-panel";
 import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
   filterOrganizationPrograms,
@@ -475,12 +476,11 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
 }
 
 function OrganizationAuxiliary({data,view,refresh}:{data:OrganizationDashboardData;view:"finance"|"support"|"account"|"notifications";refresh:()=>void}){
+ if(view==="support"||view==="notifications")return <OrganizationSupportPanel organizations={data.organizations} notifications={view==="notifications"}/>;
  const title={finance:"امور مالی سازمان",support:"پشتیبانی سازمان",account:"اطلاعات و دسترسی‌ها",notifications:"اعلان‌ها"}[view];
  const fa=new Intl.NumberFormat("fa-IR");
  return <main className="organization-portal" dir="rtl"><header className="organization-portal__header"><div><p className="seller-panel__eyebrow">پنل سازمان</p><h1>{title}</h1></div><button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button></header>
  {view==="finance"&&<section className="organization-portal__panel"><h2>اعتبار ثبت‌شده و مانده تخصیص</h2><p>این گزارش از برنامه‌های ثبت‌شده است؛ مانده تخصیص با مانده بانکی یا مصرف متفاوت است.</p><div className="organization-portal__org-grid">{data.programs.map(p=><article key={p.id} className="organization-portal__org-card"><h3><a href={"/organization/programs/"+encodeURIComponent(p.id)}>{p.name}</a></h3><p>{data.organizations.find(o=>o.id===p.organizationId)?.name}</p><dl className="seller-commerce__facts"><div><dt>منبع</dt><dd>{p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"قدیمی؛ تعیین نشده"}</dd></div><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):"در دسترس نیست"}</dd></div><div><dt>مانده تخصیص‌یافته نزد افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):"در دسترس نیست"}</dd></div><div><dt>برگشت اعتبار</dt><dd>{p.usage?organizationRial(p.usage.refundedRial):"در دسترس نیست"}</dd></div></dl></article>)}</div>{!data.programs.length&&<p>طرح اعتباری ثبت نشده است.</p>}</section>}
  {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"تجاری":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p></section>}
- {view==="support"&&<section className="organization-portal__panel"><h2>درخواست‌های حساب مدیر</h2><p>درخواست‌های باز حساب شما: {fa.format(data.openTickets)}</p><a className="primary-button" href="/account">مشاهده پشتیبانی حساب</a><p>پرونده مستقل پشتیبانی سازمانی هنوز در دسترس نیست؛ درخواست‌های شخصی به سازمان منتسب نمی‌شوند.</p></section>}
- {view==="notifications"&&<section className="organization-portal__panel"><h2>اعلان‌های حساب مدیر</h2><p>اعلان‌های خوانده‌نشده حساب: {fa.format(data.unreadNotifications)}</p><a className="primary-button" href="/account">مشاهده اعلان‌های حساب</a><p>تاریخچه اعلان سازمانی مستقل هنوز متصل نیست.</p></section>}
  </main>;
 }

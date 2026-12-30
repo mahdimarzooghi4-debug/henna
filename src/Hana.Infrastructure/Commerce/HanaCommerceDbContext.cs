@@ -129,6 +129,11 @@ public sealed class HanaCommerceDbContext(
             throw new InvalidOperationException("Commerce journal and receipts are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ" ||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ")))
+            throw new InvalidOperationException("Organization messages and notification history are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind||
              e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind)))
             throw new InvalidOperationException("Settlement cutoff evidence and cycle records are append-only.");

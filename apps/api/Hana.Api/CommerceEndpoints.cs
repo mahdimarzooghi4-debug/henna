@@ -154,6 +154,10 @@ internal static class CommerceEndpoints
   if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var command)||command==Guid.Empty||string.IsNullOrWhiteSpace(previewToken))return Results.BadRequest();
   return Results.Ok(await service.CommitOrganizationEnrollmentsAsync(actor,id,group,rows,previewToken,command,ct));
  }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2162688)).DisableAntiforgery();
+ rest.MapGet("/organization/{id:guid}/support",(Guid id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationSupportWorkspaceAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapGet("/organization/{id:guid}/support/{ticketId:guid}/messages",(Guid id,Guid ticketId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationTicketMessagesAsync((Guid)http.Items["CommerceActor"]!,id,ticketId,page??1,false,ct));
+ rest.MapGet("/support/organization-tickets",(int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationSupportQueueAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/support/organization-tickets/{id:guid}/{ticketId:guid}/messages",(Guid id,Guid ticketId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationTicketMessagesAsync((Guid)http.Items["CommerceActor"]!,id,ticketId,page??1,true,ct));
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().OrganizationDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapSellerCourier(app);

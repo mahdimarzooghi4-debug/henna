@@ -134,6 +134,10 @@ command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
 command('PUBLISH_MONTHLY_REPORT',{'year':integer(1300,1500),'month':integer(1,12)},ref('MonthlyImpactReport'),permission='FINANCE or ADMIN; closed Persian month, derived actual records')
 command('SELLER_CATALOG_REQUEST',{'productId':{'anyOf':[uuid,{'type':'null'}]},'name':text(120),'details':text(500),'photoBase64':{'type':'string','maxLength':55000,'contentEncoding':'base64'}},ref('SupportTicket'),permission='Active goods seller; private photo and ticket for catalog review; never publishes')
+command('OPEN_ORGANIZATION_TICKET',{'organizationId':uuid,'subject':text(120),'message':text(2000)},ref('OrganizationSupportTicket'),permission='Exact verified organization manager')
+command('FOLLOWUP_ORGANIZATION_TICKET',{'organizationId':uuid,'ticketId':uuid,'expectedMessageCount':integer(1,10000),'message':text(2000)},ref('OrganizationSupportTicket'),permission='Exact verified organization manager; unresolved thread')
+command('REPLY_ORGANIZATION_TICKET',{'organizationId':uuid,'ticketId':uuid,'expectedMessageCount':integer(1,10000),'message':text(2000),'resolve':boolean},ref('OrganizationSupportTicket'),permission='SUPPORT or ADMIN; organization-scoped notice, no SMS')
+command('READ_ORGANIZATION_NOTIFICATION',{'organizationId':uuid,'noticeId':uuid},obj({'organizationId':uuid,'noticeId':uuid,'read':{'const':True}}),permission='Exact verified organization manager; per-account read state')
 command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
 command('FOLLOWUP_TICKET',{'ticketId':uuid,'message':text(2000)},ref('SupportTicket'),permission='Exact buyer owner; unresolved ticket only')
 command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':boolean,'confirmNondelivery':boolean,'evidenceReference':{'type':'string','pattern':'^[A-Za-z0-9._:-]{1,120}$'}},ref('SupportTicket'),('outcomeConfirmed','confirmNondelivery','evidenceReference'),permission='SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds')
@@ -211,6 +215,17 @@ S['MonthlyImpactPublicRead']['properties'].pop('PublishedBy')
 S['MonthlyImpactPublicRead']['required'].remove('PublishedBy')
 paths['/api/v1/social/reports']={'get':operation('get',obj({'items':arr(ref('MonthlyImpactPublicRead'),maxItems=12)}),'Published exact actual ledger snapshots; no beneficiary identities, donation attribution or publisher account.',public=True)}
 paths['/api/v1/content/{slug}']={'get':operation('get',ref('PublicCommerceContent'),'Only explicitly published content.',parameters=[{'name':'slug','in':'path','required':True,'schema':text(100)}],public=True)}
+S['OrganizationSupportTicket']=obj({'id':uuid,'organizationId':uuid,'subject':text(120),'state':enum('OPEN','ANSWERED','RESOLVED'),'messageCount':integer(1,10000),'openedAtUtc':utc,'updatedAtUtc':utc})
+S['OrganizationSupportNotice']=obj({'id':uuid,'organizationId':uuid,'ticketId':uuid,'code':enum('TICKET_REPLY','TICKET_RESOLVED'),'createdAtUtc':utc,'read':boolean})
+S['OrganizationSupportWorkspace']=obj({'organizationId':uuid,'page':integer(1),'pageSize':{'const':20},'tickets':arr(ref('OrganizationSupportTicket'),maxItems=20),'notices':arr(ref('OrganizationSupportNotice'),maxItems=20),'openTickets':integer(),'unreadNotifications':integer()})
+S['OrganizationSupportThread']=obj({'organizationId':uuid,'ticket':ref('OrganizationSupportTicket'),'page':integer(1),'pageSize':{'const':20},'items':arr(obj({'id':uuid,'sequence':integer(1,10000),'sender':enum('ORGANIZATION','SUPPORT'),'message':text(2000),'createdAtUtc':utc}),maxItems=20)})
+S['OrganizationSupportQueue']=obj({'page':integer(1),'pageSize':{'const':20},'items':arr(obj({'ticket':ref('OrganizationSupportTicket'),'organizationName':text(200)}),maxItems=20)})
+org_id_path={'name':'id','in':'path','required':True,'schema':uuid}
+org_ticket_path={'name':'ticketId','in':'path','required':True,'schema':uuid}
+paths['/api/v1/organization/{id}/support']={'get':operation('get',ref('OrganizationSupportWorkspace'),'Current exact organization manager; organization-only tickets and per-manager notification state.',parameters=[org_id_path,page])}
+paths['/api/v1/organization/{id}/support/{ticketId}/messages']={'get':operation('get',ref('OrganizationSupportThread'),'Current exact organization manager and exact ticket scope.',parameters=[org_id_path,org_ticket_path,page])}
+paths['/api/v1/support/organization-tickets']={'get':operation('get',ref('OrganizationSupportQueue'),'SUPPORT or ADMIN organization ticket queue.',parameters=[page])}
+paths['/api/v1/support/organization-tickets/{id}/{ticketId}/messages']={'get':operation('get',ref('OrganizationSupportThread'),'SUPPORT or ADMIN; exact organization and ticket correspondence.',parameters=[org_id_path,org_ticket_path,page])}
 paths['/api/v1/organization/dashboard']={'get':operation('get',ref('OrganizationDashboard'),'Organization manager only. No beneficiary identities, funding references or unrelated organization data are returned.')}
 paths.setdefault('/api/v1/seller/availability',{})['get']=operation('get',ref('SellerAvailability'),'Own approved seller only. Version 0/default acceptingOrders true; pause keeps existing orders and seller approval intact.')
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}
