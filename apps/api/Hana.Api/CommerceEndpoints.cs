@@ -60,9 +60,9 @@ internal static class CommerceEndpoints
  }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(65536));
  group.MapGet("/resources/{kind}",async(string kind,Guid? id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>Results.Ok(await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,kind,id,page??1,ct)));
  var rest=app.MapGroup("/api/v1").WithTags("InternalCommerce").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(65536));rest.AddEndpointFilter(guard);
- async Task<IResult> SendCommand(HttpContext http,IServiceProvider services,string action,JsonElement input,CancellationToken ct) {
+ async Task<IResult> SendCommand(HttpContext http,IServiceProvider services,string action,JsonElement input,CancellationToken ct,string? ticketOrigin=null) {
   if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var key)||key==Guid.Empty)return Results.BadRequest(new{error="IDEMPOTENCY_KEY_REQUIRED"});
-  return Results.Ok(await services.GetRequiredService<CommerceService>().ExecuteAsync((Guid)http.Items["CommerceActor"]!,key,action,input,ct));
+  return Results.Ok(await services.GetRequiredService<CommerceService>().ExecuteAsync((Guid)http.Items["CommerceActor"]!,key,action,input,ct,ticketOrigin));
  }
  foreach(var (path,action) in new (string,string)[]{
   ("/carts/current/items","SET_CART_ITEM"),("/carts/current/substitution","REPLACE_CART_ITEM"),("/quotes","CREATE_QUOTE"),("/orders","PLACE_ORDER"),
@@ -71,6 +71,10 @@ internal static class CommerceEndpoints
    var commandAction=action;
    rest.MapPost(path,(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>SendCommand(http,services,commandAction,input,ct));
  }
+ // The same command body/action/key preserve receipt replay across old
+ // and new clients; the authenticated route supplies origin metadata only.
+ rest.MapPost("/me/tickets",(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>SendCommand(http,services,"OPEN_TICKET",input,ct,"BUYER"));
+ rest.MapPost("/seller/tickets",(JsonElement input,HttpContext http,IServiceProvider services,CancellationToken ct)=>SendCommand(http,services,"OPEN_TICKET",input,ct,"SELLER"));
  foreach(var (path,action,keyName) in new (string,string,string)[]{
   ("/orders/{id:guid}/cancel","CANCEL_ORDER","orderId"),("/orders/{id:guid}/pickup-confirmation","CONFIRM_PICKUP","orderId"),
   ("/seller/orders/{id:guid}/state","SELLER_ORDER_STATE","orderId"),("/orders/{id:guid}/incidents","REPORT_INCIDENT","orderId"),
@@ -251,6 +255,12 @@ internal static class CommerceEndpoints
   return Results.File(Convert.FromBase64String(e.ContentBase64),e.ContentType,fileDownloadName:id+".image");
  });
 
+ rest.MapGet("/support/directory/tickets",(int? page,string? search,string? origin,string? subject,string? state,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().AdminSupportTicketsAsync((Guid)http.Items["CommerceActor"]!,page??1,search,origin??"ALL",subject,state??"ALL",ct));
+ rest.MapGet("/support/directory/incidents",(int? page,string? search,string? type,string? state,bool? returnsOnly,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().AdminSupportIncidentsAsync((Guid)http.Items["CommerceActor"]!,page??1,search,type??"ALL",state??"ALL",returnsOnly??false,ct));
+ rest.MapGet("/support/directory/orders",(int? page,string? search,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().AdminSupportOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,search,ct));
  rest.MapGet("/support/orders/{id:guid}/shipping",async(
      Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   if(id==Guid.Empty)return Results.BadRequest();

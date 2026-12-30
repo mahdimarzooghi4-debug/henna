@@ -167,7 +167,7 @@ async function main() {
       if (req.method === "POST" &&
           req.url === "/api/v1/me/notifications/" + ID + "/read")
         return res.end(JSON.stringify(rawNotification(true)));
-      if (req.method === "POST" && req.url === "/api/v1/support/tickets")
+      if (req.method === "POST" && req.url === "/api/v1/seller/tickets")
         return res.end(JSON.stringify(rawTicket()));
       if (req.method === "POST" &&
           req.url === "/api/v1/seller/orders/" + ORDER + "/state") {

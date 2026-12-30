@@ -973,6 +973,39 @@ public sealed class CommerceTests
  var ticketRecord=await linkedTicket.Content.ReadFromJsonAsync<JsonElement>();
  Assert.Equal(orderId,ticketRecord.GetProperty("OrderId").GetGuid());
  var linkedId=ticketRecord.GetProperty("Id").GetGuid();
+ // Unified support directory is source-scoped, including legacy tickets, and
+ // exact aliases preserve the original idempotency receipt across upgrades.
+ var buyerOriginKey=Guid.NewGuid();var buyerOriginInput=new{subject="CI buyer origin",message="Buyer origin evidence"};
+ var legacyOriginResponse=await PostPath(customer,"/api/v1/support/tickets",buyerOriginInput,buyerOriginKey);
+ Assert.Equal(HttpStatusCode.OK,legacyOriginResponse.StatusCode);var legacyOriginRecord=await legacyOriginResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var originReplay=await PostPath(customer,"/api/v1/me/tickets",buyerOriginInput,buyerOriginKey);Assert.Equal(HttpStatusCode.OK,originReplay.StatusCode);
+ Assert.True(JsonElement.DeepEquals(legacyOriginRecord,await originReplay.Content.ReadFromJsonAsync<JsonElement>()));
+ var buyerNewOrigin=await PostPath(customer,"/api/v1/me/tickets",new{subject="CI verified buyer route",message="Buyer support"});
+ Assert.Equal(HttpStatusCode.OK,buyerNewOrigin.StatusCode);var buyerNewOriginId=(await buyerNewOrigin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var sellerOriginInput=new{subject="CI seller origin",message="Seller support"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(customer,"/api/v1/seller/tickets",sellerOriginInput)).StatusCode);
+ var sellerOriginResponse=await PostPath(storeClient,"/api/v1/seller/tickets",sellerOriginInput);Assert.Equal(HttpStatusCode.OK,sellerOriginResponse.StatusCode);
+ var sellerOriginId=(await sellerOriginResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ string SupportDirectory="/api/v1/support/directory/tickets";
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(SupportDirectory)).StatusCode);
+ async Task<JsonElement> SupportLookup(Guid id,string origin){
+  var r=await operatorClient.GetAsync(SupportDirectory+"?search="+id.ToString("N")[..8]+"&origin="+origin);
+  Assert.True(r.StatusCode==HttpStatusCode.OK,await r.Content.ReadAsStringAsync());
+  return Assert.Single((await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ }
+ Assert.Equal("UNKNOWN",(await SupportLookup(legacyOriginRecord.GetProperty("Id").GetGuid(),"UNKNOWN")).GetProperty("origin").GetString());
+ Assert.Equal("BUYER",(await SupportLookup(buyerNewOriginId,"BUYER")).GetProperty("origin").GetString());
+ Assert.Equal("SELLER",(await SupportLookup(sellerOriginId,"SELLER")).GetProperty("origin").GetString());
+ Assert.Equal("BUYER",(await SupportLookup(linkedId,"BUYER")).GetProperty("origin").GetString());
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=buyerNewOriginId,reply="Stale thread",expectedMessageCount=2})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=buyerNewOriginId,reply="Current thread",expectedMessageCount=1})).StatusCode);
+ var afterSupport=await SupportLookup(buyerNewOriginId,"BUYER");Assert.Equal("WAITING",afterSupport.GetProperty("state").GetString());Assert.Equal(2,afterSupport.GetProperty("messageCount").GetInt32());Assert.NotEqual(JsonValueKind.Null,afterSupport.GetProperty("lastReplyAtUtc").ValueKind);
+ var supportOrdersPath="/api/v1/support/directory/orders?search="+orderId.ToString("N");
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(supportOrdersPath)).StatusCode);
+ var exactSupportOrder=await operatorClient.GetAsync(supportOrdersPath);Assert.True(exactSupportOrder.StatusCode==HttpStatusCode.OK,await exactSupportOrder.Content.ReadAsStringAsync());
+ Assert.Equal(orderId,Assert.Single((await exactSupportOrder.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()).GetProperty("orderId").GetGuid());
+ Assert.Equal(HttpStatusCode.BadRequest,(await operatorClient.GetAsync("/api/v1/support/directory/orders?search=1")).StatusCode);
+
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=linkedId,reply="CI ordinary reply"})).StatusCode);
  Assert.Empty(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==linkedId&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var buyerThreadPath="/api/v1/me/tickets/"+linkedId+"/messages";
@@ -1831,6 +1864,7 @@ public sealed class CommerceTests
  var orgTicketResp=await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen,orgTicketKey);
  Assert.Equal(HttpStatusCode.OK,orgTicketResp.StatusCode);
  var orgTicket=await orgTicketResp.Content.ReadFromJsonAsync<JsonElement>();var orgTicketId=orgTicket.GetProperty("id").GetGuid();
+ var orgDirectoryTicket=await SupportLookup(orgTicketId,"ORGANIZATION");Assert.Equal(organizationId,orgDirectoryTicket.GetProperty("organizationId").GetGuid());Assert.Equal("NEW",orgDirectoryTicket.GetProperty("state").GetString());
  var sameOrgTicket=await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen,orgTicketKey);
  Assert.True(JsonElement.DeepEquals(orgTicket,await sameOrgTicket.Content.ReadFromJsonAsync<JsonElement>()));
  Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen)).StatusCode);
@@ -2236,6 +2270,11 @@ public sealed class CommerceTests
  var financePolicy=JsonSerializer.SerializeToElement(await service.FinancePolicyReadAsync(admin,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal("CI Hana legal issuer",financePolicy.GetProperty("issuer").GetProperty("legalName").GetString());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinancePolicyReadAsync(plainOps,default));
  await service.FinanceUnbatchedReviewAsync(admin,1,default);
+ var supportIncidentList=JsonSerializer.SerializeToElement(await service.AdminSupportIncidentsAsync(admin,1,null,"ALL","ALL",false,default));
+ Assert.NotEmpty(supportIncidentList.GetProperty("items").EnumerateArray());
+ foreach(var item in supportIncidentList.GetProperty("items").EnumerateArray()){Assert.True(item.GetProperty("relatedRial").GetInt64()>=item.GetProperty("refundRial").GetInt64());Assert.Equal(item.GetProperty("orderId").GetGuid().ToString("N")[..8].ToUpperInvariant(),item.GetProperty("orderReference").GetString());}
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminSupportIncidentsAsync(buyer,1,null,"ALL","ALL",false,default));
+
 
 
 

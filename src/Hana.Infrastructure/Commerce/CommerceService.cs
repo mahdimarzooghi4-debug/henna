@@ -26,7 +26,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  private HanaCommerceDbContext TicketDb=>db;
  private DateTimeOffset TicketNow=>clock.UtcNow;
  private HanaIdentityDbContext ProfileIdentityDb=>identity;
- public async Task<JsonElement> ExecuteAsync(Guid actor,Guid command,string action,JsonElement input,CancellationToken ct=default)
+ public async Task<JsonElement> ExecuteAsync(Guid actor,Guid command,string action,JsonElement input,CancellationToken ct=default,string? ticketOrigin=null)
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
@@ -111,7 +111,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "CLASSIFY_ORGANIZATION"=>await ClassifyOrganization(actor,input,ct), "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
    "OPEN_ORGANIZATION_TICKET"=>await OpenOrganizationTicket(actor,input,ct),"FOLLOWUP_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,false,ct),"REPLY_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,true,ct),"READ_ORGANIZATION_NOTIFICATION"=>await ReadOrganizationNotice(actor,input,ct),
-   "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
+   "OPEN_TICKET"=>await OpenTicket(actor,input,ct,ticketOrigin), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
   if(result is Order changed) {
    var receiver=action=="SELLER_ORDER_STATE"?changed.BuyerId:changed.SellerId;
@@ -748,21 +748,26 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var evidence=new CommerceEvidence(Guid.NewGuid(),actor,"image/jpeg",Convert.ToBase64String(bytes),Convert.ToHexString(SHA256.HashData(bytes)),clock.UtcNow);
   await Put(evidence.Id,actor,"EVIDENCE",evidence,ct);
   var subject=productId==null?"درخواست افزودن کالا":"درخواست بررسی تصویر کالا";
-  var ticket=new SupportTicket(Guid.NewGuid(),actor,subject,$"نام کالا: {name} | توضیحات: {details}"+(productId==null?"":" | شناسه کالا: "+productId),"OPEN",clock.UtcNow,null,CatalogEvidenceId:evidence.Id,CatalogProductId:productId,CatalogRequestedName:name,CatalogRequestedDetails:details,CatalogCategoryId:suggestedCategory,CatalogReviewState:"PENDING");
+  var ticket=new SupportTicket(Guid.NewGuid(),actor,subject,$"نام کالا: {name} | توضیحات: {details}"+(productId==null?"":" | شناسه کالا: "+productId),"OPEN",clock.UtcNow,null,CatalogEvidenceId:evidence.Id,CatalogProductId:productId,CatalogRequestedName:name,CatalogRequestedDetails:details,CatalogCategoryId:suggestedCategory,CatalogReviewState:"PENDING",OriginRole:"SELLER");
   await Put(ticket.Id,actor,"TICKET",ticket,ct);return ticket;
  }
- private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
+ private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct,string? origin) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
+  if(origin is not(null or "BUYER" or "SELLER"))throw new ArgumentException("Ticket origin.");
+  if(origin=="SELLER"){
+   if(orderId is not null||!await roles.HasRoleAsync(actor,HanaRoles.Seller,ct)||!await sellers.SellerActivations.AnyAsync(a=>a.ApplicationAccountId==actor,ct))throw new CommerceForbidden();
+  }
   var subject=Text(x,"subject",120);var message=Text(x,"message",2000);
   // A repeated opening for the same unresolved topic/order must not create another ticket.
   // Distinct issues remain independently reportable; follow-up is an explicit command.
   var candidates=await db.Documents.AsNoTracking().Where(d=>d.OwnerId==actor&&d.Kind=="TICKET"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{Subject=subject}))).ToListAsync(ct);
   if(candidates.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Any(t=>t.OrderId==orderId&&!TicketResolved(t)))
    throw new CommerceConflict("TICKET_ALREADY_OPEN");
-  var t=new SupportTicket(Guid.NewGuid(),actor,subject,message,"OPEN",clock.UtcNow,null,orderId);await Put(t.Id,actor,"TICKET",t,ct);return t;}
+  var t=new SupportTicket(Guid.NewGuid(),actor,subject,message,"OPEN",clock.UtcNow,null,orderId,OriginRole:origin);await Put(t.Id,actor,"TICKET",t,ct);return t;}
  private async Task<object> ReplyTicket(Guid actor,JsonElement x,CancellationToken ct) {var t=await TicketForThread(actor,Id(x,"ticketId"),true,ct);
   if(t.OrderId is Guid linkedOrder)await BuyerOrderShippingAsync(t.AccountId,linkedOrder,ct);
   var reply=Text(x,"reply",2000);var confirmed=OptionalBoolean(x,"outcomeConfirmed")==true;
   if(TicketResolved(t))throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
+  if(x.TryGetProperty("expectedMessageCount",out _)&&Count(x,"expectedMessageCount",1,int.MaxValue)!=(t.ThreadMessageCount==0?LegacyTicketMessages(t).Count:t.ThreadMessageCount))throw new CommerceConflict("TICKET_THREAD_CHANGED");
   if(t.CatalogEvidenceId!=null&&confirmed)throw new CommerceConflict("CATALOG_REQUEST_REVIEW_REQUIRED");
   var nondelivery=OptionalBoolean(x,"confirmNondelivery")==true;
   if(nondelivery) {

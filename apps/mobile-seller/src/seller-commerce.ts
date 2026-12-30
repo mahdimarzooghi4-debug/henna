@@ -25,7 +25,7 @@ export function parseSellerPending(raw:string|null):SellerCommand|null {
  return {path:p.path,body:p.body,key:p.key,accountId:p.accountId};
 }
 function writePath(path:string){
- if(path==="tickets")return "/support/tickets";
+ if(path==="tickets")return "/seller/tickets";
  if(/^tickets\/[0-9a-f-]+\/messages$/i.test(path)&&commerceId(path.split("/")[1]))return "/me/"+path;
  if(path==="availability"||path==="catalog-requests"||path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
  const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|replacement|read)$/.exec(path);

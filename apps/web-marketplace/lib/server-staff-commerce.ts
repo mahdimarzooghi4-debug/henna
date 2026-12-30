@@ -151,7 +151,7 @@ function routeFor(
   if(scope==="seller"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
     return {upstream:"/me/"+path,parsePath:path,page:1};
   if (scope === "seller" && path === "tickets")
-    return { upstream: "/support/tickets", parsePath: path, page: 1 };
+    return { upstream: "/seller/tickets", parsePath: path, page: 1 };
   if (scope === "seller" && segments.length === 3 &&
       segments[0] === "notifications" && commerceId(segments[1]) &&
       segments[2] === "read")

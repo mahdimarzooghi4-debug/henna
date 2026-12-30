@@ -77,7 +77,7 @@ test("native buyer notifications and support use only owner routes",async()=>{
    return json({...notification,Read:true});
   if(url.includes("/me/tickets?"))
    return json({items:[ticket],page:3,pageSize:20});
-  if(url.endsWith("/support/tickets"))return json(ticket);
+  if(url.endsWith("/me/tickets"))return json(ticket);
   throw Error("unexpected "+url);
  });
  const notifications=await s.client.notifications(2);
@@ -99,7 +99,7 @@ test("native buyer notifications and support use only owner routes",async()=>{
  assert.equal(s.calls[2].url,
   `https://api.henna.test/api/v1/me/notifications/${ID}/read`);
  assert.equal(s.calls[3].url,
-  "https://api.henna.test/api/v1/support/tickets");
+  "https://api.henna.test/api/v1/me/tickets");
 });
 
 test("production native transport binds exact account to same bearer and never posts a switched intent",async()=>{

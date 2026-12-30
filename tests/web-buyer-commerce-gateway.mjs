@@ -94,7 +94,7 @@ async function main() {
     Id:ID,AccountId:"SECRET",Code:"REPLY_TICKET",ResourceId:ID,
     CreatedAtUtc:"2026-10-05T10:00:00Z",Read:true
    }));
-  if (req.url==="/api/v1/support/tickets"&&req.method==="POST")
+  if (req.url==="/api/v1/me/tickets"&&req.method==="POST")
    return res.end(JSON.stringify({
     Id:ID,AccountId:"SECRET",Subject:"پیگیری",Message:"شرح",
     State:"OPEN",CreatedAtUtc:"2026-10-05T10:05:00Z",Reply:null
@@ -225,7 +225,7 @@ async function main() {
  const opened=await supportPost("tickets",{subject:"پیگیری",message:"شرح"});
  assert.equal(opened.status,200);
  assert.equal((await opened.json()).state,"OPEN");
- assert.equal(calls.at(-1).url,"/api/v1/support/tickets");
+ assert.equal(calls.at(-1).url,"/api/v1/me/tickets");
  assert.deepEqual(JSON.parse(calls.at(-1).body),{subject:"پیگیری",message:"شرح"});
   mode="conflict";const conflict=await post();assert.equal(conflict.status,409);const conflictBody=await conflict.json();assert.equal(conflictBody.code,"CART_VERSION_CHANGED");assert.equal(JSON.stringify(conflictBody).includes("SECRET"),false);
  for(const broken of ["broken","large","redirect"]){mode=broken;assert.equal((await get("cart")).status,503);}

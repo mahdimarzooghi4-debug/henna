@@ -1,1 +1,2 @@
-"use client";import Link from "next/link";import {AdminAccess} from "../../../components/admin-shell";import styles from "../../../components/admin-shell.module.css";import {SupportCommerceView} from "../../support/support-view";export default function Page(){return <AdminAccess roles={["admin","support"]}><main className={styles.workspace}><section className={styles.card}><h1>پشتیبانی حنا</h1><Link href="/admin/support/organizations">درخواست‌های سازمان‌ها</Link></section></main><SupportCommerceView/></AdminAccess>}
+import {AdminSupport} from "../../../components/admin-support";
+export default function Page(){return <AdminSupport/>;}
