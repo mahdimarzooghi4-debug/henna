@@ -40,7 +40,7 @@ export const parseOrg=(v:unknown):OrgRow|null=>{const r=row(v);return r&&uuid(r.
 export function parseOrgDetail(v:unknown,id:string):OrgDetail|null{
  const r=row(v),summary=parseOrg(r?.summary);if(!r||!summary||summary.requestId!==id||!(r.durationDays===null||safeInt(r.durationDays,1,365))||!Array.isArray(r.categoryNames)||r.categoryNames.length>100||!r.categoryNames.every(x=>text(x,120))||!nullableDate(r.expiresAtUtc)||!nullableText(r.reviewNote,1000)||!nullableText(r.fundingNote,1000)||!nullableMoney(r.fundedRial)||!nullableMoney(r.unallocatedRial)||!Array.isArray(r.members)||r.members.length>500)return null;
  if(!r.members.every(x=>{const m=row(x);return m&&uuid(m.membershipId)&&nullableText(m.displayName,500)&&[null,"EMPLOYEE","SUPPORT_RECIPIENT"].includes(m.memberGroup as string|null)&&safeInt(m.amountRial,1)&&typeof m.eligible==="boolean";}))return null;
- if(summary.kind==="PLAN"?(r.members.length!==0||r.durationDays===null||!r.categoryNames.length):(r.durationDays!==null||r.fundedRial===null||r.unallocatedRial===null||!r.members.length||r.members.reduce((n,m)=>n+BigInt(m.amountRial),0n)!==BigInt(summary.amountRial)))return null;
+ if(summary.kind==="PLAN"?(r.members.length!==0||r.durationDays===null||!r.categoryNames.length):(r.durationDays!==null||r.fundedRial===null||r.unallocatedRial===null||!r.members.length||r.members.reduce((n,m)=>n+BigInt(m.amountRial),BigInt(0))!==BigInt(summary.amountRial)))return null;
  if(r.fundedRial!==null&&r.unallocatedRial!==null&&Number(r.unallocatedRial)>Number(r.fundedRial))return null;
  return {...r,summary} as OrgDetail;
 }
