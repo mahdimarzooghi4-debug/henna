@@ -178,7 +178,7 @@ try {
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   accessStatus = 403;
-  await page.locator("header.organization-portal__header").getByRole("button",{name:"تازه‌سازی",exact:true}).click();
+  await page.locator("header button.seller-commerce__refresh").filter({hasText:"تازه‌سازی"}).click();
   await page.getByRole("alert").waitFor();
   assert.equal(await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).count(),0);
   assert.equal(await capabilities.count(),0);
