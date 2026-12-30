@@ -1,5 +1,6 @@
 import {ownAvailability,type SellerAvailability} from "../../../packages/seller-commerce/availability.ts";
-import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view.tsx";
+import {sellerPersianDate} from "../../../packages/seller-commerce/finance.ts";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view.tsx";
 import {useEffect,useRef,useState} from "react";
 import {SvgXml} from "react-native-svg";
 import {figmaIcons} from "./figma-icons";
@@ -18,7 +19,7 @@ import type {SellerCommerceClient,SellerRead,SellerCommand} from "./seller-comme
 import {validSellerCommerceCommand} from "../../web-marketplace/lib/web-pending-staff-commerce.ts";
 
 const fmt=(n:number)=>new Intl.NumberFormat("fa-IR").format(n);
-const time=(s:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(s));
+const time=(s:string)=>sellerPersianDate(s,true);
 const int=(s:string)=>{const a=s.trim().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660)));if(!/^\d+$/.test(a)&&!/^\d{1,3}(?:[٬,]\d{3})+$/.test(a))return null;const n=Number(a.replace(/[٬,]/g,""));return Number.isSafeInteger(n)?n:null;};
 const orderLabels={PAID:"پرداخت‌شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت",COLLECTED:"تحویل‌شده",CANCELLED:"لغوشده"};
 const incidentLabels={UNDER_REVIEW:"در بررسی پشتیبانی",REJECTED:"رد شده",AWAITING_RETURN:"در انتظار جمع‌آوری",RESOLVED:"حل شده",COLLECTED:"مرجوعی دریافت شد",CUSTOMER_UNAVAILABLE_VERIFIED:"عدم حضور مشتری تأیید شد"};
@@ -127,7 +128,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {section==="orders"&&<View style={styles.row}>{button("سفارش‌ها",()=>switchMode("orders"),mode==="orders")}{button("مرجوعی‌ها",()=>switchMode("returns"),mode==="returns")}</View>}
  {(section==="products"||section==="inventory"||section==="pricing")&&seller.offeringType==="BOTH"&&<View style={styles.row}>{button("کالاها",()=>switchMode("offers"),mode==="offers")}{button("خدمات",()=>switchMode("service-listings"),mode==="service-listings")}</View>}
  {error?<View style={styles.card}>{info(error)}{button("تلاش دوباره",()=>refresh(v=>v+1),busy)}</View>:data===null?info("در حال دریافت اطلاعات…"):null}
- {list&&list.length===0&&info("موردی در این صفحه ثبت نشده است.")}
+ {list&&list.length===0&&mode!=="settlements"&&info("موردی در این صفحه ثبت نشده است.")}
  {report&&<>
  <View style={styles.metricGrid}>{([["سفارش‌های جدید",report.paid,"dashboardOrders","#B94D35"],["در حال آماده‌سازی",report.preparing,"dashboardProgress","#C98543"],["نیازمند رسیدگی",report.openIncidents,"dashboardAlert","#B94D35"],["سفارش‌های تحویل‌شده",report.collected,"dashboardProducts","#204B43"]] as const).map(([label,count,icon,color])=><View key={label} style={styles.metricCard}><View style={styles.metricTop}><View style={[styles.metricIcon,{backgroundColor:color+"18"}]}><SvgXml xml={figmaIcons[icon].replace(/stroke="[^"]+"/g,'stroke="'+color+'"')} width={20} height={20}/></View><Text style={[styles.metricValue,{color}]}>{fmt(count)}</Text></View><Text style={styles.metricLabel}>{label}</Text></View>)}</View>
  {section==="reports"?<SellerFinancialReport report={report}/>:<View style={styles.card}><Text style={styles.title}>خلاصه فروش و تسویه</Text>{info("آماده دریافت: "+fmt(report.readyForPickup))}{info("لغو شده: "+fmt(report.cancelled))}{info("فروش ناخالص سفارش‌های لغونشده: "+money(report.grossRial))}{info("خالص کل محاسبه‌شده: "+money(report.settlementNetRial))}{info("نیازمند بررسی مالی: "+fmt(report.financeReviewRequired))}</View>}
@@ -143,6 +144,8 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
  </View>}
  </>}
+ {section==="settlements"&&seller.capabilities.settlements&&<SellerDailyPayoutList key={actor} client={client} actor={actor} onDenied={onDenied}/>}
+ {list&&mode==="settlements"&&list.length===0&&info("ریز تسویه مستقل در این صفحه ثبت نشده است.")}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><SellerFinancialSettlementCard key={r.id} item={r} client={client} actor={actor}/>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{r.code.startsWith("MONO_COURIER_")&&info("سفارش "+r.resourceId)}{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
  {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim(),"primary")}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}

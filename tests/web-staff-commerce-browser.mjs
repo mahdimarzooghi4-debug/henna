@@ -173,6 +173,11 @@ async function main() {
       return route.fulfill(json([offer()]));
     if (path === "/api/seller/commerce/settlements" && request.method() === "GET")
       return route.fulfill(json([settlement()]));
+    if(path==="/api/seller/commerce/payout-batches"&&request.method()==="GET"){
+      assert.equal(request.headers()["x-hana-expected-account"],actorId);
+      const a={grossRial:1800,refundRial:0,penaltyRial:0,fixedFeeRial:100,netRial:1700};
+      return route.fulfill(json([{...a,id:ITEM,cycleId:INCIDENT,sellerId:actorId,businessDate:"2026-10-05",cutoffUtc:"2026-10-05T20:30:00Z",preparedAtUtc:"2026-10-05T20:31:00Z",state:"AWAITING_VERIFIED_BANK_DESTINATION",lines:[{...a,settlementId:EVIDENCE,orderId:ORDER,feeVersion:"fee-ci"}]}]));
+    }
     if (path === "/api/seller/commerce/report" && request.method() === "GET")
       return route.fulfill(json({
         orders:5,paid:1,preparing:1,readyForPickup:1,collected:1,
@@ -517,6 +522,14 @@ async function main() {
       assert.equal(await card.getByLabel("قیمت، تومان").isDisabled(),target==="seller-inventory");
       assert.equal(await card.getByLabel("موجودی").isDisabled(),target==="seller-pricing");
       assert.equal(await page.locator("#"+target).getByLabel("جست‌وجوی کالای منتشرشده").count(),0);
+    }
+    if(target==="seller-settlements"){
+      const daily=page.locator("[aria-label=\"تسویه تجمیعی روزانه\"]");
+      await daily.getByText("در انتظار اتصال و تأیید بانکی",{exact:true}).waitFor();
+      await daily.getByText("ریز فاکتورهای این تسویه",{exact:true}).click();
+      await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).waitFor();
+      await daily.getByText("۶۰۰۰۰۰۰۰",{exact:true}).waitFor();
+      assert.equal(await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).getAttribute("href"),"/seller/orders/"+ORDER+"/invoice");
     }
     if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
     if(target==="seller-notifications")await page.getByRole("navigation",{name:"صفحه‌بندی اعلان‌ها"}).waitFor();

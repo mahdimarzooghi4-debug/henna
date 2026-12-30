@@ -1,4 +1,4 @@
-import {readinessLabels,type SellerSettlementReadiness} from "../../../packages/seller-commerce/finance.ts";
+import {readinessLabels,validSettlementAmounts,type SellerSettlementReadiness,type DailyPayout,type DailyPayoutLine} from "../../../packages/seller-commerce/finance.ts";
 import {availabilityFromUpstream} from "../../../packages/seller-commerce/availability.ts";
 import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
 import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
@@ -269,6 +269,24 @@ const settlement = (value: unknown): StaffSettlement => {
   };
 };
 
+const payout = (value:unknown):DailyPayout=>{
+  const x=row(value);
+  const amounts=(v:Row)=>({grossRial:integer(v.GrossRial),refundRial:integer(v.RefundRial),penaltyRial:integer(v.PenaltyRial),fixedFeeRial:integer(v.FixedFeeRial),netRial:integer(v.NetRial)});
+  const a=amounts(x);
+  if(!validSettlementAmounts(a)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(String(x.State))||
+    (x.State==="NO_BANK_TRANSFER_REQUIRED"?a.netRial!==0:a.netRial<=0))throw Error();
+  const lines=list(x.Lines,(entry):DailyPayoutLine=>{const l=row(entry),v=amounts(l);if(!validSettlementAmounts(v))throw Error();return {...v,settlementId:id(l.SettlementId),orderId:id(l.OrderId),feeVersion:text(l.FeeVersion,120)};},2000);
+  if(!lines.length||new Set(lines.map(l=>l.settlementId.toLowerCase())).size!==lines.length||new Set(lines.map(l=>l.orderId.toLowerCase())).size!==lines.length)throw Error();
+  for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),BigInt(0))!==BigInt(a[key]))throw Error();
+  const date=text(x.BusinessDate,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error();
+  const cutoffUtc=time(x.CutoffUtc),preparedAtUtc=time(x.PreparedAtUtc);if(Date.parse(preparedAtUtc)<Date.parse(cutoffUtc))throw Error();
+  const bankStatus=x.BankStatus==null?x.State:x.BankStatus;
+  if(!["AWAITING_VERIFIED_BANK_DESTINATION","AWAITING_BANK_RECONCILIATION","FINANCE_REVIEW_REQUIRED","CONFIRMED_RECONCILED","NO_BANK_TRANSFER_REQUIRED"].includes(String(bankStatus))||(a.netRial===0)!==(bankStatus==="NO_BANK_TRANSFER_REQUIRED"))throw Error();
+  const confirmedAt=x.BankConfirmedAtUtc==null?null:time(x.BankConfirmedAtUtc);
+  if(bankStatus==="CONFIRMED_RECONCILED"?(confirmedAt===null||Date.parse(confirmedAt)<Date.parse(preparedAtUtc)):confirmedAt!==null)throw Error();
+  return {...a,id:id(x.Id),cycleId:id(x.CycleId),sellerId:id(x.SellerId),businessDate:date,cutoffUtc,preparedAtUtc,state:x.State as DailyPayout["state"],bankStatus:bankStatus as NonNullable<DailyPayout["bankStatus"]>,bankConfirmedAtUtc:confirmedAt,lines};
+};
+
 const notification = (value: unknown): StaffNotification => {
   const data = row(value);
   if (typeof data.Read !== "boolean") throw Error();
@@ -375,6 +393,11 @@ export function parseStaffCommerce(
       return page(value, serviceListing, expectedPage);
     if (scope === "seller" && path === "settlements" && method === "GET")
       return page(value, settlement, expectedPage);
+    if(scope==="seller"&&path==="payout-batches"&&method==="GET"){
+      const batches=page(value,payout,expectedPage);
+      if(new Set(batches.map(b=>b.id.toLowerCase())).size!==batches.length||new Set(batches.map(b=>b.sellerId.toLowerCase()+":"+b.businessDate)).size!==batches.length)throw Error();
+      return batches;
+    }
     if (scope === "seller" && path === "notifications" && method === "GET")
       return page(value, notification, expectedPage);
     if(scope==="seller" && /^tickets\/[^/]+\/messages$/.test(path) && method==="GET")

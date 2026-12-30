@@ -43,6 +43,9 @@ for name in ('Withdrawal','PublicWithdrawal'):
     for field in ('VerifiedDestinationId','IbanLastFour','OwnershipVerifiedAtUtc'):
         key=field if name=='Withdrawal' else field[0].lower()+field[1:]
         S[name]['required'].remove(key)
+for name in ('SellerDailyPayout','PublicSellerDailyPayout'):
+    key='BankStatus' if name=='SellerDailyPayout' else 'bankStatus'
+    S[name]['properties'][key]=enum('AWAITING_VERIFIED_BANK_DESTINATION','AWAITING_BANK_RECONCILIATION','FINANCE_REVIEW_REQUIRED','CONFIRMED_RECONCILED','NO_BANK_TRANSFER_REQUIRED')
 S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
 S['PublicServiceListing']['properties']['storeName']=text(200)
@@ -195,7 +198,7 @@ for path,action,key in re.findall(r'\("(/[^"]+)","([A-Z_]+)"(?:,"([a-zA-Z]+)")?\
         params=[{'name':'id','in':'path','required':True,'schema':uuid}]
     response,permission=commands[action]
     paths.setdefault('/api/v1'+path,{})['post']=operation('post',response,permission+'; alias of '+action+'. A supplied body ID must match the route ID.',fields,params)
-resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink','SUBSTITUTION_GROUP':'SubstitutionGroup','MONTHLY_IMPACT_REPORT':'MonthlyImpactReport'}
+resource_models={'OFFER':'Offer','SERVICE_LISTING':'ServiceListing','MONO_PACKAGING_PROFILE':'MonoSellerProductPackagingProfile','CART':'Cart','ADDRESS':'BuyerAddress','QUOTE':'Quote','ORDER':'Order','WALLET':'CashWallet','CREDIT':'CreditGrant','PROGRAM':'CreditProgram','INCIDENT':'Incident','SETTLEMENT':'Settlement','SELLER_DAILY_PAYOUT':'SellerDailyPayout','WITHDRAWAL':'Withdrawal','TICKET':'SupportTicket','NOTIFICATION':'CommerceNotification','CONTENT':'CommerceContent','ORGANIZATION':'CommerceOrganization','MEMBERSHIP':'OrganizationMembership','PERMISSION':'CommerceStaffPermission','FEE_VERSION':'FeePolicy','HOUSEHOLD':'CommerceHouseholdLink','SUBSTITUTION_GROUP':'SubstitutionGroup','MONTHLY_IMPACT_REPORT':'MonthlyImpactReport'}
 page={'name':'page','in':'query','schema':integer(1,10000)}
 def envelope(model): return obj({'items':arr(ref(model)),'page':integer(1),'pageSize':{'const':20}})
 for path,kind in re.findall(r'\("(/[^"]+)","([A-Z_]+)"\)',endpoints):

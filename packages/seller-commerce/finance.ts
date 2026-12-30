@@ -26,7 +26,9 @@ export const sellerBankNotice =
   "این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.";
 export const sellerSettlementSchedule =
   "چرخه مصوب حنا هر شب ساعت ۰۰:۰۰ به وقت ایران است؛ زمان واریز نهایی از سوی بانک تأیید می‌شود. در صورت توقف سامانه، اجرای چرخه باید بررسی شود.";
+export const sellerDisplayDigits=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 const number = (n:number) => new Intl.NumberFormat("fa-IR").format(n);
+export function sellerPersianDate(value:string,withTime=false){return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",dateStyle:withTime?"medium":"long",...(withTime?{timeStyle:"short" as const}:{}),timeZone:"Asia/Tehran"}).format(new Date(value));}
 const integer = (n:number)=>Number.isSafeInteger(n)&&n>=0;
 const money = (label:string,value:number):FinancialField=>({label,value:sellerMoney(value)});
 const count = (label:string,value:number):FinancialField=>({label,value:number(value)});
@@ -70,4 +72,17 @@ export function sellerFinancialView(r:SellerFinancialReport){
       money("کارمزد ثابت حنا",r.settlementFeeRial),money("خالص کل محاسبه‌شده",r.settlementNetRial)],
     notice:sellerBankNotice,schedule:sellerSettlementSchedule,
   };
+}
+
+export type DailyPayoutLine=SettlementAmounts&{settlementId:string;orderId:string;feeVersion:string};
+export type DailyPayoutBankStatus="AWAITING_VERIFIED_BANK_DESTINATION"|"AWAITING_BANK_RECONCILIATION"|"FINANCE_REVIEW_REQUIRED"|"CONFIRMED_RECONCILED"|"NO_BANK_TRANSFER_REQUIRED";
+export type DailyPayout=SettlementAmounts&{id:string;cycleId:string;sellerId:string;businessDate:string;cutoffUtc:string;preparedAtUtc:string;state:"AWAITING_VERIFIED_BANK_DESTINATION"|"NO_BANK_TRANSFER_REQUIRED";lines:DailyPayoutLine[];bankStatus?:DailyPayoutBankStatus;bankConfirmedAtUtc?:string|null};
+export function dailyPayoutView(p:DailyPayout){
+ if(!validSettlementAmounts(p)||!p.lines.length||p.lines.some(l=>!validSettlementAmounts(l)||l.netRial<0)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(p.state)||(p.state==="NO_BANK_TRANSFER_REQUIRED"?p.netRial!==0:p.netRial<=0))return null;
+ if(new Set(p.lines.map(l=>l.settlementId)).size!==p.lines.length||new Set(p.lines.map(l=>l.orderId)).size!==p.lines.length)return null;
+ for(const k of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(p.lines.reduce((a,l)=>a+BigInt(l[k]),BigInt(0))!==BigInt(p[k]))return null;
+ const bankStatus=p.bankStatus??p.state;
+ if(!["AWAITING_VERIFIED_BANK_DESTINATION","AWAITING_BANK_RECONCILIATION","FINANCE_REVIEW_REQUIRED","CONFIRMED_RECONCILED","NO_BANK_TRANSFER_REQUIRED"].includes(bankStatus)||(p.netRial===0)!==(bankStatus==="NO_BANK_TRANSFER_REQUIRED")||(bankStatus==="CONFIRMED_RECONCILED"?typeof p.bankConfirmedAtUtc!=="string"||!Number.isFinite(Date.parse(p.bankConfirmedAtUtc))||Date.parse(p.bankConfirmedAtUtc)<Date.parse(p.preparedAtUtc):p.bankConfirmedAtUtc!=null))return null;
+ const facts=(a:SettlementAmounts)=>[money("فروش ناخالص",a.grossRial),money("بازپرداخت مشتری",a.refundRial),money("جریمه",a.penaltyRial),money("کارمزد حنا",a.fixedFeeRial),money("خالص محاسبه‌شده",a.netRial)];
+ return {date:sellerPersianDate(p.businessDate),status:({NO_BANK_TRANSFER_REQUIRED:"بدون مبلغ قابل انتقال",AWAITING_VERIFIED_BANK_DESTINATION:"در انتظار اتصال و تأیید بانکی",AWAITING_BANK_RECONCILIATION:"در انتظار تطبیق بانکی",FINANCE_REVIEW_REQUIRED:"نیازمند بررسی مالی",CONFIRMED_RECONCILED:"واریز بانکی تأیید شد"} as const)[bankStatus],fields:[count("تعداد فاکتور",p.lines.length),...facts(p),...(p.bankConfirmedAtUtc?[{label:"زمان تأیید بانکی",value:sellerPersianDate(p.bankConfirmedAtUtc,true)}]:[])],lines:p.lines.map(l=>({id:l.settlementId,orderId:l.orderId,fields:facts(l)})),notice:bankStatus==="CONFIRMED_RECONCILED"?"تأیید بر اساس شواهد تطبیق‌یافته بانک ثبت شده است.":bankStatus==="NO_BANK_TRANSFER_REQUIRED"?"مبلغ قابل انتقال صفر است؛ واریزی انجام نمی‌شود.":"هنوز انتقال بانکی تأیید نشده است."};
 }

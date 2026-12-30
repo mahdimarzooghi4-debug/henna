@@ -105,11 +105,12 @@ function routeFor(
         page: 1,
       };
     if (scope === "seller" &&
-        ["offers", "service-listings", "settlements", "notifications", "tickets"].includes(path))
+        ["offers", "service-listings", "settlements", "payout-batches", "notifications", "tickets"].includes(path))
       return {
         upstream: path === "offers" ? "/seller/offers" :
           path === "service-listings" ? "/seller/service-listings" :
           path === "settlements" ? "/seller/settlements" :
+          path === "payout-batches" ? "/seller/payout-batches" :
             path === "notifications" ? "/seller/notifications" : "/me/tickets",
         parsePath: path,
         page: 1,
@@ -249,10 +250,11 @@ export async function forwardStaffCommerce(
   const packaging = scope === "seller" && route.parsePath === "mono-packaging-profiles";
   const expectedAccount = request.headers.get("X-Hana-Expected-Account");
   const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
+  const boundPayoutRead=scope==="seller"&&method==="GET"&&route.parsePath==="payout-batches";
   const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
   const catalogRequest=scope==="seller"&&route.parsePath==="catalog-requests";
   const availability=scope==="seller"&&route.parsePath==="availability";
-  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest||availability);
+  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest||availability||boundPayoutRead);
   if ((packaging || boundOfferRead || boundTicket || boundSeller) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
@@ -372,7 +374,7 @@ export async function forwardStaffCommerce(
       const result = parseSupportShipping(parsed, segments[1]);
       return result ? NextResponse.json(result, { headers: noStore }) : failure(503);
     }
-    if (packaging || boundOfferRead) {
+    if (packaging || boundOfferRead || boundPayoutRead) {
       const records = method === "POST" ? [parsed] : parsed && typeof parsed === "object" && "items" in parsed && Array.isArray(parsed.items) ? parsed.items : null;
       if (!records || !records.every(entry=>entry && typeof entry==="object" && "SellerId" in entry && commerceId(entry.SellerId) && entry.SellerId.toLowerCase()===expectedAccount!.toLowerCase())) return failure(503);
     }

@@ -90,6 +90,14 @@ public sealed partial class CommerceService
      transactionActor=actor;transactionCommand=id;
      var prepared=(List<Settlement>)await BuildSettlements(actor,ct,cutoff);
      settlementIds=prepared.Select(s=>s.Id).ToArray();
+     var priorBatches=await All<SellerDailyPayout>(SellerDailyPayoutEngine.Kind,ct);
+     var alreadyBatched=priorBatches.SelectMany(b=>b.Lines).Select(l=>l.SettlementId).ToArray();
+     var batches=SellerDailyPayoutEngine.Prepare(date,id,cutoff,clock.UtcNow,prepared,alreadyBatched);
+     foreach(var batch in batches){
+      if(priorBatches.Any(b=>b.Id==batch.Id))throw new CommerceConflict("DAILY_PAYOUT_ALREADY_EXISTS");
+      await Put(batch.Id,batch.SellerId,SellerDailyPayoutEngine.Kind,batch,ct);
+      db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=id,ResourceId=batch.Id,Event="SELLER_DAILY_PAYOUT_PREPARED",Body=JsonSerializer.Serialize(batch),CreatedAtUtc=clock.UtcNow});
+     }
     }
    }
    var cycle=new SellerSettlementCycle(id,date,cutoff,clock.UtcNow,reason is null?"PREPARED_INTERNAL":"FINANCE_REVIEW_REQUIRED",

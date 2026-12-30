@@ -1,6 +1,6 @@
 "use client";
 import {availabilityAcknowledged,ownAvailability,type SellerAvailability} from "../../../../packages/seller-commerce/availability";
-import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {CatalogRequestForm} from "./catalog-request-form";
 import {SellerTicketThread} from "./ticket-thread";
@@ -1032,9 +1032,10 @@ export function SellerBusinessOperations({
 
       {settlementsEnabled && (!focus||focus==="settlements") && (
         <section id={focus==="settlements"?undefined:"seller-settlements"} tabIndex={-1} className="seller-commerce__section">
+          {focus==="settlements"&&<SellerDailyPayoutList key={actor} actor={actor}/>}
           <div className="seller-commerce__section-title">
             <div>
-              <h3>تسویه‌های آماده‌شده</h3>
+              <h3>ریز تسویه فاکتورها</h3>
               <p>
                 این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.
               </p>

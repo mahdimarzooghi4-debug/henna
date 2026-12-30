@@ -116,3 +116,14 @@ test("seller intake availability uses exact own account, durable same-command re
  await assert.rejects(client.submit(command));assert.deepEqual(await client.pendingCommand(),command);
  const resumed=await client.submit(command);assert.equal(resumed.acceptingOrders,false);assert.equal(resumed.version,1);assert.equal(await client.pendingCommand(),null);
 });
+
+test("daily payout read binds every batch to the authenticated seller and validates exact line sums",async()=>{
+ const store=memory(original),pending=memory();const a={GrossRial:2000,RefundRial:100,PenaltyRial:50,FixedFeeRial:100,NetRial:1750};
+ const batch={...a,Id:key,CycleId:item,SellerId:actor,BusinessDate:"2026-10-05",CutoffUtc:"2026-10-05T20:30:00Z",PreparedAtUtc:"2026-10-05T20:31:00Z",State:"AWAITING_VERIFIED_BANK_DESTINATION",Lines:[{...a,SettlementId:item,OrderId:id,FeeVersion:"ci"}]};
+ let value=batch;
+ const client=mocked(store,pending,(url)=>{assert.equal(url,api+"/api/v1/seller/payout-batches?page=1");return response({items:[value],page:1,pageSize:20});});
+ assert.equal((await client.get(actor,"payout-batches"))[0].lines[0].netRial,1750);
+ value={...batch,SellerId:item};await assert.rejects(client.get(actor,"payout-batches"));
+ value={...batch,NetRial:1751};await assert.rejects(client.get(actor,"payout-batches"));
+ value={...batch,State:"PAID"};await assert.rejects(client.get(actor,"payout-batches"));
+});

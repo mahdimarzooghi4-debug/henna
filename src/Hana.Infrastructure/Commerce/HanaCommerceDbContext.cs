@@ -134,9 +134,9 @@ public sealed class HanaCommerceDbContext(
             throw new InvalidOperationException("Organization messages and notification history are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
-            (e.Entity.Kind is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind||
-             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind)))
-            throw new InvalidOperationException("Settlement cutoff evidence and cycle records are append-only.");
+            (e.Entity.Kind is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind)))
+            throw new InvalidOperationException("Settlement cutoff evidence, cycle records, daily payouts, reservations and bank confirmation snapshots are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind||
