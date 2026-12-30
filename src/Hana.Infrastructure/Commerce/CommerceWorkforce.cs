@@ -248,7 +248,7 @@ public sealed partial class CommerceService
   if(accounts.Count!=accountIds.Length)throw new InvalidOperationException("Roster account missing.");
   // The organization has membership provenance, not permission to read raw
   // contact data, purchases, wallets or credits outside its own programs.
-  var items=members.Select(m=>new{membershipId=m.Id,role=m.Role,
+  var items=members.Select(m=>new{membershipId=m.Id,role=m.Role,memberGroup=m.MemberGroup,
    mobileMasked=accounts[m.AccountId].NormalizedPhone[..3]+"••••"+accounts[m.AccountId].NormalizedPhone[^4..],
    verified=accounts[m.AccountId].PhoneVerifiedAtUtc!=null}).ToArray();
   await tx.CommitAsync(ct);

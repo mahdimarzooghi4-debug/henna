@@ -112,7 +112,7 @@ command('PLACE_ORDER',{'quoteId':uuid,'creditGrantId':{'anyOf':[uuid,{'type':'nu
 command('CANCEL_ORDER',{'orderId':uuid,'expectedVersion':version,'confirmCancellation':{'const':True},'cashRefundRial':integer(),'creditRefundRial':integer()},ref('Order'),permission='Exact buyer; pre-collection pickup; explicit final confirmation and exact internal refund split')
 command('CONFIRM_PICKUP',{'orderId':uuid,'expectedVersion':version},ref('Order'))
 command('SELLER_ORDER_STATE',{'orderId':uuid,'expectedVersion':version,'state':enum('PREPARING','READY_FOR_PICKUP','CANCELLED'),'reason':enum('STORE_CLOSED','STOCK_UNAVAILABLE','TECHNICAL_ISSUE','OTHER')},ref('Order'),('reason',),permission='Active seller of order; cancellation requires reason and pre-collection pickup')
-command('CREATE_PROGRAM',{'name':text(120),'fundingReference':text(),'fundedRial':integer(1),'expiresAtUtc':utc,'categoryIds':arr(uuid,minItems=1,maxItems=100,uniqueItems=True),'organizationId':{'anyOf':[uuid,{'type':'null'}]}},ref('CreditProgram'),('organizationId',),'FINANCE or ADMIN')
+command('CREATE_PROGRAM',{'name':text(120),'fundingReference':text(),'fundedRial':integer(1),'expiresAtUtc':utc,'categoryIds':arr(uuid,minItems=1,maxItems=100,uniqueItems=True),'organizationId':{'anyOf':[uuid,{'type':'null'}]},'programKind':enum('SUPPORTIVE','WELFARE')},ref('CreditProgram'),('organizationId','programKind',),'FINANCE or ADMIN')
 scores=obj({k:integer(0,3) for k in ('health','hardship','age','size','care','education')})
 beneficiary=obj({'accountId':uuid,'householdKey':uuid,'geographicFactor':{'type':'number','exclusiveMinimum':0},'scores':scores})
 command('ALLOCATE_CREDIT',{'programId':uuid,'poolRial':integer(1),'beneficiaries':arr(beneficiary,minItems=1,maxItems=500)},obj({'grants':arr(ref('CreditGrant')),'unallocatedRial':integer(),'formulaVersion':text()}),permission='FINANCE or ADMIN')
@@ -136,8 +136,9 @@ command('SELLER_CATALOG_REQUEST',{'productId':{'anyOf':[uuid,{'type':'null'}]},'
 command('OPEN_TICKET',{'subject':text(120),'message':text(2000),'orderId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('orderId',))
 command('FOLLOWUP_TICKET',{'ticketId':uuid,'message':text(2000)},ref('SupportTicket'),permission='Exact buyer owner; unresolved ticket only')
 command('REPLY_TICKET',{'ticketId':uuid,'reply':text(2000),'outcomeConfirmed':boolean,'confirmNondelivery':boolean,'evidenceReference':{'type':'string','pattern':'^[A-Za-z0-9._:-]{1,120}$'}},ref('SupportTicket'),('outcomeConfirmed','confirmNondelivery','evidenceReference'),permission='SUPPORT or ADMIN; SMS intent only for explicit confirmed outcome once; verified post-handoff non-delivery limited to internally posted refunds')
-command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text()},ref('CommerceOrganization'),permission='ADMIN')
-command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY')},ref('OrganizationMembership'),permission='ADMIN')
+command('CREATE_ORGANIZATION',{'name':text(200),'registrationReference':text(),'cooperationType':enum('SUPPORTIVE','COMMERCIAL')},ref('CommerceOrganization'),permission='ADMIN')
+command('CLASSIFY_ORGANIZATION',{'organizationId':uuid,'cooperationType':enum('SUPPORTIVE','COMMERCIAL')},ref('CommerceOrganization'),permission='ADMIN; unknown legacy organization only')
+command('GRANT_ORGANIZATION_MEMBER',{'organizationId':uuid,'accountId':uuid,'role':enum('MANAGER','BENEFICIARY'),'memberGroup':enum('EMPLOYEE','SUPPORT_RECIPIENT')},ref('OrganizationMembership'),('memberGroup',),permission='ADMIN; beneficiary requires group, manager must not supply group')
 command('REVOKE_ORGANIZATION_MEMBER',{'membershipId':uuid},ref('OrganizationMembership'),permission='ADMIN')
 command('SET_STAFF_PERMISSION',{'accountId':uuid,'permission':enum('FINANCE','SUPPORT','OPERATIONS'),'active':boolean},ref('CommerceStaffPermission'),permission='ADMIN')
 staff_permissions=arr(enum('FINANCE','OPERATIONS','SUPPORT'),maxItems=3,uniqueItems=True)
@@ -229,7 +230,7 @@ paths['/api/v1/workforce/organization-leads']={'get':operation('get',envelope('O
 paths['/api/v1/workforce/orders']={'get':operation('get',envelope('WorkforceOrder'),'OPERATIONS or ADMIN; status-only order projection, no financial or contact data.',parameters=[page])}
 S['WorkforceStore']=obj({'sellerId':uuid,'name':text(500),'active':boolean})
 paths['/api/v1/workforce/stores']={'get':operation('get',envelope('WorkforceStore'),'OPERATIONS or ADMIN; store identity and activation status only.',parameters=[page])}
-S['OrganizationRosterItem']=obj({'membershipId':uuid,'role':enum('MANAGER','BENEFICIARY'),'mobileMasked':text(11),'verified':boolean})
+S['OrganizationRosterItem']=obj({'membershipId':uuid,'role':enum('MANAGER','BENEFICIARY'),'memberGroup':{'anyOf':[enum('EMPLOYEE','SUPPORT_RECIPIENT'),{'type':'null'}]},'mobileMasked':text(11),'verified':boolean})
 paths['/api/v1/organization/{id}/roster']={'get':operation('get',obj({'organizationId':uuid,'items':arr(ref('OrganizationRosterItem')),'page':integer(1),'pageSize':{'const':20}}),'Current verified manager of exact organization only; masked membership list without account identifiers or financial information.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid},page])}
 paths['/api/v1/evidence/{id}']={'get':operation('get',{},'Private evidence download; owner, current SUPPORT or active seller of the referenced incident. no-store, attachment, nosniff, CSP sandbox.',parameters=[{'name':'id','in':'path','required':True,'schema':uuid}])}
 paths['/api/v1/evidence/{id}']['get']['responses']['200']['content']={mime:{'schema':{'type':'string','format':'binary'}} for mime in ('image/png','image/jpeg','image/webp')}
@@ -261,8 +262,8 @@ S['CommerceIntegrity']=obj({
  'counts':ref('CommerceIntegrityCounts')
 })
 S['OrganizationDashboard']=obj({
- 'organizations':arr(obj({'id':uuid,'name':text(200),'managerCount':integer(),'beneficiaryCount':integer(),'programCount':integer()})),
- 'programs':arr(obj({'id':uuid,'organizationId':uuid,'name':text(120),'fundedRial':integer(),'unallocatedRial':integer(),'expiresAtUtc':utc,'categoryCount':integer(1,100)})),
+ 'organizations':arr(obj({'id':uuid,'name':text(200),'cooperationType':{'anyOf':[enum('COMMERCIAL','SUPPORTIVE'),{'type':'null'}]},'employeeCount':integer(),'supportRecipientCount':integer(),'managerCount':integer(),'beneficiaryCount':integer(),'programCount':integer()})),
+ 'programs':arr(obj({'id':uuid,'organizationId':uuid,'name':text(120),'programKind':enum('SUPPORTIVE','WELFARE'),'fundedRial':integer(),'unallocatedRial':integer(),'expiresAtUtc':utc,'categoryCount':integer(1,100)})),
  'unreadNotifications':integer(),'openTickets':integer()
 })
 paths['/api/v1/commerce/resources/{kind}']={'get':operation('get',{'anyOf':[envelope(n) for n in resource_models.values()]+[ref('OperationalSummary'),ref('AuditPage'),ref('CommerceIntegrity'),envelope('SellerSettlementCycle')]},'Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN; SETTLEMENT_CYCLE requires FINANCE or ADMIN and is a preparation/audit record, not bank transfer. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.',parameters=[{'name':'kind','in':'path','required':True,'schema':enum(*resource_models,'AUDIT','SUMMARY','INTEGRITY','SETTLEMENT_CYCLE')},{'name':'id','in':'query','schema':uuid},page])}

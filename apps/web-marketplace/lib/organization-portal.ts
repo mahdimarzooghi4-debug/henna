@@ -26,6 +26,9 @@ function utc(value: unknown): value is string {
 export type OrganizationSummaryItem = {
   id: string;
   name: string;
+  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|null;
+  employeeCount?: number;
+  supportRecipientCount?: number;
   managerCount: number;
   beneficiaryCount: number;
   programCount: number;
@@ -35,6 +38,7 @@ export type OrganizationProgramItem = {
   id: string;
   organizationId: string;
   name: string;
+  programKind?: "SUPPORTIVE"|"WELFARE";
   fundedRial: number;
   unallocatedRial: number;
   expiresAtUtc: string;
@@ -66,6 +70,8 @@ export function parseOrganizationDashboard(
     if (!item || !id(item.id) || !textValue(item.name, 200) ||
         !integer(item.managerCount) || !integer(item.beneficiaryCount) ||
         !integer(item.programCount)) return null;
+    if(item.cooperationType!=null&&item.cooperationType!=="SUPPORTIVE"&&item.cooperationType!=="COMMERCIAL")return null;
+    if((item.employeeCount!==undefined||item.supportRecipientCount!==undefined)&&(!integer(item.employeeCount)||!integer(item.supportRecipientCount)||item.employeeCount+item.supportRecipientCount>item.beneficiaryCount))return null;
     const organizationId = item.id.toLowerCase();
     if (allowed.has(organizationId)) return null;
     allowed.add(organizationId);
@@ -74,6 +80,8 @@ export function parseOrganizationDashboard(
     organizations.push({
       id: organizationId,
       name: item.name.trim(),
+      ...(item.cooperationType==="SUPPORTIVE"||item.cooperationType==="COMMERCIAL"?{cooperationType:item.cooperationType}:{}),
+      ...(integer(item.employeeCount)&&integer(item.supportRecipientCount)?{employeeCount:item.employeeCount,supportRecipientCount:item.supportRecipientCount}:{}),
       managerCount: item.managerCount,
       beneficiaryCount: item.beneficiaryCount,
       programCount: item.programCount,
@@ -92,6 +100,7 @@ export function parseOrganizationDashboard(
         item.unallocatedRial > item.fundedRial ||
         !utc(item.expiresAtUtc) || !integer(item.categoryCount, 1, 100))
       return null;
+    if(item.programKind!==undefined&&item.programKind!=="SUPPORTIVE"&&item.programKind!=="WELFARE")return null;
     const programId = item.id.toLowerCase();
     if (programIds.has(programId)) return null;
     programIds.add(programId);
@@ -103,6 +112,7 @@ export function parseOrganizationDashboard(
       id: programId,
       organizationId: item.organizationId.toLowerCase(),
       name: item.name.trim(),
+      ...(item.programKind==="SUPPORTIVE"||item.programKind==="WELFARE"?{programKind:item.programKind}:{}),
       fundedRial: item.fundedRial,
       unallocatedRial: item.unallocatedRial,
       expiresAtUtc: item.expiresAtUtc,

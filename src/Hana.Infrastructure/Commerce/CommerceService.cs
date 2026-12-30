@@ -30,7 +30,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD"};
+  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -78,7 +78,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "SET_WORKFORCE_ACCESS"=>await SetWorkforceAccess(actor,input,ct),
    "UPDATE_ORGANIZATION_LEAD"=>await UpdateOrganizationLead(actor,input,ct),
    "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
-   "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
+   "CLASSIFY_ORGANIZATION"=>await ClassifyOrganization(actor,input,ct), "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
    "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
    "OPEN_TICKET"=>await OpenTicket(actor,input,ct), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
@@ -388,17 +388,22 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  private async Task<object> CreateProgram(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var expiry=Utc(x,"expiresAtUtc");if(expiry<=clock.UtcNow)throw new ArgumentException("Expiry.");var categories=x.GetProperty("categoryIds").EnumerateArray().Select(p=>p.GetGuid()).Distinct().ToList();if(categories.Count is <1 or >100)throw new ArgumentException("Categories.");
   if(await catalog.Categories.CountAsync(c=>categories.Contains(c.Id)&&c.State==PublicationStates.Published,ct)!=categories.Count)throw new ArgumentException("Categories.");
-  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);}
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization);await Put(p.Id,actor,"PROGRAM",p,ct);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,"PROGRAM_AVAILABLE:"+p.Id,p.FundedRial,"SUPPORT");return p;
+  var programKind=OptionalText(x,"programKind")??"SUPPORTIVE";if(programKind is not("SUPPORTIVE" or "WELFARE"))throw new ArgumentException("Program kind.");
+  // Welfare is a distinct funding and ledger contract; never route it into SUPPORT.
+  if(programKind=="WELFARE")throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
+  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind);await Put(p.Id,actor,"PROGRAM",p,ct);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,"PROGRAM_AVAILABLE:"+p.Id,p.FundedRial,"SUPPORT");return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
+  if(program.ProgramKind is not(null or "SUPPORTIVE"))throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
+  if(program.OrganizationId is Guid scopedOrg&&(await Get<CommerceOrganization>(scopedOrg,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   var runtime=await allocationRuntimeProfile.CurrentAsync(ct);var profile=runtime.Profile;
   var beneficiaries=x.GetProperty("beneficiaries").EnumerateArray().ToArray();if(beneficiaries.Length is <1 or >500)throw new ArgumentException("Beneficiaries.");var pool=Money(x,"poolRial");if(pool>program.UnallocatedRial)throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");
   var links=await All<CommerceHouseholdLink>("HOUSEHOLD",ct);
   var householdIds=new HashSet<Guid>();
   var existingGrants=await All<CreditGrant>("CREDIT",ct);
-  var weights=new List<(Guid Account,Guid Household,decimal Weight)>();foreach(var b in beneficiaries){var account=Id(b,"accountId");var household=Id(b,"householdKey");if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");if(!householdIds.Add(household))throw new ArgumentException("Duplicate household.");if(existingGrants.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");if(program.OrganizationId is Guid orgId && !(await All<OrganizationMembership>("MEMBERSHIP",ct)).Any(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role=="BENEFICIARY"))throw new CommerceForbidden();if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();var s=b.GetProperty("scores");var scores=new HouseholdNeedScores(Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3));var g=b.GetProperty("geographicFactor").GetDecimal();if(g<=0)throw new ArgumentException("Geography.");weights.Add((account,household,profile.Factor(scores)*g));}
+  var weights=new List<(Guid Account,Guid Household,decimal Weight)>();foreach(var b in beneficiaries){var account=Id(b,"accountId");var household=Id(b,"householdKey");if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");if(!householdIds.Add(household))throw new ArgumentException("Duplicate household.");if(existingGrants.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");if(program.OrganizationId is Guid orgId && !(await All<OrganizationMembership>("MEMBERSHIP",ct)).Any(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT"))throw new CommerceForbidden();if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();var s=b.GetProperty("scores");var scores=new HouseholdNeedScores(Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3));var g=b.GetProperty("geographicFactor").GetDecimal();if(g<=0)throw new ArgumentException("Geography.");weights.Add((account,household,profile.Factor(scores)*g));}
   if(weights.Select(w=>w.Account).Distinct().Count()!=weights.Count)throw new ArgumentException("Duplicate beneficiary.");var sum=weights.Sum(w=>w.Weight);long assigned=0;var grants=new List<CreditGrant>();
   foreach(var w in weights){var amount=checked((long)decimal.Floor(pool*w.Weight/sum));assigned=checked(assigned+amount);var grant=new CreditGrant(Guid.NewGuid(),w.Account,program.Id,amount,amount,program.ExpiresAtUtc,program.CategoryIds,w.Household);await Put(grant.Id,w.Account,"CREDIT",grant,ct);Transfer(grant.Id,"PROGRAM_AVAILABLE:"+program.Id,"HOUSEHOLD_CREDIT:"+grant.Id,amount,"SUPPORT");grants.Add(grant);}
   var owner=(await db.Documents.SingleAsync(d=>d.Id==program.Id,ct)).OwnerId;await Put(program.Id,owner,"PROGRAM",program with{UnallocatedRial=program.UnallocatedRial-assigned},ct);
@@ -724,13 +729,25 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // No stock restoration: goods were handed to a courier and physical return is unverified.
  }
  private async Task<object> CreateOrganization(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"));await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;
+  await Admin(actor,ct);var type=Text(x,"cooperationType");if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"),type);await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;
+ }
+ private async Task<object> ClassifyOrganization(Guid actor,JsonElement x,CancellationToken ct) {
+  await Admin(actor,ct);var current=await Get<CommerceOrganization>(Id(x,"organizationId"),"ORGANIZATION",ct);var type=Text(x,"cooperationType");
+  if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");
+  // Historical classifications and funding provenance require separate audited review, not a toggle.
+  if(current.CooperationType!=null&&current.CooperationType!=type)throw new CommerceConflict("ORGANIZATION_TYPE_ALREADY_CLASSIFIED");
+  if(type=="COMMERCIAL"&&(await All<CreditProgram>("PROGRAM",ct)).Any(p=>p.OrganizationId==current.Id))throw new CommerceConflict("ORGANIZATION_LEGACY_PROGRAM_REVIEW_REQUIRED");
+  var owner=(await db.Documents.SingleAsync(d=>d.Id==current.Id,ct)).OwnerId;
+  var changed=current with{CooperationType=type};await Put(changed.Id,owner,"ORGANIZATION",changed,ct);return changed;
  }
  private async Task<object> GrantMembership(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var orgId=Id(x,"organizationId");await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);var account=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
+  await Admin(actor,ct);var orgId=Id(x,"organizationId");var organization=await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);var account=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
   var role=Text(x,"role");if(role is not("MANAGER" or "BENEFICIARY"))throw new ArgumentException("Organization role.");
+  var group=OptionalText(x,"memberGroup");
+  if(role=="MANAGER"&&group!=null||role=="BENEFICIARY"&&group is not("EMPLOYEE" or "SUPPORT_RECIPIENT"))throw new ArgumentException("Member group.");
+  if(group=="SUPPORT_RECIPIENT"&&organization.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   if(role=="MANAGER"&&!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==account&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceConflict("MANAGER_PHONE_NOT_VERIFIED");var old=(await All<OrganizationMembership>("MEMBERSHIP",ct)).SingleOrDefault(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role==role);
-  var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role);await Put(m.Id,account,"MEMBERSHIP",m,ct);return m;
+  if(old?.MemberGroup!=null&&old.MemberGroup!=group)throw new CommerceConflict("MEMBER_GROUP_ALREADY_CLASSIFIED");var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role,group);await Put(m.Id,account,"MEMBERSHIP",m,ct);return m;
  }
  private async Task<object> RevokeMembership(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var m=await Get<OrganizationMembership>(Id(x,"membershipId"),"MEMBERSHIP",ct);m=m with{Role="REVOKED"};await Put(m.Id,m.AccountId,"MEMBERSHIP",m,ct);return m;
@@ -814,13 +831,15 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var openTickets=tickets.Select(d=>JsonSerializer.Deserialize<SupportTicket>(d.Body)!).Count(t=>t.State=="OPEN");
   var result=new {
    organizations=organizations.Select(o=>new {
-    id=o.Id,name=o.Name,
+    id=o.Id,name=o.Name,cooperationType=o.CooperationType,
+    employeeCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="BENEFICIARY"&&m.MemberGroup=="EMPLOYEE"),
+    supportRecipientCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT"),
     managerCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="MANAGER"),
     beneficiaryCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="BENEFICIARY"),
     programCount=programs.Count(p=>p.OrganizationId==o.Id)
    }),
    programs=programs.Select(p=>new {
-    id=p.Id,organizationId=p.OrganizationId!.Value,name=p.Name,
+    id=p.Id,organizationId=p.OrganizationId!.Value,name=p.Name,programKind=p.ProgramKind??"SUPPORTIVE",
     fundedRial=p.FundedRial,unallocatedRial=p.UnallocatedRial,
     expiresAtUtc=p.ExpiresAtUtc,categoryCount=p.CategoryIds.Count
    }),

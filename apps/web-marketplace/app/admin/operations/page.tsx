@@ -96,6 +96,9 @@ export default function AdminOperationsPage(){
   const [contentPublished,setContentPublished]=useState(true);
 
   const [organizationName,setOrganizationName]=useState("");
+  const [organizationType,setOrganizationType]=useState<"SUPPORTIVE"|"COMMERCIAL">("COMMERCIAL");
+  const [classificationOrganization,setClassificationOrganization]=useState("");
+  const [memberGroup,setMemberGroup]=useState<"EMPLOYEE"|"SUPPORT_RECIPIENT">("EMPLOYEE");
   const [organizationReference,setOrganizationReference]=useState("");
   const [membershipOrganization,setMembershipOrganization]=useState("");
   const [membershipAccount,setMembershipAccount]=useState("");
@@ -321,7 +324,7 @@ export default function AdminOperationsPage(){
   const createOrganization=(event:FormEvent)=>{
     event.preventDefault();
     void command("CREATE_ORGANIZATION",{name:organizationName,
-      registrationReference:organizationReference},"سازمان ثبت شد.");
+      registrationReference:organizationReference,cooperationType:organizationType},"سازمان ثبت شد.");
   };
   const grantMembership=(event:FormEvent)=>{
     event.preventDefault();
@@ -330,7 +333,7 @@ export default function AdminOperationsPage(){
     }
     void command("GRANT_ORGANIZATION_MEMBER",{
       organizationId:membershipOrganization,accountId:membershipAccount,
-      role:membershipRole,
+      role:membershipRole,...(membershipRole==="BENEFICIARY"?{memberGroup}:{}),
     },"عضویت سازمانی ثبت شد.");
   };
   const revokeMembership=()=>{
@@ -541,8 +544,10 @@ export default function AdminOperationsPage(){
               value={organizationName} onChange={e=>setOrganizationName(e.target.value)}/>
             <input className="field__input" placeholder="مرجع ثبت/قرارداد"
               value={organizationReference} onChange={e=>setOrganizationReference(e.target.value)}/>
+            <label>نوع همکاری<select className="field__input" value={organizationType} onChange={e=>setOrganizationType(e.target.value as "SUPPORTIVE"|"COMMERCIAL")}><option value="COMMERCIAL">تجاری</option><option value="SUPPORTIVE">حمایتی</option></select></label>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ایجاد سازمان</button>
           </form>
+          <div className="admin-ops__form"><input className="field__input" placeholder="شناسه سازمان قدیمی" value={classificationOrganization} onChange={e=>setClassificationOrganization(e.target.value)}/><button type="button" className="primary-button" disabled={busy!==null||pendingIntent!==null||!adminOperationId(classificationOrganization)} onClick={()=>void command("CLASSIFY_ORGANIZATION",{organizationId:classificationOrganization,cooperationType:organizationType},"نوع سازمان ثبت شد.")}>تعیین نوع سازمان قدیمی طبق انتخاب بالا</button></div>
           <form onSubmit={grantMembership} className="admin-ops__form">
             <input className="field__input" placeholder="UUID سازمان"
               value={membershipOrganization} onChange={e=>setMembershipOrganization(e.target.value)}/>
@@ -550,8 +555,9 @@ export default function AdminOperationsPage(){
               value={membershipAccount} onChange={e=>setMembershipAccount(e.target.value)}/>
             <select className="field__input" value={membershipRole}
               onChange={e=>setMembershipRole(e.target.value as "MANAGER"|"BENEFICIARY")}>
-              <option value="MANAGER">MANAGER</option><option value="BENEFICIARY">BENEFICIARY</option>
+              <option value="MANAGER">مدیر سازمان</option><option value="BENEFICIARY">دریافت‌کننده اعتبار</option>
             </select>
+            {membershipRole==="BENEFICIARY"&&<label>گروه فرد<select className="field__input" value={memberGroup} onChange={e=>setMemberGroup(e.target.value as "EMPLOYEE"|"SUPPORT_RECIPIENT")}><option value="EMPLOYEE">کارمند</option><option value="SUPPORT_RECIPIENT">مددجو</option></select></label>}
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ثبت عضویت</button>
           </form>
           <div className="admin-ops__form">
@@ -561,10 +567,10 @@ export default function AdminOperationsPage(){
               disabled={busy!==null||pendingIntent!==null} onClick={revokeMembership}>لغو عضویت</button>
           </div>
           <Resource state={organizations} empty="سازمانی ثبت نشده است.">
-            {item=><p key={item.id}><b>{item.name}</b> — <bdi dir="ltr">{item.id}</bdi></p>}
+            {item=><p key={item.id}><b>{item.name}</b> · {item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"} — <bdi dir="ltr">{item.id}</bdi></p>}
           </Resource>
           <Resource state={memberships} empty="عضوی ثبت نشده است.">
-            {item=><p key={item.id}>{item.role} — <bdi dir="ltr">{item.accountId}</bdi></p>}
+            {item=><p key={item.id}>{item.role==="MANAGER"?"مدیر سازمان":item.memberGroup==="EMPLOYEE"?"کارمند":item.memberGroup==="SUPPORT_RECIPIENT"?"مددجو":"گروه نامشخص"} — <bdi dir="ltr">{item.accountId}</bdi></p>}
           </Resource>
         </article>
 

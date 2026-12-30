@@ -1409,21 +1409,24 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/seller/report")).StatusCode);
 
  // Organization portal is scoped to explicit MANAGER membership and omits sensitive source/member identities.
- var organizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI organization",registrationReference="private-registration-ref"});
+ var organizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI organization",registrationReference="private-registration-ref",cooperationType="SUPPORTIVE"});
  Assert.Equal(HttpStatusCode.OK,organizationResponse.StatusCode);
  var organizationId=(await organizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/organization/dashboard")).StatusCode);
  var managerResponse=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=stranger,role="MANAGER"});
  Assert.Equal(HttpStatusCode.OK,managerResponse.StatusCode);
- var beneficiaryResponse=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=buyer,role="BENEFICIARY"});
+ var beneficiaryResponse=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"});
  Assert.Equal(HttpStatusCode.OK,beneficiaryResponse.StatusCode);
+ Assert.Equal("SUPPORT_RECIPIENT",(await beneficiaryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("MemberGroup").GetString());
+ Assert.Equal(HttpStatusCode.BadRequest,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="BENEFICIARY"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="CI welfare",fundingReference="no-welfare-funding",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="WELFARE"})).StatusCode);
  var rosterPath="/api/v1/organization/"+organizationId+"/roster";
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(rosterPath)).StatusCode);
  var managerRoster=await other.GetAsync(rosterPath);Assert.Equal(HttpStatusCode.OK,managerRoster.StatusCode);
  var rosterBody=await managerRoster.Content.ReadFromJsonAsync<JsonElement>();
  Assert.Equal(organizationId,rosterBody.GetProperty("organizationId").GetGuid());
  Assert.Equal(2,rosterBody.GetProperty("items").GetArrayLength());
- Assert.All(rosterBody.GetProperty("items").EnumerateArray(),m=>Assert.Equal(4,m.EnumerateObject().Count()));
+ Assert.All(rosterBody.GetProperty("items").EnumerateArray(),m=>Assert.Equal(5,m.EnumerateObject().Count()));
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/organization/"+Guid.NewGuid()+"/roster")).StatusCode);
  var orgProgram=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI organization program",fundingReference="private-funding-ref",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId});
  Assert.Equal(HttpStatusCode.OK,orgProgram.StatusCode);
@@ -1438,11 +1441,11 @@ public sealed class CommerceTests
  Assert.DoesNotContain("private-funding-ref",organizationJson);
  Assert.DoesNotContain(buyer.ToString(),organizationJson,StringComparison.OrdinalIgnoreCase);
  // A separate organization, manager and program are never exposed via the first tenant.
- var foreignOrganizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI foreign organization",registrationReference="foreign-private-registration"});
+ var foreignOrganizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI foreign organization",registrationReference="foreign-private-registration",cooperationType="SUPPORTIVE"});
  Assert.Equal(HttpStatusCode.OK,foreignOrganizationResponse.StatusCode);
  var foreignOrganizationId=(await foreignOrganizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=seller,role="MANAGER"})).StatusCode);
- Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY"})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"})).StatusCode);
  var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
  Assert.Equal(HttpStatusCode.OK,foreignProgramResponse.StatusCode);
  var foreignProgramId=(await foreignProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();

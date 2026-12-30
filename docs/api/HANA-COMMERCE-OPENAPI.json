@@ -2695,9 +2695,73 @@
         }
       }
     },
+    "/api/v1/commerce/commands/CLASSIFY_ORGANIZATION": {
+      "post": {
+        "description": "ADMIN; unknown legacy organization only; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommerceOrganization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CLASSIFY_ORGANIZATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/GRANT_ORGANIZATION_MEMBER": {
       "post": {
-        "description": "ADMIN; persisted idempotency, all monetary values in IRR.",
+        "description": "ADMIN; beneficiary requires group, manager must not supply group; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -11941,6 +12005,16 @@
                 "type": "null"
               }
             ]
+          },
+          "ProgramKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11951,7 +12025,8 @@
           "UnallocatedRial",
           "ExpiresAtUtc",
           "CategoryIds",
-          "OrganizationId"
+          "OrganizationId",
+          "ProgramKind"
         ]
       },
       "PublicCreditProgram": {
@@ -11997,6 +12072,16 @@
                 "type": "null"
               }
             ]
+          },
+          "programKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12007,7 +12092,8 @@
           "unallocatedRial",
           "expiresAtUtc",
           "categoryIds",
-          "organizationId"
+          "organizationId",
+          "programKind"
         ]
       },
       "Incident": {
@@ -13147,13 +13233,24 @@
           },
           "Role": {
             "type": "string"
+          },
+          "MemberGroup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "Id",
           "OrganizationId",
           "AccountId",
-          "Role"
+          "Role",
+          "MemberGroup"
         ]
       },
       "PublicOrganizationMembership": {
@@ -13173,13 +13270,24 @@
           },
           "role": {
             "type": "string"
+          },
+          "memberGroup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "organizationId",
           "accountId",
-          "role"
+          "role",
+          "memberGroup"
         ]
       },
       "CommerceStaffPermission": {
@@ -14724,6 +14832,13 @@
                 "type": "null"
               }
             ]
+          },
+          "programKind": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "WELFARE"
+            ]
           }
         },
         "required": [
@@ -15199,11 +15314,39 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 240
+          },
+          "cooperationType": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "COMMERCIAL"
+            ]
           }
         },
         "required": [
           "name",
-          "registrationReference"
+          "registrationReference",
+          "cooperationType"
+        ]
+      },
+      "CLASSIFY_ORGANIZATIONInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cooperationType": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "COMMERCIAL"
+            ]
+          }
+        },
+        "required": [
+          "organizationId",
+          "cooperationType"
         ]
       },
       "GRANT_ORGANIZATION_MEMBERInput": {
@@ -15222,6 +15365,13 @@
             "enum": [
               "MANAGER",
               "BENEFICIARY"
+            ]
+          },
+          "memberGroup": {
+            "type": "string",
+            "enum": [
+              "EMPLOYEE",
+              "SUPPORT_RECIPIENT"
             ]
           }
         },
@@ -16338,6 +16488,20 @@
               "BENEFICIARY"
             ]
           },
+          "memberGroup": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "EMPLOYEE",
+                  "SUPPORT_RECIPIENT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mobileMasked": {
             "type": "string",
             "minLength": 1,
@@ -16350,6 +16514,7 @@
         "required": [
           "membershipId",
           "role",
+          "memberGroup",
           "mobileMasked",
           "verified"
         ]
@@ -16824,6 +16989,30 @@
                   "minLength": 1,
                   "maxLength": 200
                 },
+                "cooperationType": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "COMMERCIAL",
+                        "SUPPORTIVE"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "employeeCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "supportRecipientCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
                 "managerCount": {
                   "type": "integer",
                   "format": "int64",
@@ -16843,6 +17032,9 @@
               "required": [
                 "id",
                 "name",
+                "cooperationType",
+                "employeeCount",
+                "supportRecipientCount",
                 "managerCount",
                 "beneficiaryCount",
                 "programCount"
@@ -16866,6 +17058,13 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 120
+                },
+                "programKind": {
+                  "type": "string",
+                  "enum": [
+                    "SUPPORTIVE",
+                    "WELFARE"
+                  ]
                 },
                 "fundedRial": {
                   "type": "integer",
@@ -16893,6 +17092,7 @@
                 "id",
                 "organizationId",
                 "name",
+                "programKind",
                 "fundedRial",
                 "unallocatedRial",
                 "expiresAtUtc",

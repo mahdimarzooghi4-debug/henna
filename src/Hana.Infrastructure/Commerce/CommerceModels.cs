@@ -18,7 +18,7 @@ public sealed record Order(Guid Id,Guid BuyerId,Guid SellerId,string PurchaseTyp
     DateTimeOffset? ReceivedAtUtc,DateTimeOffset? HandoffAtUtc,string? CancelledBy=null,string? CancellationReason=null,string? DeliveryResolution=null);
 public sealed record CashWallet(Guid AccountId,long BalanceRial);
 public sealed record CreditGrant(Guid Id,Guid AccountId,Guid ProgramId,long GrantedRial,long AvailableRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? HouseholdKey=null);
-public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null);
+public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null,string? ProgramKind=null);
 public sealed record Incident(Guid Id,Guid OrderId,Guid OrderItemId,Guid BuyerId,Guid SellerId,string Type,int Quantity,string EvidenceReference,
     string State,DateTimeOffset ReportedAtUtc,DateTimeOffset? ApprovedAtUtc,DateTimeOffset? ReturnDueAtUtc,
     DateTimeOffset? FirstContactAtUtc,DateTimeOffset? DoorVisitAtUtc,DateTimeOffset? CollectedAtUtc,bool PenaltyApplied,long RefundRial);
@@ -35,7 +35,7 @@ public sealed class CommerceMissing : Exception;
 public sealed record CommerceNotification(Guid Id,Guid AccountId,string Code,Guid ResourceId,DateTimeOffset CreatedAtUtc,bool Read);
 public sealed record CommerceContent(Guid Id,string Slug,string Title,string Text,bool Published,int Version);
 public sealed record CommerceOrganization(Guid Id,string Name,string RegistrationReference,string? CooperationType=null,Guid? CooperationLeadId=null);
-public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid AccountId,string Role);
+public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid AccountId,string Role,string? MemberGroup=null);
 public sealed record CommerceStaffPermission(Guid Id,Guid AccountId,string Permission,bool Active);
 public sealed record CommerceHouseholdLink(Guid Id,Guid AccountId,Guid HouseholdKey,string EvidenceReference);
 public sealed record CommerceEvidence(Guid Id,Guid AccountId,string ContentType,string ContentBase64,string Sha256,DateTimeOffset CreatedAtUtc);

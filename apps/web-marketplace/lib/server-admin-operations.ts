@@ -53,7 +53,7 @@ const resourceMap:Record<string,{kind:string;parse:AdminResourceKind}> = {
 };
 const actions=new Set([
   "SET_STAFF_PERMISSION","SAVE_CONTENT","PUBLISH_CONTENT",
-  "CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER",
+  "CREATE_ORGANIZATION","CLASSIFY_ORGANIZATION","GRANT_ORGANIZATION_MEMBER",
   "REVOKE_ORGANIZATION_MEMBER","SET_FEE_POLICY",
   "BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA",
   "CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD",
@@ -73,6 +73,7 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
         evidenceReference:evidence}:null;
   }
   if(action==="CREATE_PROGRAM"){
+    if(x.programKind!==undefined&&x.programKind!=="SUPPORTIVE")return null;
     const name=cleanText(x.name,120),funding=cleanText(x.fundingReference,1000);
     const categories=Array.isArray(x.categoryIds)?x.categoryIds:null;
     const organization=x.organizationId;
@@ -124,12 +125,13 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
       ? {contentId:x.contentId,published:x.published,expectedVersion:x.expectedVersion}:null;
   if(action==="CREATE_ORGANIZATION"){
     const name=cleanText(x.name,200),ref=cleanText(x.registrationReference,1000);
-    return name&&ref?{name,registrationReference:ref}:null;
+    return name&&ref&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{name,registrationReference:ref,cooperationType:x.cooperationType}:null;
   }
+  if(action==="CLASSIFY_ORGANIZATION") return adminOperationId(x.organizationId)&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{organizationId:x.organizationId,cooperationType:x.cooperationType}:null;
   if(action==="GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(x.organizationId)&&adminOperationId(x.accountId)&&
-      ["MANAGER","BENEFICIARY"].includes(String(x.role))
-      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role}:null;
+      (x.role==="MANAGER"&&x.memberGroup==null||x.role==="BENEFICIARY"&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(x.memberGroup)))
+      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role,...(x.role==="BENEFICIARY"?{memberGroup:x.memberGroup}:{})}:null;
   if(action==="REVOKE_ORGANIZATION_MEMBER")
     return adminOperationId(x.membershipId)?{membershipId:x.membershipId}:null;
   if(action==="SET_FEE_POLICY"){

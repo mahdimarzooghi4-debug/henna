@@ -131,7 +131,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
           ) : (
             <>
               <h1>{selection.program.name}</h1>
-              <p>سازمان: {selection.organization.name}</p>
+              <p>سازمان: {selection.organization.name} · {selection.program.programKind==="WELFARE"?"رفاهی":"حمایتی"}</p>
               <dl className="seller-commerce__facts">
                 <div><dt>انقضا</dt><dd>{organizationDate(selection.program.expiresAtUtc)}</dd></div>
                 <div><dt>وضعیت تاریخ انقضا</dt><dd>{organizationProgramExpiryLabel(organizationProgramExpiry(selection.program, state.fetchedAt))}</dd></div>
@@ -213,7 +213,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
               <h3>{item.name}</h3>
               <dl className="seller-commerce__facts">
                 <div><dt>مدیر فعال</dt><dd>{item.managerCount}</dd></div>
-                <div><dt>مشمول فعال</dt><dd>{item.beneficiaryCount}</dd></div>
+                <div><dt>گروه‌های ثبت‌شده</dt><dd>{item.beneficiaryCount}</dd></div><div><dt>نوع سازمان</dt><dd>{item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</dd></div>{item.employeeCount!==undefined&&<div><dt>کارکنان</dt><dd>{item.employeeCount}</dd></div>}{item.supportRecipientCount!==undefined&&<div><dt>مددجویان</dt><dd>{item.supportRecipientCount}</dd></div>}
                 <div><dt>طرح</dt><dd>{item.programCount}</dd></div>
               </dl>
             </article>
@@ -364,7 +364,7 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
               {sortByExpiry.map(program => (
                 <article key={program.id} className="organization-portal__program">
                   <div>
-                    <h2><a href={"/organization/programs/" + encodeURIComponent(program.id)}>{program.name}</a></h2>
+                    <h2><a href={"/organization/programs/" + encodeURIComponent(program.id)}>{program.name}</a> · {program.programKind==="WELFARE"?"رفاهی":"حمایتی"}</h2>
                     <p>{scope.find(org => org.id === program.organizationId)?.name}</p>
                   </div>
                   <dl className="seller-commerce__facts">
@@ -383,7 +383,7 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
               const owned = programs.filter(program => program.organizationId === org.id);
               const expired = owned.filter(program => organizationProgramExpiry(program, asOf) === "expired").length;
               return <article key={org.id} className="organization-portal__org-card">
-                <h2>{org.name}</h2>
+                <h2>{org.name} · {org.cooperationType==="SUPPORTIVE"?"حمایتی":org.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</h2>
                 <dl className="seller-commerce__facts">
                   <div><dt>عضویت مدیریتی فعال</dt><dd>{fa.format(org.managerCount)}</dd></div>
                   <div><dt>عضویت مشمولان</dt><dd>{fa.format(org.beneficiaryCount)}</dd></div>

@@ -75,12 +75,14 @@ export type AdminOrganization = {
   id: string;
   name: string;
   registrationReference: string;
+  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|null;
 };
 export type AdminMembership = {
   id: string;
   organizationId: string;
   accountId: string;
   role: "MANAGER" | "BENEFICIARY";
+  memberGroup?: "EMPLOYEE"|"SUPPORT_RECIPIENT"|null;
 };
 export type AdminFeePolicy = {
   id: string;
@@ -223,7 +225,7 @@ const parseOrganization = (value: unknown): AdminOrganization | null => {
   const x = row(value);
   return x && adminOperationId(x.Id) && text(x.Name,200) &&
     text(x.RegistrationReference,1000)
-    ? { id:x.Id, name:x.Name, registrationReference:x.RegistrationReference }
+    ? { id:x.Id, name:x.Name, registrationReference:x.RegistrationReference, ...(x.CooperationType==="SUPPORTIVE"||x.CooperationType==="COMMERCIAL"?{cooperationType:x.CooperationType}:{}) }
     : null;
 };
 const parseMembership = (value: unknown): AdminMembership | null => {
@@ -232,7 +234,7 @@ const parseMembership = (value: unknown): AdminMembership | null => {
     adminOperationId(x.OrganizationId) && adminOperationId(x.AccountId) &&
     ["MANAGER","BENEFICIARY"].includes(String(x.Role))
     ? { id:x.Id, organizationId:x.OrganizationId, accountId:x.AccountId,
-      role:x.Role as AdminMembership["role"] } : null;
+      role:x.Role as AdminMembership["role"], ...(x.MemberGroup==="EMPLOYEE"||x.MemberGroup==="SUPPORT_RECIPIENT"?{memberGroup:x.MemberGroup}:{}) } : null;
 };
 const parseFee = (value: unknown): AdminFeePolicy | null => {
   const x = row(value);
@@ -343,10 +345,10 @@ function clientToBackendShape(
       Published:x.published,Version:x.version,
     };
     case "organizations": return {
-      Id:x.id,Name:x.name,RegistrationReference:x.registrationReference,
+      Id:x.id,Name:x.name,RegistrationReference:x.registrationReference, CooperationType:x.cooperationType,
     };
     case "memberships": return {
-      Id:x.id,OrganizationId:x.organizationId,AccountId:x.accountId,Role:x.role,
+      Id:x.id,OrganizationId:x.organizationId,AccountId:x.accountId,Role:x.role, MemberGroup:x.memberGroup,
     };
     case "fee-policies": return {
       Id:x.id,Version:x.version,FixedInvoiceFeeRial:x.fixedInvoiceFeeRial,
@@ -438,7 +440,7 @@ export function parseAdminCommandResponse(
       formulaVersion:x.formulaVersion} satisfies AdminAllocation;
   }
   if(action==="SAVE_CONTENT"||action==="PUBLISH_CONTENT") return parseContent(value);
-  if(action==="CREATE_ORGANIZATION") return parseOrganization(value);
+  if(action==="CREATE_ORGANIZATION"||action==="CLASSIFY_ORGANIZATION") return parseOrganization(value);
   if(action==="GRANT_ORGANIZATION_MEMBER"||action==="REVOKE_ORGANIZATION_MEMBER")
     return parseMembership(value);
   if(action==="SET_FEE_POLICY") return parseFee(value);
