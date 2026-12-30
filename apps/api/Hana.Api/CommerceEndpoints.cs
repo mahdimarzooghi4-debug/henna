@@ -161,6 +161,7 @@ internal static class CommerceEndpoints
  rest.MapGet("/organization/{id:guid}/credit-requests",(Guid id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationCreditRequestsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
  rest.MapGet("/finance/organization-credit-requests",(int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationCreditRequestsAsync((Guid)http.Items["CommerceActor"]!,null,page??1,ct));
  rest.MapGet("/organization/{id:guid}/allocation-candidates",(Guid id,Guid programId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationAllocationCandidatesAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,ct));
+ rest.MapGet("/organization/{id:guid}/member-usage/{programId:guid}",(Guid id,Guid programId,int? page,bool? all,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationMemberUsageAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,all??false,ct));
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>
   services.GetRequiredService<CommerceService>().OrganizationDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapSellerCourier(app);

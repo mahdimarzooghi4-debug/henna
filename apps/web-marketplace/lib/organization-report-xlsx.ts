@@ -1,4 +1,5 @@
 import type {OrganizationDashboardData} from "./organization-portal";
+import type {MemberUsagePage} from "./organization-member-usage";
 
 const enc=new TextEncoder();
 const xml=(value:string)=>value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -24,18 +25,30 @@ export function organizationReportXlsx(data:OrganizationDashboardData,organizati
  const org=data.organizations.find(o=>o.id===organizationId);
  const plans=data.programs.filter(p=>p.organizationId===organizationId);
  if(!org||plans.some(p=>!p.usage))return null;
- const allAmounts=plans.flatMap(p=>[p.fundedRial,p.unallocatedRial,p.usage!.allocatedRial,p.usage!.availableRial,p.usage!.consumedRial,p.usage!.chargedRial,p.usage!.refundedRial]);
+ const allAmounts=plans.flatMap(p=>[p.fundedRial,p.unallocatedRial,p.usage!.allocatedRial,p.usage!.availableRial,p.usage!.consumedRial,p.usage!.chargedRial,p.usage!.refundedRial,...(p.usage!.months??[]).flatMap(m=>[m.fundedRial,m.allocatedRial,m.chargedRial,m.refundedRial])]);
  const toman=allAmounts.every(n=>n%10===0),unit=toman?"تومان":"ریال",div=toman?10:1;
  const money=(n:number)=>n/div;
  const rows:(string|number)[][]=[["سازمان",org.name],["طرح","منبع اعتبار","اعتبار ثبت‌شده ("+unit+")","مانده تخصیص ("+unit+")","تخصیص‌یافته ("+unit+")","مانده افراد ("+unit+")","مصرف خالص ("+unit+")","مصرف پیش از برگشت ("+unit+")","برگشت اعتبار ("+unit+")","تعداد تخصیص","تعداد سفارش اعتباری"]];
  for(const p of plans){const u=p.usage!;rows.push([p.name,p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"نامشخص",money(p.fundedRial),money(p.unallocatedRial),money(u.allocatedRial),money(u.availableRial),money(u.consumedRial),money(u.chargedRial),money(u.refundedRial),u.grantCount,u.orderCount]);}
+ if(plans.length&&plans.every(p=>p.usage?.months)){rows.push(["روند ماهانه"],["طرح","سال شمسی","ماه","منابع ثبت‌شده ("+unit+")","اعتبار تخصیص‌یافته ("+unit+")","مصرف ثبت‌شده ("+unit+")","بازگشت اعتبار ("+unit+")"]);for(const p of plans)for(const m of p.usage!.months!)rows.push([p.name,m.year,m.month,money(m.fundedRial),money(m.allocatedRial),money(m.chargedRial),money(m.refundedRial)]);}
+ return xlsxRows(rows,"گزارش اعتبار");
+}
+function xlsxRows(rows:(string|number)[][],sheetName:string):ArrayBuffer{
  const sheet=rows.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>{const ref=String.fromCharCode(65+j)+(i+1);return typeof v==="number"?'<c r="'+ref+'" t="n"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join("")+'</row>').join("");
  const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  return zip({
   "[Content_Types].xml":head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
   "_rels/.rels":head+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-  "xl/workbook.xml":head+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="گزارش اعتبار" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  "xl/workbook.xml":head+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+xml(sheetName)+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
   "xl/_rels/workbook.xml.rels":head+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
   "xl/worksheets/sheet1.xml":head+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><sheetData>'+sheet+'</sheetData></worksheet>'
  });
+}
+
+export function organizationMemberUsageXlsx(data:MemberUsagePage):ArrayBuffer|null{
+ if(!data.all||data.items.length!==data.total)return null;
+ const useToman=data.items.every(m=>[m.grantedRial,m.availableRial,m.consumedRial].every(v=>v%10===0)),unit=useToman?"تومان":"ریال",div=useToman?10:1;
+ const rows:(string|number)[][]=[["طرح",data.programName],["نام ثبت‌شده","موبایل پوشیده","نوع اعتبار","اعتبار اولیه ("+unit+")","مصرف خالص ("+unit+")","مانده ("+unit+")"]];
+ for(const m of data.items)rows.push([m.displayName??"عضو سازمان",m.mobileMasked??"نامشخص",m.fundKind==="WELFARE"?"رفاهی":"حمایتی",m.grantedRial/div,m.consumedRial/div,m.availableRial/div]);
+ return xlsxRows(rows,"مصرف افراد");
 }

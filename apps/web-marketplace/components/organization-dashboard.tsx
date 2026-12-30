@@ -5,6 +5,7 @@ import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
 import {OrganizationSupportPanel} from "./organization-support-panel";
 import {OrganizationCreditRequestsPanel} from "./organization-credit-requests-panel";
+import {OrganizationMemberUsagePanel} from "./organization-member-usage-panel";
 import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
   filterOrganizationPrograms,
@@ -13,6 +14,7 @@ import {
   organizationProgramExpiryLabel,
   organizationReportSummary,
   organizationUsageTotals,
+  organizationMonthlyTrend,
   type ProgramExpiry,
   organizationRial,
   parseOrganizationDashboard,
@@ -415,6 +417,8 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
   const fa = new Intl.NumberFormat("fa-IR");
   const usage=organizationUsageTotals(data,selected);
   const scopedPlans=data.programs.filter(p=>p.organizationId===selected);
+  const selectedOrg=data.organizations.find(o=>o.id===selected),trend=organizationMonthlyTrend(data,selected);
+  const monthNames=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
   function download(){const content=organizationReportXlsx(data,selected);if(!content)return;const url=URL.createObjectURL(new Blob([content],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));const a=document.createElement("a");a.href=url;a.download="hana-organization-report.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   const unavailable = "در دسترس نیست";
   return (
@@ -470,9 +474,10 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
         <div className="organization-portal__org-grid">{scopedPlans.map(p=><article className="organization-portal__org-card" key={p.id}><h3>{p.name}</h3><dl className="seller-commerce__facts"><div><dt>اعتبار ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):unavailable}</dd></div><div><dt>مانده افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):unavailable}</dd></div></dl></article>)}</div>
         {!scopedPlans.length&&<p>طرح اعتباری ثبت نشده است.</p>}
       </section>}
-      {summary && <section className="organization-portal__panel" aria-label="قابلیت‌های تأییدنشده"><h2>سایر داده‌های گزارش</h2><dl className="seller-commerce__facts">
-        <div><dt>تطبیق مشمولان</dt><dd>{unavailable}</dd></div><div><dt>روند توزیع اعتبار</dt><dd>{unavailable}</dd></div>
-      </dl></section>}
+      {summary&&<OrganizationMemberUsagePanel key={selected} organizationId={selected} programs={scopedPlans}/>}
+      {summary && <section className="organization-portal__panel" aria-label="تطبیق افراد ثبت‌شده"><h2>وضعیت ثبت و احراز افراد</h2>
+      {selectedOrg?.enrollmentPendingCount!==undefined&&selectedOrg.enrollmentLinkedCount!==undefined&&selectedOrg.enrollmentRevokedCount!==undefined?<dl className="seller-commerce__facts"><div><dt>در انتظار احراز</dt><dd>{fa.format(selectedOrg.enrollmentPendingCount)}</dd></div><div><dt>عضویت تأییدشده</dt><dd>{fa.format(selectedOrg.enrollmentLinkedCount)}</dd></div><div><dt>عضویت لغوشده</dt><dd>{fa.format(selectedOrg.enrollmentRevokedCount)}</dd></div></dl>:<p>{unavailable}</p>}<p>فقط افرادی که از مسیر ثبت دستی یا گروهی سازمان تعریف شده‌اند در این آمار هستند.</p></section>}
+      {summary&&<section className="organization-portal__panel" aria-label="روند ماهانه اعتبار"><h2>روند ماهانه اعتبار</h2><p>گزارش گردش داخلی اعتبار بر پایه زمان ثبت تراکنش‌ها، نه گردش حساب بانکی.</p>{trend===null?<p>{unavailable}</p>:trend.length===0?<p>گردش اعتباری ثبت نشده است.</p>:<div className="organization-portal__org-grid">{[...trend].reverse().map(m=><article className="organization-portal__org-card" key={m.year+"-"+m.month}><h3>{monthNames[m.month-1]} {fa.format(m.year)}</h3><dl className="seller-commerce__facts"><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(m.fundedRial)}</dd></div><div><dt>تخصیص اعتبار</dt><dd>{organizationRial(m.allocatedRial)}</dd></div><div><dt>مصرف ثبت‌شده</dt><dd>{organizationRial(m.chargedRial)}</dd></div><div><dt>بازگشت اعتبار</dt><dd>{organizationRial(m.refundedRial)}</dd></div></dl></article>)}</div>}</section>}
     </main>
   );
 }

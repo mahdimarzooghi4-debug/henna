@@ -120,7 +120,7 @@ public sealed partial class CommerceService
  public async Task<object> OrganizationCreditRequestsAsync(Guid actor,Guid? organizationId,int page,CancellationToken ct){
   if(page is <1 or >10000)throw new ArgumentException("Page.");
   await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
-  if(organizationId is Guid org)await RequireOrganizationRosterManager(actor,org,ct);else await Permission(actor,"FINANCE",ct);
+  if(organizationId is Guid managerOrg)await RequireOrganizationRosterManager(actor,managerOrg,ct);else await Permission(actor,"FINANCE",ct);
   var query=db.Documents.AsNoTracking();if(organizationId is Guid scoped)query=query.Where(d=>d.OwnerId==scoped);else query=query.Where(d=>!EF.Functions.JsonContains(d.Body,"{\"State\":\"DRAFT\"}")&&!EF.Functions.JsonContains(d.Body,"{\"State\":\"WITHDRAWN\"}"));
   var plans=await query.Where(d=>d.Kind==OrgPlanKind).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
   var allocations=await query.Where(d=>d.Kind==OrgAllocationKind).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);

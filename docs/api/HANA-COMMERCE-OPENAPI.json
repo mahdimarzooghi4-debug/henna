@@ -10664,6 +10664,86 @@
         }
       }
     },
+    "/api/v1/organization/{id}/member-usage/{programId}": {
+      "get": {
+        "description": "Exact organization manager and exact funded program; verified grant balance and ledger; only masked own program members, no order details; all=true bounded complete export.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "programId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationMemberUsageRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/organization/dashboard": {
       "get": {
         "description": "Organization manager only. No beneficiary identities, funding references or unrelated organization data are returned.",
@@ -19190,6 +19270,121 @@
           "items"
         ]
       },
+      "OrganizationMemberUsageRead": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "displayName": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mobileMasked": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 11
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fundKind": {
+                  "type": "string",
+                  "enum": [
+                    "SUPPORT",
+                    "WELFARE"
+                  ]
+                },
+                "grantedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                },
+                "availableRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "consumedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "displayName",
+                "mobileMasked",
+                "fundKind",
+                "grantedRial",
+                "availableRial",
+                "consumedRial"
+              ]
+            },
+            "maxItems": 10000
+          }
+        },
+        "required": [
+          "organizationId",
+          "programId",
+          "programName",
+          "page",
+          "pageSize",
+          "total",
+          "all",
+          "items"
+        ]
+      },
       "LeadIntake": {
         "type": "object",
         "properties": {
@@ -20161,6 +20356,21 @@
                   "format": "int64",
                   "minimum": 0
                 },
+                "enrollmentPendingCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "enrollmentLinkedCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "enrollmentRevokedCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
                 "managerCount": {
                   "type": "integer",
                   "format": "int64",
@@ -20183,6 +20393,9 @@
                 "cooperationType",
                 "employeeCount",
                 "supportRecipientCount",
+                "enrollmentPendingCount",
+                "enrollmentLinkedCount",
+                "enrollmentRevokedCount",
                 "managerCount",
                 "beneficiaryCount",
                 "programCount"
@@ -20291,6 +20504,54 @@
                           "type": "integer",
                           "format": "int64",
                           "minimum": 0
+                        },
+                        "months": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "year": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 1300,
+                                "maximum": 1500
+                              },
+                              "month": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 1,
+                                "maximum": 12
+                              },
+                              "fundedRial": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0
+                              },
+                              "allocatedRial": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0
+                              },
+                              "chargedRial": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0
+                              },
+                              "refundedRial": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "year",
+                              "month",
+                              "fundedRial",
+                              "allocatedRial",
+                              "chargedRial",
+                              "refundedRial"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -20300,7 +20561,8 @@
                         "chargedRial",
                         "refundedRial",
                         "grantCount",
-                        "orderCount"
+                        "orderCount",
+                        "months"
                       ]
                     },
                     {

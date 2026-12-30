@@ -1575,6 +1575,12 @@ public sealed class CommerceTests
  var usagePaid=await ManualUsage();Assert.Equal(10L,usagePaid.GetProperty("consumedRial").GetInt64());Assert.Equal(1190L,usagePaid.GetProperty("availableRial").GetInt64());
  await Command(buyer,"CANCEL_ORDER",new{orderId=usageOrder.GetProperty("Id").GetGuid(),expectedVersion=1,confirmCancellation=true,cashRefundRial=usageOrder.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=usageOrder.GetProperty("CreditPaidRial").GetInt64()});
  var usageReturned=await ManualUsage();Assert.Equal(0L,usageReturned.GetProperty("consumedRial").GetInt64());Assert.Equal(10L,usageReturned.GetProperty("refundedRial").GetInt64());Assert.Equal(1200L,usageReturned.GetProperty("availableRial").GetInt64());
+ Assert.Equal(10L,usageReturned.GetProperty("months").EnumerateArray().Sum(m=>m.GetProperty("refundedRial").GetInt64()));Assert.Equal(5000L,usageReturned.GetProperty("months").EnumerateArray().Sum(m=>m.GetProperty("fundedRial").GetInt64()));
+ var memberUsagePath="/api/v1/organization/"+organizationId+"/member-usage/"+manualProgramId;
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(memberUsagePath)).StatusCode);
+ var memberUsageResponse=await other.GetAsync(memberUsagePath+"?all=true");Assert.True(memberUsageResponse.StatusCode==HttpStatusCode.OK,await memberUsageResponse.Content.ReadAsStringAsync());
+ var memberUsage=await memberUsageResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(1,memberUsage.GetProperty("total").GetInt32());var usageItem=Assert.Single(memberUsage.GetProperty("items").EnumerateArray());Assert.Equal(1200L,usageItem.GetProperty("availableRial").GetInt64());Assert.DoesNotContain(buyer.ToString(),memberUsage.GetRawText(),StringComparison.OrdinalIgnoreCase);
+
  // Admin review joins an exact pending declaration only to a verified account.
  var employeePhone=await identity.Accounts.AsNoTracking().Where(a=>a.Id==seller).Select(a=>a.NormalizedPhone).SingleAsync();
  var employeeInput=new{memberGroup="EMPLOYEE",displayName="CI employee review",reference="employee-0001",mobile=employeePhone};

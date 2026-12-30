@@ -876,12 +876,18 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(memberships.GroupBy(m=>new{m.OrganizationId,m.AccountId,m.Role}).Any(group=>group.Count()>1))
    throw new InvalidOperationException("Duplicate active organization membership.");
   programs=programs.OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id).ToList();
+  var enrollmentCounts=new Dictionary<Guid,(int Pending,int Linked,int Revoked)>();
+  foreach(var org in managed){
+   var records=db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==org);
+   enrollmentCounts[org]=(await records.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"State\":\"PENDING_VERIFICATION\"}"),ct),await records.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"State\":\"LINKED\"}"),ct),await records.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"State\":\"REVOKED\"}"),ct));
+  }
   var usage=new Dictionary<Guid,OrganizationProgramUsage?>();
   if(programs.Count<=1000)foreach(var program in programs)usage[program.Id]=await ReadOrganizationProgramUsage(program,ct);
   var orgCounts=await OrganizationSupportCounts(actor,managed,ct);var unreadNotifications=orgCounts.Unread;var openTickets=orgCounts.Open;
   var result=new {
    organizations=organizations.Select(o=>new {
     id=o.Id,name=o.Name,cooperationType=o.CooperationType,
+    enrollmentPendingCount=enrollmentCounts[o.Id].Pending,enrollmentLinkedCount=enrollmentCounts[o.Id].Linked,enrollmentRevokedCount=enrollmentCounts[o.Id].Revoked,
     employeeCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="BENEFICIARY"&&m.MemberGroup=="EMPLOYEE"),
     supportRecipientCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT"),
     managerCount=memberships.Count(m=>m.OrganizationId==o.Id&&m.Role=="MANAGER"),

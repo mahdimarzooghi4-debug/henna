@@ -8,14 +8,14 @@ const base = "http://127.0.0.1:3032";
 const ids = Array.from({length: 5}, (_, i) => "60000000-0000-4000-8000-00000000003" + (i+1));
 const [ORG, OTHER, PROGRAM, SECOND, FOREIGN] = ids;
 const organizations = [
-  {id:ORG, name:"سازمان پایدار", cooperationType:"SUPPORTIVE", managerCount:1, beneficiaryCount:7, programCount:1},
-  {id:OTHER, name:"سازمان دوم", cooperationType:"COMMERCIAL", managerCount:2, beneficiaryCount:0, programCount:1},
+  {id:ORG, name:"سازمان پایدار", cooperationType:"SUPPORTIVE",enrollmentPendingCount:2,enrollmentLinkedCount:3,enrollmentRevokedCount:1, managerCount:1, beneficiaryCount:7, programCount:1},
+  {id:OTHER, name:"سازمان دوم", cooperationType:"COMMERCIAL",enrollmentPendingCount:1,enrollmentLinkedCount:2,enrollmentRevokedCount:0, managerCount:2, beneficiaryCount:0, programCount:1},
 ];
 const programs = [
   {id:PROGRAM, organizationId:ORG, name:"طرح قدیمی", fundedRial:5000, unallocatedRial:2000,
-    expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1,usage:{allocatedRial:3000,availableRial:2000,consumedRial:1000,chargedRial:1500,refundedRial:500,grantCount:3,orderCount:2}},
+    expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1,usage:{allocatedRial:3000,availableRial:2000,consumedRial:1000,chargedRial:1500,refundedRial:500,grantCount:3,orderCount:2,months:[{year:1405,month:9,fundedRial:5000,allocatedRial:3000,chargedRial:1500,refundedRial:500}]}},
   {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
-    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4}},
+    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4,months:[{year:1405,month:10,fundedRial:10000,allocatedRial:7000,chargedRial:2500,refundedRial:500}]}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
 let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
@@ -74,6 +74,7 @@ try {
       if(action==="tickets"&&seg[3]===supportTicketId)return answer({organizationId:ORG,ticket:supportTicket,page:1,pageSize:20,items:supportMessages});
       throw Error("unexpected support path "+url.pathname);
     }
+    if(url.pathname==="/api/organization/roster/"+OTHER+"/member-usage/"+SECOND){const all=url.searchParams.get("all")==="true";return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({organizationId:OTHER,programId:SECOND,programName:"طرح آینده",page:1,pageSize:all?1:20,total:1,all,items:[{id:"60000000-0000-4000-8000-000000000075",displayName:"کارمند نمونه",mobileMasked:"091••••2345",fundKind:"WELFARE",grantedRial:7000,availableRial:5000,consumedRial:2000}]})});}
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
@@ -148,20 +149,22 @@ try {
   const report = page.getByRole("region",{name:"گزارش ثبت‌شدهٔ سازمان"});
   await report.getByText("عضویت مشمولان",{exact:true}).waitFor();
   await assertResponsivePanel(page);
-  const capabilities = page.getByRole("region",{name:"قابلیت‌های تأییدنشده"});
-  await capabilities.getByText("تطبیق مشمولان",{exact:true}).waitFor();
-  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);
+  const capabilities = page.getByRole("region",{name:"تطبیق افراد ثبت‌شده"});
+  await capabilities.getByText("در انتظار احراز",{exact:true}).waitFor();
+  await page.getByRole("region",{name:"روند ماهانه اعتبار"}).getByRole("heading",{name:"دی ۱۴۰۵",exact:true}).waitFor();
   await page.getByRole("link",{name:"مصرف و وضعیت اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).waitFor();
   await page.getByLabel("سازمان گزارش",{exact:true}).selectOption(OTHER);
   await page.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
   await assertResponsivePanel(page);
-  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);
+  await page.getByRole("region",{name:"روند ماهانه اعتبار"}).getByRole("heading",{name:"دی ۱۴۰۵",exact:true}).waitFor();
   const usage=page.getByRole("region",{name:"گزارش مصرف اعتبار"});
   await usage.getByText("۲۰۰ تومان",{exact:true}).first().waitFor();
   const download=page.waitForEvent("download");await page.getByRole("button",{name:"دریافت گزارش اکسل"}).click();const workbook=await download;await workbook.saveAs("artifacts/henna-organization/usage-report.xlsx");
   const xlsx=readFileSync("artifacts/henna-organization/usage-report.xlsx");assert.equal(xlsx.readUInt32LE(0),0x04034b50);assert.ok(xlsx.includes(Buffer.from("طرح آینده")));assert.ok(!xlsx.includes(Buffer.from("طرح قدیمی")));assert.ok(xlsx.includes(Buffer.from('t="n"><v>200</v>')));
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/usage-mobile.png"});
+  await page.getByLabel("طرح گزارش افراد",{exact:true}).selectOption(SECOND);await page.getByRole("region",{name:"مصرف افراد سازمان"}).getByText("کارمند نمونه",{exact:true}).waitFor();
+  const memberDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل افراد",exact:true}).click();const memberWorkbook=await memberDownload;await memberWorkbook.saveAs("artifacts/henna-organization/member-usage.xlsx");const mx=readFileSync("artifacts/henna-organization/member-usage.xlsx");assert.ok(mx.includes(Buffer.from("کارمند نمونه")));assert.ok(!mx.includes(Buffer.from("0012345679")));await page.getByRole("region",{name:"مصرف افراد سازمان"}).scrollIntoViewIfNeeded();await page.screenshot({path:"artifacts/henna-organization/member-usage-mobile.png"});
   assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
