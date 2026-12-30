@@ -1969,6 +1969,8 @@ public sealed class CommerceTests
  db.ChangeTracker.Clear();
  // Quality replacement-first workflow: use a freshly funded real pickup purchase
  // after earlier settlement/cutoff assertions, with no bank or delivery fixture bypass.
+ // Re-activate the disposable fixture removed by the preceding deactivation test.
+ sellers.SellerActivations.Add(new(){Id=Guid.NewGuid(),ApplicationAccountId=seller,ActivatedByAccountId=admin,ActivationKey=Guid.NewGuid(),ExpectedRevision=1,CreatedAtUtc=clock.UtcNow});await sellers.SaveChangesAsync();
  var qualitySupport=Guid.NewGuid();
  identity.Accounts.Add(new(){Id=qualitySupport,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
  await Command(admin,"SET_STAFF_PERMISSION",new{accountId=qualitySupport,permission="SUPPORT",active=true});
