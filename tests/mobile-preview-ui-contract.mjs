@@ -87,3 +87,10 @@ test("buyer account preview is isolated and every account destination has an exp
  assert.match(account,/setState\(v=>\(\{\.\.\.v,company:/);
  assert.doesNotMatch(account,/fetch\(|localStorage|sessionStorage|SecureStore/);
 });
+
+
+test("seller navigation chevrons point left as approved",()=>{
+ assert.match(seller,/path d="M15 18l-6-6 6-6"/);
+ assert.doesNotMatch(seller,/path d="M9 18l6-6-6-6"/);
+ assert.match(seller,/styles\.accountChevron\}>‹/);
+});
