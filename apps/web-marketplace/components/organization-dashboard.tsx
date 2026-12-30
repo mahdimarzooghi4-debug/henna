@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
 import {OrganizationSupportPanel} from "./organization-support-panel";
+import {OrganizationCreditRequestsPanel} from "./organization-credit-requests-panel";
 import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
   filterOrganizationPrograms,
@@ -25,7 +26,7 @@ type State =
   | { kind: "denied"; message: string; needsSignIn: boolean }
   | { kind: "error"; message: string };
 
-export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" | "usage" | "reports" | "finance" | "support" | "account" | "notifications" } = {}) {
+export function OrganizationDashboard({ programId, view = "home" }: { programId?: string; view?: "home" | "programs" | "status" | "usage" | "reports" | "finance" | "support" | "account" | "notifications" | "requests" } = {}) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -82,7 +83,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
   if (state.kind === "denied") {
     const returnTo = programId !== undefined
       ? safeAuthReturnTo(`/organization/programs/${programId.toLowerCase()}`) ?? "/organization/programs"
-      : view === "home" ? "/organization" : `/organization/${view}`;
+       : view === "home" ? "/organization" : view==="requests"?"/organization/programs/requests":`/organization/${view}`;
     return (
       <main className="organization-portal organization-portal--gate" dir="rtl">
         <img className="organization-portal__logo" src="/hana-logo.png" alt="حنا" />
@@ -117,6 +118,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
   }
 
   const data = state.value;
+  if(view==="requests")return <OrganizationCreditRequestsPanel data={data}/>;
   if(view==="finance"||view==="support"||view==="account"||view==="notifications"){
     return <OrganizationAuxiliary data={data} view={view} refresh={()=>void load()}/>;
   }
@@ -321,7 +323,7 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
         <div className="organization-portal__header-actions">
           <a className="auth-card__secondary" href="/organization">داشبورد سازمانی</a>
           {view === "programs"
-            ? <a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a>
+            ? <><a className="primary-button" href="/organization/programs/requests">تعریف و پیگیری طرح</a><a className="auth-card__secondary" href="/organization/status">وضعیت سازمان‌ها</a></>
             : <a className="auth-card__secondary" href="/organization/programs">فهرست طرح‌ها</a>}
           <button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button>
         </div>

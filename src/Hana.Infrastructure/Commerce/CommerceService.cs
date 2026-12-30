@@ -31,7 +31,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
-  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
+  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
@@ -52,7 +52,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
-  if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
+  if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
@@ -65,6 +65,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
+   "SAVE_ORGANIZATION_PLAN"=>await SaveOrganizationPlan(actor,input,ct),"SUBMIT_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,false,ct),"WITHDRAW_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,true,ct),"REVIEW_ORGANIZATION_PLAN"=>await ReviewOrganizationPlan(actor,input,ct),"FUND_ORGANIZATION_PLAN"=>await FundOrganizationPlan(actor,input,ct),"SUBMIT_ORGANIZATION_ALLOCATION"=>await SubmitOrganizationAllocation(actor,input,ct),"WITHDRAW_ORGANIZATION_ALLOCATION"=>await WithdrawOrganizationAllocation(actor,input,ct),"REVIEW_ORGANIZATION_ALLOCATION"=>await ReviewOrganizationAllocation(actor,input,ct),
    "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),"ALLOCATE_WELFARE_CREDIT"=>await AllocateWelfareCredit(actor,input,ct),
    "REPORT_INCIDENT"=>await ReportIncident(actor,input,ct), "DECIDE_INCIDENT"=>await DecideIncident(actor,input,ct),
    "RETURN_CONTACT"=>await ReturnContact(actor,input,ct), "RETURN_VISIT"=>await ReturnVisit(actor,input,ct),

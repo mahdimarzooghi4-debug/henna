@@ -15,7 +15,7 @@ const programs = [
   {id:PROGRAM, organizationId:ORG, name:"طرح قدیمی", fundedRial:5000, unallocatedRial:2000,
     expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1,usage:{allocatedRial:3000,availableRial:2000,consumedRial:1000,chargedRial:1500,refundedRial:500,grantCount:3,orderCount:2}},
   {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
-    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4}},
+    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
 let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
@@ -38,8 +38,27 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   // Browser renders real Next routes and consumes a synthetic bounded dashboard; the isolated HTTPS
   // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
+  const orgPlanId="60000000-0000-4000-8000-000000000081",orgAllocId="60000000-0000-4000-8000-000000000082",memberId="60000000-0000-4000-8000-000000000083",categoryId="60000000-0000-4000-8000-000000000084";let planRequest=null,allocationRequest=null;
+  await page.route("**/api/catalog/categories",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:categoryId,name:"مواد غذایی",slug:"food"}]})}));
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.startsWith("/api/organization/credit-workspace/")){
+      const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
+      const seg=url.pathname.split("/").filter(Boolean).slice(3),scope=seg[0],org=seg[1],action=seg[2],req=route.request();
+      if(req.method()==="POST"){
+        assert.ok(req.headers()["idempotency-key"]);const input=req.postDataJSON();assert.equal(org,OTHER);
+        if(action==="save"){assert.equal(scope,"manager");assert.equal(input.programKind,"WELFARE");assert.equal(input.fundingOrigin,"ORGANIZATION");assert.equal(input.allocationMode,"ORGANIZATION_DEFINED");planRequest={id:orgPlanId,organizationId:OTHER,name:input.name,programKind:input.programKind,fundingOrigin:input.fundingOrigin,allocationMode:input.allocationMode,requestedRial:input.requestedRial,durationDays:input.durationDays,categoryIds:input.categoryIds,state:"DRAFT",version:1,createdAtUtc:stamp,updatedAtUtc:stamp,expiresAtUtc:null,reviewNote:null,programId:null};return answer(planRequest);}
+        if(action==="submit"){assert.equal(input.requestId,orgPlanId);planRequest={...planRequest,state:"SUBMITTED",version:2,expiresAtUtc:"2099-01-01T00:00:00Z"};return answer(planRequest);}
+        if(action==="review"){assert.equal(scope,"finance");assert.equal(input.expectedVersion,2);planRequest={...planRequest,state:"APPROVED_PENDING_FUNDING",version:3,reviewNote:input.note};return answer(planRequest);}
+        if(action==="fund"){assert.equal(scope,"finance");assert.equal(input.expectedVersion,3);planRequest={...planRequest,state:"FUNDED_RECORDED",version:4,programId:SECOND};return answer(planRequest);}
+        if(action==="allocate"){assert.equal(scope,"manager");assert.equal(input.programId,SECOND);assert.equal(input.lines[0].membershipId,memberId);assert.equal(input.lines[0].amountRial,1000);allocationRequest={id:orgAllocId,organizationId:OTHER,programId:SECOND,lines:input.lines,totalRial:1000,state:"SUBMITTED",version:1,createdAtUtc:stamp,updatedAtUtc:stamp,reviewNote:null};return answer(allocationRequest);}
+        if(action==="reviewAllocation"){assert.equal(scope,"finance");assert.equal(input.requestId,orgAllocId);allocationRequest={...allocationRequest,state:"ALLOCATED",version:2,reviewNote:input.note};return answer(allocationRequest);}
+        throw Error("unexpected credit action "+action);
+      }
+      if(action==="candidates"){assert.equal(org,OTHER);assert.equal(seg[3],SECOND);return answer({organizationId:OTHER,programId:SECOND,page:1,pageSize:20,hasMore:false,items:[{membershipId:memberId,displayName:"کارمند آزمایشی",mobileMasked:"091••••2345",memberGroup:"EMPLOYEE",eligible:true}]});}
+      const visible=scope==="finance"||org===OTHER;
+      return answer({organizationId:scope==="finance"?null:org,page:1,pageSize:20,plans:visible&&planRequest&&!(scope==="finance"&&planRequest.state==="DRAFT")?[{organizationName:"سازمان دوم",request:planRequest}]:[],allocations:visible&&allocationRequest?[{organizationName:"سازمان دوم",request:allocationRequest,members:[{membershipId:memberId,displayName:"کارمند آزمایشی",mobileMasked:"091••••2345",amountRial:1000}]}]:[]});
+    }
     if(url.pathname.startsWith("/api/organization/workspace/")){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       const seg=url.pathname.split("/").filter(Boolean).slice(3),scope=seg[0],org=seg[1],action=seg[2],req=route.request();
@@ -235,6 +254,38 @@ try {
   await page.getByText("خوانده شده",{exact:true}).waitFor();
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/notifications-mobile.png"});
   assert.equal(supportMessages.length,3);
+  await page.goto(base+"/organization/programs/requests");
+  await page.getByLabel("سازمان طرح",{exact:true}).selectOption(OTHER);
+  await page.getByLabel("نام طرح",{exact:true}).fill("طرح رفاه آزمایشی");
+  await page.getByLabel("بودجه پیشنهادی (تومان)",{exact:true}).fill("1000");
+  await page.getByLabel("مواد غذایی",{exact:true}).check();
+  await page.getByRole("button",{name:"ذخیره پیش‌نویس",exact:true}).click();
+  await page.getByText("طرح رفاه آزمایشی",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"ارسال برای بررسی",exact:true}).click();
+  await page.getByText("در انتظار بررسی حنا",{exact:true}).waitFor();
+  await page.goto(base+"/admin/workforce/organization-credit-requests");
+  await page.getByRole("button",{name:"بررسی طرح",exact:true}).click();
+  await page.getByLabel("توضیح و مرجع بررسی",{exact:true}).fill("تأیید شرایط طرح");
+  await page.getByRole("button",{name:"تأیید",exact:true}).click();
+  await page.getByText("تأیید طرح، در انتظار ثبت منابع",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"بررسی طرح",exact:true}).click();
+  await page.getByLabel("مرجع تأمین اعتبار تأییدشده",{exact:true}).fill("CI funding");
+  await page.getByRole("button",{name:"ثبت تأمین اعتبار تأییدشده",exact:true}).click();
+  await page.getByText("منابع ثبت‌شده",{exact:true}).waitFor();
+  await page.goto(base+"/organization/programs/requests");
+  await page.getByLabel("سازمان طرح",{exact:true}).selectOption(OTHER);
+  await page.getByLabel("طرح برای تخصیص",{exact:true}).selectOption(SECOND);
+  await page.getByText("کارمند آزمایشی",{exact:true}).waitFor();
+  await page.getByLabel("مبلغ (تومان)",{exact:true}).fill("100");
+  await page.getByRole("button",{name:"ارسال مبالغ برای تأیید مالی",exact:true}).click();
+  await page.getByText("در انتظار بررسی حنا",{exact:true}).waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/credit-requests-mobile.png"});
+  await page.goto(base+"/admin/workforce/organization-credit-requests");
+  await page.getByRole("button",{name:"بررسی مبالغ",exact:true}).click();
+  await page.getByLabel("توضیح و مرجع بررسی",{exact:true}).fill("تأیید مبالغ سازمان");
+  await page.getByRole("button",{name:"تأیید",exact:true}).click();
+  await page.getByText("تخصیص انجام شده",{exact:true}).waitFor();
+
 
   assert.equal(requests,1);
   assert.equal(verifications,1);

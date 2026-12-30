@@ -1673,6 +1673,44 @@ public sealed class CommerceTests
  var welfareLedger=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==welfareOrderId&&j.Event=="MONEY_TRANSFER").ToListAsync();
  Assert.Equal(2,welfareLedger.Count);Assert.All(welfareLedger,j=>Assert.Equal("WELFARE",JsonSerializer.Deserialize<JsonElement>(j.Body).GetProperty("fundKind").GetString()));
  Assert.DoesNotContain(welfareLedger,j=>j.Body.Contains("HOUSEHOLD_CREDIT:")||j.Body.Contains("BUYER_CASH:"));
+ // Organization manager defines and submits a nonfinancial plan; finance
+ // reviews and records its funding, then approves exact employer-selected amounts.
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=commercialId,accountId=stranger,role="MANAGER"})).StatusCode);
+ var renewedMember=await Command(admin,"GRANT_ORGANIZATION_MEMBER",new{organizationId=commercialId,accountId=welfareAccount,role="BENEFICIARY",memberGroup="EMPLOYEE"});
+ var renewedMemberId=renewedMember.GetProperty("Id").GetGuid();
+ var orgPlanDraft=new{organizationId=commercialId,requestId=(Guid?)null,expectedVersion=0,name="CI organization welfare proposal",programKind="WELFARE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED",requestedRial=8000L,durationDays=30,categoryIds=new[]{category}};
+ Assert.Equal(HttpStatusCode.NotFound,(await Post(customer,"SAVE_ORGANIZATION_PLAN",orgPlanDraft)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"SAVE_ORGANIZATION_PLAN",orgPlanDraft with{fundingOrigin="HANA"})).StatusCode);
+ var planDraftResp=await Post(other,"SAVE_ORGANIZATION_PLAN",orgPlanDraft);Assert.True(planDraftResp.StatusCode==HttpStatusCode.OK,await planDraftResp.Content.ReadAsStringAsync());
+ var proposal=await planDraftResp.Content.ReadFromJsonAsync<JsonElement>();var planRequestId=proposal.GetProperty("id").GetGuid();Assert.Equal("DRAFT",proposal.GetProperty("state").GetString());
+ Assert.DoesNotContain(planRequestId.ToString(),await (await operatorClient.GetAsync("/api/v1/finance/organization-credit-requests")).Content.ReadAsStringAsync());
+ var planSubmit=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=1};
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"SUBMIT_ORGANIZATION_PLAN",planSubmit)).StatusCode);
+ var planReview=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=2,approve=true,note="CI terms approved"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"REVIEW_ORGANIZATION_PLAN",planReview)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVIEW_ORGANIZATION_PLAN",planReview)).StatusCode);
+ var planFunding=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=3,fundingReference="CI employer plan verified funding"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"FUND_ORGANIZATION_PLAN",planFunding)).StatusCode);
+ var fundedPlan=await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding);Assert.True(fundedPlan.StatusCode==HttpStatusCode.OK,await fundedPlan.Content.ReadAsStringAsync());
+ var fundedPlanJson=await fundedPlan.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("FUNDED_RECORDED",fundedPlanJson.GetProperty("state").GetString());var fundedProgramId=fundedPlanJson.GetProperty("programId").GetGuid();
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding)).StatusCode);
+ var candidatePath="/api/v1/organization/"+commercialId+"/allocation-candidates?programId="+fundedProgramId;
+ Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(candidatePath)).StatusCode);
+ var candidatesResp=await other.GetAsync(candidatePath);Assert.True(candidatesResp.StatusCode==HttpStatusCode.OK,await candidatesResp.Content.ReadAsStringAsync());
+ var candidate=Assert.Single((await candidatesResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());Assert.Equal(renewedMemberId,candidate.GetProperty("membershipId").GetGuid());Assert.True(candidate.GetProperty("eligible").GetBoolean());Assert.DoesNotContain(welfareAccount.ToString(),candidate.GetRawText());
+ var amountProposal=new{organizationId=commercialId,programId=fundedProgramId,lines=new[]{new{membershipId=renewedMemberId,amountRial=2500L}}};
+ var allocationRequestResponse=await Post(other,"SUBMIT_ORGANIZATION_ALLOCATION",amountProposal);Assert.True(allocationRequestResponse.StatusCode==HttpStatusCode.OK,await allocationRequestResponse.Content.ReadAsStringAsync());
+ var allocationRequest=await allocationRequestResponse.Content.ReadFromJsonAsync<JsonElement>();var allocationRequestId=allocationRequest.GetProperty("id").GetGuid();
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"SUBMIT_ORGANIZATION_ALLOCATION",amountProposal)).StatusCode);
+ var employerReview=new{organizationId=commercialId,requestId=allocationRequestId,expectedVersion=1,approve=true,note="CI employer approved 2500 Rial"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"REVIEW_ORGANIZATION_ALLOCATION",employerReview)).StatusCode);
+ var reviewKey=Guid.NewGuid();var approvedAmounts=await Post(operatorClient,"REVIEW_ORGANIZATION_ALLOCATION",employerReview,reviewKey);Assert.True(approvedAmounts.StatusCode==HttpStatusCode.OK,await approvedAmounts.Content.ReadAsStringAsync());
+ Assert.Equal("ALLOCATED",(await approvedAmounts.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVIEW_ORGANIZATION_ALLOCATION",employerReview,reviewKey)).StatusCode);
+ var finalFunded=JsonSerializer.Deserialize<CreditProgram>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==fundedProgramId)).Body)!;Assert.Equal(5500L,finalFunded.UnallocatedRial);
+ var requestList=await other.GetAsync("/api/v1/organization/"+commercialId+"/credit-requests");Assert.Equal(HttpStatusCode.OK,requestList.StatusCode);
+ var requestBody=await requestList.Content.ReadFromJsonAsync<JsonElement>();Assert.Single(requestBody.GetProperty("allocations").EnumerateArray());Assert.DoesNotContain(welfareAccount.ToString(),requestBody.GetRawText());
+
 
 
 
