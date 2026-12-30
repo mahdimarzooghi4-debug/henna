@@ -33,7 +33,7 @@ public sealed class CommerceConflict(string code) : Exception(code);
 public sealed class CommerceForbidden : Exception;
 public sealed class CommerceMissing : Exception;
 public sealed record CommerceNotification(Guid Id,Guid AccountId,string Code,Guid ResourceId,DateTimeOffset CreatedAtUtc,bool Read);
-public sealed record CommerceContent(Guid Id,string Slug,string Title,string Text,bool Published,int Version);
+public sealed record CommerceContent(Guid Id,string Slug,string Title,string Text,bool Published,int Version,string? LiveTitle=null,string? LiveText=null,int? LiveVersion=null);
 public sealed record CommerceOrganization(Guid Id,string Name,string RegistrationReference,string? CooperationType=null,Guid? CooperationLeadId=null);
 public sealed record OrganizationMembership(Guid Id,Guid OrganizationId,Guid AccountId,string Role,string? MemberGroup=null);
 public sealed record CommerceStaffPermission(Guid Id,Guid AccountId,string Permission,bool Active);

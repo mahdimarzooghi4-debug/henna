@@ -26,6 +26,10 @@ internal static class AdminExternalIntegrationEndpoints
             var payment = services.GetRequiredService<IExternalPaymentProvider>();
             var ibanOwnership = services.GetRequiredService<IExternalIbanOwnershipVerifier>();
             var logistics = services.GetRequiredService<IExternalLogisticsProvider>();
+            var kalabarg=services.GetRequiredService<IExternalKalabargProvider>();
+            var bnpl=services.GetRequiredService<IExternalBnplProvider>();
+            var customerSms=services.GetRequiredService<IExternalCustomerSmsProvider>();
+            var bankSettlementReady=false; // no real bank transfer adapter registered
 
             return Results.Ok(new
             {
@@ -50,9 +54,13 @@ internal static class AdminExternalIntegrationEndpoints
                     configured = logistics.IsAvailable,
                     requiredForDelivery = true
                 },
+                kalabarg=new{configured=kalabarg.IsAvailable},
+                bnpl=new{configured=bnpl.IsAvailable},
+                customerSms=new{configured=customerSms.IsAvailable},
+                bankSettlement=new{configured=bankSettlementReady},
                 allExternalReady = sms.IsAvailable && identity.IsAvailable
                     && payment.IsAvailable && ibanOwnership.IsAvailable
-                    && logistics.IsAvailable
+                    && logistics.IsAvailable && kalabarg.IsAvailable && bnpl.IsAvailable && customerSms.IsAvailable && bankSettlementReady
             });
         })
         .WithName("GetAdminExternalIntegrationStatus")
@@ -237,6 +245,7 @@ internal static class AdminExternalIntegrationEndpoints
             var accountId = await services.GetRequiredService<AuthSessionService>()
                 .ResolveAccountAsync(header[7..], cancellationToken);
             if (accountId is null) return (null, Results.Unauthorized());
+            if(context.Request.Headers.TryGetValue("X-Hana-Expected-Actor",out var expected)&&(!Guid.TryParse(expected.ToString(),out var actor)||actor!=accountId.Value))return (null,Results.Conflict());
             if (!await services.GetRequiredService<RoleAuthorizationService>()
                     .HasRoleAsync(accountId.Value, HanaRoles.Admin, cancellationToken))
                 return (null, Results.StatusCode(StatusCodes.Status403Forbidden));

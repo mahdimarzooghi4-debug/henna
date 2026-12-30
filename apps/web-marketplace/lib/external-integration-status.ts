@@ -13,6 +13,7 @@ export type ExternalIntegrationStatus = {
   };
   logistics: { configured: boolean; requiredForDelivery: true };
   allExternalReady: boolean;
+  kalabarg?:{configured:boolean};bnpl?:{configured:boolean};customerSms?:{configured:boolean};bankSettlement?:{configured:boolean};
 };
 
 function row(value: unknown): Row | null {
@@ -45,9 +46,11 @@ export function parseExternalIntegrationStatus(
     return null;
   const expected = sms.configured && sellerIdentity.configured &&
     payment.configured && ibanOwnership.configured && logistics.configured;
-  if (x.allExternalReady !== expected) return null;
+  const additions:Partial<Pick<ExternalIntegrationStatus,"kalabarg"|"bnpl"|"customerSms"|"bankSettlement">>={};
+  for(const key of ["kalabarg","bnpl","customerSms","bankSettlement"] as const){if(x[key]!==undefined){const v=row(x[key]);if(!v||typeof v.configured!=="boolean")return null;additions[key]={configured:v.configured};}}
+  if(x.allExternalReady!==(expected&&Object.values(additions).every(v=>v.configured)))return null;
   return {
-    sms: sms as ExternalIntegrationStatus["sms"],
+    ...additions,sms: sms as ExternalIntegrationStatus["sms"],
     sellerIdentity:
       sellerIdentity as ExternalIntegrationStatus["sellerIdentity"],
     payment: payment as ExternalIntegrationStatus["payment"],

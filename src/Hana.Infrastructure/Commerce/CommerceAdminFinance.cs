@@ -204,7 +204,7 @@ public sealed partial class CommerceService
  }
  public async Task<object> FinancePolicyReadAsync(Guid actor,CancellationToken ct)
  {
-  await Admin(actor,ct);var fee=await Owned<FeePolicy>(Guid.Empty,"FEE",ct);PurchaseInvoiceIssuer? issuer=null;try{issuer=RequireInvoiceIssuer();}catch(CommerceConflict){}
+  await Admin(actor,ct);var fee=await Owned<FeePolicy>(Guid.Empty,"FEE",ct);PurchaseInvoiceIssuer? issuer=null;try{issuer=await RequireInvoiceIssuerAsync(ct);}catch(CommerceConflict){}
   await Admin(actor,ct);return new{fee=fee==null?null:new{fee.Version,fee.FixedInvoiceFeeRial,fee.ApprovalReference},issuer=issuer==null?null:new{issuer.LegalName,stampConfigured=issuer.StampPngBase64!=null}};
  }
 }

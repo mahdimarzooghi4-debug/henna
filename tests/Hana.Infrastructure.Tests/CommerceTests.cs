@@ -2302,6 +2302,47 @@ public sealed class CommerceTests
  Assert.NotEmpty(supportIncidentList.GetProperty("items").EnumerateArray());
  foreach(var item in supportIncidentList.GetProperty("items").EnumerateArray()){Assert.True(item.GetProperty("relatedRial").GetInt64()>=item.GetProperty("refundRial").GetInt64());Assert.Equal(item.GetProperty("orderId").GetGuid().ToString("N")[..8].ToUpperInvariant(),item.GetProperty("orderReference").GetString());}
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminSupportIncidentsAsync(buyer,1,null,"ALL","ALL",false,default));
+ // Published text remains readable while the next draft is prepared, and
+ // only an explicit, versioned publication changes the public page.
+ var publicOld=(await service.PublicContent("ci-policy",default))!;
+ var contentDraft=await Command(admin,"SAVE_CONTENT",new{slug="ci-policy",title="Policy revised",text="CI draft only",expectedVersion=publicOld.Version});
+ Assert.Equal(publicOld.Text,(await service.PublicContent("ci-policy",default))!.Text);
+ Assert.Equal(publicOld.Version,contentDraft.GetProperty("LiveVersion").GetInt32());
+ var contentDirectory=JsonSerializer.SerializeToElement(await service.AdminContentDirectoryAsync(admin,1,"Policy revised","DRAFT",default));
+ Assert.Single(contentDirectory.GetProperty("items").EnumerateArray());
+ var publishDraft=await Command(admin,"PUBLISH_CONTENT",new{contentId=contentDraft.GetProperty("Id").GetGuid(),expectedVersion=contentDraft.GetProperty("Version").GetInt32(),published=true});
+ Assert.Equal("CI draft only",(await service.PublicContent("ci-policy",default))!.Text);
+ await Command(admin,"PUBLISH_CONTENT",new{contentId=contentDraft.GetProperty("Id").GetGuid(),expectedVersion=publishDraft.GetProperty("Version").GetInt32(),published=false});
+ Assert.Null(await service.PublicContent("ci-policy",default));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminContentDirectoryAsync(buyer,1,null,"ALL",default));
+ // Legal settings are versioned, admin-only and snapshotted on issuing the
+ // next invoice. No earlier invoice or tax-system status is rewritten.
+ var previousInvoice=JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(buyer,smsOrderId,default));
+ var initialIssuer=JsonSerializer.SerializeToElement(await service.AdminIssuerSettingsAsync(admin,default));
+ Assert.Equal(0,initialIssuer.GetProperty("version").GetInt32());
+ var newIssuerInput=new{expectedVersion=0,legalName="CI updated legal issuer",nationalId="12345678901",registrationNumber="12345",address="CI legal address",economicCode="123456",phone="02112345678",taxInformation="CI tax details",stampAction="REPLACE",stampPngBase64="iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAYAAACinX6EAAAAg0lEQVR4nO2ZMQ6AIBTFxHArT+DoSRk9gefCyYTlz03s6wRhaZrPAm3OuZnZaQEafYC+bu7rUNyHczztW+snQB+gVwfrmPyB6nrrJyABaAGaBKAFaBKAFqBJAFqAJgFoAZoEoAVoEoAWoEkAWoAmAWgBmvJN0PJErp8AfYCWz1E5+gAvzp0QgfoHFTwAAAAASUVORK5CYII=",confirmed=true};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"SAVE_INVOICE_ISSUER",newIssuerInput));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"SAVE_INVOICE_ISSUER",newIssuerInput with{stampPngBase64="not-a-valid-png"}));
+ var issuerKey=Guid.NewGuid();var newIssuerResult=await Command(admin,"SAVE_INVOICE_ISSUER",newIssuerInput,issuerKey);
+ Assert.Equal(1,newIssuerResult.GetProperty("version").GetInt32());Assert.True(newIssuerResult.GetProperty("stampConfigured").GetBoolean());
+ Assert.True(JsonElement.DeepEquals(newIssuerResult,await Command(admin,"SAVE_INVOICE_ISSUER",newIssuerInput,issuerKey)));
+ Assert.DoesNotContain(newIssuerInput.stampPngBase64,newIssuerResult.GetRawText());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"SAVE_INVOICE_ISSUER",newIssuerInput));
+ Assert.True(JsonElement.DeepEquals(previousInvoice,JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(buyer,smsOrderId,default))));
+ var newInvoiceQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var settingsOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=newInvoiceQuote.GetProperty("Id").GetGuid(),creditGrantId=qualityCreditId,unavailableDisposition="KEEP",confirmUnavailable=true});
+ var issuedWithSettings=JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(buyer,settingsOrder.GetProperty("Id").GetGuid(),default));
+ Assert.Equal(newIssuerInput.legalName,issuedWithSettings.GetProperty("issuer").GetProperty("legalName").GetString());
+ Assert.Equal(newIssuerInput.nationalId,issuedWithSettings.GetProperty("issuer").GetProperty("nationalId").GetString());
+ Assert.Equal(newIssuerInput.stampPngBase64,issuedWithSettings.GetProperty("issuer").GetProperty("stampPngBase64").GetString());
+ Assert.Equal("NOT_RECORDED",issuedWithSettings.GetProperty("taxRegistrationState").GetString());
+ var settingsAudit=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,1,null,"ADMIN","SAVE_INVOICE_ISSUER",default));
+ Assert.Equal("ADMIN",Assert.Single(settingsAudit.GetProperty("items").EnumerateArray()).GetProperty("role").GetString());
+ var legacyAuditId=Guid.NewGuid();db.Journal.Add(new(){Id=legacyAuditId,ActorId=admin,CommandId=Guid.NewGuid(),ResourceId=Guid.NewGuid(),Event="SAVE_CONTENT",Body="{}",CreatedAtUtc=clock.UtcNow});await db.SaveChangesAsync();
+ var historicalAudit=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,1,null,"UNKNOWN","SAVE_CONTENT",default));
+ Assert.Contains(historicalAudit.GetProperty("items").EnumerateArray(),x=>x.GetProperty("eventId").GetGuid()==legacyAuditId&&x.GetProperty("role").GetString()=="UNKNOWN");
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminAuditDirectoryAsync(buyer,1,1,null,null,null,default));
+
 
 
 

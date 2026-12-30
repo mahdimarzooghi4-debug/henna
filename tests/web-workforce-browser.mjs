@@ -376,6 +376,37 @@ try{
  await page.getByRole("row").filter({hasText:"در انتظار مرجوعی"}).getByRole("button",{name:"جزئیات"}).click();await page.getByLabel("دلیل و مستندات بررسی").fill("تماس و مراجعه ثبت شد");await page.screenshot({path:"artifacts/henna-workforce/admin-support-returns-desktop.png",fullPage:true});await page.getByRole("button",{name:"تأیید عدم حضور مشتری"}).click();await page.getByText("نتیجه رسیدگی ثبت شد.",{exact:true}).waitFor();
  await page.getByRole("tab",{name:"پیگیری ارسال"}).click();await page.getByLabel("شماره سفارش *").fill("۷۰۰۰۰۰۰۱");await page.getByRole("button",{name:"بررسی وضعیت",exact:true}).click();await page.getByRole("button",{name:"پیگیری",exact:true}).click();await page.getByText("در حال ارسال",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-support-shipping-desktop.png",fullPage:true});
  await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-support-shipping-mobile.png",fullPage:true});admin=true;
+
+ // Approved content and settings screens use actor-bound actual command
+ // contracts; publication is explicit, issuer information is versioned,
+ // and all fixture service statuses remain unconfigured.
+ await page.setViewportSize({width:1440,height:1000});
+ const contentId="a0000001-0000-4000-8000-000000000001",auditId="a0000002-0000-4000-8000-000000000002";
+ let contentRows=[{contentId,slug:"about",title:"درباره حنا",text:"حنا؛ حمایت‌های نوآورانه اجتماعی",published:true,version:2,liveVersion:2}];
+ let issuerCurrent={version:0,legalName:null,nationalId:null,registrationNumber:null,address:null,economicCode:null,phone:null,taxInformation:null,stampConfigured:false,updatedAtUtc:null,source:"UNCONFIGURED"};
+ let contentCommits=0,issuerCommits=0;
+ await page.route("**/api/admin/settings/**",async route=>{
+  const req=route.request(),url=new URL(req.url()),parts=url.pathname.split("/"),kind=parts[4],action=parts[5];assert.equal(req.headers()["x-hana-expected-actor"],ACCOUNT);
+  if(kind==="content")return route.fulfill(json(paged(contentRows)));
+  if(kind==="issuer")return route.fulfill(json(issuerCurrent));
+  if(kind==="integrations")return route.fulfill(json({sms:{configured:false,requiredForPublicSignIn:true},sellerIdentity:{configured:false,requiredForNaturalSellerVerification:true},payment:{configured:false,requiredForExternalPayment:true},ibanOwnership:{configured:false,requiredForWithdrawalOwnership:true},logistics:{configured:false,requiredForDelivery:true},kalabarg:{configured:false},bnpl:{configured:false},customerSms:{configured:false},bankSettlement:{configured:false},allExternalReady:false}));
+  if(kind==="audit")return route.fulfill(json(paged([{eventId:auditId,atUtc:"2026-12-30T13:00:00Z",actorName:"مدیر نمونه حنا",role:"ADMIN",action:"SAVE_INVOICE_ISSUER",result:"RECORDED"},{eventId:"a0000003-0000-4000-8000-000000000003",atUtc:"2026-12-30T12:00:00Z",actorName:"کارشناس نمونه",role:"UNKNOWN",action:"REPLY_TICKET",result:"RECORDED"}])));
+  if(kind==="commands"){assert.ok(req.headers()["idempotency-key"]);const x=req.postDataJSON();
+   if(action==="SAVE_CONTENT"){contentCommits++;assert.equal(x.expectedVersion,2);assert.equal(x.slug,"about");assert.equal(x.text,"متن جدید پیش‌نویس");contentRows[0]={...contentRows[0],text:x.text,published:false,version:3,liveVersion:2};return route.fulfill(json(contentRows[0]));}
+   if(action==="PUBLISH_CONTENT"){contentCommits++;assert.equal(x.expectedVersion,3);assert.equal(x.published,true);contentRows[0]={...contentRows[0],published:true,version:4,liveVersion:4};return route.fulfill(json(contentRows[0]));}
+   if(action==="SAVE_INVOICE_ISSUER"){issuerCommits++;assert.equal(x.expectedVersion,0);assert.equal(x.legalName,"نام حقوقی نمونه حنا");assert.equal(x.confirmed,true);issuerCurrent={...issuerCurrent,version:1,legalName:x.legalName,nationalId:x.nationalId,updatedAtUtc:"2026-12-30T13:00:00Z",source:"ADMIN"};return route.fulfill(json(issuerCurrent));}
+  }
+  return route.fulfill(json({},404));
+ });
+ await page.goto(base+"/admin/content");await page.getByRole("cell",{name:"درباره حنا",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-content-list-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.getByLabel("متن مطلب",{exact:true}).fill("متن جدید پیش‌نویس");await page.getByRole("button",{name:"پیش‌نمایش",exact:true}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-content-editor-desktop.png",fullPage:true});
+ assert.equal(await page.getByRole("button",{name:"انتشار مطلب",exact:true}).isDisabled(),true);
+ await page.getByRole("button",{name:"ذخیره پیش‌نویس",exact:true}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();
+ page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"انتشار مطلب",exact:true}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();assert.equal(contentCommits,2);
+ await page.goto(base+"/admin/settings");await page.getByRole("heading",{name:"مشخصات صادرکننده فاکتور"}).waitFor();await page.getByLabel("نام حقوقی حنا *").fill("نام حقوقی نمونه حنا");await page.getByLabel("شناسه ملی",{exact:true}).fill("۱۲۳۴۵۶۷۸۹۰۱");await page.getByRole("checkbox").check();await page.screenshot({path:"artifacts/henna-workforce/admin-settings-invoice-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"ذخیره تنظیمات",exact:true}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();assert.equal(issuerCommits,1);
+ await page.getByRole("tab",{name:"اتصال سرویس‌ها"}).click();await page.getByRole("cell",{name:"بانک و تسویه",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-settings-integrations-desktop.png",fullPage:true});
+ await page.getByRole("tab",{name:"سوابق عملیات"}).click();await page.getByRole("cell",{name:"ویرایش مشخصات فاکتور",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-settings-audit-desktop.png",fullPage:true});await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-settings-audit-mobile.png",fullPage:true});
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
 }finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

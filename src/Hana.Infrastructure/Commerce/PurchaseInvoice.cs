@@ -10,7 +10,7 @@ namespace Hana.Infrastructure.Commerce;
 // as complete without a separate verified record.
 // Trusted server-side settings, never buyer-supplied. Actual stamp is optional.
 public sealed record InvoiceIssuerOptions(string? LegalName,string? StampPngBase64=null);
-public sealed record PurchaseInvoiceIssuer(string LegalName,string? StampPngBase64);
+public sealed record PurchaseInvoiceIssuer(string LegalName,string? StampPngBase64,string? NationalId=null,string? RegistrationNumber=null,string? Address=null,string? EconomicCode=null,string? Phone=null);
 // Only invoice-relevant business details. Personal national codes, identity
 // evidence and representative/private mobile numbers never leave seller records.
 public sealed record PurchaseInvoiceSeller(string ApplicantType,string Name,string StoreName,
@@ -108,7 +108,7 @@ public sealed partial class CommerceService
   // Original values stay immutable; cancelled/refunded status is current.
   return new{orderId,invoiceId=invoice.Id,number=invoice.Number,issuedAtUtc=invoice.IssuedAtUtc,
    buyerName=invoice.BuyerName,sellerName=invoice.SellerName,purchaseType=invoice.PurchaseType,
-   issuer=new{legalName=invoice.Issuer.LegalName,stampPngBase64=invoice.Issuer.StampPngBase64},
+   issuer=new{legalName=invoice.Issuer.LegalName,stampPngBase64=invoice.Issuer.StampPngBase64,nationalId=invoice.Issuer.NationalId,registrationNumber=invoice.Issuer.RegistrationNumber,address=invoice.Issuer.Address,economicCode=invoice.Issuer.EconomicCode,phone=invoice.Issuer.Phone},
    seller=new{applicantType=invoice.Seller.ApplicantType,name=invoice.Seller.Name,storeName=invoice.Seller.StoreName,
     legalNationalId=invoice.Seller.LegalNationalId,registrationNumber=invoice.Seller.RegistrationNumber,economicCode=invoice.Seller.EconomicCode,
     address=invoice.Seller.Address,postalCode=invoice.Seller.PostalCode,businessPhone=invoice.Seller.BusinessPhone},

@@ -30,7 +30,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
+  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","SAVE_INVOICE_ISSUER","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   await AuthorizeOnboardingCommand(actor,action,input,ct);
@@ -109,7 +109,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "UPDATE_ORGANIZATION_LEAD"=>await UpdateOrganizationLead(actor,input,ct),
    "CREATE_ORGANIZATION_FROM_LEAD"=>await CreateOrganizationFromLead(actor,input,ct),
    "CLASSIFY_ORGANIZATION"=>await ClassifyOrganization(actor,input,ct), "CREATE_ORGANIZATION"=>await CreateOrganization(actor,input,ct), "GRANT_ORGANIZATION_MEMBER"=>await GrantMembership(actor,input,ct), "REVOKE_ORGANIZATION_MEMBER"=>await RevokeMembership(actor,input,ct),
-   "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
+   "SAVE_INVOICE_ISSUER"=>await SaveInvoiceIssuer(actor,input,ct), "SAVE_CONTENT"=>await SaveContent(actor,input,ct), "PUBLISH_MONTHLY_REPORT"=>await PublishMonthlyReport(actor,input,ct), "PUBLISH_CONTENT"=>await PublishContent(actor,input,ct), "READ_NOTIFICATION"=>await MarkNotification(actor,input,ct),
    "OPEN_ORGANIZATION_TICKET"=>await OpenOrganizationTicket(actor,input,ct),"FOLLOWUP_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,false,ct),"REPLY_ORGANIZATION_TICKET"=>await FollowOrganizationTicket(actor,input,true,ct),"READ_ORGANIZATION_NOTIFICATION"=>await ReadOrganizationNotice(actor,input,ct),
    "OPEN_TICKET"=>await OpenTicket(actor,input,ct,ticketOrigin), "SELLER_CATALOG_REQUEST"=>await SellerCatalogRequest(actor,input,ct), "REPLY_TICKET"=>await ReplyTicket(actor,input,ct), "FOLLOWUP_TICKET"=>await FollowupTicket(actor,input,ct),
    _=>throw new ArgumentException("Unknown command.") };
@@ -121,8 +121,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(result is SupportTicket ticket && action=="REPLY_TICKET")await Notify(ticket.AccountId,action,ticket.Id,ct);
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
+  string? actorRole=null;
+  if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct))actorRole="ADMIN";
+  else if(finance.Contains(action))actorRole="FINANCE";
+  else if(support.Contains(action)||action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")actorRole="SUPPORT";
+  else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES" or "REVIEW_CATALOG_REQUEST")actorRole="OPERATIONS";
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{actorRole,input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SAVE_INVOICE_ISSUER" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -527,7 +532,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(cash>wallet.Wallet.BalanceRial)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");
   var plan=BuyerPaymentPlan.Calculate(q.ItemsTotalRial,0,0,credit,cash,0);
   if(plan.GatewayRial!=0)throw new CommerceConflict("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED");
-  var issuer=RequireInvoiceIssuer();
+  var issuer=await RequireInvoiceIssuerAsync(ct);
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
   var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
@@ -855,11 +860,11 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await Admin(actor,ct);var slug=Text(x,"slug",100);if(!System.Text.RegularExpressions.Regex.IsMatch(slug,"^[a-z0-9]+(?:-[a-z0-9]+)*$"))throw new ArgumentException("Slug.");
   var old=(await All<CommerceContent>("CONTENT",ct)).SingleOrDefault(c=>c.Slug==slug);
   if(Count(x,"expectedVersion",0,int.MaxValue)!=(old?.Version??0))throw new CommerceConflict("CONTENT_VERSION_CHANGED");
-  var c=new CommerceContent(old?.Id??Guid.NewGuid(),slug,Text(x,"title",200),Text(x,"text",10000),false,checked((old?.Version??0)+1));await Put(c.Id,Guid.Empty,"CONTENT",c,ct);return c;
+  var c=new CommerceContent(old?.Id??Guid.NewGuid(),slug,Text(x,"title",200),Text(x,"text",10000),false,checked((old?.Version??0)+1),old?.Published==true?old.Title:old?.LiveTitle,old?.Published==true?old.Text:old?.LiveText,old?.Published==true?old.Version:old?.LiveVersion);await Put(c.Id,Guid.Empty,"CONTENT",c,ct);return c;
  }
  private async Task<object> PublishContent(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var c=await Get<CommerceContent>(Id(x,"contentId"),"CONTENT",ct);if(Count(x,"expectedVersion",1,int.MaxValue)!=c.Version)throw new CommerceConflict("CONTENT_VERSION_CHANGED");
-  c=c with{Published=x.GetProperty("published").GetBoolean(),Version=checked(c.Version+1)};await Put(c.Id,Guid.Empty,"CONTENT",c,ct);return c;
+  var published=x.GetProperty("published").GetBoolean();var next=checked(c.Version+1);c=c with{Published=published,Version=next,LiveTitle=published?c.Title:null,LiveText=published?c.Text:null,LiveVersion=published?(int?)next:null};await Put(c.Id,Guid.Empty,"CONTENT",c,ct);return c;
  }
  private async Task<Guid[]> ActiveSellers(CancellationToken ct) {
   var assigned=await identity.RoleAssignments.AsNoTracking()
@@ -1209,8 +1214,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  public async Task<CommerceContent?> PublicContent(string slug,CancellationToken ct) {
   if(slug.Length>100)return null;
-  var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="CONTENT"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{Slug=slug,Published=true}))).Take(1).ToListAsync(ct);
-  return rows.Count==0?null:JsonSerializer.Deserialize<CommerceContent>(rows[0].Body);
+  var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="CONTENT"&&EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{Slug=slug}))).Take(2).ToListAsync(ct);
+  if(rows.Count!=1)return null;var c=JsonSerializer.Deserialize<CommerceContent>(rows[0].Body);if(c is null||c.Id!=rows[0].Id||c.Slug!=slug)return null;
+  if(c.Published)return new(c.Id,c.Slug,c.Title,c.Text,true,c.Version);
+  return c.LiveVersion is int v&&c.LiveTitle is not null&&c.LiveText is not null?new(c.Id,c.Slug,c.LiveTitle,c.LiveText,true,v):null;
  }
  public async Task<object> ReadAsync(Guid actor,string kind,Guid? id,int page,CancellationToken ct=default,string? view=null) {
   if(page is <1 or >10000)throw new ArgumentException("Page.");

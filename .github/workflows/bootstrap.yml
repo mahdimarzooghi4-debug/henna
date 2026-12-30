@@ -694,6 +694,12 @@ jobs:
         run: node tests/web-frontend-browser-smoke.mjs
       - name: Browser test administrative allocation proposal review
         run: node tests/web-allocation-proposals-browser.mjs
+      - name: Capture approved AI workspace visual evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-admin-ai-visuals
+          path: artifacts/henna-workforce/admin-ai-*.png
+          if-no-files-found: error
       - name: Test web session recheck policy without interrupting OTP
         run: node --experimental-strip-types --test tests/web-session-visibility-smoke.mjs
       - name: Browser test buyer OTP recovery at mobile viewport
