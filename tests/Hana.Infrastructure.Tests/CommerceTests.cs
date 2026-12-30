@@ -2179,12 +2179,12 @@ public sealed class CommerceTests
  await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{barcode="987654321"}));
  var listRef=JsonSerializer.SerializeToElement(await service.AdminCatalogProductsAsync(stranger,1,"CI brand",childId,"PUBLISHED",default));
  Assert.Single(listRef.GetProperty("items").EnumerateArray());
- var changed=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=1,name="CI revised tea"});
- Assert.Equal(2,changed.GetProperty("revision").GetInt32());
+ var catalogChanged=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=1,name="CI revised tea"});
+ Assert.Equal(2,catalogChanged.GetProperty("revision").GetInt32());
  await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=1,name="stale"}));
  await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SELECT_REFERENCE_PRODUCT_IMAGE",new{productId=referenceId,expectedRevision=2,expectedPrimaryAssetId=(Guid?)null,assetId=Guid.NewGuid()}));
- var disabled=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=2,name="CI revised tea",state="DISABLED"});Assert.Equal("DISABLED",disabled.GetProperty("state").GetString());
- Assert.Equal(3,disabled.GetProperty("revision").GetInt32());
+ var catalogDisabled=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=2,name="CI revised tea",state="DISABLED"});Assert.Equal("DISABLED",catalogDisabled.GetProperty("state").GetString());
+ Assert.Equal(3,catalogDisabled.GetProperty("revision").GetInt32());
  Assert.Equal(0,(await catalog.Products.AsNoTracking().CountAsync(p=>p.Id==referenceId&&p.State==PublicationStates.Published)));
  Assert.Empty(await db.Documents.AsNoTracking().Where(x=>x.Kind=="OFFER"&&EF.Functions.JsonContains(x.Body,JsonSerializer.Serialize(new{ProductId=referenceId}))).ToListAsync());
  Assert.Equal(5,await catalog.AdminReceipts.AsNoTracking().CountAsync(r=>r.ActorId==stranger&&(r.ResourceId==parentId||r.ResourceId==childId||r.ResourceId==referenceId)));
