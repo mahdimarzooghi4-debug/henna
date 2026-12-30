@@ -1575,6 +1575,39 @@ public sealed class CommerceTests
  var usagePaid=await ManualUsage();Assert.Equal(10L,usagePaid.GetProperty("consumedRial").GetInt64());Assert.Equal(1190L,usagePaid.GetProperty("availableRial").GetInt64());
  await Command(buyer,"CANCEL_ORDER",new{orderId=usageOrder.GetProperty("Id").GetGuid(),expectedVersion=1,confirmCancellation=true,cashRefundRial=usageOrder.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=usageOrder.GetProperty("CreditPaidRial").GetInt64()});
  var usageReturned=await ManualUsage();Assert.Equal(0L,usageReturned.GetProperty("consumedRial").GetInt64());Assert.Equal(10L,usageReturned.GetProperty("refundedRial").GetInt64());Assert.Equal(1200L,usageReturned.GetProperty("availableRial").GetInt64());
+ // Admin review joins an exact pending declaration only to a verified account.
+ var employeePhone=await identity.Accounts.AsNoTracking().Where(a=>a.Id==seller).Select(a=>a.NormalizedPhone).SingleAsync();
+ var employeeInput=new{memberGroup="EMPLOYEE",displayName="CI employee review",reference="employee-0001",mobile=employeePhone};
+ var employeePreview=await (await PostPath(other,enrollmentPath+"/preview",employeeInput)).Content.ReadFromJsonAsync<JsonElement>();
+ Assert.True(employeePreview.GetProperty("valid").GetBoolean());
+ var employeeCommit=await PostPath(other,enrollmentPath+"/commit",new{employeeInput.memberGroup,employeeInput.displayName,employeeInput.reference,employeeInput.mobile,previewToken=employeePreview.GetProperty("previewToken").GetString()});
+ Assert.Equal(HttpStatusCode.OK,employeeCommit.StatusCode);var employeeEnrollment=(await employeeCommit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0].GetProperty("id").GetGuid();
+ var reviewedEmployee=new{organizationId,accountId=seller,role="BENEFICIARY",memberGroup="EMPLOYEE",enrollmentId=employeeEnrollment,approvalReference="CI employee verification review"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"GRANT_ORGANIZATION_MEMBER",reviewedEmployee)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="BENEFICIARY",memberGroup="EMPLOYEE"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedEmployee with{accountId=buyer})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await operatorClient.GetAsync(enrollmentPath)).StatusCode);
+ var reviewed=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedEmployee);Assert.Equal(HttpStatusCode.OK,reviewed.StatusCode);
+ var employeeMembership=(await reviewed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ async Task<string?> EnrollmentState(Guid id)=>(await (await other.GetAsync(enrollmentPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==id).GetProperty("state").GetString();
+ Assert.Equal("LINKED",await EnrollmentState(employeeEnrollment));
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=employeeMembership})).StatusCode);
+ Assert.Equal("REVOKED",await EnrollmentState(employeeEnrollment));
+ // A checksum-valid national code and a verified mobile alone are not a
+ // trusted identity match. Only a scoped, fresh trusted proof may link aid.
+ var declaredAccount=Guid.NewGuid();var declaredHousehold=Guid.NewGuid();
+ identity.Accounts.Add(new(){Id=declaredAccount,NormalizedPhone=enrollmentInput.mobile,PhoneVerifiedAtUtc=clock.UtcNow,CreatedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ await Command(admin,"LINK_HOUSEHOLD",new{accountId=declaredAccount,householdKey=declaredHousehold,evidenceReference="CI household verification"});
+ var declaredId=enrolledJson.GetProperty("items")[0].GetProperty("id").GetGuid();
+ var declaredEntry=JsonSerializer.Deserialize<OrganizationEnrollment>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==declaredId)).Body)!;
+ var reviewedRecipient=new{organizationId,accountId=declaredAccount,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT",enrollmentId=declaredId,approvalReference="CI recipient review"};
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient)).StatusCode);
+ var declaredProof=new SupportIdentityProof(Guid.NewGuid(),declaredAccount,organizationId,declaredHousehold,"CI trusted national verification",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(1),declaredEntry.ReferenceFingerprint);
+ db.Documents.Add(new(){Id=declaredProof.Id,OwnerId=declaredAccount,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(declaredProof),Revision=1});await db.SaveChangesAsync();
+ var linkedRecipient=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient);Assert.Equal(HttpStatusCode.OK,linkedRecipient.StatusCode);
+ Assert.Equal("LINKED",await EnrollmentState(declaredId));
+ Assert.DoesNotContain(declaredEntry.ReferenceFingerprint,await (await other.GetAsync(enrollmentPath)).Content.ReadAsStringAsync());
+
 
  // Legal quote is bound to the exact company revision; the stored invoice request
  // is private, not issued by a fiscal provider, and retains the original snapshot.

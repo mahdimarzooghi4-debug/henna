@@ -106,7 +106,7 @@ function validActionBody(action: string, body: unknown) {
 
   if (action === "GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(value.organizationId)&&adminOperationId(value.accountId)&&
-      ((value.role==="MANAGER"&&exactKeys(value,["organizationId","accountId","role"]))||(value.role==="BENEFICIARY"&&exactKeys(value,["organizationId","accountId","role","memberGroup"])&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(value.memberGroup))));
+      ((value.role==="MANAGER"&&exactKeys(value,["organizationId","accountId","role"]))||(value.role==="BENEFICIARY"&&(exactKeys(value,["organizationId","accountId","role","memberGroup"])||(exactKeys(value,["organizationId","accountId","role","memberGroup","enrollmentId","approvalReference"])&&adminOperationId(value.enrollmentId)&&text(value.approvalReference)))&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(value.memberGroup))));
 
   if (action === "REVOKE_ORGANIZATION_MEMBER")
     return exactKeys(value, ["membershipId"]) &&

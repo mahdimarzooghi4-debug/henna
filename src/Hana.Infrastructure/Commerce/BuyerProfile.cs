@@ -6,7 +6,7 @@ namespace Hana.Infrastructure.Commerce;
 // adapter. No customer-facing or generic commerce command can create this record.
 // Never persist the personal national ID, its unkeyed hash or provider payload.
 public sealed record SupportIdentityProof(Guid Id,Guid AccountId,Guid OrganizationId,Guid HouseholdKey,
- string VerificationReference,DateTimeOffset VerifiedAtUtc,DateTimeOffset ExpiresAtUtc);
+ string VerificationReference,DateTimeOffset VerifiedAtUtc,DateTimeOffset ExpiresAtUtc,string? OrganizationNationalFingerprint=null);
 public sealed record BuyerName(Guid Id,Guid AccountId,string Name,int Version);
 public sealed record BuyerCompany(Guid Id,Guid AccountId,string Name,string NationalId,string RegistrationNumber,
  string EconomicCode,string PostalCode,string Address,int Version);

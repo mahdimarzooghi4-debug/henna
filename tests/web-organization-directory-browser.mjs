@@ -118,6 +118,7 @@ try {
   assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);
   await page.getByRole("link",{name:"مصرف و وضعیت اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).waitFor();
+  await page.getByLabel("سازمان گزارش",{exact:true}).selectOption(OTHER);
   await page.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
   await assertResponsivePanel(page);
   assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);

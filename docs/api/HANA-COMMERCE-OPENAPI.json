@@ -2855,7 +2855,7 @@
     },
     "/api/v1/commerce/commands/GRANT_ORGANIZATION_MEMBER": {
       "post": {
-        "description": "ADMIN; beneficiary requires group, manager must not supply group; persisted idempotency, all monetary values in IRR.",
+        "description": "ADMIN; beneficiary requires group; pending declarations require exact enrollment and review; manager must not supply group or enrollment; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -10005,7 +10005,7 @@
     },
     "/api/v1/organization/{id}/enrollments": {
       "get": {
-        "description": "Verified manager of exact organization; pending declarations only, masked identifiers.",
+        "description": "Verified manager of exact organization or ADMIN reviewer; declarations and reviewed membership states, masked identifiers.",
         "security": [
           {
             "session": []
@@ -15820,6 +15820,15 @@
               "EMPLOYEE",
               "SUPPORT_RECIPIENT"
             ]
+          },
+          "enrollmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -16993,7 +17002,9 @@
           "state": {
             "type": "string",
             "enum": [
-              "PENDING_VERIFICATION"
+              "PENDING_VERIFICATION",
+              "LINKED",
+              "REVOKED"
             ]
           },
           "createdAtUtc": {
@@ -17734,6 +17745,62 @@
                   "format": "int64",
                   "minimum": 0
                 },
+                "usage": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "allocatedRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "availableRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "consumedRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "chargedRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "refundedRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "grantCount": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "orderCount": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "allocatedRial",
+                        "availableRial",
+                        "consumedRial",
+                        "chargedRial",
+                        "refundedRial",
+                        "grantCount",
+                        "orderCount"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "expiresAtUtc": {
                   "type": "string",
                   "format": "date-time",
@@ -17755,6 +17822,7 @@
                 "allocationMode",
                 "fundedRial",
                 "unallocatedRial",
+                "usage",
                 "expiresAtUtc",
                 "categoryCount"
               ]

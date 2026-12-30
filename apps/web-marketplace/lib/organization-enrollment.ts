@@ -1,5 +1,5 @@
 export type EnrollmentGroup="EMPLOYEE"|"SUPPORT_RECIPIENT";
-export type EnrollmentItem={id:string;displayName:string;memberGroup:EnrollmentGroup;mobileMasked:string;state:"PENDING_VERIFICATION";createdAtUtc:string};
+export type EnrollmentItem={id:string;displayName:string;memberGroup:EnrollmentGroup;mobileMasked:string;state:"PENDING_VERIFICATION"|"LINKED"|"REVOKED";createdAtUtc:string};
 export type EnrollmentError={row:number;field:string;code:string;message:string};
 export type EnrollmentPreview={organizationId:string;memberGroup:EnrollmentGroup;totalRows:number;valid:boolean;previewToken:string|null;rows:{row:number;displayName:string;mobileMasked:string}[];errors:EnrollmentError[]};
 type RecordValue=Record<string,unknown>;
@@ -17,7 +17,7 @@ export function parseEnrollmentErrors(raw:unknown):EnrollmentError[]|null{
 export function parseEnrollmentItems(raw:unknown,limit=20):EnrollmentItem[]|null{
  if(!Array.isArray(raw)||raw.length>limit)return null;
  const result:EnrollmentItem[]=[];const seen=new Set<string>();
- for(const rawItem of raw){const i=obj(rawItem);if(!i||!id(i.id)||seen.has(i.id)||!text(i.displayName,120)||!enrollmentGroup(i.memberGroup)||!phone(i.mobileMasked)||i.state!=="PENDING_VERIFICATION"||!text(i.createdAtUtc,50)||!Number.isFinite(Date.parse(i.createdAtUtc)))return null;seen.add(i.id);result.push({id:i.id,displayName:i.displayName,memberGroup:i.memberGroup,mobileMasked:i.mobileMasked,state:i.state,createdAtUtc:i.createdAtUtc});}
+ for(const rawItem of raw){const i=obj(rawItem);if(!i||!id(i.id)||seen.has(i.id)||!text(i.displayName,120)||!enrollmentGroup(i.memberGroup)||!phone(i.mobileMasked)||(i.state!=="PENDING_VERIFICATION"&&i.state!=="LINKED"&&i.state!=="REVOKED")||!text(i.createdAtUtc,50)||!Number.isFinite(Date.parse(i.createdAtUtc)))return null;seen.add(i.id);result.push({id:i.id,displayName:i.displayName,memberGroup:i.memberGroup,mobileMasked:i.mobileMasked,state:i.state,createdAtUtc:i.createdAtUtc});}
  return result;
 }
 export function parseEnrollmentPreview(raw:unknown,organizationId:string):EnrollmentPreview|null{
@@ -28,3 +28,6 @@ export function parseEnrollmentPreview(raw:unknown,organizationId:string):Enroll
  for(const r of i.rows){const x=obj(r);if(!x||!Number.isSafeInteger(x.row)||Number(x.row)<1||seen.has(Number(x.row))||!text(x.displayName,120)||!phone(x.mobileMasked))return null;seen.add(Number(x.row));rows.push({row:Number(x.row),displayName:x.displayName,mobileMasked:x.mobileMasked});}
  return {organizationId,memberGroup:i.memberGroup,totalRows:Number(i.totalRows),valid:i.valid,previewToken:i.previewToken as string|null,rows,errors};
 }
+
+export const enrollmentPersianDigits=(text:string)=>text.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+export const enrollmentAsciiDigits=(text:string)=>text.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660)));

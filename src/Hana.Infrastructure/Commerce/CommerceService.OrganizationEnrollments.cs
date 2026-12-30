@@ -8,7 +8,7 @@ namespace Hana.Infrastructure.Commerce;
 
 // A roster entry is an organization declaration, not a buyer account or an
 // identity/credit grant. Only masked phone and keyed identifiers are persisted.
-public sealed record OrganizationEnrollment(Guid Id,Guid OrganizationId,string DisplayName,string MemberGroup,string MobileMasked,string PhoneFingerprint,string ReferenceFingerprint,string State,DateTimeOffset CreatedAtUtc);
+public sealed record OrganizationEnrollment(Guid Id,Guid OrganizationId,string DisplayName,string MemberGroup,string MobileMasked,string PhoneFingerprint,string ReferenceFingerprint,string State,DateTimeOffset CreatedAtUtc,Guid? LinkedMembershipId=null,DateTimeOffset? ReviewedAtUtc=null,string? ReviewReference=null);
 public sealed record OrganizationEnrollmentInput(int Row,string DisplayName,string Reference,string Mobile);
 public sealed record OrganizationEnrollmentError(int Row,string Field,string Code,string Message);
 public sealed partial class CommerceService
@@ -115,14 +115,69 @@ public sealed partial class CommerceService
   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=orgId,Event="ORGANIZATION_ENROLLMENT_REGISTERED",Body=JsonSerializer.Serialize(new{organizationId=orgId,memberGroup=group,createdCount=created.Count}),CreatedAtUtc=now});
   await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return result;
  }
+ private async Task<OrganizationEnrollment?> EnrollmentForMembership(Guid actor,Guid orgId,Guid account,string role,string? group,JsonElement input,CancellationToken ct)
+ {
+  var hasEnrollment=input.TryGetProperty("enrollmentId",out var enrollmentValue)&&enrollmentValue.ValueKind!=JsonValueKind.Null;
+  var hasReview=input.TryGetProperty("approvalReference",out var reviewValue)&&reviewValue.ValueKind!=JsonValueKind.Null;
+  if(role!="BENEFICIARY"){if(hasEnrollment||hasReview)throw new ArgumentException("Enrollment review.");return null;}
+  if(hasEnrollment!=hasReview)throw new ArgumentException("Enrollment review.");
+  var phone=await identity.Accounts.AsNoTracking().Where(a=>a.Id==account&&a.PhoneVerifiedAtUtc!=null).Select(a=>a.NormalizedPhone).SingleOrDefaultAsync(ct);
+  if(!hasEnrollment){
+   // Legacy administrative registration remains available, but a declared
+   // enrollment cannot be silently bypassed when its exact verified phone is known.
+   if(phone!=null&&recipientCrypto!=null){
+    var fingerprint=recipientCrypto.RosterFingerprint(orgId,"PHONE",phone);
+    var selector=JsonSerializer.Serialize(new{PhoneFingerprint=fingerprint});
+    if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind==EnrollmentKind&&d.OwnerId==orgId&&EF.Functions.JsonContains(d.Body,selector),ct))
+     throw new CommerceConflict("ORGANIZATION_ENROLLMENT_REVIEW_REQUIRED");
+   }
+   return null;
+  }
+  if(phone is null)throw new CommerceConflict("ENROLLMENT_PHONE_NOT_VERIFIED");
+  var crypto=recipientCrypto??throw new CommerceConflict("ORGANIZATION_ROSTER_KEY_NOT_CONFIGURED");
+  var enrollmentId=Id(input,"enrollmentId");
+  var row=await db.Documents.SingleOrDefaultAsync(d=>d.Id==enrollmentId&&d.OwnerId==orgId&&d.Kind==EnrollmentKind,ct)??throw new CommerceMissing();
+  var entry=JsonSerializer.Deserialize<OrganizationEnrollment>(row.Body)??throw new CommerceMissing();
+  if(entry.Id!=row.Id||entry.OrganizationId!=orgId||entry.State!="PENDING_VERIFICATION"||entry.LinkedMembershipId!=null||entry.MemberGroup!=group)
+   throw new CommerceConflict("ENROLLMENT_NOT_PENDING_OR_GROUP_CHANGED");
+  if(entry.PhoneFingerprint!=crypto.RosterFingerprint(orgId,"PHONE",phone))throw new CommerceConflict("ENROLLMENT_VERIFICATION_MISMATCH");
+  if(group=="SUPPORT_RECIPIENT"){
+   var household=await Owned<CommerceHouseholdLink>(account,"HOUSEHOLD",ct);
+   if(household is null||household.AccountId!=account)throw new CommerceConflict("SUPPORT_IDENTITY_REQUIRED");
+   var proofs=await db.Documents.AsNoTracking().Where(d=>d.OwnerId==account&&d.Kind=="SUPPORT_IDENTITY_PROOF").ToListAsync(ct);
+   // No generic admin or buyer request may create the proof or its fingerprint.
+   // Legacy proof without a fingerprint is still valid for previously enrolled
+   // accounts but cannot match a new organization's national-code declaration.
+   var verified=proofs.Any(d=>{var p=JsonSerializer.Deserialize<SupportIdentityProof>(d.Body);return p is not null&&p.Id==d.Id&&p.AccountId==account&&p.OrganizationId==orgId&&
+     p.HouseholdKey==household.HouseholdKey&&p.OrganizationNationalFingerprint==entry.ReferenceFingerprint&&
+     !string.IsNullOrWhiteSpace(p.VerificationReference)&&p.VerificationReference.Length<=160&&p.VerifiedAtUtc<=clock.UtcNow&&p.ExpiresAtUtc>clock.UtcNow&&p.ExpiresAtUtc>p.VerifiedAtUtc;});
+   if(!verified)throw new CommerceConflict("SUPPORT_IDENTITY_REQUIRED");
+  }
+  return entry with{ReviewReference=Text(input,"approvalReference",1000)};
+ }
+ private async Task UpdateEnrollmentMembership(OrganizationEnrollment entry,OrganizationMembership membership,CancellationToken ct)
+ {
+  await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{LinkedMembershipId=membership.Id,ReviewedAtUtc=clock.UtcNow,State="LINKED"},ct);
+ }
+ private async Task RevokeLinkedEnrollment(OrganizationMembership membership,CancellationToken ct)
+ {
+  var selector=JsonSerializer.Serialize(new{LinkedMembershipId=membership.Id,State="LINKED"});
+  var rows=await db.Documents.Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==membership.OrganizationId&&EF.Functions.JsonContains(d.Body,selector)).Take(2).ToListAsync(ct);
+  if(rows.Count>1)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");
+  if(rows.Count==1){var entry=JsonSerializer.Deserialize<OrganizationEnrollment>(rows[0].Body)??throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");if(entry.Id!=rows[0].Id||entry.OrganizationId!=membership.OrganizationId||entry.LinkedMembershipId!=membership.Id)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{State="REVOKED"},ct);}
+ }
+ private async Task RequireEnrollmentReadAccess(Guid actor,Guid org,CancellationToken ct){
+  if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct)){_ = await Get<CommerceOrganization>(org,"ORGANIZATION",ct);return;}
+  _=await RequireOrganizationRosterManager(actor,org,ct);
+ }
  public async Task<object> OrganizationEnrollmentsAsync(Guid actor,Guid orgId,int page,CancellationToken ct)
  {
   if(page is <1 or >10000)throw new ArgumentException("Page.");
   await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
-  await RequireOrganizationRosterManager(actor,orgId,ct);
+  await RequireEnrollmentReadAccess(actor,orgId,ct);
   var records=await db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==orgId).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
   var items=records.Select(d=>{var e=JsonSerializer.Deserialize<OrganizationEnrollment>(d.Body)!;if(e.Id!=d.Id||e.OrganizationId!=orgId)throw new InvalidOperationException("Roster mismatch.");return EnrollmentPublic(e);}).ToArray();
-  await tx.CommitAsync(ct);await RequireOrganizationRosterManager(actor,orgId,ct);
+  await tx.CommitAsync(ct);await RequireEnrollmentReadAccess(actor,orgId,ct);
   return new{organizationId=orgId,items,page,pageSize=20};
  }
 }

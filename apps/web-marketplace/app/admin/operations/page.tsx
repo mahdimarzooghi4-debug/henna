@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {parseEnrollmentItems,enrollmentPersianDigits,type EnrollmentItem} from "../../../lib/organization-enrollment";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   adminOperationId,
@@ -104,6 +105,8 @@ export default function AdminOperationsPage(){
   const [membershipAccount,setMembershipAccount]=useState("");
   const [membershipRole,setMembershipRole]=useState<"MANAGER"|"BENEFICIARY">("MANAGER");
   const [membershipRevoke,setMembershipRevoke]=useState("");
+  const [reviewEntries,setReviewEntries]=useState<EnrollmentItem[]>([]),[reviewPage,setReviewPage]=useState(1),[reviewId,setReviewId]=useState(""),[reviewApproval,setReviewApproval]=useState(""),[reviewError,setReviewError]=useState(false);
+  useEffect(()=>{setReviewEntries([]);setReviewId("");setReviewError(false);if(membershipRole!=="BENEFICIARY"||!adminOperationId(membershipOrganization))return;const abort=new AbortController();void(async()=>{try{const r=await fetch("/api/organization/roster/"+encodeURIComponent(membershipOrganization)+"/enrollments?page="+reviewPage,{cache:"no-store",signal:abort.signal});const d=await r.json();const items=parseEnrollmentItems(d?.items);if(!r.ok||d.organizationId!==membershipOrganization||d.page!==reviewPage||!items)throw Error();if(!abort.signal.aborted)setReviewEntries(items);}catch{if(!abort.signal.aborted)setReviewError(true);}})();return()=>abort.abort();},[membershipOrganization,membershipRole,reviewPage]);
 
   const [feeVersion,setFeeVersion]=useState("");
   const [feeRial,setFeeRial]=useState("");
@@ -335,9 +338,10 @@ export default function AdminOperationsPage(){
     if(!adminOperationId(membershipOrganization)||!adminOperationId(membershipAccount)){
       setNotice("شناسه سازمان یا حساب معتبر نیست.");return;
     }
+    if(reviewId&&(!reviewEntries.some(e=>e.id===reviewId&&e.state==="PENDING_VERIFICATION"&&e.memberGroup===memberGroup)||!reviewApproval.trim())){setNotice("فرد در انتظار احراز و مرجع بررسی را انتخاب کنید.");return;}
     void command("GRANT_ORGANIZATION_MEMBER",{
       organizationId:membershipOrganization,accountId:membershipAccount,
-      role:membershipRole,...(membershipRole==="BENEFICIARY"?{memberGroup}:{}),
+      role:membershipRole,...(membershipRole==="BENEFICIARY"?{memberGroup}:{}),...(reviewId?{enrollmentId:reviewId,approvalReference:reviewApproval.trim()}:{}),
     },"عضویت سازمانی ثبت شد.");
   };
   const revokeMembership=()=>{
@@ -554,14 +558,15 @@ export default function AdminOperationsPage(){
           <div className="admin-ops__form"><input className="field__input" placeholder="شناسه سازمان قدیمی" value={classificationOrganization} onChange={e=>setClassificationOrganization(e.target.value)}/><button type="button" className="primary-button" disabled={busy!==null||pendingIntent!==null||!adminOperationId(classificationOrganization)} onClick={()=>void command("CLASSIFY_ORGANIZATION",{organizationId:classificationOrganization,cooperationType:organizationType},"نوع سازمان ثبت شد.")}>تعیین نوع سازمان قدیمی طبق انتخاب بالا</button></div>
           <form onSubmit={grantMembership} className="admin-ops__form">
             <input className="field__input" placeholder="UUID سازمان"
-              value={membershipOrganization} onChange={e=>setMembershipOrganization(e.target.value)}/>
+              value={membershipOrganization} onChange={e=>{setMembershipOrganization(e.target.value);setReviewPage(1);setReviewId("");}}/>
             <input className="field__input" placeholder="UUID حساب"
               value={membershipAccount} onChange={e=>setMembershipAccount(e.target.value)}/>
             <select className="field__input" value={membershipRole}
-              onChange={e=>setMembershipRole(e.target.value as "MANAGER"|"BENEFICIARY")}>
+              onChange={e=>{setMembershipRole(e.target.value as "MANAGER"|"BENEFICIARY");setReviewPage(1);setReviewId("");}}>
               <option value="MANAGER">مدیر سازمان</option><option value="BENEFICIARY">دریافت‌کننده اعتبار</option>
             </select>
             {membershipRole==="BENEFICIARY"&&<label>گروه فرد<select className="field__input" value={memberGroup} onChange={e=>setMemberGroup(e.target.value as "EMPLOYEE"|"SUPPORT_RECIPIENT")}><option value="EMPLOYEE">کارمند</option><option value="SUPPORT_RECIPIENT">مددجو</option></select></label>}
+            {membershipRole==="BENEFICIARY"&&adminOperationId(membershipOrganization)&&<div className="admin-ops__form"><label>فرد ثبت‌شده در سازمان<select className="field__input" value={reviewId} onChange={e=>{setReviewId(e.target.value);const item=reviewEntries.find(x=>x.id===e.target.value);if(item)setMemberGroup(item.memberGroup);}}><option value="">انتخاب از فهرست افراد (در صورت ثبت قبلی)</option>{reviewEntries.filter(x=>x.state==="PENDING_VERIFICATION").map(x=><option key={x.id} value={x.id}>{x.displayName} · {enrollmentPersianDigits(x.mobileMasked)}</option>)}</select></label><button type="button" disabled={reviewPage===1} onClick={()=>setReviewPage(v=>v-1)}>قبلی</button><button type="button" disabled={reviewEntries.length<20||reviewPage>=10000} onClick={()=>setReviewPage(v=>v+1)}>بعدی</button>{reviewError&&<span role="alert">فهرست افراد در دسترس نیست.</span>}{reviewId&&<label>مرجع بررسی هویت و عضویت<input className="field__input" value={reviewApproval} maxLength={1000} onChange={e=>setReviewApproval(e.target.value)}/></label>}</div>}
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ثبت عضویت</button>
           </form>
           <div className="admin-ops__form">

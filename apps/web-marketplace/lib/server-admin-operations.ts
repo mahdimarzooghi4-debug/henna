@@ -144,7 +144,8 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
   if(action==="GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(x.organizationId)&&adminOperationId(x.accountId)&&
       (x.role==="MANAGER"&&x.memberGroup==null||x.role==="BENEFICIARY"&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(x.memberGroup)))
-      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role,...(x.role==="BENEFICIARY"?{memberGroup:x.memberGroup}:{})}:null;
+      &&((x.enrollmentId==null&&x.approvalReference==null)||(x.role==="BENEFICIARY"&&adminOperationId(x.enrollmentId)&&cleanText(x.approvalReference,1000)))
+      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role,...(x.role==="BENEFICIARY"?{memberGroup:x.memberGroup}:{}),...(x.enrollmentId!=null?{enrollmentId:x.enrollmentId,approvalReference:cleanText(x.approvalReference,1000)}:{})}:null;
   if(action==="REVOKE_ORGANIZATION_MEMBER")
     return adminOperationId(x.membershipId)?{membershipId:x.membershipId}:null;
   if(action==="SET_FEE_POLICY"){

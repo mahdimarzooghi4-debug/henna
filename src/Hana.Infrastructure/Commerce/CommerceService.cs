@@ -784,16 +784,16 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var changed=current with{CooperationType=type};await Put(changed.Id,owner,"ORGANIZATION",changed,ct);return changed;
  }
  private async Task<object> GrantMembership(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var orgId=Id(x,"organizationId");var organization=await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);var account=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
+  await Admin(actor,ct);if(x.EnumerateObject().Any(prop=>prop.Name is not("organizationId" or "accountId" or "role" or "memberGroup" or "enrollmentId" or "approvalReference")))throw new ArgumentException("Unexpected membership field.");var orgId=Id(x,"organizationId");var organization=await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);var account=Id(x,"accountId");if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
   var role=Text(x,"role");if(role is not("MANAGER" or "BENEFICIARY"))throw new ArgumentException("Organization role.");
   var group=OptionalText(x,"memberGroup");
   if(role=="MANAGER"&&group!=null||role=="BENEFICIARY"&&group is not("EMPLOYEE" or "SUPPORT_RECIPIENT"))throw new ArgumentException("Member group.");
   if(group=="SUPPORT_RECIPIENT"&&organization.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   if(role=="MANAGER"&&!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==account&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceConflict("MANAGER_PHONE_NOT_VERIFIED");var old=(await All<OrganizationMembership>("MEMBERSHIP",ct)).SingleOrDefault(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role==role);
-  if(old?.MemberGroup!=null&&old.MemberGroup!=group)throw new CommerceConflict("MEMBER_GROUP_ALREADY_CLASSIFIED");var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role,group);await Put(m.Id,account,"MEMBERSHIP",m,ct);return m;
+  if(old?.MemberGroup!=null&&old.MemberGroup!=group)throw new CommerceConflict("MEMBER_GROUP_ALREADY_CLASSIFIED");var entry=await EnrollmentForMembership(actor,orgId,account,role,group,x,ct);if(entry is not null&&old!=null)throw new CommerceConflict("ENROLLMENT_MEMBER_ALREADY_LINKED");var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role,group);await Put(m.Id,account,"MEMBERSHIP",m,ct);if(entry!=null)await UpdateEnrollmentMembership(entry,m,ct);return m;
  }
  private async Task<object> RevokeMembership(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var m=await Get<OrganizationMembership>(Id(x,"membershipId"),"MEMBERSHIP",ct);m=m with{Role="REVOKED"};await Put(m.Id,m.AccountId,"MEMBERSHIP",m,ct);return m;
+  await Admin(actor,ct);var m=await Get<OrganizationMembership>(Id(x,"membershipId"),"MEMBERSHIP",ct);await RevokeLinkedEnrollment(m,ct);m=m with{Role="REVOKED"};await Put(m.Id,m.AccountId,"MEMBERSHIP",m,ct);return m;
  }
  private async Task Notify(Guid receiver,string code,Guid resource,CancellationToken ct) {
   var n=new CommerceNotification(Guid.NewGuid(),receiver,code,resource,clock.UtcNow,false);await Put(n.Id,receiver,"NOTIFICATION",n,ct);
