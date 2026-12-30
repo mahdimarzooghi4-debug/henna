@@ -2008,7 +2008,7 @@ public sealed class CommerceTests
  await Command(seller,"RETURN_VISIT",new{incidentId=qualityIncidentId,evidenceReference="CI visit"});
  await Command(seller,"RECORD_QUALITY_REPLACEMENT",new{incidentId=qualityIncidentId,evidenceReference="CI replacement delivered"});
  await Command(buyer,"CONFIRM_RETURN",new{incidentId=qualityIncidentId});
- var replaced=JsonSerializer.Deserialize<Incident>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==qualityIncidentId)).Body)!;Assert.NotNull(replaced.ReplacementConfirmedAtUtc);Assert.Equal(0L,replaced.RefundRial);
+ var qualityReplacementResult=JsonSerializer.Deserialize<Incident>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==qualityIncidentId)).Body)!;Assert.NotNull(qualityReplacementResult.ReplacementConfirmedAtUtc);Assert.Equal(0L,qualityReplacementResult.RefundRial);
  // Second item is a separate unsafe report and remains held until new review.
  var secondQuality=await Command(buyer,"REPORT_INCIDENT",new{orderId=qualityOrderId,orderItemId=qualityItemId,type="COUNTERFEIT_ITEM",quantity=1,evidenceId});
  var secondQualityId=secondQuality.GetProperty("Id").GetGuid();
