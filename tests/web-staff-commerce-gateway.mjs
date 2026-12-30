@@ -135,6 +135,9 @@ async function main() {
         const a={GrossRial:2000,RefundRial:100,PenaltyRial:50,FixedFeeRial:100,NetRial:1750};
         const item={...a,Id:ITEM,CycleId:PRODUCT,SellerId:payoutMode==="foreign"?ID:ORDER,BusinessDate:"2026-10-05",CutoffUtc:"2026-10-05T20:30:00Z",PreparedAtUtc:"2026-10-05T20:31:00Z",State:"AWAITING_VERIFIED_BANK_DESTINATION",Lines:[{...a,SettlementId:ID,OrderId:ORDER,FeeVersion:"fee-ci"}]};
         if(payoutMode==="badTotal")item.NetRial=1751;
+        if(payoutMode==="unconfirmed")item.BankStatus="FINANCE_REVIEW_REQUIRED";
+        if(payoutMode==="badProof")item.BankStatus="CONFIRMED_RECONCILED";
+        if(payoutMode==="confirmed"){item.BankStatus="CONFIRMED_RECONCILED";item.BankConfirmedAtUtc="2026-10-05T20:32:00Z";item.BankReference="sensitive-bank-reference";item.DestinationReference="sensitive-destination";}
         return res.end(JSON.stringify({items:[item],page:1,pageSize:20}));
       }
       if (req.method === "GET" && req.url === "/api/v1/seller/settlements?page=1")
@@ -380,7 +383,10 @@ async function main() {
   assert.equal((await sellerGet("payout-batches?page=1")).status,400);
   const payouts=await payoutGet();assert.equal(payouts.status,200);assert.equal((await payouts.json())[0].lines[0].netRial,1750);
   payoutMode="foreign";assert.equal((await payoutGet()).status,503);
-  payoutMode="badTotal";assert.equal((await payoutGet()).status,503);payoutMode="ok";
+  payoutMode="badTotal";assert.equal((await payoutGet()).status,503);
+  payoutMode="unconfirmed";const unconfirmed=await payoutGet();assert.equal(unconfirmed.status,200);assert.equal((await unconfirmed.json())[0].bankStatus,"FINANCE_REVIEW_REQUIRED");
+  payoutMode="badProof";assert.equal((await payoutGet()).status,503);
+  payoutMode="confirmed";const confirmed=await payoutGet();assert.equal(confirmed.status,200);const confirmedBody=await confirmed.json();assert.equal(confirmedBody[0].bankStatus,"CONFIRMED_RECONCILED");assert.equal(confirmedBody[0].bankConfirmedAtUtc,"2026-10-05T20:32:00Z");assert.ok(!JSON.stringify(confirmedBody).includes("sensitive-"));payoutMode="ok";
 
   const report = await sellerGet("report");
   assert.equal(report.status, 200);

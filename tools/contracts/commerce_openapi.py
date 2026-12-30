@@ -40,6 +40,9 @@ for name in ('Withdrawal','PublicWithdrawal'):
     for field in ('VerifiedDestinationId','IbanLastFour','OwnershipVerifiedAtUtc'):
         key=field if name=='Withdrawal' else field[0].lower()+field[1:]
         S[name]['required'].remove(key)
+for name in ('SellerDailyPayout','PublicSellerDailyPayout'):
+    key='BankStatus' if name=='SellerDailyPayout' else 'bankStatus'
+    S[name]['properties'][key]=enum('AWAITING_VERIFIED_BANK_DESTINATION','AWAITING_BANK_RECONCILIATION','FINANCE_REVIEW_REQUIRED','CONFIRMED_RECONCILED','NO_BANK_TRANSFER_REQUIRED')
 S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
 S['PublicServiceListing']['properties']['storeName']=text(200)

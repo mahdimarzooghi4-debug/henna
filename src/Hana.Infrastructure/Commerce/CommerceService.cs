@@ -1103,12 +1103,17 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   }
   if(kind==SellerDailyPayoutEngine.Kind) {
    if(view=="SELLER")await Seller(actor,ct);else await Permission(actor,"FINANCE",ct);
+   await using var payoutTx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
    var payoutQuery=db.Documents.AsNoTracking().Where(d=>d.Kind==SellerDailyPayoutEngine.Kind);
    if(view=="SELLER")payoutQuery=payoutQuery.Where(d=>d.OwnerId==actor);
    if(id is not null)payoutQuery=payoutQuery.Where(d=>d.Id==id);
    var payoutRows=await payoutQuery.OrderBy(d=>d.Id).Skip(id is null?(page-1)*20:0).Take(id is null?20:1).ToListAsync(ct);
    if(id is not null&&payoutRows.Count==0)throw new CommerceMissing();
-   return new{items=payoutRows.Select(d=>JsonSerializer.Deserialize<JsonElement>(d.Body)).ToArray(),page,pageSize=20};
+   var projections=new List<SellerDailyPayout>();
+   foreach(var row in payoutRows)projections.Add(await ProjectSellerPayoutAsync(row,ct));
+   await payoutTx.CommitAsync(ct);
+   if(view=="SELLER")await Seller(actor,ct);else await Permission(actor,"FINANCE",ct);
+   return new{items=projections.Select(p=>JsonSerializer.SerializeToElement(p)).ToArray(),page,pageSize=20};
   }
   if(kind==SellerSettlementCycleEvidence.CycleKind) {
    await Permission(actor,"FINANCE",ct);

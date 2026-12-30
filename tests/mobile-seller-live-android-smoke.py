@@ -66,7 +66,7 @@ def main():
     if keyboard=="com.android.inputmethod.latin":
         execute("adb","shell","pm","revoke","--user","0",keyboard,"android.permission.READ_CONTACTS",check=False)
         execute("adb","shell","pm","set-permission-flags","--user","0",keyboard,"android.permission.READ_CONTACTS","user-set","user-fixed",check=False)
-    execute("adb","shell","monkey","-p",pkg,"1",timeout=60)
+    execute("adb","shell","am","start","-W","-n",pkg+"/.MainActivity",timeout=60)
     screen=wait_screen("ورود به حساب فروشنده","دریافت کد تأیید")
     assert "ورود آزمایشی فروشنده بدون پیامک" not in screen
     tap_phone_input()

@@ -162,4 +162,39 @@ public sealed partial class CommerceService
    db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=attempt.Id,ResourceId=attempt.PayoutId,
     Event="SELLER_PAYOUT_BANK_REVIEW_REQUIRED",Body=JsonSerializer.Serialize(new{attempt.PayoutId,attempt.SellerId,attempt.AmountRial,reason="BANK_OUTCOME_UNCONFIRMED"}),CreatedAtUtc=clock.UtcNow});
  }
+
+ // Seller/finance read model only. The immutable payout evidence is never
+ // overwritten; the bank state is derived from exact durable records in the
+ // same read snapshot. No bank or ownership reference escapes the boundary.
+ private async Task<SellerDailyPayout> ProjectSellerPayoutAsync(CommerceDocument row,CancellationToken ct)
+ {
+  var batch=JsonSerializer.Deserialize<SellerDailyPayout>(row.Body)??throw new CommerceConflict("PAYOUT_SNAPSHOT_INVALID");
+  if(batch.Id!=row.Id||batch.SellerId!=row.OwnerId||batch.BankStatus!=null||batch.BankConfirmedAtUtc!=null)throw new CommerceConflict("PAYOUT_SNAPSHOT_INVALID");
+  var attemptKey=SellerPayoutAttemptPolicy.AttemptId(batch.Id);
+  var proofKey=SellerPayoutAttemptPolicy.ConfirmationId(batch.Id);
+  var reserve=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==attemptKey,ct);
+  var proofRow=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==proofKey,ct);
+  if(batch.State==SellerDailyPayoutEngine.NoTransfer&&batch.NetRial==0&&reserve is null&&proofRow is null)
+   return batch with{BankStatus="NO_BANK_TRANSFER_REQUIRED"};
+  if(batch.State!=SellerDailyPayoutEngine.AwaitingBank||batch.NetRial<=0)
+   throw new CommerceConflict("PAYOUT_SNAPSHOT_INVALID");
+  if(reserve is null)
+  {
+   if(proofRow is not null)return batch with{BankStatus="FINANCE_REVIEW_REQUIRED"};
+   return batch with{BankStatus="AWAITING_VERIFIED_BANK_DESTINATION"};
+  }
+  var attempt=reserve.Kind==SellerPayoutAttemptPolicy.AttemptKind&&reserve.OwnerId==batch.SellerId?JsonSerializer.Deserialize<SellerPayoutAttempt>(reserve.Body):null;
+  if(attempt is null||!SellerPayoutAttemptPolicy.ExactAttempt(attempt,batch)||attempt.ReservedAtUtc<batch.PreparedAtUtc)
+   return batch with{BankStatus="FINANCE_REVIEW_REQUIRED"};
+  if(proofRow is not null)
+  {
+   var proof=proofRow.Kind==SellerPayoutAttemptPolicy.ConfirmationKind&&proofRow.OwnerId==batch.SellerId?JsonSerializer.Deserialize<SellerPayoutConfirmation>(proofRow.Body):null;
+   if(proof is null||proof.Id!=proofKey||proof.PayoutId!=batch.Id||proof.SellerId!=batch.SellerId||proof.AmountRial!=batch.NetRial||
+      proof.DestinationReference!=attempt.DestinationReference||string.IsNullOrWhiteSpace(proof.BankReference)||proof.RecordedAtUtc<attempt.ReservedAtUtc)
+    return batch with{BankStatus="FINANCE_REVIEW_REQUIRED"};
+   return batch with{BankStatus="CONFIRMED_RECONCILED",BankConfirmedAtUtc=proof.RecordedAtUtc};
+  }
+  var review=await db.Journal.AsNoTracking().AnyAsync(j=>j.ResourceId==batch.Id&&j.Event=="SELLER_PAYOUT_BANK_REVIEW_REQUIRED",ct);
+  return batch with{BankStatus=review?"FINANCE_REVIEW_REQUIRED":"AWAITING_BANK_RECONCILIATION"};
+ }
 }

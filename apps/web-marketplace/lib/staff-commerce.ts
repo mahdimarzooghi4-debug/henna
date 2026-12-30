@@ -280,7 +280,11 @@ const payout = (value:unknown):DailyPayout=>{
   for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),BigInt(0))!==BigInt(a[key]))throw Error();
   const date=text(x.BusinessDate,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error();
   const cutoffUtc=time(x.CutoffUtc),preparedAtUtc=time(x.PreparedAtUtc);if(Date.parse(preparedAtUtc)<Date.parse(cutoffUtc))throw Error();
-  return {...a,id:id(x.Id),cycleId:id(x.CycleId),sellerId:id(x.SellerId),businessDate:date,cutoffUtc,preparedAtUtc,state:x.State as DailyPayout["state"],lines};
+  const bankStatus=x.BankStatus==null?x.State:x.BankStatus;
+  if(!["AWAITING_VERIFIED_BANK_DESTINATION","AWAITING_BANK_RECONCILIATION","FINANCE_REVIEW_REQUIRED","CONFIRMED_RECONCILED","NO_BANK_TRANSFER_REQUIRED"].includes(String(bankStatus))||(a.netRial===0)!==(bankStatus==="NO_BANK_TRANSFER_REQUIRED"))throw Error();
+  const confirmedAt=x.BankConfirmedAtUtc==null?null:time(x.BankConfirmedAtUtc);
+  if(bankStatus==="CONFIRMED_RECONCILED"?(confirmedAt===null||Date.parse(confirmedAt)<Date.parse(preparedAtUtc)):confirmedAt!==null)throw Error();
+  return {...a,id:id(x.Id),cycleId:id(x.CycleId),sellerId:id(x.SellerId),businessDate:date,cutoffUtc,preparedAtUtc,state:x.State as DailyPayout["state"],bankStatus:bankStatus as NonNullable<DailyPayout["bankStatus"]>,bankConfirmedAtUtc:confirmedAt,lines};
 };
 
 const notification = (value: unknown): StaffNotification => {

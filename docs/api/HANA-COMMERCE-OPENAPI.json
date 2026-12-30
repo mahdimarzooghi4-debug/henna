@@ -13873,6 +13873,28 @@
             "items": {
               "$ref": "#/components/schemas/SellerDailyPayoutLine"
             }
+          },
+          "BankStatus": {
+            "type": "string",
+            "enum": [
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "AWAITING_BANK_RECONCILIATION",
+              "FINANCE_REVIEW_REQUIRED",
+              "CONFIRMED_RECONCILED",
+              "NO_BANK_TRANSFER_REQUIRED"
+            ]
+          },
+          "BankConfirmedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13888,7 +13910,9 @@
           "FixedFeeRial",
           "NetRial",
           "State",
-          "Lines"
+          "Lines",
+          "BankStatus",
+          "BankConfirmedAtUtc"
         ]
       },
       "PublicSellerDailyPayout": {
@@ -13947,6 +13971,28 @@
             "items": {
               "$ref": "#/components/schemas/PublicSellerDailyPayoutLine"
             }
+          },
+          "bankStatus": {
+            "type": "string",
+            "enum": [
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "AWAITING_BANK_RECONCILIATION",
+              "FINANCE_REVIEW_REQUIRED",
+              "CONFIRMED_RECONCILED",
+              "NO_BANK_TRANSFER_REQUIRED"
+            ]
+          },
+          "bankConfirmedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13962,7 +14008,9 @@
           "fixedFeeRial",
           "netRial",
           "state",
-          "lines"
+          "lines",
+          "bankStatus",
+          "bankConfirmedAtUtc"
         ]
       },
       "SupportShippingRead": {

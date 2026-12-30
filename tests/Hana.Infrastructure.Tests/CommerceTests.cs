@@ -1592,6 +1592,7 @@ public sealed class CommerceTests
  Assert.Equal(persistedPayout.Lines.Sum(l=>l.NetRial),persistedPayout.NetRial);
  var financePayout=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerDailyPayoutEngine.Kind,payoutId,1));
  Assert.Equal(payoutId,Assert.Single(financePayout.GetProperty("items").EnumerateArray()).GetProperty("Id").GetGuid());
+ Assert.Equal("AWAITING_VERIFIED_BANK_DESTINATION",financePayout.GetProperty("items")[0].GetProperty("BankStatus").GetString());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ReadAsync(buyer,SellerDailyPayoutEngine.Kind,null,1));
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==payoutId));
  // Only synthetic provider contracts here: no real bank transport, destination,
@@ -1614,6 +1615,9 @@ public sealed class CommerceTests
  Assert.True(reservationSeen);Assert.Equal(1,fakeBank.Submissions);Assert.Equal(0,fakeBank.Lookups);
  var confirmedKey=SellerPayoutAttemptPolicy.ConfirmationId(payoutId);
  Assert.False(await db.Documents.AnyAsync(d=>d.Id==confirmedKey));
+ var reviewRead=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerDailyPayoutEngine.Kind,payoutId,1));
+ Assert.Equal("FINANCE_REVIEW_REQUIRED",reviewRead.GetProperty("items")[0].GetProperty("BankStatus").GetString());
+ Assert.Equal(JsonValueKind.Null,reviewRead.GetProperty("items")[0].GetProperty("BankConfirmedAtUtc").ValueKind);
  // New provider object models worker restart; should have no submissions.
  var restartedBank=new TestSellerPayoutProvider{Evidence=new(payoutId,persistedPayout.SellerId,persistedPayout.NetRial+1,"verified-ci-destination","ci-receipt","CONFIRMED_RECONCILED")};
  Assert.Equal("FINANCE_REVIEW_REQUIRED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,restartedBank,disabledResolver));
@@ -1626,6 +1630,11 @@ public sealed class CommerceTests
  Assert.Equal(2,restartedBank.Lookups);
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==attemptKey));
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==confirmedKey));
+ var confirmedRead=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerDailyPayoutEngine.Kind,payoutId,1));
+ var confirmedItem=Assert.Single(confirmedRead.GetProperty("items").EnumerateArray());
+ Assert.Equal("CONFIRMED_RECONCILED",confirmedItem.GetProperty("BankStatus").GetString());Assert.Equal(clock.UtcNow,confirmedItem.GetProperty("BankConfirmedAtUtc").GetDateTimeOffset());
+ Assert.DoesNotContain("verified-ci-destination",confirmedItem.GetRawText());Assert.DoesNotContain("ci-receipt",confirmedItem.GetRawText());
+ var originalSnapshot=JsonSerializer.Deserialize<SellerDailyPayout>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==payoutId)).Body)!;Assert.Null(originalSnapshot.BankStatus);Assert.Equal(SellerDailyPayoutEngine.AwaitingBank,originalSnapshot.State);
  Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_REVIEW_REQUIRED"));
  Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_RECONCILED"));
  db.ChangeTracker.Clear();

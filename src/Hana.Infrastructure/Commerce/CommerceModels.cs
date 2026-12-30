@@ -45,4 +45,4 @@ public sealed record SubstituteProposal(Guid OriginalProductId,QuoteItem Candida
 public sealed record MonthlyImpactReport(Guid Id,int PersianYear,int PersianMonth,DateTimeOffset StartUtc,DateTimeOffset EndUtc,DateTimeOffset PublishedAtUtc,int CompletedOrders,long NetPurchasesRial,int SupportFundedOrders,long SupportSpentRial,int VerifiedHouseholds,Guid PublishedBy);
 
 public sealed record SellerDailyPayoutLine(Guid SettlementId,Guid OrderId,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,long NetRial,string FeeVersion);
-public sealed record SellerDailyPayout(Guid Id,Guid CycleId,Guid SellerId,string BusinessDate,DateTimeOffset CutoffUtc,DateTimeOffset PreparedAtUtc,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,long NetRial,string State,List<SellerDailyPayoutLine> Lines);
+public sealed record SellerDailyPayout(Guid Id,Guid CycleId,Guid SellerId,string BusinessDate,DateTimeOffset CutoffUtc,DateTimeOffset PreparedAtUtc,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,long NetRial,string State,List<SellerDailyPayoutLine> Lines,string? BankStatus=null,DateTimeOffset? BankConfirmedAtUtc=null);
