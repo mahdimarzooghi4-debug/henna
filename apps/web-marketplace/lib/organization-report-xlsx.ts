@@ -1,4 +1,5 @@
-import type {OrganizationDashboardData} from "./organization-portal";
+import {organizationDate,type OrganizationDashboardData} from "./organization-portal";
+import {enrollmentPersianDigits,type EnrollmentItem} from "./organization-enrollment";
 import type {MemberUsagePage} from "./organization-member-usage";
 
 const enc=new TextEncoder();
@@ -49,6 +50,12 @@ export function organizationMemberUsageXlsx(data:MemberUsagePage):ArrayBuffer|nu
  if(!data.all||data.items.length!==data.total)return null;
  const useToman=data.items.every(m=>[m.grantedRial,m.availableRial,m.consumedRial].every(v=>v%10===0)),unit=useToman?"تومان":"ریال",div=useToman?10:1;
  const rows:(string|number)[][]=[["طرح",data.programName],["نام ثبت‌شده","موبایل پوشیده","نوع اعتبار","اعتبار اولیه ("+unit+")","مصرف خالص ("+unit+")","مانده ("+unit+")"]];
- for(const m of data.items)rows.push([m.displayName??"عضو سازمان",m.mobileMasked??"نامشخص",m.fundKind==="WELFARE"?"رفاهی":"حمایتی",m.grantedRial/div,m.consumedRial/div,m.availableRial/div]);
+ for(const m of data.items)rows.push([m.displayName??"عضو سازمان",m.mobileMasked?enrollmentPersianDigits(m.mobileMasked):"نامشخص",m.fundKind==="WELFARE"?"رفاهی":"حمایتی",m.grantedRial/div,m.consumedRial/div,m.availableRial/div]);
  return xlsxRows(rows,"مصرف افراد");
+}
+
+export function organizationRosterXlsx(items:readonly EnrollmentItem[]):ArrayBuffer{
+ const rows:(string|number)[][]=[["نام ثبت‌شده","گروه","شماره موبایل پوشیده","وضعیت","تاریخ ثبت"]];
+ for(const item of items)rows.push([item.displayName,item.memberGroup==="EMPLOYEE"?"کارمند":"مددجو",enrollmentPersianDigits(item.mobileMasked),item.state==="LINKED"?"عضویت تأییدشده":item.state==="REVOKED"?"عضویت لغوشده":"در انتظار احراز",organizationDate(item.createdAtUtc)]);
+ return xlsxRows(rows,"افراد سازمان");
 }

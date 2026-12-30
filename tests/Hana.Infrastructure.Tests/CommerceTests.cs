@@ -1613,6 +1613,10 @@ public sealed class CommerceTests
  var linkedRecipient=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",reviewedRecipient);Assert.True(linkedRecipient.StatusCode==HttpStatusCode.OK,await linkedRecipient.Content.ReadAsStringAsync());
  Assert.Equal("LINKED",await EnrollmentState(declaredId));
  Assert.DoesNotContain(declaredEntry.ReferenceFingerprint,await (await other.GetAsync(enrollmentPath)).Content.ReadAsStringAsync());
+ var rosterExportResponse=await other.GetAsync(enrollmentPath+"?all=true");Assert.Equal(HttpStatusCode.OK,rosterExportResponse.StatusCode);
+ var rosterExport=await rosterExportResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.True(rosterExport.GetProperty("all").GetBoolean());Assert.Equal(4,rosterExport.GetProperty("total").GetInt32());Assert.Equal(4,rosterExport.GetProperty("items").GetArrayLength());
+ Assert.DoesNotContain(declaredEntry.ReferenceFingerprint,rosterExport.GetRawText());Assert.DoesNotContain(enrollmentInput.reference,rosterExport.GetRawText());Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(enrollmentPath+"?all=true")).StatusCode);
+
  // Organization support is separate from all personal buyer/seller tickets.
  var orgSupportPath="/api/v1/organization/"+organizationId+"/support";
  var orgOpen=new{organizationId,subject="CI organization support",message="Initial organization request"};

@@ -78,7 +78,7 @@ try {
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
-      if(url.pathname.endsWith("/enrollments"))return answer({organizationId:ORG,page:1,pageSize:20,items:enrollmentItems});
+      if(url.pathname.endsWith("/enrollments")){const all=url.searchParams.get("all")==="true";return answer({organizationId:ORG,page:1,pageSize:all?enrollmentItems.length:20,...(all?{all:true,total:enrollmentItems.length}:{}),items:enrollmentItems});}
       const req=route.request(),bulk=(req.headers()["content-type"]??"").startsWith("multipart/form-data");
       if(url.pathname.endsWith("/preview")){
         previewGroup=bulk?"EMPLOYEE":req.postDataJSON().memberGroup;previewBulk=bulk;
@@ -101,23 +101,32 @@ try {
       : {organizations,programs,unreadNotifications:0,openTickets:0})});
   });
   mkdirSync("artifacts/henna-organization",{recursive:true});
+  async function capture(name,focus){
+    const original=page.viewportSize();
+    for(const [suffix,width,height] of [["mobile",390,900],["desktop",1440,1000]]){
+      await page.setViewportSize({width,height});await page.evaluate(()=>document.fonts.ready);
+      if(focus){await focus.waitFor();await focus.evaluate(el=>window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.scrollY-(innerWidth<851?68:20))));}
+      else await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:"artifacts/henna-organization/"+name+"-"+suffix+".png"});
+    }
+    await page.setViewportSize(original);
+  }
   await page.goto(base+"/organization");await page.getByRole("heading",{name:"داشبورد سازمان‌های تحت مدیریت"}).waitFor();
   const nav=page.getByRole("navigation",{name:"مسیرهای پنل سازمان",exact:true});
   assert.equal(await nav.getByRole("link").count(),6);
   assert.equal(await nav.getByRole("link",{name:"داشبورد",exact:true}).getAttribute("aria-current"),"page");
   await page.evaluate(()=>document.fonts.ready);
-  await page.screenshot({path:"artifacts/henna-organization/dashboard-mobile.png",fullPage:true});
-  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-organization/dashboard-desktop.png",fullPage:true});
-  await page.setViewportSize({width:390,height:844});
+  await assertResponsivePanel(page);await capture("dashboard");
+  await capture("dashboard-organizations",page.getByRole("heading",{name:"سازمان‌ها",exact:true}));
   await nav.getByRole("link",{name:"امور مالی",exact:true}).click();
   await page.getByRole("heading",{name:"امور مالی سازمان",exact:true}).waitFor();
   await page.getByRole("heading",{name:"اعتبار ثبت‌شده و مانده تخصیص",exact:true}).waitFor();
-  await page.screenshot({path:"artifacts/henna-organization/finance-mobile.png",fullPage:true});
+  await assertResponsivePanel(page);await capture("finance");
   await nav.getByRole("link",{name:"طرح‌های اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"فهرست طرح‌های سازمانی"}).waitFor();
   await page.getByRole("link",{name:"طرح قدیمی",exact:true}).waitFor();
   await page.getByRole("link",{name:"طرح آینده",exact:true}).waitFor();
-  await page.screenshot({path:"artifacts/henna-organization/programs-mobile.png",fullPage:true});
+  await capture("programs");
   await assertResponsivePanel(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByLabel("تاریخ انقضا",{exact:true}).selectOption("not-expired");
@@ -128,7 +137,7 @@ try {
   await page.getByLabel("سازمان",{exact:true}).selectOption(OTHER);
   await page.getByRole("link",{name:"طرح آینده",exact:true}).click();
   await page.getByRole("heading",{name:"طرح آینده",exact:true}).waitFor();
-  await page.screenshot({path:"artifacts/henna-organization/program-detail-mobile.png",fullPage:true});
+  await capture("program-detail");
   await page.getByText("هنوز منقضی نشده",{exact:true}).waitFor();
   assert.equal(await page.getByRole("heading",{name:"طرح قدیمی",exact:true}).count(),0);
   await page.goto(base+"/organization/programs/"+FOREIGN);
@@ -162,9 +171,9 @@ try {
   await usage.getByText("۲۰۰ تومان",{exact:true}).first().waitFor();
   const download=page.waitForEvent("download");await page.getByRole("button",{name:"دریافت گزارش اکسل"}).click();const workbook=await download;await workbook.saveAs("artifacts/henna-organization/usage-report.xlsx");
   const xlsx=readFileSync("artifacts/henna-organization/usage-report.xlsx");assert.equal(xlsx.readUInt32LE(0),0x04034b50);assert.ok(xlsx.includes(Buffer.from("طرح آینده")));assert.ok(!xlsx.includes(Buffer.from("طرح قدیمی")));assert.ok(xlsx.includes(Buffer.from('t="n"><v>200</v>')));
-  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/usage-mobile.png"});
+  await capture("usage");await capture("usage-months",page.getByRole("region",{name:"روند ماهانه اعتبار"}));
   await page.getByLabel("طرح گزارش افراد",{exact:true}).selectOption(SECOND);await page.getByRole("region",{name:"مصرف افراد سازمان"}).getByText("کارمند نمونه",{exact:true}).waitFor();
-  const memberDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل افراد",exact:true}).click();const memberWorkbook=await memberDownload;await memberWorkbook.saveAs("artifacts/henna-organization/member-usage.xlsx");const mx=readFileSync("artifacts/henna-organization/member-usage.xlsx");assert.ok(mx.includes(Buffer.from("کارمند نمونه")));assert.ok(!mx.includes(Buffer.from("0012345679")));await page.getByRole("region",{name:"مصرف افراد سازمان"}).scrollIntoViewIfNeeded();await page.screenshot({path:"artifacts/henna-organization/member-usage-mobile.png"});
+  const memberDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل افراد",exact:true}).click();const memberWorkbook=await memberDownload;await memberWorkbook.saveAs("artifacts/henna-organization/member-usage.xlsx");const mx=readFileSync("artifacts/henna-organization/member-usage.xlsx");assert.ok(mx.includes(Buffer.from("کارمند نمونه")));assert.ok(!mx.includes(Buffer.from("0012345679")));await capture("member-usage",page.getByRole("region",{name:"مصرف افراد سازمان"}));
   assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -216,7 +225,7 @@ try {
   await page.getByRole("heading",{name:"تعریف افراد سازمان",exact:true}).evaluate(el=>window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.scrollY-80)));
   await page.screenshot({path:"artifacts/henna-organization/enrollment-manual.png"});
   await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>window.scrollTo(0,0));
-  await page.screenshot({path:"artifacts/henna-organization/enrollment-manual-desktop.png",fullPage:true});
+  await page.screenshot({path:"artifacts/henna-organization/enrollment-manual-desktop.png"});
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"تأیید نهایی ثبت"}).click();
   await page.getByText("۱ فرد ثبت شد و در انتظار احراز است.").waitFor();
@@ -230,12 +239,13 @@ try {
   await page.getByRole("heading",{name:"تعریف افراد سازمان",exact:true}).evaluate(el=>window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.scrollY-80)));
   await page.screenshot({path:"artifacts/henna-organization/enrollment-bulk.png"});
   await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>window.scrollTo(0,0));
-  await page.screenshot({path:"artifacts/henna-organization/enrollment-bulk-desktop.png",fullPage:true});
+  await page.screenshot({path:"artifacts/henna-organization/enrollment-bulk-desktop.png"});
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"تأیید نهایی ثبت"}).click();
   await page.getByText("۱ فرد ثبت شد و در انتظار احراز است.").waitFor();
   await page.getByText("کارمند نمونه",{exact:true}).waitFor();
   assert.equal(enrollmentItems.length,2);
+  const rosterDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل فهرست افراد",exact:true}).click();const rosterWorkbook=await rosterDownload;await rosterWorkbook.saveAs("artifacts/henna-organization/roster.xlsx");const rosterBytes=readFileSync("artifacts/henna-organization/roster.xlsx");assert.ok(rosterBytes.includes(Buffer.from("مددجوی نمونه")));assert.ok(rosterBytes.includes(Buffer.from("کارمند نمونه")));assert.ok(!rosterBytes.includes(Buffer.from("0012345679")));await assertResponsivePanel(page);
   await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).getByRole("link",{name:"پشتیبانی",exact:true}).click();
   await page.getByLabel("موضوع",{exact:true}).fill("درخواست آزمایشی سازمان");
   await page.getByLabel("شرح درخواست",{exact:true}).fill("سوال درباره اعتبار سازمان");
@@ -244,7 +254,7 @@ try {
   await page.getByLabel("پیام جدید",{exact:true}).fill("پیگیری در همین گفتگو");
   await page.getByRole("button",{name:"ارسال پاسخ",exact:true}).click();
   await page.getByText("پیگیری در همین گفتگو",{exact:true}).waitFor();
-  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/support-mobile.png"});
+  await assertResponsivePanel(page);await capture("support",page.getByRole("heading",{name:"درخواست جدید",exact:true}));await capture("support-thread",page.getByRole("heading",{name:"گفتگوی درخواست",exact:true}));
   await page.goto(base+"/support/organizations");
   await page.getByRole("button",{name:"مشاهده گفتگو",exact:true}).click();
   await page.getByText("پیگیری در همین گفتگو",{exact:true}).waitFor();
@@ -255,7 +265,7 @@ try {
   await page.getByText("پاسخ جدید پشتیبانی",{exact:true}).waitFor();
   await page.getByRole("button",{name:"خواندم",exact:true}).click();
   await page.getByText("خوانده شده",{exact:true}).waitFor();
-  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/notifications-mobile.png"});
+  await assertResponsivePanel(page);await capture("notifications");
   assert.equal(supportMessages.length,3);
   await page.goto(base+"/organization/programs/requests");
   await page.getByLabel("سازمان طرح",{exact:true}).selectOption(OTHER);
@@ -282,7 +292,7 @@ try {
   await page.getByLabel("مبلغ (تومان)",{exact:true}).fill("100");
   await page.getByRole("button",{name:"ارسال مبالغ برای تأیید مالی",exact:true}).click();
   await page.getByText("در انتظار بررسی حنا",{exact:true}).waitFor();
-  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/credit-requests-mobile.png"});
+  await assertResponsivePanel(page);await capture("credit-requests",page.getByRole("heading",{name:"طرح‌های پیشنهادی",exact:true}));await capture("credit-allocation",page.getByRole("heading",{name:"درخواست‌های تخصیص",exact:true}));
   await page.goto(base+"/admin/workforce/organization-credit-requests");
   await page.getByRole("button",{name:"بررسی مبالغ",exact:true}).click();
   await page.getByLabel("توضیح و مرجع بررسی",{exact:true}).fill("تأیید مبالغ سازمان");
@@ -290,6 +300,10 @@ try {
   await page.getByText("تخصیص انجام شده",{exact:true}).waitFor();
 
 
+  await page.goto(base+"/organization/reports");await page.getByRole("heading",{name:"گزارش‌های سازمانی"}).waitFor();await capture("reports");
+  await page.goto(base+"/organization/account");await page.getByRole("heading",{name:"اطلاعات و دسترسی‌ها",exact:true}).waitFor();await capture("account");
+  let signouts=0;await page.route("**/api/auth/session",route=>{if(route.request().method()==="DELETE"){signouts++;return route.fulfill({status:204});}return route.fulfill({status:401,contentType:"application/json",body:"{}"});});
+  await page.getByRole("button",{name:"خروج از حساب",exact:true}).last().click();await page.waitForURL(/\/auth\?returnTo=%2Forganization/);assert.equal(signouts,1);
   assert.equal(requests,1);
   assert.equal(verifications,1);
   assert.ok(calls >= 10);

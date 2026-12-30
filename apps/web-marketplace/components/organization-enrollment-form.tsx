@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import type {EnrollmentGroup,EnrollmentItem,EnrollmentPreview,EnrollmentError} from "../lib/organization-enrollment";
 import {parseEnrollmentErrors,parseEnrollmentItems,parseEnrollmentPreview,enrollmentPersianDigits,enrollmentAsciiDigits} from "../lib/organization-enrollment";
 import styles from "./organization-enrollment-form.module.css";
+import {organizationRosterXlsx} from "../lib/organization-report-xlsx";
 const template="\ufeffdisplayName,externalReference,phone\r\n";
 type Manual={displayName:string;reference:string;mobile:string};
 type Input={group:EnrollmentGroup;manual:Manual;file:File|null};
@@ -39,7 +40,9 @@ export function OrganizationEnrollmentForm({organizationId,supportive}:{organiza
    setIntent(null);setPreview(null);setManual({displayName:"",reference:"",mobile:""});setFile(null);setPage(1);reload(v=>v+1);setMessage(new Intl.NumberFormat("fa-IR").format(items.length)+" فرد ثبت شد و در انتظار احراز است.");
   }catch{setMessage("نتیجه ثبت تأیید نشد. برای تلاش دوباره همین درخواست را ارسال کنید.");}finally{setBusy(false);}
  }
- const locked=busy||intent!==null;
+ const [exporting,setExporting]=useState(false);
+ async function exportRoster(){if(exporting||busy||intent)return;setExporting(true);setMessage("");try{const r=await fetch(route+"?all=true",{cache:"no-store",signal:AbortSignal.timeout(30000)});const d=await r.json();const items=parseEnrollmentItems(d?.items,10000);if(!r.ok||d?.organizationId!==organizationId||d?.all!==true||d?.page!==1||!Number.isSafeInteger(d?.total)||d.total!==d.pageSize||!items||items.length!==d.total)throw Error();const url=URL.createObjectURL(new Blob([organizationRosterXlsx(items)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));const a=document.createElement("a");a.href=url;a.download="hana-organization-roster.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{setMessage("خروجی کامل افراد تأیید نشد؛ فایل ناقص دریافت نمی‌شود.");}finally{setExporting(false);}}
+ const locked=busy||intent!==null||exporting;
  return <section className={styles.panel} aria-label="ثبت افراد سازمان"><div className={styles.heading}><h2>تعریف افراد سازمان</h2><p>ثبت فرد در فهرست سازمان، به‌معنی احراز یا تخصیص اعتبار نیست.</p></div>
  <div className={styles.tabs}><button type="button" className={mode==="manual"?styles.active:""} disabled={locked} onClick={()=>{setMode("manual");clear();}}>ثبت دستی</button><button type="button" className={mode==="bulk"?styles.active:""} disabled={locked} onClick={()=>{setMode("bulk");clear();}}>ثبت گروهی اکسل</button></div>
  <div className={styles.fields}><label>گروه فرد<select aria-label="گروه فرد" value={group} disabled={locked} onChange={e=>{setGroup(e.target.value as EnrollmentGroup);clear();}}><option value="EMPLOYEE">کارمند</option>{supportive&&<option value="SUPPORT_RECIPIENT">مددجو</option>}</select></label>
@@ -48,7 +51,7 @@ export function OrganizationEnrollmentForm({organizationId,supportive}:{organiza
  {message&&<p role="status" className={styles.note}>{message}</p>}
  {errors.length>0&&<div role="alert" className={styles.errors}><h3>خطاهای ثبت</h3>{errors.map((e,i)=><p key={i}>ردیف {new Intl.NumberFormat("fa-IR").format(e.row)}: {e.message}</p>)}</div>}
  {preview&&<div><h3>پیش‌نمایش {new Intl.NumberFormat("fa-IR").format(preview.totalRows)} ردیف</h3><div className={styles.rows}>{preview.rows.map(r=><div key={r.row}><span>{r.displayName}</span><bdi dir="ltr">{enrollmentPersianDigits(r.mobileMasked)}</bdi></div>)}</div>{!preview.valid&&<p className={styles.note}>تا رفع همه خطاها، ثبت گروهی انجام نمی‌شود.</p>}</div>}
- <div className={styles.heading}><h3>افراد ثبت‌شده</h3><p>این فهرست صرفاً متعلق به همین سازمان است.</p></div>
+ <div className={styles.heading}><h3>افراد ثبت‌شده</h3><p>این فهرست صرفاً متعلق به همین سازمان است.</p><div className={styles.actions}><button type="button" disabled={locked||listError} onClick={()=>void exportRoster()}>{exporting?"در حال آماده‌سازی…":"خروجی اکسل فهرست افراد"}</button></div></div>
  {listError?<p role="alert">دریافت فهرست تأیید نشد.</p>:registered.length===0?<p>فردی در این فهرست ثبت نشده است.</p>:<div className={styles.rows}>{registered.map(r=><div key={r.id}><strong>{r.displayName}</strong><span>{r.memberGroup==="EMPLOYEE"?"کارمند":"مددجو"}</span><bdi dir="ltr">{enrollmentPersianDigits(r.mobileMasked)}</bdi><span>{r.state==="LINKED"?"عضویت تأییدشده":r.state==="REVOKED"?"عضویت لغوشده":"در انتظار احراز"}</span></div>)}</div>}
  <div className={styles.actions}><button disabled={page<=1} onClick={()=>setPage(v=>v-1)}>قبلی</button><button disabled={registered.length<20||page>=10000} onClick={()=>setPage(v=>v+1)}>بعدی</button><button onClick={()=>reload(v=>v+1)}>تازه‌سازی</button></div>
  </section>;

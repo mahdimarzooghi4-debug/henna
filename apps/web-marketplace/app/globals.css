@@ -5363,3 +5363,30 @@ html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
   .seller-panel__sidebar--polished .seller-panel__nav {grid-template-columns:1fr;}
   .seller-panel__sidebar--polished .seller-panel__nav-item {min-height:40px;}
 }
+
+/* Organization portal: compact authenticated workspace, RTL metrics and responsive cards. */
+.organization-portal:not(.organization-portal--gate) .organization-portal__header{padding:18px 22px;gap:16px;align-items:center}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header h1{font-size:clamp(22px,2.3vw,30px);line-height:1.55;margin:0}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header p{margin:6px 0 0;font-size:14px;line-height:1.75}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header-actions>*{width:auto;min-width:0;padding:9px 14px;min-height:40px}
+.organization-portal .seller-commerce__section-title{align-items:flex-start;flex-wrap:wrap}
+.organization-portal .seller-commerce__section-title>span{white-space:nowrap;color:#756d65;font-size:13px}
+.organization-portal .organization-portal__boundary a{color:#a34834;font-weight:700}
+@media(max-width:850px){
+ .organization-portal:not(.organization-portal--gate){padding-top:12px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header{display:flex;flex-direction:column;align-items:stretch;padding:16px;gap:12px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header h1{font-size:21px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header-actions{width:100%;justify-content:flex-start}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header-actions>*{flex:0 1 auto;width:auto;font-size:13px}
+ .organization-portal__metrics,.organization-portal__signals{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .organization-portal__metrics article,.organization-portal__signals article{min-height:90px;padding:12px}
+ .organization-portal__metrics strong,.organization-portal__signals strong{font-size:19px;line-height:1.35}
+ .organization-portal__metrics span,.organization-portal__signals span{font-size:12px}
+ .organization-portal__panel{padding:16px}
+ .organization-portal__panel h2{font-size:18px}
+ .organization-portal__org-card,.organization-portal__program{padding:12px}
+ .organization-portal__org-card .seller-commerce__facts,.organization-portal__program dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .organization-portal__program dl div,.organization-portal__org-card .seller-commerce__facts div{min-width:0;padding:10px}
+ .organization-portal__org-card .seller-commerce__facts dd,.organization-portal__program dd{overflow-wrap:anywhere;font-size:14px}
+}

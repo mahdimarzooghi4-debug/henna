@@ -171,14 +171,16 @@ public sealed partial class CommerceService
   if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct)){_ = await Get<CommerceOrganization>(org,"ORGANIZATION",ct);return;}
   _=await RequireOrganizationRosterManager(actor,org,ct);
  }
- public async Task<object> OrganizationEnrollmentsAsync(Guid actor,Guid orgId,int page,CancellationToken ct)
+ public async Task<object> OrganizationEnrollmentsAsync(Guid actor,Guid orgId,int page,CancellationToken ct,bool all=false)
  {
-  if(page is <1 or >10000)throw new ArgumentException("Page.");
+  if(page is <1 or >10000||all&&page!=1)throw new ArgumentException("Page.");
   await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
   await RequireEnrollmentReadAccess(actor,orgId,ct);
-  var records=await db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==orgId).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  var query=db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==orgId).OrderByDescending(d=>d.Id);
+  var total=await query.CountAsync(ct);if(all&&total>10000)throw new CommerceConflict("ORGANIZATION_ROSTER_EXPORT_LIMIT");
+  var records=all?await query.Take(10001).ToListAsync(ct):await query.Skip((page-1)*20).Take(20).ToListAsync(ct);if(all&&records.Count!=total)throw new CommerceConflict("ORGANIZATION_ROSTER_CHANGED");
   var items=records.Select(d=>{var e=JsonSerializer.Deserialize<OrganizationEnrollment>(d.Body)!;if(e.Id!=d.Id||e.OrganizationId!=orgId)throw new InvalidOperationException("Roster mismatch.");return EnrollmentPublic(e);}).ToArray();
   await tx.CommitAsync(ct);await RequireEnrollmentReadAccess(actor,orgId,ct);
-  return new{organizationId=orgId,items,page,pageSize=20};
+  return new{organizationId=orgId,items,page,pageSize=all?total:20,total,all};
  }
 }

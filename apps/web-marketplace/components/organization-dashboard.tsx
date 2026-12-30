@@ -5,6 +5,7 @@ import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
 import {OrganizationSupportPanel} from "./organization-support-panel";
 import {OrganizationCreditRequestsPanel} from "./organization-credit-requests-panel";
+import {OrganizationSignOut} from "./organization-sign-out";
 import {OrganizationMemberUsagePanel} from "./organization-member-usage-panel";
 import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
@@ -163,18 +164,14 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
     (sum, item) => sum + item.unallocatedRial, 0);
   const beneficiaries = data.organizations.reduce(
     (sum, item) => sum + item.beneficiaryCount, 0);
+  const fa=new Intl.NumberFormat("fa-IR-u-nu-arabext");
 
   return (
     <main className="organization-portal" dir="rtl">
       <header className="organization-portal__header">
         <div>
-          <img className="organization-portal__logo" src="/hana-logo.png" alt="حنا" />
-          <p className="seller-panel__eyebrow">پرتال سازمانی</p>
           <h1>داشبورد سازمان‌های تحت مدیریت</h1>
-          <p>
-            این صفحه فقط دادهٔ ثبت‌شده و مجاز همان سازمان‌ها را نشان می‌دهد؛
-            ورودی منبع داده یا تخصیص جدید بدون مسیر مصوب مالی ساخته نمی‌شود.
-          </p>
+          <p>خلاصه اعضا، طرح‌ها و اعتبار سازمان‌های شما.</p>
         </div>
         <div className="organization-portal__header-actions">
           <button type="button" className="seller-commerce__refresh"
@@ -191,7 +188,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
           <strong>{new Intl.NumberFormat("fa-IR").format(data.organizations.length)}</strong>
         </article>
         <article>
-          <span>عضویت مشمولان در سازمان‌ها</span>
+          <span>اعضای ثبت‌شده</span>
           <strong>{new Intl.NumberFormat("fa-IR").format(beneficiaries)}</strong>
         </article>
         <article>
@@ -208,7 +205,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
         <div className="seller-commerce__section-title">
           <div>
             <h2>سازمان‌ها</h2>
-            <p>عضویت مدیریتی فعال، بدون نمایش هویت مشمولان. مجموع عضویت‌ها شمار افراد یکتا نیست.</p>
+            <p>اطلاعات هر سازمان به تفکیک نمایش داده می‌شود.</p>
           </div>
         </div>
         <div className="organization-portal__org-grid">
@@ -216,9 +213,9 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
             <article key={item.id} className="organization-portal__org-card">
               <h3>{item.name}</h3>
               <dl className="seller-commerce__facts">
-                <div><dt>مدیر فعال</dt><dd>{item.managerCount}</dd></div>
-                <div><dt>گروه‌های ثبت‌شده</dt><dd>{item.beneficiaryCount}</dd></div><div><dt>نوع سازمان</dt><dd>{item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</dd></div>{item.employeeCount!==undefined&&<div><dt>کارکنان</dt><dd>{item.employeeCount}</dd></div>}{item.supportRecipientCount!==undefined&&<div><dt>مددجویان</dt><dd>{item.supportRecipientCount}</dd></div>}
-                <div><dt>طرح</dt><dd>{item.programCount}</dd></div>
+                <div><dt>مدیر فعال</dt><dd>{fa.format(item.managerCount)}</dd></div>
+                <div><dt>اعضای سازمان</dt><dd>{fa.format(item.beneficiaryCount)}</dd></div><div><dt>نوع سازمان</dt><dd>{item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</dd></div>{item.employeeCount!==undefined&&<div><dt>کارکنان</dt><dd>{fa.format(item.employeeCount)}</dd></div>}{item.supportRecipientCount!==undefined&&<div><dt>مددجویان</dt><dd>{fa.format(item.supportRecipientCount)}</dd></div>}
+                <div><dt>طرح</dt><dd>{fa.format(item.programCount)}</dd></div>
               </dl>
             </article>
           ))}
@@ -230,8 +227,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
           <div>
             <h2>طرح‌های مرتبط</h2>
             <p>
-              منابع و ضرایب فقط از رکوردهای مصوب سرور می‌آیند؛ این نما امکان
-              تغییر خودسرانه الگوریتم یا تأمین مالی نمی‌دهد.
+              طرح‌های اعتباری و مانده قابل تخصیص هر طرح.
             </p>
           </div>
           <span>کل ثبت‌شده: {organizationRial(funded)}</span>
@@ -276,22 +272,16 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
 
       <section className="organization-portal__signals">
         <article>
-          <span>اعلان خوانده‌نشده مدیر</span>
+          <span>اعلان‌های خوانده‌نشده</span>
           <strong>{new Intl.NumberFormat("fa-IR").format(data.unreadNotifications)}</strong>
         </article>
         <article>
-          <span>تیکت باز مدیر</span>
+          <span>درخواست‌های باز پشتیبانی</span>
           <strong>{new Intl.NumberFormat("fa-IR").format(data.openTickets)}</strong>
         </article>
       </section>
 
-      <p className="organization-portal__boundary">
-        اعتبار ثبت‌شده و باقی‌مانده تخصیص، گزارش مصرف یا تأیید واریز بانکی نیستند.
-        گزارش تطبیق مشمولان، مصرف اعتبار و روند توزیع در این نما در دسترس نیستند.
-        همگام‌سازی افراد/API بیرونی سازمان و ایجاد منبع مالی واقعی هنوز نیازمند
-        اتصال و دادهٔ مورد تأیید است؛ این صفحه هیچ «همگام‌سازی موفق» یا تخصیص
-        ساختگی نمایش نمی‌دهد.
-      </p>
+      <p className="organization-portal__boundary">برای مشاهده مصرف، بازگشت اعتبار و گزارش افراد به <a href="/organization/reports">گزارش‌ها</a> بروید. اعتبار ثبت‌شده به معنی تأیید واریز بانکی نیست.</p>
     </main>
   );
 }
@@ -318,9 +308,9 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
     <main className="organization-portal" dir="rtl">
       <header className="organization-portal__header">
         <div>
-          <p className="seller-panel__eyebrow">پرتال سازمانی</p>
+          
           <h1>{view === "programs" ? "فهرست طرح‌های سازمانی" : "وضعیت سازمان‌های تحت مدیریت"}</h1>
-          <p>وضعیت انقضا فقط بر اساس زمان دریافت اطلاعات و تاریخ ثبت‌شدهٔ طرح است.</p>
+          <p>طرح‌های سازمان خود را مشاهده و پیگیری کنید.</p>
         </div>
         <div className="organization-portal__header-actions">
           <a className="auth-card__secondary" href="/organization">داشبورد سازمانی</a>
@@ -425,7 +415,7 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
     <main className="organization-portal" dir="rtl">
       <header className="organization-portal__header">
         <div>
-          <p className="seller-panel__eyebrow">پرتال سازمانی</p>
+          
           <h1>{reports ? "گزارش‌های سازمانی" : "مصرف و وضعیت اعتبار"}</h1>
           <p>اطلاعات فقط برای سازمان‌های تحت مدیریت این حساب نمایش داده می‌شود.</p>
         </div>
@@ -477,7 +467,7 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
       {summary&&<OrganizationMemberUsagePanel key={selected} organizationId={selected} programs={scopedPlans}/>}
       {summary && <section className="organization-portal__panel" aria-label="تطبیق افراد ثبت‌شده"><h2>وضعیت ثبت و احراز افراد</h2>
       {selectedOrg?.enrollmentPendingCount!==undefined&&selectedOrg.enrollmentLinkedCount!==undefined&&selectedOrg.enrollmentRevokedCount!==undefined?<dl className="seller-commerce__facts"><div><dt>در انتظار احراز</dt><dd>{fa.format(selectedOrg.enrollmentPendingCount)}</dd></div><div><dt>عضویت تأییدشده</dt><dd>{fa.format(selectedOrg.enrollmentLinkedCount)}</dd></div><div><dt>عضویت لغوشده</dt><dd>{fa.format(selectedOrg.enrollmentRevokedCount)}</dd></div></dl>:<p>{unavailable}</p>}<p>فقط افرادی که از مسیر ثبت دستی یا گروهی سازمان تعریف شده‌اند در این آمار هستند.</p></section>}
-      {summary&&<section className="organization-portal__panel" aria-label="روند ماهانه اعتبار"><h2>روند ماهانه اعتبار</h2><p>گزارش گردش داخلی اعتبار بر پایه زمان ثبت تراکنش‌ها، نه گردش حساب بانکی.</p>{trend===null?<p>{unavailable}</p>:trend.length===0?<p>گردش اعتباری ثبت نشده است.</p>:<div className="organization-portal__org-grid">{[...trend].reverse().map(m=><article className="organization-portal__org-card" key={m.year+"-"+m.month}><h3>{monthNames[m.month-1]} {fa.format(m.year)}</h3><dl className="seller-commerce__facts"><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(m.fundedRial)}</dd></div><div><dt>تخصیص اعتبار</dt><dd>{organizationRial(m.allocatedRial)}</dd></div><div><dt>مصرف ثبت‌شده</dt><dd>{organizationRial(m.chargedRial)}</dd></div><div><dt>بازگشت اعتبار</dt><dd>{organizationRial(m.refundedRial)}</dd></div></dl></article>)}</div>}</section>}
+      {summary&&<section className="organization-portal__panel" aria-label="روند ماهانه اعتبار"><h2>روند ماهانه اعتبار</h2><p>گزارش گردش داخلی اعتبار بر پایه زمان ثبت تراکنش‌ها، نه گردش حساب بانکی.</p>{trend===null?<p>{unavailable}</p>:trend.length===0?<p>گردش اعتباری ثبت نشده است.</p>:<div className="organization-portal__org-grid">{[...trend].reverse().map(m=><article className="organization-portal__org-card" key={m.year+"-"+m.month}><h3>{monthNames[m.month-1]} {new Intl.NumberFormat("fa-IR-u-nu-arabext",{useGrouping:false}).format(m.year)}</h3><dl className="seller-commerce__facts"><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(m.fundedRial)}</dd></div><div><dt>تخصیص اعتبار</dt><dd>{organizationRial(m.allocatedRial)}</dd></div><div><dt>مصرف ثبت‌شده</dt><dd>{organizationRial(m.chargedRial)}</dd></div><div><dt>بازگشت اعتبار</dt><dd>{organizationRial(m.refundedRial)}</dd></div></dl></article>)}</div>}</section>}
     </main>
   );
 }
@@ -486,8 +476,8 @@ function OrganizationAuxiliary({data,view,refresh}:{data:OrganizationDashboardDa
  if(view==="support"||view==="notifications")return <OrganizationSupportPanel organizations={data.organizations} notifications={view==="notifications"}/>;
  const title={finance:"امور مالی سازمان",support:"پشتیبانی سازمان",account:"اطلاعات و دسترسی‌ها",notifications:"اعلان‌ها"}[view];
  const fa=new Intl.NumberFormat("fa-IR");
- return <main className="organization-portal" dir="rtl"><header className="organization-portal__header"><div><p className="seller-panel__eyebrow">پنل سازمان</p><h1>{title}</h1></div><button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button></header>
+ return <main className="organization-portal" dir="rtl"><header className="organization-portal__header"><div><h1>{title}</h1></div><button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button></header>
  {view==="finance"&&<section className="organization-portal__panel"><h2>اعتبار ثبت‌شده و مانده تخصیص</h2><p>این گزارش از برنامه‌های ثبت‌شده است؛ مانده تخصیص با مانده بانکی یا مصرف متفاوت است.</p><div className="organization-portal__org-grid">{data.programs.map(p=><article key={p.id} className="organization-portal__org-card"><h3><a href={"/organization/programs/"+encodeURIComponent(p.id)}>{p.name}</a></h3><p>{data.organizations.find(o=>o.id===p.organizationId)?.name}</p><dl className="seller-commerce__facts"><div><dt>منبع</dt><dd>{p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"قدیمی؛ تعیین نشده"}</dd></div><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):"در دسترس نیست"}</dd></div><div><dt>مانده تخصیص‌یافته نزد افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):"در دسترس نیست"}</dd></div><div><dt>برگشت اعتبار</dt><dd>{p.usage?organizationRial(p.usage.refundedRial):"در دسترس نیست"}</dd></div></dl></article>)}</div>{!data.programs.length&&<p>طرح اعتباری ثبت نشده است.</p>}</section>}
- {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"تجاری":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p></section>}
+ {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"تجاری":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p><OrganizationSignOut/></section>}
  </main>;
 }

@@ -3,6 +3,7 @@ import type {ReactNode} from "react";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import styles from "./organization-shell.module.css";
+import {OrganizationSignOut} from "./organization-sign-out";
 const tabs=[
  {label:"داشبورد",short:"داشبورد",href:"/organization",icon:"M3 10 12 3l9 7v11H3z M9 21v-7h6v7"},
  {label:"افراد سازمان",short:"افراد",href:"/organization/roster",icon:"M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2 21v-3a7 7 0 0 1 14 0v3 M17 5a3 3 0 0 1 0 6m5 10v-3a6 6 0 0 0-5-6"},
@@ -24,5 +25,5 @@ export function OrganizationShell({children}:{children:ReactNode}){
  const brand=<Link href="/organization" className={styles.brand} aria-label="داشبورد حنا"><img src="/hana-logo.png" alt="حنا"/><span>پنل سازمان</span></Link>;
  const bell=<Link className={styles.action} href="/organization/notifications" aria-label="اعلان‌ها">{icon("M5 8a7 7 0 0 1 14 0c0 5 2 7 2 8H3c0-1 2-3 2-8M9 20h6")}</Link>;
  const account=<Link className={styles.action} href="/organization/account" aria-label="اطلاعات و دسترسی‌ها">{icon("M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z M3 21v-3a9 9 0 0 1 18 0v3")}</Link>;
- return <div dir="rtl" className={styles.shell}><aside className={styles.sidebar}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div><span className={styles.group}>مدیریت سازمان</span>{nav(false)}</aside><div className={styles.content}><header className={styles.mobileHeader}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div></header>{children}</div>{nav(true)}</div>;
+ return <div dir="rtl" className={styles.shell}><aside className={styles.sidebar}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div><span className={styles.group}>مدیریت سازمان</span>{nav(false)}<OrganizationSignOut sidebar/></aside><div className={styles.content}><header className={styles.mobileHeader}>{brand}<div className={styles.sidebarActions}>{bell}{account}</div></header>{children}</div>{nav(true)}</div>;
 }

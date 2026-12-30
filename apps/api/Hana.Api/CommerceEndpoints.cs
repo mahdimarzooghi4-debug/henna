@@ -125,8 +125,8 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().OperationsStoresAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/organization/{id:guid}/roster",(Guid id,int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OrganizationRosterAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
- rest.MapGet("/organization/{id:guid}/enrollments",(Guid id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>
-  services.GetRequiredService<CommerceService>().OrganizationEnrollmentsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapGet("/organization/{id:guid}/enrollments",(Guid id,int? page,bool? all,HttpContext http,IServiceProvider services,CancellationToken ct)=>
+  services.GetRequiredService<CommerceService>().OrganizationEnrollmentsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct,all??false));
  rest.MapPost("/organization/{id:guid}/enrollments/{operation}",async(Guid id,string operation,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
   if(operation is not("preview" or "commit"))return Results.NotFound();
   var service=services.GetRequiredService<CommerceService>();var actor=(Guid)http.Items["CommerceActor"]!;
