@@ -26,6 +26,7 @@ export const sellerBankNotice =
   "این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.";
 export const sellerSettlementSchedule =
   "چرخه مصوب حنا هر شب ساعت ۰۰:۰۰ به وقت ایران است؛ زمان واریز نهایی از سوی بانک تأیید می‌شود. در صورت توقف سامانه، اجرای چرخه باید بررسی شود.";
+export const sellerDisplayDigits=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 const number = (n:number) => new Intl.NumberFormat("fa-IR").format(n);
 export function sellerPersianDate(value:string,withTime=false){return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",dateStyle:withTime?"medium":"long",...(withTime?{timeStyle:"short" as const}:{}),timeZone:"Asia/Tehran"}).format(new Date(value));}
 const integer = (n:number)=>Number.isSafeInteger(n)&&n>=0;

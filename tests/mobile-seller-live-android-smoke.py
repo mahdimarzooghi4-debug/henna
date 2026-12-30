@@ -129,9 +129,9 @@ def main():
     tap_text("ریز فاکتورهای این تسویه")
     for _ in range(6):
         _,screen=hierarchy()
-        if "فاکتور 60000000" in screen:break
+        if "فاکتور ۶۰۰۰۰۰۰۰" in screen:break
         execute("adb","shell","input","swipe","500","1450","500","500","300")
-    wait_screen("فاکتور 60000000")
+    wait_screen("فاکتور ۶۰۰۰۰۰۰۰")
     for _ in range(5):
         _,screen=hierarchy()
         if "دریافت PDF فاکتور" in screen:break

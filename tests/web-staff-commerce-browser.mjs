@@ -528,6 +528,7 @@ async function main() {
       await daily.getByText("در انتظار اتصال و تأیید بانکی",{exact:true}).waitFor();
       await daily.getByText("ریز فاکتورهای این تسویه",{exact:true}).click();
       await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).waitFor();
+      await daily.getByText("۶۰۰۰۰۰۰۰",{exact:true}).waitFor();
       assert.equal(await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).getAttribute("href"),"/seller/orders/"+ORDER+"/invoice");
     }
     if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
