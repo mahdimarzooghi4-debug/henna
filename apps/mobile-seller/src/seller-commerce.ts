@@ -10,8 +10,8 @@ import {validSellerCommerceCommand} from "../../web-marketplace/lib/web-pending-
 import {parseBuyerPage,parseBuyerProduct,validCatalogImageUrl,type BuyerProduct} from "../../web-marketplace/lib/buyer-catalog.ts";
 import {matchesMonoPackagingCommand,parseMonoPackagingCommand,parseMonoPackagingProjection} from "../../web-marketplace/lib/mono-packaging-contract.ts";
 
-export type SellerRead = "availability"|"orders"|"returns"|"offers"|"service-listings"|"settlements"|"notifications"|"tickets"|"report"|"mono-packaging-profiles";
-const upstream:Record<SellerRead,string>={availability:"/seller/availability",orders:"/seller/orders",returns:"/seller/incidents",offers:"/seller/offers","service-listings":"/seller/service-listings",settlements:"/seller/settlements",notifications:"/seller/notifications",tickets:"/me/tickets",report:"/seller/report","mono-packaging-profiles":"/seller/mono-packaging-profiles"};
+export type SellerRead = "availability"|"orders"|"returns"|"offers"|"service-listings"|"settlements"|"payout-batches"|"notifications"|"tickets"|"report"|"mono-packaging-profiles";
+const upstream:Record<SellerRead,string>={availability:"/seller/availability",orders:"/seller/orders",returns:"/seller/incidents",offers:"/seller/offers","service-listings":"/seller/service-listings",settlements:"/seller/settlements","payout-batches":"/seller/payout-batches",notifications:"/seller/notifications",tickets:"/me/tickets",report:"/seller/report","mono-packaging-profiles":"/seller/mono-packaging-profiles"};
 const pattern=/^hn1_[A-Za-z0-9_-]{43}$/;
 const obj=(x:unknown):Record<string,unknown>|null=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:null;
 const eq=(a:unknown,b:unknown)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
@@ -81,8 +81,10 @@ export class SellerCommerceClient{
  }
  async get<T>(accountId:string,path:SellerRead,page=1):Promise<T>{
   if(!commerceId(accountId)||!Number.isInteger(page)||page<1||page>10000||!Object.hasOwn(upstream,path))throw new StaffCommerceError(400);
-  const value=await this.request(upstream[path]+(path==="report"||path==="availability"?"":"?page="+page),await this.tokenFor(accountId));
+  const token=await this.tokenFor(accountId);
+  const value=await this.request(upstream[path]+(path==="report"||path==="availability"?"":"?page="+page),token);
   const parsed=parseStaffCommerce("seller",path,"GET",value,page);if(parsed===null||(path==="availability"&&!ownAvailability(parsed,accountId)))throw new StaffCommerceError(503);
+  if(path==="payout-batches"&&(!Array.isArray(parsed)||parsed.some(v=>!v||typeof v!=="object"||!("sellerId" in v)||String(v.sellerId).toLowerCase()!==accountId.toLowerCase())||await this.store.read()!==token))throw new StaffCommerceError(503);
   return parsed as T;
  }
  catalogImage(value:unknown){return this.base&&validCatalogImageUrl(value)?this.base+value:null;}

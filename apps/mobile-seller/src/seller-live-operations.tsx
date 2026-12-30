@@ -1,5 +1,5 @@
 import {ownAvailability,type SellerAvailability} from "../../../packages/seller-commerce/availability.ts";
-import {SellerFinancialReport,SellerFinancialSettlementCard} from "./seller-financial-view.tsx";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view.tsx";
 import {useEffect,useRef,useState} from "react";
 import {SvgXml} from "react-native-svg";
 import {figmaIcons} from "./figma-icons";
@@ -143,6 +143,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
  </View>}
  </>}
+ {section==="settlements"&&seller.capabilities.settlements&&<SellerDailyPayoutList key={actor} client={client} actor={actor} onDenied={onDenied}/>}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><SellerFinancialSettlementCard key={r.id} item={r} client={client} actor={actor}/>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{r.code.startsWith("MONO_COURIER_")&&info("سفارش "+r.resourceId)}{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}
  {list&&mode==="tickets"&&<><View style={styles.card}><Text style={styles.title}>تیکت جدید</Text>{input("موضوع",subject,setSubject,120,false,locked)}{input("شرح درخواست",message,setMessage,2000,false,locked)}{button("ثبت تیکت",()=>mutate("tickets",{subject:subject.trim(),message:message.trim()}),locked||!subject.trim()||!message.trim(),"primary")}</View>{(list as StaffTicket[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{r.subject}</Text>{info(ticketLabels[r.state])}{info(r.message)}{r.reply&&info("پاسخ پشتیبانی: "+r.reply)}<SellerTicketThread client={client} actor={actor} ticket={r} locked={locked} mutate={mutate}/></View>)}</>}
