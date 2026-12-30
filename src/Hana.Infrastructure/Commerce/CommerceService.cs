@@ -1192,7 +1192,18 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    foreach(var row in payoutRows)projections.Add(await ProjectSellerPayoutAsync(row,ct));
    await payoutTx.CommitAsync(ct);
    if(view=="SELLER")await Seller(actor,ct);else await Permission(actor,"FINANCE",ct);
-   return new{items=projections.Select(p=>JsonSerializer.SerializeToElement(p)).ToArray(),page,pageSize=20};
+   if(view=="SELLER")return new{items=projections.Select(p=>JsonSerializer.SerializeToElement(p)).ToArray(),page,pageSize=20};
+   var sellerIds=projections.Select(p=>p.SellerId).Distinct().ToArray();
+   var names=await sellers.RegistrationDrafts.AsNoTracking().Where(d=>sellerIds.Contains(d.AccountId))
+     .Select(d=>new{d.AccountId,Name=d.BusinessName??d.StoreName}).ToListAsync(ct);
+   var named=projections.Select(p=>{
+     var name=names.SingleOrDefault(n=>n.AccountId==p.SellerId)?.Name;
+     var node=JsonSerializer.SerializeToNode(p)!.AsObject();
+     node["SellerName"]=string.IsNullOrWhiteSpace(name)?null:name;
+     return JsonSerializer.SerializeToElement(node);
+   }).ToArray();
+   await Permission(actor,"FINANCE",ct);
+   return new{items=named,page,pageSize=20};
   }
   if(kind==SellerSettlementCycleEvidence.CycleKind) {
    await Permission(actor,"FINANCE",ct);

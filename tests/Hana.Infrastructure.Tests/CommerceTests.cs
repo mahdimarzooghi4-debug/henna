@@ -1838,6 +1838,8 @@ public sealed class CommerceTests
  Assert.Equal(persistedPayout.Lines.Sum(l=>l.NetRial),persistedPayout.NetRial);
  var financePayout=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerDailyPayoutEngine.Kind,payoutId,1));
  Assert.Equal(payoutId,Assert.Single(financePayout.GetProperty("items").EnumerateArray()).GetProperty("Id").GetGuid());
+ Assert.True(financePayout.GetProperty("items")[0].TryGetProperty("SellerName",out var sellerName));
+ Assert.True(sellerName.ValueKind is JsonValueKind.String or JsonValueKind.Null);
  Assert.Equal("AWAITING_VERIFIED_BANK_DESTINATION",financePayout.GetProperty("items")[0].GetProperty("BankStatus").GetString());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ReadAsync(buyer,SellerDailyPayoutEngine.Kind,null,1));
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==payoutId));

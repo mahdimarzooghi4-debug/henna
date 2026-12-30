@@ -28,6 +28,7 @@ async function main(){
     assert.equal(req.headers.cookie,undefined);
     assert.equal(req.headers.authorization,"Bearer "+token);
     res.setHeader("Content-Type","application/json");
+    if(req.url==="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page=1"||req.url==="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page=2"){const amounts={GrossRial:10000,RefundRial:1000,PenaltyRial:500,FixedFeeRial:500,NetRial:8000};const payout={...amounts,Id:ID,CycleId:PROGRAM,SellerId:ACCOUNT,SellerName:"فروشگاه آزمایشی",BusinessDate:"2026-12-29",CutoffUtc:"2026-12-29T20:30:00Z",PreparedAtUtc:"2026-12-29T20:35:00Z",State:"AWAITING_VERIFIED_BANK_DESTINATION",BankStatus:"AWAITING_VERIFIED_BANK_DESTINATION",BankConfirmedAtUtc:null,Lines:[{...amounts,SettlementId:HOUSEHOLD,OrderId:CATEGORY,FeeVersion:"v1",BankReference:"secret"}],DestinationReference:"secret"};const page=req.url.endsWith("2")?2:1;if(page===2)payout.NetRial=7000;return res.end(JSON.stringify({items:[payout],page,pageSize:20}));}
     if(req.url==="/api/v1/commerce/resources/SUMMARY")
       return res.end(JSON.stringify({orders:5,cancelled:1,collected:2,
         openIncidents:1,preparedSettlements:1,grossRial:9000}));
@@ -158,6 +159,9 @@ async function main(){
   assert.equal(integrityBody.violationCount,0);
   assert.equal(JSON.stringify(integrityBody).includes("secret"),false);
 
+  assert.equal((await fetch(base+"/api/admin/operations/payout-batches")).status,401);
+  const payoutResponse=await fetch(base+"/api/admin/operations/payout-batches?page=1",{headers:cookie});assert.equal(payoutResponse.status,200);const payoutBody=await payoutResponse.json();assert.equal(payoutBody.items[0].sellerName,"فروشگاه آزمایشی");assert.equal(payoutBody.items[0].netRial,8000);assert.equal(JSON.stringify(payoutBody).includes("secret"),false);
+  assert.equal((await fetch(base+"/api/admin/operations/payout-batches?page=2",{headers:cookie})).status,503);
   const permissions=await fetch(base+"/api/admin/operations/permissions?page=1",{headers:cookie});
   assert.equal(permissions.status,200);
   const permissionBody=await permissions.json();

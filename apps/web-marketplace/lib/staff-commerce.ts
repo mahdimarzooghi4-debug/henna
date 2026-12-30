@@ -269,7 +269,7 @@ const settlement = (value: unknown): StaffSettlement => {
   };
 };
 
-const payout = (value:unknown):DailyPayout=>{
+export const payout = (value:unknown):DailyPayout=>{
   const x=row(value);
   const amounts=(v:Row)=>({grossRial:integer(v.GrossRial),refundRial:integer(v.RefundRial),penaltyRial:integer(v.PenaltyRial),fixedFeeRial:integer(v.FixedFeeRial),netRial:integer(v.NetRial)});
   const a=amounts(x);

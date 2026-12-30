@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import {parseAdminPayoutPage} from "./admin-daily-payout";
 import {
   accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName,
 } from "./server-auth";
@@ -172,7 +173,7 @@ export async function forwardAdminOperations(
     return fail(401,"برای دسترسی مدیریتی ابتدا وارد شوید.");
 
   let upstream="",expectedPage=1,parseKind:AdminResourceKind|null=null;
-  let body:string|undefined,key:string|undefined,summary=false,integrity=false;
+  let body:string|undefined,key:string|undefined,summary=false,integrity=false,payouts=false;
 
   if(method==="GET"&&segments.length===1&&segments[0]==="summary"&&
       request.nextUrl.searchParams.size===0){
@@ -180,7 +181,9 @@ export async function forwardAdminOperations(
   } else if(method==="GET"&&segments.length===1&&segments[0]==="integrity"&&
       request.nextUrl.searchParams.size===0){
     upstream="/api/v1/commerce/resources/INTEGRITY"; integrity=true;
-  } else if(method==="GET"&&segments.length===1&&resourceMap[segments[0]]){
+  } else if(method==="GET"&&segments.length===1&&segments[0]==="payout-batches"){
+    const p=page(request);if(p===null)return fail(400,"صفحه‌بندی معتبر نیست.");expectedPage=p;payouts=true;upstream="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page="+p;
+  } else if(method==="GET"&&segments.length===1&&Object.hasOwn(resourceMap,segments[0])){
     const p=page(request); if(p===null)return fail(400,"صفحه‌بندی معتبر نیست.");
     expectedPage=p; const mapped=resourceMap[segments[0]];
     parseKind=mapped.parse;
@@ -240,6 +243,7 @@ export async function forwardAdminOperations(
       return parsed?NextResponse.json(parsed,{headers:noStore}):
         fail(503,"پاسخ کنترل یکپارچگی قابل اعتماد نیست.");
     }
+    if(payouts){const data=parseAdminPayoutPage(raw,expectedPage,true);return data?NextResponse.json(data,{headers:noStore}):fail(503,"اطلاعات تسویه روزانه قابل تأیید نیست.");}
     const parsed=parseAdminResourcePage(parseKind!,raw,expectedPage);
     return parsed?NextResponse.json(parsed,{headers:noStore}):
       fail(503,"پاسخ منبع مدیریتی قابل اعتماد نیست.");

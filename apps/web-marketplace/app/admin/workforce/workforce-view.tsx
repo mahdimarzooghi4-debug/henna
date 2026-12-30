@@ -16,6 +16,8 @@ const base="/api/admin/workforce/";
 const showTime=(value:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(value));
 const faDigits=(value:string)=>value.replace(/[0-9]/g,x=>"۰۱۲۳۴۵۶۷۸۹"[Number(x)]);
 const showCount=(value:number)=>new Intl.NumberFormat("fa-IR").format(value);
+const displayMoney=(rial:number)=>rial%10===0?showCount(rial/10)+" تومان":adminRial(rial);
+const financeStates:Record<string,string>={READY_FOR_BANK_TRANSFER:"آماده بررسی بانکی",FINANCE_REVIEW_REQUIRED:"نیازمند بررسی مالی",FINANCE_REVIEW_PENDING:"در انتظار بررسی مالی",OWNERSHIP_VERIFICATION_PENDING:"در انتظار احراز حساب",CANCELLED:"لغوشده",CANCELLED_REFUNDED:"لغو و برگشت وجه"};
 const typeLabel={SUPPORTIVE:"حمایتی",COMMERCIAL:"تجاری / خرید سازمانی"};
 const orderLabels:Record<string,string>={PAID:"ثبت‌شده",PREPARING:"آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت",COLLECTED:"تحویل‌شده",CANCELLED:"لغوشده"};
 const shippingLabels:Record<string,string>={PICKUP:"دریافت حضوری",UNVERIFIED:"وضعیت ارسال در دسترس نیست",NOT_CONFIRMED:"ارسال تأیید نشده",NOT_RECORDED:"ارسال ثبت نشده",RECEIVED:"درخواست ارسال ثبت شد",PROMISED:"در انتظار پیک",SEARCHING_COURIER:"جستجوی پیک",COURIER_ASSIGNED:"پیک تعیین شد",ARRIVED_PICKUP:"پیک به فروشگاه رسید",HANDED_TO_COURIER:"تحویل به پیک",PICKED_UP:"تحویل به پیک",IN_TRANSIT:"در حال ارسال",ARRIVED_DROPOFF:"پیک به مقصد رسید",DELIVERED:"تحویل شد",CANCELLED:"لغوشده",FAILED:"ناموفق",UNAVAILABLE:"وضعیت ارسال در دسترس نیست"};
@@ -26,7 +28,7 @@ export function Workforce({view="all"}:{view?:"all"|"users"|"organizations"|"ord
  const [caps,setCaps]=useState<Capabilities|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(true);
  const [staff,setStaff]=useState<StaffListItem[]>([]),[staffPage,setStaffPage]=useState(1),[leads,setLeads]=useState<Lead[]>([]),[leadPage,setLeadPage]=useState(1),[orders,setOrders]=useState<OpsOrder[]>([]),[orderPage,setOrderPage]=useState(1);
  const [stores,setStores]=useState<OpsStore[]>([]),[storePage,setStorePage]=useState(1);
- const [settlements,setSettlements]=useState<AdminSettlement[]>([]),[withdrawals,setWithdrawals]=useState<AdminWithdrawal[]>([]);
+ const [settlements,setSettlements]=useState<AdminSettlement[]>([]),[withdrawals,setWithdrawals]=useState<AdminWithdrawal[]>([]),[settlementPage,setSettlementPage]=useState(1),[withdrawalPage,setWithdrawalPage]=useState(1);
  const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[pending,setPending]=useState(false);
  const [phone,setPhone]=useState(""),[selected,setSelected]=useState<Staff|null>(null),[chosen,setChosen]=useState<Permission[]>([]),[unverified,setUnverified]=useState(false);
  const [managerPhone,setManagerPhone]=useState(""),[manager,setManager]=useState<Staff|null>(null),[organizationId,setOrganizationId]=useState("");
@@ -46,8 +48,8 @@ export function Workforce({view="all"}:{view?:"all"|"users"|"organizations"|"ord
     next.admin&&show("users")?read(base+"staff?page="+staffPage,signal):null,
     next.support&&show("organizations")?read(base+"organization-leads?page="+leadPage,signal):null,
     next.operations&&show("orders")?read(base+"orders?page="+orderPage,signal):null,
-    next.finance&&show("finance")?read("/api/admin/operations/settlements?page=1",signal):null,
-    next.finance&&show("finance")?read("/api/admin/operations/withdrawals?page=1",signal):null,
+    next.finance&&show("finance")?read("/api/admin/operations/settlements?page="+settlementPage,signal):null,
+    next.finance&&show("finance")?read("/api/admin/operations/withdrawals?page="+withdrawalPage,signal):null,
     next.operations&&show("orders")?read(base+"stores?page="+storePage,signal):null
    ]);
    if(signal?.aborted)return;
@@ -61,7 +63,7 @@ export function Workforce({view="all"}:{view?:"all"|"users"|"organizations"|"ord
    setSettlements(settlements as AdminSettlement[]);setWithdrawals(withdrawals as AdminWithdrawal[]);
   }catch(e){if(signal?.aborted)return;clear();setError(e instanceof Error?e.message:"خطا در دریافت اطلاعات.");}
   finally{if(!signal?.aborted)setLoading(false);}
- },[staffPage,leadPage,orderPage,storePage,show]);
+ },[staffPage,leadPage,orderPage,storePage,settlementPage,withdrawalPage,show]);
  useEffect(()=>{const controller=new AbortController();void refresh(controller.signal);return()=>controller.abort();},[refresh]);
  async function lookup(e:FormEvent,managerLookup=false){
   e.preventDefault();const normalized=mobile(managerLookup?managerPhone:phone);if(!normalized){setNotice("شماره موبایل معتبر وارد کنید.");return;}
@@ -139,7 +141,7 @@ export function Workforce({view="all"}:{view?:"all"|"users"|"organizations"|"ord
     {caps.admin&&organizationId&&<div className={styles.inner}><h3>تعیین مدیر سازمان</h3><p>مدیر سازمان باید ابتدا با موبایل خودش وارد حنا شده باشد.</p><form className={styles.form} onSubmit={e=>void lookup(e,true)}><label>شماره موبایل مدیر<input value={managerPhone} onChange={e=>{setManagerPhone(e.target.value);setManager(null);}} dir="ltr" inputMode="tel" required maxLength={11}/></label><button disabled={disabled}>جست‌وجو</button></form>{manager&&<><p>حساب مدیر تأیید شد.</p><button disabled={disabled} onClick={()=>void mutate("appoint-manager",{organizationId,accountId:manager.accountId})}>ثبت دسترسی مدیر سازمان</button></>}</div>}
    </section>}
    {caps.operations&&show("orders")&&<section className={styles.card} id="orders"><h2>عملیات سفارش‌ها</h2><h3>فروشگاه‌ها</h3>{stores.length?stores.map(store=><div className={styles.listrow} key={store.sellerId}><span>{store.name}</span><span className={styles.badge}>{store.active?"فعال":"غیرفعال"}</span></div>):<p>فروشگاهی ثبت نشده است.</p>}<Pager page={storePage} count={stores.length} set={setStorePage} disabled={disabled}/><h3>سفارش‌ها</h3>{orders.length===0?<p>سفارشی وجود ندارد.</p>:orders.map(order=><article className={styles.inner} key={order.orderId}><div className={styles.title}><b>سفارش <bdi dir="ltr">{faDigits(order.orderId.slice(0,8))}</bdi></b><span>{orderLabels[order.orderState]||"در حال بررسی"}</span></div><p>{order.fulfillmentMode==="PICKUP"?"دریافت حضوری":"ارسال سفارش"}</p><button disabled={busy} onClick={()=>void ship(order)}>بررسی وضعیت ارسال</button>{shipping[order.orderId]&&<p role="status">{shipping[order.orderId]}</p>}</article>)}<Pager page={orderPage} count={orders.length} set={setOrderPage} disabled={disabled}/></section>}
-   {caps.finance&&show("finance")&&<section className={styles.card} id="finance"><h2>امور مالی</h2><h3>تسویه‌ها</h3>{settlements.length?settlements.map(s=><p key={s.id}>{adminRial(s.netRial)} — {s.state}</p>):<p>تسویه‌ای ثبت نشده است.</p>}<h3>برداشت‌ها</h3>{withdrawals.length?withdrawals.map(w=><p key={w.id}>{adminRial(w.amountRial)} — {adminTime(w.dueAtUtc)} — {w.state}</p>):<p>درخواست برداشتی ثبت نشده است.</p>}</section>}
+   {caps.finance&&show("finance")&&<section className={styles.card} id="finance"><h2>امور مالی</h2><h3>صورتحساب‌های فروشنده</h3>{settlements.length?settlements.map(s=><article className={styles.inner} key={s.id}><div className={styles.title}><b>سفارش <bdi dir="ltr">{faDigits(s.orderId.slice(0,8))}</bdi></b><span className={styles.badge}>{financeStates[s.state]??"وضعیت نامشخص"}</span></div><div className={styles.detail}><span>فروش {displayMoney(s.grossRial)}</span><span>بازپرداخت {displayMoney(s.refundRial)}</span><span>جریمه {displayMoney(s.penaltyRial)}</span><span>کارمزد {displayMoney(s.fixedFeeRial)}</span><b>خالص {displayMoney(s.netRial)}</b></div></article>):<p>صورتحسابی ثبت نشده است.</p>}<Pager page={settlementPage} count={settlements.length} set={setSettlementPage} disabled={disabled}/><h3>برداشت‌های کیف پول</h3>{withdrawals.length?withdrawals.map(w=><article className={styles.inner} key={w.id}><div className={styles.title}><b>{displayMoney(w.amountRial)}</b><span className={styles.badge}>{financeStates[w.state]??"وضعیت نامشخص"}</span></div><div className={styles.detail}><span>ثبت: {adminTime(w.requestedAtUtc)}</span><span>سررسید: {adminTime(w.dueAtUtc)}</span>{w.slaEscalated&&<b>نیازمند پیگیری</b>}</div></article>):<p>درخواست برداشتی ثبت نشده است.</p>}<Pager page={withdrawalPage} count={withdrawals.length} set={setWithdrawalPage} disabled={disabled}/></section>}
   </>}
  </main>;
 }
