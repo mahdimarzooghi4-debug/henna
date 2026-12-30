@@ -5390,3 +5390,19 @@ html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
  .organization-portal__program dl div,.organization-portal__org-card .seller-commerce__facts div{min-width:0;padding:10px}
  .organization-portal__org-card .seller-commerce__facts dd,.organization-portal__program dd{overflow-wrap:anywhere;font-size:14px}
 }
+
+/* Shared approved seller panel identity: preserve the source logo, center its
+   visible bounding box and show the reviewed person's name and role. */
+.seller-panel__sidebar--polished .seller-panel__brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:8px 0 17px;border-bottom:1px solid #ebe3db}
+.seller-panel__sidebar--polished .seller-panel__brand img{width:112px;height:65px;object-fit:contain}
+.seller-panel__person{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;color:#24413b;text-align:center}
+.seller-panel__person strong{font-size:14px;overflow-wrap:anywhere}
+.seller-panel__person span{color:#81756b;font-size:12px;font-weight:500}
+.seller-panel__sidebar--polished .seller-panel__logout{justify-content:center}
+@media(max-width:980px){
+ .seller-panel__sidebar--polished .seller-panel__brand{flex-direction:row;justify-content:flex-start;gap:8px;padding:0 0 10px;text-align:right;border-bottom:0}
+ .seller-panel__sidebar--polished .seller-panel__brand img{width:76px;height:42px}
+ .seller-panel__person{align-items:flex-start;text-align:right;flex:1}
+ .seller-panel__person strong{font-size:12px}
+ .seller-panel__person span{font-size:10px}
+}

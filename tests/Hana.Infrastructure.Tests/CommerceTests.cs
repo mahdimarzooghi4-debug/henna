@@ -762,7 +762,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,reactivated.StatusCode);
  Assert.False((await reactivated.Content.ReadFromJsonAsync<JsonElement>())
   .GetProperty("sellerSuspended").GetBoolean());
- Assert.Equal(HttpStatusCode.OK,(await storeClient.GetAsync("/api/v1/seller/access")).StatusCode);
+ var sellerPanelIdentityResponse=await storeClient.GetAsync("/api/v1/seller/access");Assert.Equal(HttpStatusCode.OK,sellerPanelIdentityResponse.StatusCode);var sellerPanelIdentity=await sellerPanelIdentityResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("CI",sellerPanelIdentity.GetProperty("displayName").GetString());Assert.Equal("مدیر فروشگاه",sellerPanelIdentity.GetProperty("jobTitle").GetString());Assert.DoesNotContain("0013549829",sellerPanelIdentity.GetRawText());
  Assert.Single((await (await anonymous.GetAsync("/api/v1/offers?productId="+product))
   .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
  Assert.Single((await (await anonymous.GetAsync("/api/v1/service-listings?productId="+serviceProduct))

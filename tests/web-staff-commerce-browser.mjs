@@ -137,7 +137,7 @@ async function main() {
         sellerAccess: true, sellerPanelEnabled: true,
         trackingCode: "HNA-A1B2C3D4E5F60718",
         activatedAtUtc: "2026-10-05T02:00:00Z",
-        storeName: "فروشگاه مرورگر", businessName: "کسب‌وکار مرورگر",
+        storeName: "فروشگاه مرورگر", businessName: "کسب‌وکار مرورگر",displayName:"علی رضایی",jobTitle:"مدیر فروشگاه",
         offeringType: "GOOD",
         capabilities: { dashboard:true, orders:true, listings:true,
           serviceListings:false, inventory:true, pricing:true,
@@ -423,6 +423,7 @@ async function main() {
 
   await page.goto(base + "/seller");
   const sellerNav = page.getByRole("navigation",{name:"ناوبری پنل فروشنده"});
+  await page.locator(".seller-panel__person").getByText("علی رضایی",{exact:true}).waitFor();await page.locator(".seller-panel__person").getByText("مدیر فروشگاه",{exact:true}).waitFor();
   await sellerNav.waitFor();
   assert.equal(await sellerNav.locator('[aria-current="location"]').count(),1);
   assert.equal(await sellerNav.locator('[aria-current="location"]').evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(248, 233, 227)");

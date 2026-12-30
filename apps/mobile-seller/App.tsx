@@ -440,6 +440,7 @@ export default function App() {
           <Image source={logo} style={styles.logo} resizeMode="contain" />
           <View style={styles.brand}>
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
+          {gate.kind==="ready"&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.headerIdentity}>{gate.seller.displayName??"نام حساب ثبت نشده"} · {gate.seller.jobTitle??"حساب فروشنده"}</Text>}
           </View>
           {canGoBack&&<Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="بازگشت" style={styles.headerBack}><SvgXml xml={'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B5523B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'} width={21} height={21}/></Pressable>}
         </View>
@@ -549,6 +550,7 @@ const styles = StyleSheet.create({
     fontFamily: "Vazirmatn_700Bold", fontSize: 16, color: "#1C3F3A", ...rtl,
   },
   headerTitle: { fontFamily: "Vazirmatn_700Bold", fontSize: 16, color: "#1C3F3A", ...rtl },
+  headerIdentity: {fontFamily:"Vazirmatn_400Regular",fontSize:11,color:"#81756b",...rtl},
   cardTitle: {
     fontFamily: "Vazirmatn_700Bold", fontSize: 17, color: "#2D2D2D", ...rtl,
   },

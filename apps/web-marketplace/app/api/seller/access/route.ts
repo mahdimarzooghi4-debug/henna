@@ -56,6 +56,10 @@ export async function GET(request: NextRequest) {
       !payload.capabilities || typeof payload.capabilities !== "object")
       return error("دسترسی پنل فروشنده قابل تأیید نیست.", 503);
 
+    if (("displayName" in payload && payload.displayName !== null &&
+      (typeof payload.displayName !== "string" || !payload.displayName.trim() || payload.displayName.length > 120 || /[\u0000-\u001f\u007f]/.test(payload.displayName))) ||
+      ("jobTitle" in payload && !["مدیر فروشگاه","نماینده فروشگاه"].includes(String(payload.jobTitle))))
+      return error("مشخصات حساب فروشنده قابل تأیید نیست.",503);
     const capabilities = payload.capabilities as Record<string, unknown>;
     if (capabilities.dashboard !== true ||
       typeof capabilities.reports !== "boolean" ||

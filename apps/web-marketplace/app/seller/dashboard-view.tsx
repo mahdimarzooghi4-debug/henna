@@ -17,6 +17,8 @@ type SellerAccess = {
   activatedAtUtc: string;
   storeName: string;
   businessName: string;
+  displayName?: string|null;
+  jobTitle?: "مدیر فروشگاه"|"نماینده فروشگاه";
   offeringType: "GOOD" | "SERVICE" | "BOTH";
   capabilities: {
     dashboard: true;
@@ -202,7 +204,7 @@ export function SellerDashboardView() {
         <div className="seller-panel__identity">
           <div className="seller-panel__brand">
             <img src="/hana-logo.png" alt="حنا" width={104} height={42}/>
-            <span>پنل فروشنده</span>
+            <div className="seller-panel__person"><strong title={seller.displayName??undefined}>{seller.displayName??"نام حساب ثبت نشده"}</strong><span>{seller.jobTitle??"حساب فروشنده"}</span></div>
             <button type="button" className="seller-panel__menu-toggle"
               aria-expanded={navExpanded} aria-controls="seller-panel-menu"
               onClick={()=>setNavExpanded(value=>!value)}>
