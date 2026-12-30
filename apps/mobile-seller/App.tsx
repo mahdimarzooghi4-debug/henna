@@ -355,6 +355,7 @@ export default function App() {
     return <>
       <ScrollView key={previewTab+":"+(previewAction??"")} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.figmaScreen}>
+          <Text style={styles.previewLabel}>کسب‌وکار نمونه · پیش‌نمایش</Text>
           {previewAction ? <View style={styles.previewActionPage}>
             <Pressable style={styles.smallAction} onPress={() => setPreviewAction(null)}><Text style={styles.smallActionText}>‹  بازگشت</Text></Pressable>
             <View style={styles.accountCard}>
@@ -431,7 +432,7 @@ export default function App() {
   }
 
   return <SafeAreaProvider>
-    <StatusBar barStyle="dark-content" backgroundColor="#FAF8F5" translucent={false} />
+    <StatusBar barStyle="dark-content" />
     <SafeAreaView style={styles.root}>
       {!fontsLoaded && !fontError ? <Text style={styles.muted}>در حال آماده‌سازی…</Text> : <>
         <View style={styles.header}>
@@ -538,6 +539,7 @@ const styles = StyleSheet.create({
   discountSummary: { backgroundColor: "#EAF3EC", borderRadius: 9, padding: 10, marginTop: 8 },
   discountSummaryText: { color: "#1C3F3A", fontFamily: "Vazirmatn_700Bold", fontSize: 11, ...rtl },
   brand: { flex: 1, alignItems:"flex-end",justifyContent:"center",minWidth:0 },
+  previewLabel:{fontFamily:"Vazirmatn_700Bold",fontSize:12,color:"#706963",...rtl},
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 24 },
   body: { padding: 16, gap: 14 },

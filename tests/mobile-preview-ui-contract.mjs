@@ -39,7 +39,8 @@ test("seller preview never presents itself as authorized shop or shows private o
 });
 test("status bar icons use dark content against light surfaces",()=>{
  assert.match(buyer,/<StatusBar barStyle="dark-content" backgroundColor=\{colors\.cream\} translucent=\{false\}/);
- assert.match(seller,/<StatusBar barStyle="dark-content" backgroundColor="#FAF8F5" translucent=\{false\}/);
+ assert.match(seller,/<StatusBar barStyle="dark-content" \/>/); // Edge-to-edge: safe area owns the light background, not deprecated Android bar overrides.
+ assert.match(seller,/backgroundColor: "#FAF8F5"/);
  assert.equal(bcfg.expo.androidStatusBar.barStyle,"dark-content");
  assert.equal(scfg.expo.androidStatusBar.barStyle,"dark-content");
  assert.equal(scfg.expo.android.adaptiveIcon.backgroundColor,"#055247");
