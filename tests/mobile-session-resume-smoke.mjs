@@ -131,7 +131,7 @@ test("unknown resume locks UI as offline but keeps bearer until real 401", async
     }
   }
   assert.deepEqual(s.events,
-    ["read", "read", "read", "remove"]);
+    ["read", "read", "read", "read", "remove"]);
   assert.equal(s.calls.length, 3);
 });
 
@@ -145,4 +145,11 @@ test("OTP entry foreground never consults, clears or consumes SecureStore", asyn
   assert.deepEqual(s.calls, []);
   assert.deepEqual(s.events, []);
   assert.equal(s.readToken(), bearer);
+});
+
+test("late 401 for a prior bearer never deletes a newer signed-in account",async()=>{
+ const newer="hn1_"+"B".repeat(43);let token=bearer,removed=0;
+ const client=new MobileAuthClient(base,{read:async()=>token,write:async v=>{token=v;},remove:async()=>{removed++;token=null;}},async()=>{token=newer;return new Response(null,{status:401});});
+ assert.equal((await client.session()).status,"guest");
+ assert.equal(token,newer);assert.equal(removed,0);
 });

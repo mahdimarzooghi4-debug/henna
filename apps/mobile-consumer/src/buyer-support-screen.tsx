@@ -13,25 +13,35 @@ import {
   type NativeBuyerSupportState,
 } from "./buyer-support-controller.ts";
 import { colors } from "./theme";
+import { ticketStateLabels } from "../../../packages/buyer-commerce/contracts.ts";
 
 const labels:Record<string,string>={
   SELLER_ORDER_STATE:"وضعیت سفارش شما تغییر کرد.",
+  QUALITY_REPLACEMENT_PENDING:"گزارش کیفیت تأیید شد؛ منتظر جمع‌آوری و جایگزینی سالم بمانید.",
+  QUALITY_REPLACEMENT_REPORTED:"فروشگاه گزارش تحویل جایگزین را ثبت کرده است؛ پس از دریافت واقعی تأیید کنید.",
+  QUALITY_REPLACEMENT_COMPLETED:"جایگزینی سالم تأیید شد.",
+  QUALITY_REFUND_COMPLETED:"بازپرداخت کالای ناسالم ثبت شد.",
+  BUYER_PURCHASE_RESTRICTED:"خرید جدید موقتاً محدود شد. برای پیگیری از پشتیبانی استفاده کنید.",
+  BUYER_PURCHASE_RESTORED:"محدودیت خرید شما رفع شد.",
+  NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",
+  SELLER_ORDER_CANCELLED:"فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET:"پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT:"نتیجه بررسی گزارش مشکل شما ثبت شد.",
   VERIFY_UNAVAILABILITY:"نتیجه بررسی مراجعه مرجوعی ثبت شد.",
 };
 
 export function BuyerSupportScreen({
-  api,onBack,onLogin,
+  api,onBack,onLogin,orderId,
 }:{
   api:MobileCommerceClient;
+  orderId?:string;
   onBack:()=>void;
   onLogin:()=>void;
 }){
   const [state,setState]=useState<NativeBuyerSupportState>(
     initialNativeBuyerSupportState);
   const [controller]=useState(()=>new NativeBuyerSupportController(
-    api,Crypto.randomUUID,setState,pendingCommerceStore));
+    api,Crypto.randomUUID,setState,pendingCommerceStore,orderId));
 
   useEffect(()=>{
     controller.start();
@@ -148,7 +158,7 @@ export function BuyerSupportScreen({
             <View style={styles.card}>
               <Text style={styles.cardTitle} accessibilityRole="header">
                 تماس با پشتیبانی
-              </Text>
+              </Text>{orderId&&!state.intent&&<Text style={styles.text}>پیگیری سفارش {orderId}</Text>}{orderId&&!state.intent&&["تأخیر یا نرسیدن سفارش","عدم حضور هنگام تحویل","مشکل پرداخت یا وضعیت نامشخص"].map(label=><Pressable key={label} accessibilityRole="button" onPress={()=>controller.edit({subject:label})} style={styles.primary}><Text style={styles.cardTitle}>{label}</Text></Pressable>)}{state.intent?.path==="tickets"&&<Text style={styles.text}>شناسه سفارش درخواست قبلی بدون تغییر باقی می‌ماند.</Text>}
               <TextInput accessibilityLabel="عنوان تیکت"
                 style={styles.input}
                 maxLength={120}
@@ -189,15 +199,35 @@ export function BuyerSupportScreen({
                 <View key={item.id} style={styles.ticket}>
                   <Text style={styles.cardTitle}>{item.subject}</Text>
                   <Text style={styles.meta}>
-                    {item.state==="ANSWERED"?"پاسخ داده شده":"باز"}
+                    {ticketStateLabels[item.state]}
                   </Text>
-                  <Text style={styles.text}>{item.message}</Text>
-                  {item.reply?(
+                  {(state.selectedTicketId!==item.id||!state.thread)&&<Text style={styles.text}>{item.message}</Text>}
+                  {(state.selectedTicketId!==item.id||!state.thread)&&item.reply?(
                     <View style={styles.reply}>
                       <Text style={styles.replyTitle}>پاسخ پشتیبانی</Text>
                       <Text style={styles.text}>{item.reply}</Text>
                     </View>
                   ):null}
+                  <Pressable accessibilityRole="button" disabled={state.busy||state.threadBusy||state.intent!==null}
+                    onPress={()=>void controller.loadThread(item.id)} style={styles.outline}>
+                    <Text style={styles.outlineText}>مشاهده گفتگو</Text>
+                  </Pressable>
+                  {state.selectedTicketId===item.id&&state.thread&&<>
+                    {state.thread.items.map(m=><View key={m.id} style={m.sender==="SUPPORT"?styles.reply:styles.ticket}>
+                      <Text style={styles.replyTitle}>{m.sender==="SUPPORT"?"پشتیبانی":"شما"}</Text>
+                      <Text style={styles.text}>{m.message}</Text>
+                      {m.createdAtUtc&&<Text style={styles.meta}>{new Date(m.createdAtUtc).toLocaleString("fa-IR")}</Text>}
+                    </View>)}
+                    {state.thread.nextCursor&&<Pressable accessibilityRole="button" disabled={state.threadBusy||state.busy||!!state.intent}
+                      onPress={()=>void controller.loadThread(item.id,state.thread?.nextCursor??undefined)} style={styles.outline}><Text style={styles.outlineText}>پیام‌های بیشتر</Text></Pressable>}
+                    {state.thread.state!=="RESOLVED"&&<>
+                      <TextInput accessibilityLabel="ادامه گفتگو" style={[styles.input,styles.textarea]} maxLength={2000}
+                        multiline editable={!state.busy&&!state.threadBusy&&!state.intent} value={state.threadDraft}
+                        onChangeText={value=>controller.editThread(value)} placeholder="پیام جدید" textAlign="right"/>
+                      <Pressable accessibilityRole="button" disabled={!controller.canFollowup()}
+                        onPress={()=>void controller.followup()} style={[styles.primary,!controller.canFollowup()&&styles.disabled]}><Text style={styles.primaryText}>ارسال پیام</Text></Pressable>
+                    </>}
+                  </>}
                 </View>
               ))}
               <View style={styles.pager}>

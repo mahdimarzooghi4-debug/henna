@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
+const recordedTime=(v:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(v));
 import { useEffect, useState } from "react";
 import {
   parseAllocationOutcomeResult,
@@ -86,7 +89,8 @@ async function sendOutcome(intent: AllocationOutcomeIntent) {
   return parsed;
 }
 
-export default function AllocationOutcomesPage() {
+export default function AllocationOutcomesPage() {return <AdminAccess roles={["admin"]}><AllocationOutcomesPageBody/></AdminAccess>}
+function AllocationOutcomesPageBody() {
   const [assessments, setAssessments] =
     useState<AllocationOutcomeAssessmentOption[]>([]);
   const [assessmentPage, setAssessmentPage] = useState(1);
@@ -265,15 +269,12 @@ export default function AllocationOutcomesPage() {
   const pendingDetails = pending ? allocationOutcomeDetails(pending) : null;
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training">امتیازدهی و آموزش</Link>
-      <Link href="/auth">ورود</Link>
-    </header>
-    <h1>Outcomeهای غیرمالی تخصیص</h1>
+    <AdminAiHeader active="outcomes" subtitle="ارزیابی اثر حمایت پس از تخصیص"/>
+    <h1>ثبت مشاهده نتیجه حمایت</h1>
     <aside className={styles.note}>
       این صفحه فقط مشاهده‌های بازبینی‌شده و مستند را ثبت می‌کند.
       مقدار نامشخص باید نامشخص بماند؛ صفر یا false به‌صورت پیش‌فرض ساخته
-      نمی‌شود. ثبت Outcome به‌تنهایی Need Label، eligibility، تغییر وزن یا
+      نمی‌شود. ثبت نتیجه به‌تنهایی امتیاز نیاز، احراز شرایط، تغییر وزن یا
       فعال‌سازی مدل ایجاد نمی‌کند.
     </aside>
 
@@ -285,22 +286,22 @@ export default function AllocationOutcomesPage() {
     {pending && pendingDetails && !storageFailure &&
       <section className={styles.card}>
         <h2>درخواست با نتیجه نامشخص</h2>
-        <p>EventId: <b dir="ltr" className={styles.version}>
+        <p>شماره ثبت: <b dir="ltr" className={styles.version}>
           {pendingDetails.eventId}
         </b></p>
-        <p>Evidence: {pendingDetails.evidenceReference}</p>
+        <p>مرجع سند: {pendingDetails.evidenceReference}</p>
         <button
           type="button"
           disabled={busy}
           onClick={() => void perform(pending)}
         >
-          {busy ? "در حال تکرار امن…" : "تکرار امن همان Outcome"}
+          {busy ? "در حال تکرار امن…" : "تکرار امن همان مشاهده"}
         </button>
       </section>}
 
     <section className={styles.card}>
       <h2>ثبت مشاهده بازبینی‌شده</h2>
-      <label htmlFor="outcome-snapshot">snapshot تخصیص</label>
+      <label htmlFor="outcome-snapshot">پرونده تخصیص</label>
       <select
         id="outcome-snapshot"
         value={snapshotId}
@@ -314,20 +315,20 @@ export default function AllocationOutcomesPage() {
             value={item.id}
             disabled={!item.trainingEligible}
           >
-            ردیف {index + 1} · {item.datasetVersion} ·
+            ردیف {(index + 1).toLocaleString("fa-IR")} · {item.datasetVersion} ·
             {" "}{item.trainingEligible
-              ? "first-party / lineage معتبر"
-              : "غیرمجاز برای outcome رسمی"}
+              ? "پرونده داخلی معتبر"
+              : "غیرمجاز برای ثبت نتیجه رسمی"}
           </option>)}
       </select>
-      {loading && <p role="status">در حال دریافت snapshotها…</p>}
+      {loading && <p role="status">در حال دریافت پرونده‌ها…</p>}
       <nav>
         <button
           type="button"
           disabled={loading || assessmentPage === 1}
           onClick={() => setAssessmentPage(p => p - 1)}
         >قبلی</button>
-        <span>صفحه {assessmentPage}</span>
+        <span>صفحه {assessmentPage.toLocaleString("fa-IR")}</span>
         <button
           type="button"
           disabled={loading || assessments.length < 20 ||
@@ -336,7 +337,7 @@ export default function AllocationOutcomesPage() {
         >بعدی</button>
       </nav>
 
-      <label htmlFor="outcome-start">شروع بازه مشاهده</label>
+      <div className={styles.formPair}><div><label htmlFor="outcome-start">شروع بازه مشاهده</label>
       <input
         id="outcome-start"
         type="datetime-local"
@@ -344,7 +345,7 @@ export default function AllocationOutcomesPage() {
         disabled={busy || pending !== null || storageFailure !== null}
         onChange={e => setPeriodStart(e.target.value)}
       />
-      <label htmlFor="outcome-end">پایان بازه مشاهده</label>
+      </div><div><label htmlFor="outcome-end">پایان بازه مشاهده</label>
       <input
         id="outcome-end"
         type="datetime-local"
@@ -353,7 +354,7 @@ export default function AllocationOutcomesPage() {
         onChange={e => setPeriodEnd(e.target.value)}
       />
 
-      <label htmlFor="outcome-coverage">
+      </div></div><div className={styles.formTriple}><div><label htmlFor="outcome-coverage">
         پوشش نیازهای ضروری، صفر تا یک — اختیاری
       </label>
       <input
@@ -367,7 +368,7 @@ export default function AllocationOutcomesPage() {
         onChange={e => setCoverage(e.target.value)}
       />
 
-      {[
+      </div>{[
         ["stock", "مانع موجودی", stock, setStock],
         ["delivery", "مانع تحویل", delivery, setDelivery],
         ["access", "مانع دسترسی", access, setAccess],
@@ -387,9 +388,9 @@ export default function AllocationOutcomesPage() {
             <option value="true">مشاهده شد</option>
             <option value="false">مشاهده نشد</option>
           </select>
-        </div>)}
+        </div>)}</div>
 
-      <label htmlFor="outcome-evidence">مرجع evidence بازبینی‌شده</label>
+      <label htmlFor="outcome-evidence">مرجع سند بازبینی‌شده</label>
       <textarea
         id="outcome-evidence"
         maxLength={240}
@@ -398,7 +399,7 @@ export default function AllocationOutcomesPage() {
         disabled={busy || pending !== null || storageFailure !== null}
         onChange={e => setEvidenceReference(e.target.value)}
       />
-      <button
+      <button className={styles.greenPrimary}
         type="button"
         disabled={busy || pending !== null || storageFailure !== null ||
           !snapshotId || !periodStart || !periodEnd ||
@@ -407,20 +408,20 @@ export default function AllocationOutcomesPage() {
            delivery === "" && access === "")}
         onClick={() => void start()}
       >
-        {busy ? "در حال ثبت…" : "ثبت Outcome مستند"}
+        {busy ? "در حال ثبت…" : "ثبت مشاهده بازبینی‌شده"}
       </button>
     </section>
 
     <section className={styles.card}>
-      <h2>سابقه Outcomeها</h2>
+      <h2>سابقه مشاهده‌های ثبت‌شده</h2>
       {historyLoading && <p role="status">در حال دریافت سابقه…</p>}
       {!historyLoading && outcomes.length === 0 &&
-        <p>Outcome ثبت‌شده‌ای در این صفحه وجود ندارد.</p>}
+        <p>مشاهده ثبت‌شده‌ای در این صفحه وجود ندارد.</p>}
       {outcomes.length > 0 && <div className={styles.table}>
         <table>
           <thead><tr>
             <th>پایان بازه</th>
-            <th>نوع evidence</th>
+            <th>نوع سند</th>
             <th>مصرف اعتبار</th>
             <th>پوشش ضروری</th>
             <th>موجودی</th>
@@ -429,10 +430,10 @@ export default function AllocationOutcomesPage() {
             <th>مرجع</th>
           </tr></thead>
           <tbody>{outcomes.map(item => <tr key={item.id}>
-            <td dir="ltr">{item.periodEndUtc}</td>
+            <td>{recordedTime(item.periodEndUtc)}</td>
             <td>{evidenceText(item.evidence)}</td>
             <td>{item.creditUsedRial === null
-              ? "—" : item.creditUsedRial.toLocaleString("fa-IR")}</td>
+              ? "—" : (item.creditUsedRial/10).toLocaleString("fa-IR",{maximumFractionDigits:0})+" تومان"}</td>
             <td>{item.essentialNeedsCoverage === null
               ? "—" : item.essentialNeedsCoverage.toLocaleString(
                 "fa-IR", { maximumFractionDigits: 3 })}</td>
@@ -449,7 +450,7 @@ export default function AllocationOutcomesPage() {
           disabled={historyLoading || outcomePage === 1}
           onClick={() => setOutcomePage(p => p - 1)}
         >قبلی</button>
-        <span>صفحه {outcomePage}</span>
+        <span>صفحه {outcomePage.toLocaleString("fa-IR")}</span>
         <button
           type="button"
           disabled={historyLoading || outcomes.length < 20 ||

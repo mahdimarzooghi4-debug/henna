@@ -22,13 +22,17 @@ import { useFonts } from "expo-font";
 import { Estedad_400Regular, Estedad_600SemiBold, Estedad_700Bold, Estedad_800ExtraBold } from "@expo-google-fonts/estedad";
 import { MobileCommerceClient } from "./src/mobile-commerce";
 import { BuyerIncidentsScreen } from "./src/buyer-incidents-screen";
+import { BuyerSocialReportsScreen } from "./src/buyer-social-reports-screen";
 import { BuyerSupportScreen } from "./src/buyer-support-screen";
 import { BuyerWalletScreen } from "./src/buyer-wallet-screen";
 import { BuyerOrdersScreen } from "./src/buyer-orders-screen";
 import { BuyerCheckoutScreen } from "./src/buyer-checkout-screen";
 import { BuyerCartScreen } from "./src/buyer-cart-screen";
 import { colors, space } from "./src/theme";
-import { offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
+import { buyerPreviewLoginAllowed, offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
+import {BuyerProfileScreen} from "./src/buyer-profile-screen";
+import {BuyerAccountLists} from "./src/buyer-account-lists";
+import {BuyerSavedAddresses} from "./src/buyer-saved-addresses";
 import { BuyerBrowseScreen } from "./src/buyer-browse-screen";
 import {
   parseBuyerLink, type BuyerLinkEvent, type BuyerLinkRoute,
@@ -41,15 +45,15 @@ import { validateOtpEntry } from "./src/otp-form-input";
 import {
   shouldRecheckOnForeground, type MobileAuthView,
 } from "./src/session-foreground";
-import { pendingCommerceStore } from "./src/native-pending-commerce";
+import { pendingCommerceStore,configurePendingCommerceAccountResolver,legacyNativePendingQuarantined } from "./src/native-pending-commerce";
 
 type FormStatus = "idle" | "invalid" | "loading" | "unavailable" | "limited";
 type ViewState = MobileAuthView;
 
-const logo = require("./assets/hana-app-logo.png");
+const logo = require("./assets/figma/logo-badge.png");
 const tokenKey = "hana.consumer.session.v1";
 const previewSessionKey = "hana.consumer.preview-session.v1";
-const previewLoginEnabled = __DEV__ || process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true";
+const previewLoginEnabled = buyerPreviewLoginAllowed(process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN, process.env.EXPO_PUBLIC_HANA_API_BASE_URL);
 // The owner-visible Figma APK is a separate offline walkthrough, never a
 // production catalog build or authenticated commerce session.
 const androidFigmaPreview = offlineAndroidFigmaPreview(
@@ -84,7 +88,8 @@ const tokenStore = {
  write: (token: string) => SecureStore.setItemAsync(tokenKey, token, secureOptions),
  remove: () => SecureStore.deleteItemAsync(tokenKey, secureOptions),
 };
-const commerce = new MobileCommerceClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,tokenStore,fetch,__DEV__);
+const commerce = new MobileCommerceClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,tokenStore,fetch,__DEV__,true);
+configurePendingCommerceAccountResolver(()=>commerce.currentAccount());
 const auth = new MobileAuthClient(
   process.env.EXPO_PUBLIC_HANA_API_BASE_URL,
   tokenStore,
@@ -93,8 +98,17 @@ const auth = new MobileAuthClient(
   __DEV__,
 );
 
-function ConsumerAuthScreen({ onAuthenticated }: {
+let warnedLegacy=false;
+async function warnUnknownPending(){
+  if(!warnedLegacy&&await legacyNativePendingQuarantined().catch(()=>false)){
+    warnedLegacy=true;
+    Alert.alert("درخواست قدیمی","درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه سفارش یا کیف پول را بررسی کنید.");
+  }
+}
+
+function ConsumerAuthScreen({ onAuthenticated, onBrowse }: {
   onAuthenticated: () => Promise<void>;
+  onBrowse?: () => void;
 }) {
   const [started, setStarted] = useState(false);
   const [phone, setPhone] = useState("");
@@ -283,6 +297,7 @@ function ConsumerAuthScreen({ onAuthenticated }: {
             {view === "phone" && !started && (
               <Pressable accessibilityRole="button" accessibilityLabel="ورود" style={styles.primaryButton} onPress={() => setStarted(true)}><Text style={styles.primaryButtonText}>ورود</Text></Pressable>
             )}
+            {view === "phone" && !started && onBrowse && <Pressable accessibilityRole="button" accessibilityLabel="مشاهده کالاها" onPress={onBrowse} style={styles.primaryButton}><Text style={styles.primaryButtonText}>مشاهده کالاها</Text></Pressable>}
             {view === "phone" && started && (
               <>
                 <Text style={styles.cardHeading}>ورود با شماره موبایل</Text>
@@ -564,15 +579,18 @@ const blankBrowseLink: BuyerLinkRoute = {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet">("auth");
+  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet"|"social"|"addresses"|"credits"|"profile">("auth");
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [isPreviewSession, setIsPreviewSession] = useState(false);
   const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
   const [selectedProduct,setSelectedProduct] = useState<string|null>(null);
+  const [selectedQuantity,setSelectedQuantity] = useState(1);
+  const [accountRequest,setAccountRequest]=useState(0);
   const [selectedOrder,setSelectedOrder]=useState<string|null>(null);
+  const [supportOrder,setSupportOrder]=useState<string|null>(null);
   const [incidentOrder,setIncidentOrder]=useState<string|null>(null);
   const incidentReturn=useRef<"browse"|"orders">("browse");
-  const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet">("browse");
+  const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet"|"addresses"|"credits"|"profile">("browse");
   // Defer starting public HTTP until getInitialURL settles. A cold detail
   // link must not first fetch page 1 and briefly paint unrelated content.
   const [link, setLink] = useState<BuyerLinkEvent | null>(null);
@@ -637,6 +655,7 @@ export default function App() {
     ]).then(([initialUrl, pending, session, previewFlag]) => {
       if (!active) return;
       setIsSignedIn(session.status === "authenticated");
+      if(session.status==="authenticated")void warnUnknownPending();
       if (pending) {
         nativeBuyerLinkInbox.clear();
         applyPending(pending);
@@ -676,10 +695,33 @@ export default function App() {
     };
   }, []);
 
+  // Only definite guest status clears the signed-in label. An identity outage
+  // is not logout; each protected controller independently verifies its data.
+  useEffect(()=>{
+    if(screen!=="browse"||isPreviewSession||!isSignedIn)return;
+    let active=true; let version=0;
+    const sub=AppState.addEventListener("change",next=>{
+      if(next!=="active")return;
+      const request=++version;
+      void auth.session().then(result=>{
+        if(active&&request===version&&result.status==="guest")setIsSignedIn(false);
+      }).catch(()=>{});
+    });
+    return()=>{active=false;version++;sub.remove();};
+  },[screen,isPreviewSession,isSignedIn]);
+
   const handleAuthenticated = useCallback(async () => {
     await SecureStore.deleteItemAsync(previewSessionKey, secureOptions).catch(() => {});
     setIsPreviewSession(false);
-    setIsSignedIn(true);
+    setIsSignedIn(true);void warnUnknownPending();
+    try{
+      const pending=await pendingCommerceStore.route();
+      if(pending){
+        if(pending.selectedOrderId)setSelectedOrder(pending.selectedOrderId);
+        if(pending.incidentOrderId){setIncidentOrder(pending.incidentOrderId);incidentReturn.current="orders";}
+        setScreen(pending.screen);return;
+      }
+    }catch{Alert.alert("درخواست قبلی","یک درخواست تأییدنشده به حساب دیگری وابسته است یا حساب قابل تأیید نیست. برای بازیابی، با همان حساب وارد شوید.");setScreen("browse");return;}
     setScreen(authReturn.current);
   }, []);
 
@@ -725,35 +767,39 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor={colors.cream} translucent={false} />
       {!fontsLoaded && !fontError ? <View style={styles.flex}><Text>در حال آماده‌سازی فونت…</Text></View> : fontError ? <View style={styles.flex}><Text>بارگذاری فونت انجام نشد؛ اپ را دوباره باز کنید.</Text></View> : link === null ? <View style={styles.flex} /> :
         <>
-          <View style={{flex:1,display:screen === "browse" ? "flex" : "none"}}><BuyerBrowseScreen link={link} active={screen === "browse"}
+          <View style={{flex:1,display:screen === "browse" ? "flex" : "none"}}><BuyerBrowseScreen api={commerce} link={link} active={screen === "browse"} accountRequest={accountRequest}
             isSignedIn={isSignedIn}
             previewSession={isPreviewSession}
             onLogout={() => void logoutBuyer()}
             onLogin={() => {authReturn.current="browse";setScreen("auth");}}
             onIssues={()=>{setIncidentOrder(null);incidentReturn.current="browse";setScreen("incidents");}}
             onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
-            onSupport={()=>setScreen("support")}
-            onWallet={()=>setScreen("wallet")}
-            onCart={(id) => {
+            onSupport={()=>{setSupportOrder(null);setScreen("support");}} onSocial={()=>setScreen("social")}
+            onWallet={()=>setScreen("wallet")} onProfile={()=>setScreen("profile")} onAddresses={()=>setScreen("addresses")} onCredits={()=>setScreen("credits")}
+            onCart={(id,quantity=1) => {
               if (isPreviewSession) {
                 Alert.alert("نسخهٔ آزمایشی", "ورود بدون پیامک فقط برای مرور کاتالوگ است. ثبت سبد و سفارش به نشست واقعی خریدار نیاز دارد.");
                 return;
               }
-              setSelectedProduct(id??null);setScreen("cart");
+              setSelectedProduct(id??null);setSelectedQuantity(quantity);setScreen("cart");
             }} /></View>
-          {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} onBack={() => setScreen("browse")} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
-          {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>setScreen("browse")} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
-          {screen === "orders" && <BuyerOrdersScreen onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
+          {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} selectedQuantity={selectedQuantity} onSelectionHandled={()=>setSelectedProduct(null)} onBack={() => {setSelectedProduct(null);setScreen("browse");}} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
+          {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
+          {screen === "orders" && <BuyerOrdersScreen onSupportOrder={id=>{setSupportOrder(id);setScreen("support");}} onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
           {screen === "incidents" && <BuyerIncidentsScreen api={commerce} orderId={incidentOrder} onBack={()=>{if(incidentReturn.current==="orders")setSelectedOrder(incidentOrder);setScreen(incidentReturn.current);}} onLogin={()=>{authReturn.current="incidents";setScreen("auth");}} />}
-          {screen === "support" && <BuyerSupportScreen api={commerce}
-            onBack={()=>setScreen("browse")}
+          {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
+            onBack={()=>{if(supportOrder){setSelectedOrder(supportOrder);setScreen("orders");}else setScreen("browse");}}
             onLogin={()=>{authReturn.current="support";setScreen("auth");}} />}
+          {screen==="addresses"&&<BuyerSavedAddresses api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current="addresses";setScreen("auth");}} onCheckout={()=>setScreen("checkout")}/>}
+          {screen==="credits"&&<BuyerAccountLists key={screen} kind={screen} api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current=screen;setScreen("auth");}} onCheckout={()=>setScreen("checkout")}/>}
+          {screen==="profile"&&<BuyerProfileScreen api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current="profile";setScreen("auth");}}/>}
+          {screen==="social"&&<BuyerSocialReportsScreen api={commerce} onBack={()=>setScreen("browse")}/>}
           {screen === "wallet" && <BuyerWalletScreen api={commerce}
             onBack={()=>setScreen("browse")}
             onLogin={()=>{authReturn.current="wallet";setScreen("auth");}} />}
           {screen === "auth" && (previewLoginEnabled
             ? <ConsumerPreviewAuthScreen onContinue={handleDemoLogin} />
-            : <ConsumerAuthScreen onAuthenticated={handleAuthenticated} />)}
+            : <ConsumerAuthScreen onAuthenticated={handleAuthenticated} onBrowse={authReturn.current==="browse"?()=>setScreen("browse"):undefined} />)}
         </>}
 
     </SafeAreaProvider>

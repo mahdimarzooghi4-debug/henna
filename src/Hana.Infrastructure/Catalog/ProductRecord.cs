@@ -11,6 +11,10 @@ public sealed class ProductRecord
     public string Name { get; set; } = null!;
     public string Kind { get; set; } = CatalogProductKinds.Good;
     public string? Description { get; set; }
+    public string? Brand { get; set; }
+    public string? Barcode { get; set; }
+    public string? PackLabel { get; set; }
+    public int Revision { get; set; } = 1;
     public string State { get; set; } = PublicationStates.Draft;
     public DateTimeOffset CreatedAtUtc { get; set; }
     /// <summary>Canonical display unit assigned by Catalog operators.</summary>
@@ -25,6 +29,7 @@ public static class PublicationStates
 {
     public const string Draft = "DRAFT";
     public const string Published = "PUBLISHED";
+    public const string Disabled = "DISABLED";
 }
 
 public static class CatalogProductKinds

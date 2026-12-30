@@ -1,3 +1,5 @@
+import {availabilityAcknowledged,ownAvailability,parseSellerAvailabilityCommand} from "../../../packages/seller-commerce/availability.ts";
+import {validCatalogRequest,catalogRequestAcknowledged} from "../../../packages/seller-commerce/catalog-request.ts";
 import { NextRequest, NextResponse } from "next/server";
 import {
   accessTokenPattern,
@@ -13,6 +15,7 @@ import {
   type StaffScope,
 } from "./staff-commerce";
 
+import { parseSupportShipping } from "./support-shipping";
 import { parseMonoPackagingCommand, matchesMonoPackagingCommand, type MonoPackagingCommand, type StaffMonoPackagingProfile } from "./mono-packaging-contract";
 
 async function boundedText(response: Request | Response, max: number) {
@@ -91,7 +94,10 @@ function routeFor(
   method: "GET" | "POST",
 ): { upstream: string; parsePath: string; page: number } | null {
   const path = segments.join("/");
+  if(scope==="seller"&&path==="availability")return {upstream:"/seller/availability",parsePath:path,page:1};
   if (method === "GET") {
+    if(scope==="seller" && segments.length===3 && segments[0]==="orders" && commerceId(segments[1]) && segments[2]==="invoice")
+      return {upstream:"/seller/"+path,parsePath:path,page:1};
     if (scope === "seller" && (path === "orders" || path === "returns"))
       return {
         upstream: path === "orders" ? "/seller/orders" : "/seller/incidents",
@@ -99,23 +105,31 @@ function routeFor(
         page: 1,
       };
     if (scope === "seller" &&
-        ["offers", "service-listings", "settlements", "notifications", "tickets"].includes(path))
+        ["offers", "service-listings", "settlements", "payout-batches", "notifications", "tickets"].includes(path))
       return {
         upstream: path === "offers" ? "/seller/offers" :
           path === "service-listings" ? "/seller/service-listings" :
           path === "settlements" ? "/seller/settlements" :
-            path === "notifications" ? "/me/notifications" : "/me/tickets",
+          path === "payout-batches" ? "/seller/payout-batches" :
+            path === "notifications" ? "/seller/notifications" : "/me/tickets",
         parsePath: path,
         page: 1,
       };
     if (scope === "seller" && path === "mono-packaging-profiles")
       return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
+    if(scope==="seller"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+      return {upstream:"/me/"+path,parsePath:path,page:1};
     if (scope === "seller" && path === "report")
       return { upstream: "/seller/report", parsePath: path, page: 1 };
     if (scope === "support" && path === "incidents")
       return { upstream: "/support/incidents", parsePath: path, page: 1 };
+    if(scope==="support"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+      return {upstream:"/support/"+path,parsePath:path,page:1};
     if (scope === "support" && path === "tickets")
       return { upstream: "/support/tickets", parsePath: path, page: 1 };
+    if (scope === "support" && segments.length === 3 && segments[0] === "orders" &&
+        commerceId(segments[1]) && segments[2] === "shipping")
+      return { upstream: "/support/" + path, parsePath: path, page: 1 };
     if (scope === "support" && segments.length === 2 &&
         segments[0] === "evidence" && commerceId(segments[1]))
       return {
@@ -128,12 +142,16 @@ function routeFor(
 
   if (scope === "seller" && path === "mono-packaging-profiles")
     return { upstream: "/seller/mono-packaging-profiles", parsePath: path, page: 1 };
+  if (scope === "seller" && path === "catalog-requests")
+    return { upstream: "/seller/catalog-requests", parsePath: path, page: 1 };
   if (scope === "seller" && path === "offers")
     return { upstream: "/seller/offers", parsePath: path, page: 1 };
   if (scope === "seller" && path === "service-listings")
     return { upstream: "/seller/service-listings", parsePath: path, page: 1 };
+  if(scope==="seller"&&segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
+    return {upstream:"/me/"+path,parsePath:path,page:1};
   if (scope === "seller" && path === "tickets")
-    return { upstream: "/support/tickets", parsePath: path, page: 1 };
+    return { upstream: "/seller/tickets", parsePath: path, page: 1 };
   if (scope === "seller" && segments.length === 3 &&
       segments[0] === "notifications" && commerceId(segments[1]) &&
       segments[2] === "read")
@@ -152,7 +170,7 @@ function routeFor(
     };
   if (scope === "seller" && segments.length === 3 &&
       segments[0] === "returns" && commerceId(segments[1]) &&
-      ["contact", "visit"].includes(segments[2]))
+      ["contact", "visit", "replacement"].includes(segments[2]))
     return {
       upstream: "/seller/item-returns/" + segments[1] + "/" + segments[2],
       parsePath: path,
@@ -203,10 +221,20 @@ export async function forwardStaffCommerce(
 
   const binaryEvidence = scope === "support" && method === "GET" &&
     segments[0] === "evidence";
-  const nonPaged = scope === "seller" && method === "GET" &&
-    route.parsePath === "report";
+  const supportShipping = scope === "support" && method === "GET" &&
+    segments.length === 3 && segments[2] === "shipping";
+  const ticketThread=(scope==="support"||scope==="seller")&&method==="GET"&&segments[0]==="tickets"&&segments[2]==="messages";
+  const sellerInvoice=scope==="seller"&&method==="GET"&&segments[0]==="orders"&&segments[2]==="invoice";
+  const nonPaged = sellerInvoice || ticketThread || supportShipping || (scope === "seller" && method === "GET" &&
+    ["report","availability"].includes(route.parsePath));
   let page = 1;
-  if (method === "GET" && !binaryEvidence && !nonPaged) {
+  if(ticketThread){
+    const cursor=request.nextUrl.searchParams.get("cursor");
+    if(request.nextUrl.searchParams.size){
+      if(request.nextUrl.searchParams.size!==1||!commerceId(cursor))return failure(400);
+      route.upstream+="?cursor="+encodeURIComponent(cursor);
+    }
+  } else if (method === "GET" && !binaryEvidence && !nonPaged) {
     const requestedPage = listPage(request);
     if (requestedPage === null) return failure(400);
     page = requestedPage;
@@ -222,7 +250,12 @@ export async function forwardStaffCommerce(
   const packaging = scope === "seller" && route.parsePath === "mono-packaging-profiles";
   const expectedAccount = request.headers.get("X-Hana-Expected-Account");
   const boundOfferRead = scope === "seller" && method === "GET" && route.parsePath === "offers" && expectedAccount !== null;
-  if ((packaging || boundOfferRead) && !commerceId(expectedAccount)) return failure(400);
+  const boundPayoutRead=scope==="seller"&&method==="GET"&&route.parsePath==="payout-batches";
+  const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
+  const catalogRequest=scope==="seller"&&route.parsePath==="catalog-requests";
+  const availability=scope==="seller"&&route.parsePath==="availability";
+  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest||availability||boundPayoutRead);
+  if ((packaging || boundOfferRead || boundTicket || boundSeller) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
   let packagingCommand: MonoPackagingCommand | null = null;
@@ -232,10 +265,24 @@ export async function forwardStaffCommerce(
         !request.headers.get("content-type")?.startsWith("application/json"))
       return failure(400);
     try {
-      body = await boundedText(request, 16384);
+      body = await boundedText(request, catalogRequest?65536:16384);
       const parsed: unknown = JSON.parse(body);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         return failure(400);
+      if(catalogRequest&&!validCatalogRequest(parsed))return failure(400);
+      if(availability&&!parseSellerAvailabilityCommand(parsed))return failure(400);
+      const command=parsed as Record<string,unknown>;
+      if(boundTicket&&(Object.keys(command).join(",")!=="message"||typeof command.message!=="string"||!command.message.trim()||command.message.length>2000))return failure(400);
+      if(scope==="seller"&&segments[0]==="orders"&&segments[2]==="state"&&command.state==="CANCELLED"){
+        if(Object.keys(command).sort().join(",")!=="expectedVersion,reason,state"||
+           typeof command.expectedVersion!=="number"||!Number.isSafeInteger(command.expectedVersion)||command.expectedVersion<1||command.expectedVersion>2147483647||
+           typeof command.reason!=="string"||!["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(command.reason))return failure(400);
+      }
+      if(scope==="support"&&segments[0]==="tickets"&&segments[2]==="reply"&&command.confirmNondelivery===true){
+        if(Object.keys(command).sort().join(",")!=="confirmNondelivery,evidenceReference,outcomeConfirmed,reply"||
+           command.outcomeConfirmed!==true||typeof command.reply!=="string"||!command.reply.trim()||command.reply.length>2000||
+           typeof command.evidenceReference!=="string"||!/^[A-Za-z0-9._:-]{1,120}$/.test(command.evidenceReference))return failure(400);
+      }
       if (scope === "seller" && route.parsePath === "mono-packaging-profiles") {
         packagingCommand = parseMonoPackagingCommand(parsed);
         if (!packagingCommand) return failure(400);
@@ -255,7 +302,7 @@ export async function forwardStaffCommerce(
   if (!target) return failure(503);
 
   try {
-    if (packaging || boundOfferRead) {
+    if (packaging || boundOfferRead || boundTicket || boundSeller) {
       const identityTarget = hanaAuthApiUrl("/api/v1/auth/session");
       if (!identityTarget) return failure(503);
       // Same captured cookie/bearer is used for identity and the command. Do not trust caller identity.
@@ -275,6 +322,7 @@ export async function forwardStaffCommerce(
       headers: {
         Accept: binaryEvidence ? "image/*" : "application/json",
         Authorization: `Bearer ${token}`,
+        ...(availability?{"X-Hana-Expected-Actor":expectedAccount!}:{}),
         ...(key ? {
           "Content-Type": "application/json",
           "Idempotency-Key": key,
@@ -321,14 +369,27 @@ export async function forwardStaffCommerce(
     if (upstream.status !== 200 ||
         !upstream.headers.get("content-type")?.includes("application/json"))
       return failure(503);
-    const parsed: unknown = JSON.parse(await boundedText(upstream, 512000));
-    if (packaging || boundOfferRead) {
+    const parsed: unknown = JSON.parse(await boundedText(upstream, supportShipping ? 2048 : 512000));
+    if (supportShipping) {
+      const result = parseSupportShipping(parsed, segments[1]);
+      return result ? NextResponse.json(result, { headers: noStore }) : failure(503);
+    }
+    if (packaging || boundOfferRead || boundPayoutRead) {
       const records = method === "POST" ? [parsed] : parsed && typeof parsed === "object" && "items" in parsed && Array.isArray(parsed.items) ? parsed.items : null;
       if (!records || !records.every(entry=>entry && typeof entry==="object" && "SellerId" in entry && commerceId(entry.SellerId) && entry.SellerId.toLowerCase()===expectedAccount!.toLowerCase())) return failure(503);
     }
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);
+    if(availability&&(!ownAvailability(result,expectedAccount!)||(method==="POST"&&!availabilityAcknowledged(result,JSON.parse(body??""),expectedAccount!))))return failure(503);
+    if(catalogRequest){const command=JSON.parse(body??"");if(!validCatalogRequest(command)||!catalogRequestAcknowledged(command,result))return failure(503);}
+    if (scope === "seller" && method === "POST" &&
+        segments[0] === "orders" && segments[2] === "state" &&
+        (!result || typeof result !== "object" || !("id" in result) ||
+          !commerceId(result.id) || result.id.toLowerCase() !== segments[1].toLowerCase()))
+      return failure(503);
+    if(scope==="seller"&&method==="POST"&&segments[0]==="orders"&&segments[2]==="state"&&body){const command=JSON.parse(body) as {state?:unknown;reason?:unknown};if(command.state==="CANCELLED"&&(!result||typeof result!=="object"||!("state" in result)||result.state!=="CANCELLED"||!("refundState" in result)||result.refundState!=="REFUNDED"||!("cancelledBy" in result)||result.cancelledBy!=="SELLER"||!("cancellationReason" in result)||result.cancellationReason!==command.reason))return failure(503);}
+    if(scope==="support"&&method==="POST"&&segments[0]==="tickets"&&segments[2]==="reply"&&body){const command=JSON.parse(body) as {confirmNondelivery?:unknown};if(command.confirmNondelivery===true&&(!result||typeof result!=="object"||!("id" in result)||result.id!==segments[1]||!("resolution" in result)||result.resolution!=="NONDELIVERY_CONFIRMED"))return failure(503);}
     if (packagingCommand && !matchesMonoPackagingCommand(result as StaffMonoPackagingProfile, packagingCommand))
       return failure(503);
     return NextResponse.json(result, { headers: noStore });

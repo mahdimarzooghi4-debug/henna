@@ -13,7 +13,7 @@ const tabs=["همه سفارش‌ها","جاری","تحویل‌شده","لغو�
 export function FigmaBuyerOrders(){
  const [tab,setTab]=useState(tabs[0]);
  const visible=orders.filter(order=>tab===tabs[0]||(tab==="جاری"&&order.status==="در حال آماده‌سازی")||order.status===tab);
- return <main className={accountStyles.page} dir="rtl" data-testid="preview-orders"><div className={accountStyles.layout}><BuyerAccountNav active="orders"/><section className={styles.accountContent}><h1>سفارش‌های من</h1><nav className={styles.tabs} aria-label="فیلتر سفارش‌ها">
+ return <main className={accountStyles.page} dir="rtl" data-testid="preview-orders"><div className={accountStyles.layout}><BuyerAccountNav active="orders" preview/><section className={styles.accountContent}><h1>سفارش‌های من</h1><nav className={styles.tabs} aria-label="فیلتر سفارش‌ها">
   {tabs.map(item=><button key={item} type="button" aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}
  </nav>
  <section className={styles.list} aria-label="تاریخچه سفارش‌ها">

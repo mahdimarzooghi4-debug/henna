@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     const result = await fetch(target, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, code, challengeId }),
+      body: JSON.stringify({ phone, code, challengeId, application: "web" }),
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });

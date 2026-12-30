@@ -1,0 +1,15 @@
+**
+!global.json
+!Directory.Build.props
+!src/
+!src/**
+!apps/
+!apps/api/
+!apps/api/**
+**/bin
+**/obj
+**/.env
+**/.env.*
+**/*.user
+**/*.pfx
+**/*.key

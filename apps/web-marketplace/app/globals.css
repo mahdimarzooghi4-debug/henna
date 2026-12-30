@@ -2565,9 +2565,11 @@ a { color: inherit; }
 .public-footer nav {
   width: min(1120px, 100%);
   margin: 0 auto;
+  direction: rtl;
+  text-align: right;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px 22px;
 }
 .public-footer a {
@@ -5300,3 +5302,107 @@ a { color: inherit; }
 
 /* Keep the shared account canvas stable across short and long tabs. */
 html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
+
+/* Seller dashboard counters: one group, aligned across desktop and mobile. */
+.seller-panel__summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:24px; }
+.seller-panel__summary .seller-panel__capability { min-height:94px; padding:16px; display:flex; flex-direction:column; justify-content:space-between; }
+.seller-panel__summary .seller-panel__capability p { margin:0; }
+@media (max-width: 1050px) { .seller-panel__summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 350px) { .seller-panel__summary .seller-panel__capability { padding:10px; } }
+
+/* Seller navigation — shared Hena mark, neutral inactive rows, one selected item. */
+.seller-panel__sidebar--polished {
+  align-self:start; position:sticky; top:0; max-height:100vh; min-height:100vh;
+  overflow-y:auto; padding:16px 14px; box-sizing:border-box; background:#fff;
+  display:flex; flex-direction:column; color:#34443f;
+}
+.seller-panel__sidebar--polished .seller-panel__identity {
+  display:block; padding:0 6px 12px; border-bottom:1px solid #eee8e2;
+}
+.seller-panel__brand {display:flex; align-items:center; gap:9px; padding:0 0 13px;}
+.seller-panel__brand img {object-fit:contain; height:40px; width:100px; flex:none;}
+.seller-panel__brand > span {color:#766e65; font-size:12px; font-weight:600; white-space:nowrap;}
+.seller-panel__store {display:flex; gap:10px; align-items:center; padding:9px; background:#f7f5f1; border-radius:11px;}
+.seller-panel__store-icon {display:grid; place-items:center; flex:0 0 34px; height:34px; border:1px solid #e8e1d8; background:#fff; border-radius:9px;}
+.seller-panel__store-text {min-width:0;}
+.seller-panel__store-text strong {display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; color:#1c3f3a;}
+.seller-panel__sidebar--polished .seller-panel__store-text p {font-size:11px; display:flex; align-items:center; gap:5px; line-height:1.55; margin:2px 0 0; overflow-wrap:anywhere;}
+.seller-panel__live-dot {width:6px; height:6px; flex:0 0 6px; border-radius:50%; background:#4d8c6b;}
+.seller-panel__menu-body {display:flex; flex-direction:column; flex:1;}
+.seller-panel__sidebar--polished .seller-panel__nav {display:flex; flex-direction:column; gap:9px; margin:10px 0;}
+.seller-panel__nav-heading {font-size:10px; font-weight:600; color:#847b72; margin:0 9px 3px; line-height:1.5;}
+.seller-panel__nav-group {display:grid; gap:2px; min-width:0;}
+.seller-panel__sidebar--polished .seller-panel__nav-item {
+  display:flex; align-items:center; justify-content:flex-start; gap:9px; padding:7px 10px;
+  min-height:34px; border:1px solid transparent; border-radius:8px; color:#4b5752;
+  background:transparent; font-weight:500; line-height:1.45; font-size:13px; box-sizing:border-box;
+}
+.seller-panel__sidebar--polished .seller-panel__nav-icon {flex:0 0 17px; width:17px; height:17px; background:var(--hana-terracotta); mask-size:contain; mask-repeat:no-repeat; mask-position:center; -webkit-mask-size:contain; -webkit-mask-repeat:no-repeat; -webkit-mask-position:center;}
+.seller-panel__sidebar--polished a.seller-panel__nav-item:hover {background:#fbf2ee;color:#88402e;}
+.seller-panel__sidebar--polished .seller-panel__nav-item--active {background:#f8e9e3; border-inline-start:3px solid var(--hana-terracotta); color:#88402e; font-weight:700; padding-inline-start:8px;}
+.seller-panel__sidebar--polished .seller-panel__nav-item--active .seller-panel__nav-icon {opacity:1;}
+.seller-panel__sidebar--polished .seller-panel__nav-item--disabled {color:#aaa29a;}
+.seller-panel__sidebar--polished .seller-panel__nav-item--disabled .seller-panel__nav-icon {opacity:.36;}
+.seller-panel__sidebar--polished .seller-panel__nav-item small {margin-inline-start:auto; font-size:9px; color:#938980;}
+.seller-panel__exit {margin-top:auto; padding:9px 0 0; border-top:1px solid #eee8e2;}
+.seller-panel__logout {display:flex; align-items:center; gap:9px; min-height:38px; width:100%; padding:8px 10px; border:0; border-radius:8px; background:none; color:#aa4737; font:inherit; font-size:13px; font-weight:600; cursor:pointer;}
+.seller-panel__logout:hover {background:#f8ece9;}
+.seller-panel__logout:disabled {opacity:.5; cursor:wait;}
+.seller-panel__logout:focus-visible,.seller-panel__sidebar--polished a:focus-visible,.seller-panel__menu-toggle:focus-visible {outline:2px solid var(--hana-terracotta); outline-offset:2px;}
+.seller-panel__exit [role=alert] {font-size:12px; color:#aa4737;}
+.seller-panel__menu-toggle {display:none;}
+@media (max-width:980px) {
+  .seller-panel__sidebar--polished {position:static; min-height:0; max-height:none; overflow:visible; padding:12px 16px;}
+  .seller-panel__brand {padding-bottom:10px;}
+  .seller-panel__menu-toggle {display:flex; align-items:center; gap:6px; margin-inline-start:auto; padding:7px 10px; border:1px solid #e3ddd5; border-radius:8px; background:#fff; color:#1c3f3a; font:inherit; font-size:12px; font-weight:600; cursor:pointer;}
+  .seller-panel__menu-body:not(.seller-panel__menu-body--expanded) {display:none;}
+  .seller-panel__sidebar--polished .seller-panel__nav {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;}
+  .seller-panel__exit {margin-top:0;}
+}
+@media (max-width:480px) {
+  .seller-panel__sidebar--polished .seller-panel__nav {grid-template-columns:1fr;}
+  .seller-panel__sidebar--polished .seller-panel__nav-item {min-height:40px;}
+}
+
+/* Organization portal: compact authenticated workspace, RTL metrics and responsive cards. */
+.organization-portal:not(.organization-portal--gate) .organization-portal__header{padding:18px 22px;gap:16px;align-items:center}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header h1{font-size:clamp(22px,2.3vw,30px);line-height:1.55;margin:0}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header p{margin:6px 0 0;font-size:14px;line-height:1.75}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px}
+.organization-portal:not(.organization-portal--gate) .organization-portal__header-actions>*{width:auto;min-width:0;padding:9px 14px;min-height:40px}
+.organization-portal .seller-commerce__section-title{align-items:flex-start;flex-wrap:wrap}
+.organization-portal .seller-commerce__section-title>span{white-space:nowrap;color:#756d65;font-size:13px}
+.organization-portal .organization-portal__boundary a{color:#a34834;font-weight:700}
+@media(max-width:850px){
+ .organization-portal:not(.organization-portal--gate){padding-top:12px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header{display:flex;flex-direction:column;align-items:stretch;padding:16px;gap:12px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header h1{font-size:21px}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header-actions{width:100%;justify-content:flex-start}
+ .organization-portal:not(.organization-portal--gate) .organization-portal__header-actions>*{flex:0 1 auto;width:auto;font-size:13px}
+ .organization-portal__metrics,.organization-portal__signals{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .organization-portal__metrics article,.organization-portal__signals article{min-height:90px;padding:12px}
+ .organization-portal__metrics strong,.organization-portal__signals strong{font-size:19px;line-height:1.35}
+ .organization-portal__metrics span,.organization-portal__signals span{font-size:12px}
+ .organization-portal__panel{padding:16px}
+ .organization-portal__panel h2{font-size:18px}
+ .organization-portal__org-card,.organization-portal__program{padding:12px}
+ .organization-portal__org-card .seller-commerce__facts,.organization-portal__program dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .organization-portal__program dl div,.organization-portal__org-card .seller-commerce__facts div{min-width:0;padding:10px}
+ .organization-portal__org-card .seller-commerce__facts dd,.organization-portal__program dd{overflow-wrap:anywhere;font-size:14px}
+}
+
+/* Shared approved seller panel identity: preserve the source logo, center its
+   visible bounding box and show the reviewed person's name and role. */
+.seller-panel__sidebar--polished .seller-panel__brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:8px 0 17px;border-bottom:1px solid #ebe3db}
+.seller-panel__sidebar--polished .seller-panel__brand img{width:112px;height:65px;object-fit:contain}
+.seller-panel__person{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;color:#24413b;text-align:center}
+.seller-panel__person strong{font-size:14px;overflow-wrap:anywhere}
+.seller-panel__person span{color:#81756b;font-size:12px;font-weight:500}
+.seller-panel__sidebar--polished .seller-panel__logout{justify-content:center}
+@media(max-width:980px){
+ .seller-panel__sidebar--polished .seller-panel__brand{flex-direction:row;justify-content:flex-start;gap:8px;padding:0 0 10px;text-align:right;border-bottom:0}
+ .seller-panel__sidebar--polished .seller-panel__brand img{width:76px;height:42px}
+ .seller-panel__person{align-items:flex-start;text-align:right;flex:1}
+ .seller-panel__person strong{font-size:12px}
+ .seller-panel__person span{font-size:10px}
+}

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {useAdminAccess} from "../../../components/admin-shell";import {SellerOversightPanel} from "../../../components/seller-oversight-panel";import shell from "../../../components/admin-shell.module.css";import tabStyles from "../../../components/admin-users.module.css";
 import {
   adminSellerId,
   adminSellerIntent,
@@ -62,11 +63,20 @@ async function json(response: Response): Promise<unknown> {
   return body;
 }
 
-export default function AdminSellersPage() {
+export default function SellerManagementPage(){
+ const access=useAdminAccess();const [view,setView]=useState<"applications"|"stores"|"cases">("applications");
+ if(access.kind!=="ready")return <main className={shell.workspace}><p>در حال بررسی دسترسی…</p></main>;
+ const c=access.caps;
+ if(!c.admin&&!c.support&&!c.operationsManager)return <main className={shell.workspace}><p role="alert">دسترسی مدیریت فروشندگان فعال نیست.</p></main>;
+ const active=c.admin?view:view==="applications"?"stores":view;
+ return <><div className={shell.workspace}><div className={tabStyles.tabs} role="tablist" aria-label="مدیریت فروشندگان">{(c.admin?["applications","stores","cases"] as const:["stores","cases"] as const).map(v=><button type="button" role="tab" key={v} aria-selected={active===v} onClick={()=>setView(v)}>{v==="applications"?"درخواست‌های همکاری":v==="stores"?"فروشگاه‌ها":"نظارت و تخلفات"}</button>)}</div></div>{active==="applications"?<AdminSellersPage/>:<SellerOversightPanel view={active}/>}</>;
+}
+function AdminSellersPage() {
   const [page, setPage] = useState(1);
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailState>({ kind: "idle" });
+  const detailRequest = useRef<AbortController | null>(null);
   const [reason, setReason] = useState("");
   const [suspensionReason, setSuspensionReason] = useState("");
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -117,10 +127,10 @@ export default function AdminSellersPage() {
     }
   }, []);
 
-  const loadDetail = useCallback(async (
-    id: string,
-    signal?: AbortSignal,
-  ) => {
+  const loadDetail = useCallback(async (id: string) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
     setDetail({ kind: "loading" });
     setReason("");
     try {
@@ -130,18 +140,20 @@ export default function AdminSellersPage() {
           cache: "no-store",
           credentials: "same-origin",
           redirect: "error",
-          signal,
+          signal: controller.signal,
           headers: { Accept: "application/json" },
         },
       ));
-      const parsed = parseAdminSellerDetail({
-        ...(raw as Record<string, unknown>),
-        applicationId: id,
+      if (controller.signal.aborted || detailRequest.current !== controller) return;
+      const body = raw as Record<string, unknown> | null;
+      const parsed = body?.id === id && parseAdminSellerDetail({
+        ...body,
+        applicationId: body.id,
       }, id);
       if (!parsed) throw new AdminSellerError(503, "جزئیات پرونده معتبر نیست.");
       setDetail({ kind: "ready", value: parsed });
     } catch (error) {
-      if (!signal?.aborted)
+      if (!controller.signal.aborted && detailRequest.current === controller)
         setDetail({
           kind: "error",
           message: error instanceof Error
@@ -149,6 +161,8 @@ export default function AdminSellersPage() {
         });
     }
   }, []);
+
+  useEffect(() => () => detailRequest.current?.abort(), []);
 
   const selectApplication = useCallback((id: string) => {
     if (!adminSellerId(id) || pendingIntent) return;
@@ -228,9 +242,10 @@ export default function AdminSellersPage() {
         },
       );
       const raw = await json(response);
-      const parsed = parseAdminSellerMutation({
-        ...(raw as Record<string, unknown>),
-        applicationId: details.applicationId,
+      const body = raw as Record<string, unknown> | null;
+      const parsed = body?.id === details.applicationId && parseAdminSellerMutation({
+        ...body,
+        applicationId: body.id,
       }, details.applicationId);
       if (!parsed)
         throw new AdminSellerError(503, "پاسخ عملیات قابل اعتماد نیست.");
@@ -304,7 +319,7 @@ export default function AdminSellersPage() {
   const review = (
     decision: "APPROVED" | "NEEDS_INFORMATION" | "REJECTED",
   ) => {
-    if (detail.kind !== "ready" || !reason.trim()) return;
+    if (detail.kind !== "ready" || detail.value.id !== selected || !reason.trim()) return;
     void mutate(
       detail.value.id + "/review",
       {
@@ -317,7 +332,7 @@ export default function AdminSellersPage() {
   };
 
   const activate = () => {
-    if (detail.kind !== "ready") return;
+    if (detail.kind !== "ready" || detail.value.id !== selected) return;
     void mutate(
       detail.value.id + "/activate",
       { revision: detail.value.revision },
@@ -325,7 +340,7 @@ export default function AdminSellersPage() {
   };
 
   const suspend = () => {
-    if (detail.kind !== "ready" || !suspensionReason.trim()) return;
+    if (detail.kind !== "ready" || detail.value.id !== selected || !suspensionReason.trim()) return;
     void mutate(
       detail.value.id + "/suspend",
       {
@@ -336,7 +351,7 @@ export default function AdminSellersPage() {
   };
 
   const restore = () => {
-    if (detail.kind !== "ready") return;
+    if (detail.kind !== "ready" || detail.value.id !== selected) return;
     void mutate(
       detail.value.id + "/restore",
       { revision: detail.value.revision },
@@ -368,7 +383,8 @@ export default function AdminSellersPage() {
     );
   }
 
-  const selectedDetail = detail.kind === "ready" ? detail.value : null;
+  const selectedDetail = detail.kind === "ready" && detail.value.id === selected
+    ? detail.value : null;
   const reviewFrozen = uncertain?.path.endsWith("/review") ?? false;
   const activateFrozen = uncertain?.path.endsWith("/activate") ?? false;
   const suspendFrozen = uncertain?.path.endsWith("/suspend") ?? false;
@@ -497,6 +513,12 @@ export default function AdminSellersPage() {
                   {selectedDetail.applicantType === "LEGAL" ? "حقوقی" : "حقیقی"}
                 </dd></div>
                 <div><dt>احراز هویت</dt><dd>{selectedDetail.identityStatus}</dd></div>
+                {selectedDetail.applicantType==="LEGAL"&&<>
+                  <div><dt>نام حقوقی</dt><dd>{selectedDetail.legalName??"ثبت نشده"}</dd></div>
+                  <div><dt>شناسه ملی شرکت</dt><dd>{selectedDetail.legalNationalId??"ثبت نشده"}</dd></div>
+                  <div><dt>شماره ثبت</dt><dd>{selectedDetail.legalRegistrationNumber??"ثبت نشده"}</dd></div>
+                  <div><dt>کد اقتصادی</dt><dd>{selectedDetail.legalEconomicCode??"ثبت نشده"}</dd></div>
+                </>}
                 <div><dt>نوع ارائه</dt><dd>{offeringLabel[selectedDetail.offeringType]}</dd></div>
                 <div><dt>شماره حساب ثبت‌نام</dt><dd>{selectedDetail.phoneMasked}</dd></div>
                 <div><dt>شماره کسب‌وکار</dt><dd>{selectedDetail.businessPhone}</dd></div>
@@ -593,10 +615,9 @@ export default function AdminSellersPage() {
                     <p>{adminSellerTime(selectedDetail.activatedAtUtc)}</p>
                   </div>
                   <section className="admin-sellers__activation">
-                    <strong>تعلیق دسترسی فروشنده</strong>
+                    <strong>تعلیق کامل حساب فروشنده (انطباقی)</strong>
                     <p>
-                      تعلیق، نقش SELLER و دسترسی عملیاتی را قطع می‌کند؛
-                      سفارش‌ها، گزارش‌ها و سابقه مالی حذف نمی‌شوند.
+                      این اقدام انطباقی، نقش فروشنده و دسترسی عملیاتی را قطع می‌کند. برای تخلف کالا و توقف فروش جدید، از تب «نظارت و تخلفات» استفاده کنید تا رسیدگی به سفارش‌ها و مرجوعی برقرار بماند.
                     </p>
                     <label className="field">
                       <span className="field__label">دلیل مستند تعلیق</span>

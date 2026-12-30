@@ -65,6 +65,8 @@ export function RegistrationForm() {
   const [nationalCodeMasked, setNationalCodeMasked] = useState<string | null>(null);
   const [legalNationalId, setLegalNationalId] = useState("");
   const [legalName, setLegalName] = useState("");
+  const [legalRegistrationNumber,setLegalRegistrationNumber]=useState("");
+  const [legalEconomicCode,setLegalEconomicCode]=useState("");
   const [legalRepresentativeName, setLegalRepresentativeName] = useState("");
   const [legalRepresentativePhone, setLegalRepresentativePhone] = useState("");
   const [identityFeedback, setIdentityFeedback] =
@@ -172,6 +174,8 @@ export function RegistrationForm() {
       setNationalCodeMasked(result.nationalCodeMasked);
       setLegalNationalId(result.legalNationalId ?? "");
       setLegalName(result.legalName ?? "");
+      setLegalRegistrationNumber(result.legalRegistrationNumber??"");
+      setLegalEconomicCode(result.legalEconomicCode??"");
       setLegalRepresentativeName(result.legalRepresentativeName ?? "");
       setLegalRepresentativePhone(result.legalRepresentativePhone ?? "");
       setIdentityFeedback(null);
@@ -335,6 +339,7 @@ export function RegistrationForm() {
       : applicantType === "LEGAL" &&
         (legalNationalId.trim().length > 0 ||
           legalName.trim().length > 0 ||
+          legalRegistrationNumber.trim().length>0||legalEconomicCode.trim().length>0||
           legalRepresentativeName.trim() !== fields.ownerName ||
           normalizeDigits(legalRepresentativePhone.trim()) !== fields.phone));
   const hasUnsavedBusinessChanges = completedStep === 3 &&
@@ -605,6 +610,7 @@ export function RegistrationForm() {
           setNationalCodeMasked(null);
           setLegalNationalId("");
           setLegalName("");
+          setLegalRegistrationNumber("");setLegalEconomicCode("");
           setLegalRepresentativeName(type === "LEGAL" ? fields.ownerName : "");
           setLegalRepresentativePhone(type === "LEGAL" ? fields.phone : "");
           setIdentityFeedback(null);
@@ -720,9 +726,11 @@ export function RegistrationForm() {
 
     const normalizedId = normalizeDigits(legalNationalId.trim());
     const normalizedPhone = normalizeDigits(legalRepresentativePhone.trim());
+    const reg=normalizeDigits(legalRegistrationNumber.trim()),eco=normalizeDigits(legalEconomicCode.trim());
+    setLegalRegistrationNumber(reg);setLegalEconomicCode(eco);
     setLegalNationalId(normalizedId);
     setLegalRepresentativePhone(normalizedPhone);
-    if (!/^\d{11}$/.test(normalizedId) ||
+    if ((reg&&!/^\d{1,20}$/.test(reg))||(eco&&!/^\d{1,20}$/.test(eco))||!/^\d{11}$/.test(normalizedId) ||
       !legalName.trim() || legalName.trim().length > 180 ||
       !legalRepresentativeName.trim() ||
       legalRepresentativeName.trim().length > 120 ||
@@ -745,6 +753,8 @@ export function RegistrationForm() {
           body: JSON.stringify({
             legalNationalId: normalizedId,
             legalName: legalName.trim(),
+            ...(reg?{legalRegistrationNumber:reg}:{}),
+            ...(eco?{legalEconomicCode:eco}:{}),
             representativeName: legalRepresentativeName.trim(),
             representativePhone: normalizedPhone,
             revision,
@@ -1398,6 +1408,8 @@ export function RegistrationForm() {
                     setLegalNationalId(e.target.value);
                     setIdentityFeedback(null);
                   }} />
+                <FormField id="seller-legal-registration-number" label="شماره ثبت (اختیاری)" placeholder="شماره ثبت شرکت" inputMode="numeric" maxLength={20} value={legalRegistrationNumber} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalRegistrationNumber(e.target.value);setIdentityFeedback(null);}}/>
+                <FormField id="seller-legal-economic-code" label="کد اقتصادی (اختیاری)" placeholder="کد اقتصادی شرکت" inputMode="numeric" maxLength={20} value={legalEconomicCode} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalEconomicCode(e.target.value);setIdentityFeedback(null);}}/>
                 <FormField id="seller-representative-name"
                   label="نام نماینده"
                   placeholder="نام نماینده رسمی"
@@ -1447,6 +1459,7 @@ export function RegistrationForm() {
                         {legalNationalId}
                       </bdi>
                     </p>
+                    <p>شماره ثبت: {legalRegistrationNumber||"ثبت نشده"}</p><p>کد اقتصادی: {legalEconomicCode||"ثبت نشده"}</p>
                     <p>وضعیت فعلی «ثبت اطلاعات» است و معادل احراز یا تأیید نهایی نیست.</p>
                   </>
                 )}

@@ -41,6 +41,8 @@ export type AdminSellerDetail = AdminSellerListItem & {
   nationalCodeMasked: string | null;
   legalNationalId: string | null;
   legalName: string | null;
+  legalRegistrationNumber: string | null;
+  legalEconomicCode: string | null;
   legalRepresentativeName: string | null;
   legalRepresentativePhoneMasked: string | null;
   businessDescription: string;
@@ -170,6 +172,7 @@ export function parseAdminSellerDetail(
       !optionalText(x.nationalCodeMasked, 20) ||
       !optionalText(x.legalNationalId, 40) ||
       !optionalText(x.legalName, 200) ||
+      [x.legalRegistrationNumber,x.legalEconomicCode].some(v=>v!=null&&(typeof v!=="string"||!/^\d{1,20}$/.test(v))) ||
       !optionalText(x.legalRepresentativeName, 200) ||
       !optionalText(x.legalRepresentativePhoneMasked, 20) ||
       !text(x.businessDescription, 2000) ||
@@ -205,6 +208,8 @@ export function parseAdminSellerDetail(
     nationalCodeMasked: x.nationalCodeMasked,
     legalNationalId: x.legalNationalId,
     legalName: x.legalName,
+    legalRegistrationNumber:typeof x.legalRegistrationNumber==="string"?x.legalRegistrationNumber:null,
+    legalEconomicCode:typeof x.legalEconomicCode==="string"?x.legalEconomicCode:null,
     legalRepresentativeName: x.legalRepresentativeName,
     legalRepresentativePhoneMasked: x.legalRepresentativePhoneMasked,
     businessDescription: x.businessDescription.trim(),

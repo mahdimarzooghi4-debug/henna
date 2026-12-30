@@ -1,4 +1,7 @@
-import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
+import {readinessLabels,validSettlementAmounts,type SellerSettlementReadiness,type DailyPayout,type DailyPayoutLine} from "../../../packages/seller-commerce/finance.ts";
+import {availabilityFromUpstream} from "../../../packages/seller-commerce/availability.ts";
+import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
+import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
 export { commerceId };
 import { parseMonoPackagingProfile } from "./mono-packaging-contract.ts";
 export type { StaffMonoPackagingProfile, MonoPackagingCommand } from "./mono-packaging-contract.ts";
@@ -45,6 +48,10 @@ export type StaffOrder = {
   id: string;
   state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED";
   refundState: string;
+  fulfillmentMode?: "PICKUP"|"DELIVERY"|null;
+  cancelledBy?: "BUYER"|"SELLER"|null;
+  cancellationReason?: string|null;
+  deliveryResolution?:"NONDELIVERY_CONFIRMED";
   version: number;
   totalRial: number;
   createdAtUtc: string;
@@ -61,10 +68,10 @@ export type StaffIncident = {
   id: string;
   orderId: string;
   orderItemId: string;
-  type: "DAMAGED_ITEM" | "MISSING_ITEM";
+  type: "DAMAGED_ITEM" | "MISSING_ITEM" | "EXPIRED_ITEM" | "COUNTERFEIT_ITEM";
   quantity: number;
   evidenceId: string;
-  state: "UNDER_REVIEW" | "REJECTED" | "AWAITING_RETURN" | "RESOLVED" |
+  state: "UNDER_REVIEW" | "REJECTED" | "AWAITING_RETURN" | "AWAITING_REPLACEMENT" | "RESOLVED" |
     "COLLECTED" | "CUSTOMER_UNAVAILABLE_VERIFIED";
   reportedAtUtc: string;
   approvedAtUtc: string | null;
@@ -72,6 +79,8 @@ export type StaffIncident = {
   firstContactAtUtc: string | null;
   doorVisitAtUtc: string | null;
   collectedAtUtc: string | null;
+  replacementOfferedAtUtc?:string|null;
+  replacementConfirmedAtUtc?:string|null;
   penaltyApplied: boolean;
   refundRial: number;
 };
@@ -119,9 +128,13 @@ export type StaffNotification = {
 
 export type StaffTicket = {
   id: string;
+  catalogEvidenceId?:string;
+  catalogProductId?:string;
+  orderId?:string;
+  resolution?:"NONDELIVERY_CONFIRMED";
   subject: string;
   message: string;
-  state: "OPEN" | "ANSWERED";
+  state: "OPEN" | "ANSWERED" | "RESOLVED";
   createdAtUtc: string;
   reply: string | null;
 };
@@ -143,6 +156,7 @@ export type StaffReport = {
   settlementFeeRial: number;
   settlementNetRial: number;
   financeReviewRequired: number;
+  settlementReadiness?:SellerSettlementReadiness;
 };
 
 export type StaffReturnSlaResult = {
@@ -175,6 +189,10 @@ const order = (value: unknown): StaffOrder => {
     id: id(data.Id),
     state: data.State as StaffOrder["state"],
     refundState: text(data.RefundState, 30),
+    ...(data.FulfillmentMode==="PICKUP"||data.FulfillmentMode==="DELIVERY"?{fulfillmentMode:data.FulfillmentMode}:{}),
+    ...(data.CancelledBy==="BUYER"||data.CancelledBy==="SELLER"?{cancelledBy:data.CancelledBy}:{}),
+    ...(data.DeliveryResolution==="NONDELIVERY_CONFIRMED"?{deliveryResolution:"NONDELIVERY_CONFIRMED" as const}:{}),
+    ...(typeof data.CancellationReason==="string"&&["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(data.CancellationReason)?{cancellationReason:data.CancellationReason}:{}),
     version: integer(data.Version, 1),
     totalRial,
     createdAtUtc: time(data.CreatedAtUtc),
@@ -184,8 +202,8 @@ const order = (value: unknown): StaffOrder => {
 
 const incident = (value: unknown): StaffIncident => {
   const data = row(value);
-  if (!["DAMAGED_ITEM", "MISSING_ITEM"].includes(String(data.Type)) ||
-      !["UNDER_REVIEW", "REJECTED", "AWAITING_RETURN", "RESOLVED",
+  if (!["DAMAGED_ITEM", "MISSING_ITEM", "EXPIRED_ITEM", "COUNTERFEIT_ITEM"].includes(String(data.Type)) ||
+      !["UNDER_REVIEW", "REJECTED", "AWAITING_RETURN", "AWAITING_REPLACEMENT", "RESOLVED",
         "COLLECTED", "CUSTOMER_UNAVAILABLE_VERIFIED"].includes(String(data.State)) ||
       typeof data.PenaltyApplied !== "boolean") throw Error();
   return {
@@ -202,6 +220,7 @@ const incident = (value: unknown): StaffIncident => {
     firstContactAtUtc: optionalTime(data.FirstContactAtUtc),
     doorVisitAtUtc: optionalTime(data.DoorVisitAtUtc),
     collectedAtUtc: optionalTime(data.CollectedAtUtc),
+    ...(data.ReplacementOfferedAtUtc===undefined?{}:{replacementOfferedAtUtc:optionalTime(data.ReplacementOfferedAtUtc)}),...(data.ReplacementConfirmedAtUtc===undefined?{}:{replacementConfirmedAtUtc:optionalTime(data.ReplacementConfirmedAtUtc)}),
     penaltyApplied: data.PenaltyApplied,
     refundRial: integer(data.RefundRial),
   };
@@ -253,6 +272,24 @@ const settlement = (value: unknown): StaffSettlement => {
   };
 };
 
+export const payout = (value:unknown):DailyPayout=>{
+  const x=row(value);
+  const amounts=(v:Row)=>({grossRial:integer(v.GrossRial),refundRial:integer(v.RefundRial),penaltyRial:integer(v.PenaltyRial),fixedFeeRial:integer(v.FixedFeeRial),netRial:integer(v.NetRial)});
+  const a=amounts(x);
+  if(!validSettlementAmounts(a)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(String(x.State))||
+    (x.State==="NO_BANK_TRANSFER_REQUIRED"?a.netRial!==0:a.netRial<=0))throw Error();
+  const lines=list(x.Lines,(entry):DailyPayoutLine=>{const l=row(entry),v=amounts(l);if(!validSettlementAmounts(v))throw Error();return {...v,settlementId:id(l.SettlementId),orderId:id(l.OrderId),feeVersion:text(l.FeeVersion,120)};},2000);
+  if(!lines.length||new Set(lines.map(l=>l.settlementId.toLowerCase())).size!==lines.length||new Set(lines.map(l=>l.orderId.toLowerCase())).size!==lines.length)throw Error();
+  for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),BigInt(0))!==BigInt(a[key]))throw Error();
+  const date=text(x.BusinessDate,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error();
+  const cutoffUtc=time(x.CutoffUtc),preparedAtUtc=time(x.PreparedAtUtc);if(Date.parse(preparedAtUtc)<Date.parse(cutoffUtc))throw Error();
+  const bankStatus=x.BankStatus==null?x.State:x.BankStatus;
+  if(!["AWAITING_VERIFIED_BANK_DESTINATION","AWAITING_BANK_RECONCILIATION","FINANCE_REVIEW_REQUIRED","CONFIRMED_RECONCILED","NO_BANK_TRANSFER_REQUIRED"].includes(String(bankStatus))||(a.netRial===0)!==(bankStatus==="NO_BANK_TRANSFER_REQUIRED"))throw Error();
+  const confirmedAt=x.BankConfirmedAtUtc==null?null:time(x.BankConfirmedAtUtc);
+  if(bankStatus==="CONFIRMED_RECONCILED"?(confirmedAt===null||Date.parse(confirmedAt)<Date.parse(preparedAtUtc)):confirmedAt!==null)throw Error();
+  return {...a,id:id(x.Id),cycleId:id(x.CycleId),sellerId:id(x.SellerId),businessDate:date,cutoffUtc,preparedAtUtc,state:x.State as DailyPayout["state"],bankStatus:bankStatus as NonNullable<DailyPayout["bankStatus"]>,bankConfirmedAtUtc:confirmedAt,lines};
+};
+
 const notification = (value: unknown): StaffNotification => {
   const data = row(value);
   if (typeof data.Read !== "boolean") throw Error();
@@ -267,12 +304,16 @@ const notification = (value: unknown): StaffNotification => {
 
 const ticket = (value: unknown): StaffTicket => {
   const data = row(value);
-  if (!["OPEN", "ANSWERED"].includes(String(data.State))) throw Error();
+  if (!["OPEN", "ANSWERED", "RESOLVED"].includes(String(data.State))) throw Error();
   return {
     id: id(data.Id),
+    ...(data.CatalogEvidenceId==null?{}:{catalogEvidenceId:id(data.CatalogEvidenceId)}),
+    ...(data.CatalogProductId==null?{}:{catalogProductId:id(data.CatalogProductId)}),
+    ...(data.OrderId==null?{}:{orderId:id(data.OrderId)}),
+    ...(data.Resolution==="NONDELIVERY_CONFIRMED"?{resolution:"NONDELIVERY_CONFIRMED" as const}:{}),
     subject: text(data.Subject, 120),
     message: text(data.Message, 2000),
-    state: data.State as StaffTicket["state"],
+    state: data.OutcomeSmsQueuedAtUtc!=null?"RESOLVED":data.State as StaffTicket["state"],
     createdAtUtc: time(data.CreatedAtUtc),
     reply: data.Reply === null ? null : text(data.Reply, 2000),
   };
@@ -291,6 +332,9 @@ const report = (value: unknown): StaffReport => {
   if (data.paid as number + (data.preparing as number) +
       (data.readyForPickup as number) + (data.collected as number) +
       (data.cancelled as number) !== data.orders) throw Error();
+  const readiness = data.settlementReadiness===undefined?undefined:row(data.settlementReadiness);
+  const settlementReadiness=readiness===undefined?undefined:Object.fromEntries(Object.keys(readinessLabels).map(k=>[k,integer(readiness[k])])) as SellerSettlementReadiness;
+  if(settlementReadiness&&Object.values(settlementReadiness).reduce((a,b)=>a+b,0)>(data.collected as number))throw Error();
   return {
     orders: data.orders as number,
     paid: data.paid as number,
@@ -308,6 +352,7 @@ const report = (value: unknown): StaffReport => {
     settlementFeeRial: data.settlementFeeRial as number,
     settlementNetRial: net,
     financeReviewRequired: data.financeReviewRequired as number,
+    ...(settlementReadiness===undefined?{}:{settlementReadiness}),
   };
 };
 
@@ -333,6 +378,9 @@ export function parseStaffCommerce(
   expectedPage = 1,
 ): unknown | null {
   return attempt(() => {
+    if(scope==="seller"&&path==="availability")return availabilityFromUpstream(value);
+    if (scope === "seller" && /^orders\/[^/]+\/invoice$/.test(path) && method === "GET")
+      return parsePurchaseInvoice(value,path.split("/")[1]);
     if (scope === "seller" && path === "orders" && method === "GET")
       return page(value, order, expectedPage);
     if (scope === "seller" && path === "returns" && method === "GET")
@@ -348,14 +396,26 @@ export function parseStaffCommerce(
       return page(value, serviceListing, expectedPage);
     if (scope === "seller" && path === "settlements" && method === "GET")
       return page(value, settlement, expectedPage);
+    if(scope==="seller"&&path==="payout-batches"&&method==="GET"){
+      const batches=page(value,payout,expectedPage);
+      if(new Set(batches.map(b=>b.id.toLowerCase())).size!==batches.length||new Set(batches.map(b=>b.sellerId.toLowerCase()+":"+b.businessDate)).size!==batches.length)throw Error();
+      return batches;
+    }
     if (scope === "seller" && path === "notifications" && method === "GET")
       return page(value, notification, expectedPage);
+    if(scope==="seller" && /^tickets\/[^/]+\/messages$/.test(path) && method==="GET")
+      return parseTicketThread(value,path.split("/")[1]);
+    if(scope==="seller" && /^tickets\/[^/]+\/messages$/.test(path) && method==="POST"){
+      const result=ticket(value);if(result.id.toLowerCase()!==path.split("/")[1].toLowerCase()||result.state!=="OPEN")throw Error();return result;
+    }
     if (scope === "seller" && path === "tickets" && method === "GET")
       return page(value, ticket, expectedPage);
     if (scope === "seller" && path === "report" && method === "GET")
       return report(value);
     if (scope === "support" && path === "incidents" && method === "GET")
       return page(value, incident, expectedPage);
+    if (scope === "support" && /^tickets\/[^/]+\/messages$/.test(path) && method === "GET")
+      return parseTicketThread(value,path.split("/")[1]);
     if (scope === "support" && path === "tickets" && method === "GET")
       return page(value, ticket, expectedPage);
     if (scope === "seller" && path === "mono-packaging-profiles" && method === "POST")
@@ -364,14 +424,14 @@ export function parseStaffCommerce(
       return offer(value);
     if (scope === "seller" && path === "service-listings" && method === "POST")
       return serviceListing(value);
-    if (scope === "seller" && path === "tickets" && method === "POST")
+    if (scope === "seller" && (path === "tickets" || path === "catalog-requests") && method === "POST")
       return ticket(value);
     if (scope === "seller" && /^notifications\/[^/]+\/read$/.test(path) &&
         method === "POST") return notification(value);
     if (scope === "seller" && /^orders\/[^/]+\/state$/.test(path) &&
         method === "POST") return order(value);
     if (scope === "seller" &&
-        /^returns\/[^/]+\/(contact|visit)$/.test(path) &&
+        /^returns\/[^/]+\/(contact|visit|replacement)$/.test(path) &&
         method === "POST") {
       const data = row(value);
       return {
@@ -396,7 +456,7 @@ export function parseStaffCommerce(
       };
     }
     if (scope === "support" && /^tickets\/[^/]+\/reply$/.test(path) &&
-        method === "POST") return ticket(value);
+        method === "POST") {const result=ticket(value);if(result.id.toLowerCase()!==path.split("/")[1].toLowerCase())throw Error();return result;}
     if (scope === "support" && path === "return-sla" && method === "POST") {
       const data = row(value);
       return { assessed: integer(data.assessed) };
@@ -406,6 +466,8 @@ export function parseStaffCommerce(
 }
 
 export const staffMessages: Record<string, string> = {
+  SELLER_AVAILABILITY_VERSION_CHANGED: "وضعیت پذیرش سفارش تغییر کرده است؛ اطلاعات تازه را دریافت کنید.",
+  SELLER_AVAILABILITY_UNCHANGED: "وضعیت پذیرش سفارش از قبل همین است؛ اطلاعات تازه را دریافت کنید.",
   PACKAGING_ACCOUNT_CHANGED: "حساب فروشنده تغییر کرده است؛ به حساب اولیه برگردید.",
   PACKAGING_PROFILE_VERSION_CHANGED:
     "نسخه مشخصات بسته‌بندی تغییر کرده است؛ اطلاعات تازه را دریافت کنید.",
@@ -419,6 +481,8 @@ export const staffMessages: Record<string, string> = {
     "این گزارش قبلاً بررسی شده است؛ وضعیت تازه را دریافت کنید.",
   RETURN_STATE_INVALID:
     "این مرجوعی در وضعیت فعلی قابل ثبت نیست.",
+  QUALITY_REPLACEMENT_STATE_INVALID:"ثبت جایگزینی برای این پرونده در وضعیت فعلی مجاز نیست.",
+  QUALITY_REPLACEMENT_DEADLINE_NOT_MET:"مهلت جایگزینی یا وضعیت پرونده هنوز اجازه بازپرداخت نمی‌دهد.",
   RETURN_CONTACT_REQUIRED:
     "پیش از ثبت مراجعه، تماس اول باید ثبت شده باشد.",
   TIMELY_CALL_AND_DOOR_EVIDENCE_REQUIRED:
@@ -496,6 +560,7 @@ export async function staffPost<T>(
   intent: StaffIntent,
 ): Promise<T> {
   try {
+    if(scope==="seller"&&!commerceId(intent.accountId))throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
     const response = await fetch(
       `/api/${scope}/commerce/${intent.path}`, {
         method: "POST",

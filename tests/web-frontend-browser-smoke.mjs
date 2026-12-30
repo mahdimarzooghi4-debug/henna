@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3006";
@@ -317,6 +318,16 @@ async function fakeApi(route) {
       ],
     }));
   }
+  if(path==="/api/seller/commerce/availability"&&req.method()==="GET"){
+    assert.equal(req.headers()["x-hana-expected-account"],cityId);
+    if(!signedIn||!draft?.activatedAtUtc||draft.reviewStatus!=="APPROVED")return route.fulfill(json({},403));
+    return route.fulfill(json({sellerId:cityId,acceptingOrders:true,version:0,updatedAtUtc:null}));
+  }
+  if (path === "/api/seller/commerce/report" && req.method() === "GET") {
+    assert.equal(req.headers()["x-hana-expected-account"], cityId);
+    if (!signedIn || !draft?.activatedAtUtc || draft.reviewStatus !== "APPROVED") return route.fulfill(json({},403));
+    return route.fulfill(json({orders:0,paid:0,preparing:0,readyForPickup:0,collected:0,cancelled:0,grossRial:0,openIncidents:0,incidentRefundRial:0,preparedSettlements:0,settlementGrossRial:0,settlementRefundRial:0,settlementPenaltyRial:0,settlementFeeRial:0,settlementNetRial:0,financeReviewRequired:0}));
+  }
   if (path === "/api/seller/access" && req.method() === "GET") {
     if (!signedIn)
       return route.fulfill(json({
@@ -404,6 +415,25 @@ async function main() {
 
   // Buyer footer → real seller OTP login, not a preview or account-free registration.
   await page.goto(base + "/");
+  for (const width of [320, 390, 768, 1365]) {
+    await page.setViewportSize({ width, height: 900 });
+    const logos = page.locator('img[src="/hana-logo.png"]');
+    assert.equal(await logos.count(), 2);
+    for (const logo of await logos.all()) {
+      await logo.scrollIntoViewIfNeeded();
+      await logo.evaluate((image) => image.decode());
+      const sizing = await logo.evaluate((image) => {
+        const { width, height, left, right } = image.getBoundingClientRect();
+        return { width, height, left, right, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+      });
+      assert.equal(sizing.naturalWidth / sizing.naturalHeight, 2.5);
+      assert.ok(sizing.width > 0 && sizing.width * 2 <= sizing.naturalWidth + 1);
+      assert.ok(Math.abs(sizing.width / sizing.height - 2.5) < 0.02);
+      assert.ok(sizing.left >= 0 && sizing.right <= width + 1);
+    }
+    assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
   const sellerPanelLink = page.getByRole("link", {
     name: "پنل پذیرندگان", exact: true,
   });
@@ -730,6 +760,9 @@ async function main() {
   await otherTab.getByRole("heading", {
     name: "بازبینی اطلاعات وارد شده",
   }).waitFor();
+  mkdirSync("artifacts/seller-web-pages",{recursive:true});
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-review.png",animations:"disabled",fullPage:true});
   const finalSubmit = otherTab.getByRole("button", {
     name: "ثبت نهایی درخواست",
   });
@@ -775,6 +808,8 @@ async function main() {
     exact: true,
   }).waitFor();
   await otherTab.getByText("بررسی درخواست", { exact: true }).waitFor();
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-status.png",animations:"disabled",fullPage:true});
   const panelButton = otherTab.getByRole("button", {
     name: "ورود به پنل فروشنده",
   });
@@ -814,9 +849,10 @@ async function main() {
   await otherTab.getByText("کسب‌وکار مرورگر", {
     exact: true,
   }).first().waitFor();
-  await otherTab.getByText("فروشگاه پنجره اول", {
+  await otherTab.locator(".seller-panel__business-card").getByText("فروشگاه پنجره اول", {
     exact: true,
   }).waitFor();
+  await otherTab.getByRole("complementary").getByText("فروشگاه پنجره اول", {exact:true}).waitFor();
   assert.equal(await otherTab.getByText("هنوز متصل نشده", {
     exact: true,
   }).count(), 0);

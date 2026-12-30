@@ -77,7 +77,7 @@ test("native buyer notifications and support use only owner routes",async()=>{
    return json({...notification,Read:true});
   if(url.includes("/me/tickets?"))
    return json({items:[ticket],page:3,pageSize:20});
-  if(url.endsWith("/support/tickets"))return json(ticket);
+  if(url.endsWith("/me/tickets"))return json(ticket);
   throw Error("unexpected "+url);
  });
  const notifications=await s.client.notifications(2);
@@ -99,5 +99,61 @@ test("native buyer notifications and support use only owner routes",async()=>{
  assert.equal(s.calls[2].url,
   `https://api.henna.test/api/v1/me/notifications/${ID}/read`);
  assert.equal(s.calls[3].url,
-  "https://api.henna.test/api/v1/support/tickets");
+  "https://api.henna.test/api/v1/me/tickets");
+});
+
+test("production native transport binds exact account to same bearer and never posts a switched intent",async()=>{
+ const OTHER="60000000-0000-4000-8000-000000000002";let current=token,account=OTHER,calls=[];
+ const store={read:async()=>current,write:async v=>{current=v;},remove:async()=>{current=null;}};
+ const client=new MobileCommerceClient("https://api.henna.test",store,async(url,o)=>{
+  calls.push({url,method:o.method,authorization:o.headers.Authorization});
+  if(url.endsWith("/auth/session"))return json({accountId:account});
+  return json(cart);
+ },false,true);
+ const intent=mobileCommerceIntent("cart-items",{productId:ID,quantity:2,expectedVersion:1},ID);
+ await assert.rejects(client.post(intent),e=>e.code==="CHECKOUT_ACCOUNT_REQUIRED");
+ assert.equal(calls.length,0);
+ await assert.rejects(client.post(intent,ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+ assert.equal(calls.length,1);assert.equal(calls[0].method,"GET");
+ account=ID;assert.equal(await client.currentAccount(),ID);
+ await client.post(intent,ID);assert.equal(calls.at(-1).method,"POST");
+ assert.equal(calls.at(-1).authorization,calls.at(-2).authorization);
+});
+
+test("bound transport refuses token switch during identity verification",async()=>{
+ let current=token,posts=0;const changed="hn1_"+Buffer.alloc(32,9).toString("base64url");
+ const store={read:async()=>current,write:async v=>{current=v;},remove:async()=>{current=null;}};
+ const client=new MobileCommerceClient("https://api.henna.test",store,async(url,o)=>{
+  if(url.endsWith("/auth/session")){current=changed;return json({accountId:ID});}
+  posts++;return json(cart);
+ },false,true);
+ const intent=mobileCommerceIntent("cart-items",{productId:ID,quantity:2,expectedVersion:1},ID);
+ await assert.rejects(client.post(intent,ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+ assert.equal(posts,0);
+});
+
+test("native tracking reads exact current buyer order only; stale, other order, changed session and private fields fail closed",async()=>{
+ const payload={orderId:ID,state:"AVAILABLE",missionStatus:"IN_TRANSIT",location:{latitude:35.7,longitude:51.4,accuracyMeters:12,observedAtUtc:new Date(Date.now()-1000).toISOString()}};
+ const good=setup(()=>json(payload));const shown=await good.client.tracking(ID);assert.equal(shown.id,ID);assert.equal(shown.location.latitude,35.7);
+ assert.equal(good.calls[0].url,"https://api.henna.test/api/v1/orders/"+ID+"/tracking");assert.equal(good.calls[0].options.cache,"no-store");
+ assert.equal(good.client.trackingTileUri("/tracking-tiles/15/1/1.png"),"https://api.henna.test/tracking-tiles/15/1/1.png");
+ assert.equal(good.client.trackingTileUri("https://external.test/a.png"),null);
+ for(const variant of [{...payload,orderId:"60000000-0000-4000-8000-000000000002"},{...payload,location:{...payload.location,observedAtUtc:new Date(Date.now()-61000).toISOString()}},{...payload,phone:"PRIVATE"}]){
+  const s=setup(()=>json(variant));await assert.rejects(s.client.tracking(ID),e=>e.status===503);
+ }
+ const changed=setup(async(_url,_options,store)=>{await store.write("hn1_"+Buffer.alloc(32,9).toString("base64url"));return json(payload);});await assert.rejects(changed.client.tracking(ID),e=>e.code==="CHECKOUT_ACCOUNT_CHANGED");
+});
+test("native account addresses and credit cards use same bounded buyer endpoints and strip private fields",async()=>{
+ const rawCredit={Id:ID,ProgramId:ID,GrantedRial:2000,AvailableRial:1000,ExpiresAtUtc:"2027-01-01T00:00:00Z",CategoryIds:[ID],AccountId:"PRIVATE",HouseholdKey:"PRIVATE"};
+ const rawAddress={Id:ID,CityId:ID,Text:"نشانی آزمون",Latitude:35,Longitude:51,BuyerId:"PRIVATE"};
+ const s=setup(url=>json({items:[url.includes("credits")?rawCredit:rawAddress],page:2,pageSize:20}));
+ assert.deepEqual(await s.client.addresses(2),[{id:ID,cityId:ID,text:"نشانی آزمون",latitude:35,longitude:51}]);
+ assert.deepEqual(await s.client.creditCards(2),[{id:ID,programId:ID,grantedRial:2000,availableRial:1000,expiresAtUtc:rawCredit.ExpiresAtUtc,categoryIds:[ID]}]);
+ assert.ok(s.calls.every(call=>call.options.headers.Authorization==="Bearer "+token&&call.options.method==="GET"));
+ assert.throws(()=>s.client.creditCards(10000),e=>e.status===400);
+ assert.throws(()=>s.client.addresses(0),e=>e.status===400);
+ const mixed=setup(()=>json({items:[{...rawCredit,id:ID}],page:2,pageSize:20}));
+ await assert.rejects(mixed.client.creditCards(2),e=>e.status===503);
+ const guest=setup(()=>{throw Error("must not fetch");},null);
+ await assert.rejects(guest.client.creditCards(),e=>e.status===401);assert.equal(guest.calls.length,0);
 });

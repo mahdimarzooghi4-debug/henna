@@ -48,23 +48,19 @@ public sealed class CommerceAutomation(
     var now=clock.UtcNow;
     var minute=now.ToString(
      "yyyyMMddHHmm",System.Globalization.CultureInfo.InvariantCulture);
+    // Capture/recover the cutoff before mutation by the SLA worker. The
+    // service checks the clock again under the same advisory lock as writes.
+    try {
+     var cycles=await service.RunSettlementCyclesAsync(account,stoppingToken);
+     foreach(var cycle in cycles.Where(c=>c.State=="FINANCE_REVIEW_REQUIRED"))
+      logger.LogWarning("Seller settlement cycle {BusinessDate} requires review: {Reason}",cycle.BusinessDate,cycle.Reason);
+    }catch(Exception)when(!stoppingToken.IsCancellationRequested){
+     // A failed finance cycle must not stop customer-return or withdrawal SLA work.
+     logger.LogWarning("Settlement cycle did not complete; the next tick retries safely.");
+    }
     foreach(var action in new[]{"ASSESS_RETURN_SLA","ASSESS_WITHDRAWAL_SLA"}) {
      await service.ExecuteAsync(
       account,CommerceAutomationSchedule.Key(action,minute),action,
-      JsonSerializer.SerializeToElement(new{}),stoppingToken);
-    }
-
-    // ADR-042/043: settlement preparation starts only during the local
-    // 00:00 minute in Asia/Tehran. A daily deterministic key deduplicates
-    // concurrent API replicas. We deliberately do not "catch up" at noon from
-    // current mutable state because that would fabricate the midnight cutoff.
-    var businessDate=CommerceAutomationSchedule.SettlementBusinessDate(now);
-    if(businessDate is { } date) {
-     var key=CommerceAutomationSchedule.Key(
-      "BUILD_SETTLEMENTS",date.ToString("yyyy-MM-dd",
-       System.Globalization.CultureInfo.InvariantCulture));
-     await service.ExecuteAsync(
-      account,key,"BUILD_SETTLEMENTS",
       JsonSerializer.SerializeToElement(new{}),stoppingToken);
     }
    }catch(OperationCanceledException)when(stoppingToken.IsCancellationRequested){
@@ -72,7 +68,7 @@ public sealed class CommerceAutomation(
    }catch(Exception){
     logger.LogWarning(
      "Commerce automation did not complete; SLA work will retry next minute. "+
-     "Settlement preparation never fabricates a missed midnight cutoff.");
+     "Settlement recovery requires unchanged cutoff evidence; retry is safe.");
    }
   }while(await timer.WaitForNextTickAsync(stoppingToken));
  }

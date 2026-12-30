@@ -64,6 +64,9 @@ internal static class SellerAccessEndpoints
                         x.ActivatedAtUtc,
                         x.StoreName,
                         x.BusinessName,
+                        x.OwnerName,
+                        x.ApplicantType,
+                        x.LegalRepresentativeName,
                         x.OfferingType,
                         x.ActivityProvinceId,
                         x.ActivityCityId
@@ -74,8 +77,15 @@ internal static class SellerAccessEndpoints
                     return Results.StatusCode(
                         StatusCodes.Status403Forbidden);
 
+                // Identity comes from the reviewed registration owned by this
+                // authenticated seller. Never use a sample account name.
+                var person=activation.ApplicantType=="LEGAL"?activation.LegalRepresentativeName:activation.OwnerName;
+                var displayName=string.IsNullOrWhiteSpace(person)||person.Length>120||person.Any(char.IsControl)?null:person.Trim();
+                var jobTitle=activation.ApplicantType=="LEGAL"?"نماینده فروشگاه":"مدیر فروشگاه";
                 return Results.Ok(new
                 {
+                    displayName,
+                    jobTitle,
                     sellerAccess = true,
                     sellerPanelEnabled = true,
                     activation.TrackingCode,

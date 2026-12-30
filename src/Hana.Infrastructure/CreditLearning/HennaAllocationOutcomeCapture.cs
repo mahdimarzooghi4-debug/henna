@@ -70,6 +70,7 @@ public sealed class HennaAllocationOutcomeCapture(
                 ?? throw new InvalidOperationException(
                     "Henna credit grant payload is invalid.");
 
+            if (grant.FundKind=="WELFARE")continue;
             if (grant.Id != snapshot.Id ||
                 grant.HouseholdKey != snapshot.HouseholdKey ||
                 grant.GrantedRial != snapshot.AllocatedRial ||

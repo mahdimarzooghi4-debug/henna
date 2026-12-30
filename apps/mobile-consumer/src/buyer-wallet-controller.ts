@@ -3,6 +3,7 @@ import {
   commerceId,
   type BuyerWallet,
   type BuyerWithdrawal,
+  type BuyerWithdrawalDestinations,withdrawalPending,withdrawalInput,withdrawalResponseMatchesIntent,
 } from "../../../packages/buyer-commerce/contracts.ts";
 import {
   mobileCommerceIntent,
@@ -13,11 +14,12 @@ import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
 
 export type WalletDraft={
   amountRial:string;
-  ibanVerificationRequestReference:string;
+  verifiedDestinationId:string;
 };
 export type NativeWalletState={
   wallet:BuyerWallet|null;
   withdrawals:BuyerWithdrawal[]|null;
+  destinations:BuyerWithdrawalDestinations|null;
   page:number;
   busy:boolean;
   error:BuyerCommerceError|null;
@@ -27,10 +29,10 @@ export type NativeWalletState={
 };
 const blank=():WalletDraft=>({
   amountRial:"",
-  ibanVerificationRequestReference:"",
+  verifiedDestinationId:"",
 });
 export const initialNativeWalletState=():NativeWalletState=>({
-  wallet:null,withdrawals:null,page:1,busy:false,error:null,
+  wallet:null,withdrawals:null,destinations:null,page:1,busy:false,error:null,
   intent:null,draft:blank(),message:"",
 });
 
@@ -70,12 +72,10 @@ export class NativeWalletController{
         let draft=this.state.draft;
         if(restored.intent.path==="withdrawals"){
           const body=JSON.parse(restored.intent.body) as Record<string,unknown>;
-          if(typeof body.amountRial!=="number"||
-             typeof body.ibanVerificationRequestReference!=="string")throw Error();
+          if(!withdrawalInput(body,true))throw Error();
           draft={
             amountRial:String(body.amountRial),
-            ibanVerificationRequestReference:
-              body.ibanVerificationRequestReference,
+            verifiedDestinationId:commerceId(body.verifiedDestinationId)?body.verifiedDestinationId:"",
           };
         }
         this.emit({
@@ -96,12 +96,13 @@ export class NativeWalletController{
     const epoch=++this.epoch;
     this.emit({busy:true,error:null});
     try{
-      const [wallet,withdrawals]=await Promise.all([
+      const [wallet,withdrawals,destinations]=await Promise.all([
         this.api.wallet(),
         this.api.withdrawals(this.state.page),
+        this.api.withdrawalDestinations().catch(error=>{if(error instanceof BuyerCommerceError&&error.status===401)throw error;return {available:false,destinations:[]};}),
       ]);
       if(this.active&&epoch===this.epoch)
-        this.emit({wallet,withdrawals});
+        this.emit({wallet,withdrawals,destinations,draft:this.state.intent||destinations.destinations.some(d=>d.id===this.state.draft.verifiedDestinationId)?this.state.draft:{...this.state.draft,verifiedDestinationId:""}});
     }catch(error){
       if(this.active&&epoch===this.epoch){
         const normalized=error instanceof BuyerCommerceError
@@ -109,7 +110,7 @@ export class NativeWalletController{
         this.emit({
           error:normalized,
           ...(normalized.status===401
-            ?{wallet:null,withdrawals:null,draft:blank()}:{})
+            ?{wallet:null,withdrawals:null,destinations:null,draft:blank()}:{destinations:null})
         });
       }
     }finally{
@@ -129,18 +130,17 @@ export class NativeWalletController{
 
   canRequest(){
     const amount=this.state.draft.amountRial;
-    const reference=this.state.draft.ibanVerificationRequestReference.trim();
+    const destination=this.state.draft.verifiedDestinationId;
     return !this.state.busy&&!this.state.intent&&!this.state.error&&
-      /^[0-9]{1,15}$/.test(amount)&&Number(amount)>0&&
-      reference.length>0&&reference.length<=240;
+      /^[0-9]{1,15}$/.test(amount)&&Number(amount)>0&&Number(amount)<=(this.state.wallet?.balanceRial??0)&&
+      this.state.destinations?.available===true&&this.state.destinations.destinations.some(d=>d.id===destination);
   }
 
   async request(){
     if(this.locked||!this.canRequest())return;
     this.emit({intent:mobileCommerceIntent("withdrawals",{
       amountRial:Number(this.state.draft.amountRial),
-      ibanVerificationRequestReference:
-        this.state.draft.ibanVerificationRequestReference.trim(),
+      verifiedDestinationId:this.state.draft.verifiedDestinationId,
     },this.uuid())});
     await this.retry();
   }
@@ -148,7 +148,7 @@ export class NativeWalletController{
   async cancel(id:string){
     if(this.locked||this.state.busy||this.state.intent||!commerceId(id)||
        !this.state.withdrawals?.some(item=>
-         item.id===id&&item.state==="OWNERSHIP_VERIFICATION_PENDING"))return;
+         item.id===id&&withdrawalPending(item.state)))return;
     this.emit({intent:mobileCommerceIntent(
       `withdrawals/${id}/cancel`,{},this.uuid())});
     await this.retry();
@@ -161,15 +161,16 @@ export class NativeWalletController{
     this.emit({busy:true,error:null,message:""});
     let reload=false;
     try{
-      await this.pending?.save("wallet",intent);
-      await this.api.post<BuyerWithdrawal>(intent);
+      const expectedAccount=await this.pending?.save("wallet",intent);
+      const result=await this.api.post<BuyerWithdrawal>(intent,expectedAccount);
+      if(!withdrawalResponseMatchesIntent(result,intent.path,intent.body))throw new BuyerCommerceError(503);
       try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
           intent:null,
           ...(intent.path==="withdrawals"?{draft:blank()}:{}),
           message:intent.path==="withdrawals"
-            ?"درخواست برداشت ثبت شد و مبلغ در hold قرار گرفت؛ انتقال بانکی انجام نشده است."
+            ?"درخواست برداشت ثبت شد؛ وضعیت آن را در سابقه برداشت‌ها پیگیری کنید. انتقال بانکی هنوز انجام نشده است."
             :"درخواست برداشت لغو شد و مبلغ به کیف پول برگشت.",
         });
         reload=true;
@@ -177,16 +178,16 @@ export class NativeWalletController{
     }catch(error){
       const normalized=error instanceof BuyerCommerceError
         ?error:new BuyerCommerceError(503);
-      if(normalized.status!==503)
+      if(![401,429,503].includes(normalized.status))
         try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
           message:normalized.status===503
             ?"نتیجه عملیات مالی قطعی نیست؛ همان درخواست را برای تکرار امن دوباره بزنید."
             :normalized.message,
-          ...(normalized.status!==503?{intent:null}:{}),
+          ...(![401,429,503].includes(normalized.status)?{intent:null}:{}),
           ...(normalized.status===401
-            ?{error:normalized,wallet:null,withdrawals:null}:{})
+            ?{error:normalized,wallet:null,withdrawals:null,destinations:null}:{})
         });
         reload=normalized.status===409;
       }

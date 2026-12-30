@@ -9,3 +9,11 @@ export function offlineAndroidFigmaPreview(
   return platform === "android" && flag === "true" &&
     (apiBaseUrl === undefined || apiBaseUrl.trim() === "");
 }
+
+/** A configured API always uses real sign-in, even in a developer build.
+ * A demo flag cannot take precedence over a server identity. */
+export function buyerPreviewLoginAllowed(
+  flag:string|undefined, apiBaseUrl:string|undefined,
+):boolean {
+  return flag === "true" && (apiBaseUrl === undefined || apiBaseUrl.trim() === "");
+}

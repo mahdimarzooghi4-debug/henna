@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {useAdminAccess} from "../../components/admin-shell";
 import { SupportTickets } from "./support-tickets";
+import { SupportShipping, type SupportShippingHandle } from "./support-shipping";
 import {
   StaffCommerceError,
   staffGet,
@@ -42,6 +44,7 @@ type DecisionResult = {
 const stateLabel: Record<StaffIncident["state"], string> = {
   UNDER_REVIEW: "در انتظار تصمیم",
   REJECTED: "ردشده",
+  AWAITING_REPLACEMENT:"در انتظار جایگزینی سالم",
   AWAITING_RETURN: "تأیید و در انتظار مرجوعی",
   RESOLVED: "حل‌شده",
   COLLECTED: "مرجوعی تحویل شده",
@@ -55,6 +58,8 @@ function message(error: unknown) {
 }
 
 export function SupportCommerceView() {
+  const adminAccess=useAdminAccess();
+  const shipping = useRef<SupportShippingHandle>(null);
   const [page, setPage] = useState(1);
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -426,7 +431,7 @@ export function SupportCommerceView() {
         <div>
           <img className="support-panel__logo" src="/hana-logo.png" alt="حنا" />
           <p className="seller-panel__eyebrow">پشتیبانی عملیاتی حنا</p>
-          <h1>بررسی گزارش آسیب و کسری</h1>
+          <h1>بررسی گزارش آسیب و کسری</h1><a href="/admin/workforce#leads">درخواست‌های همکاری</a>
           <p>
             گزارش‌ها و تصاویر خصوصی فقط با مجوز SUPPORT خوانده می‌شوند.
             تصمیم نهایی و بازپرداخت توسط backend تراکنشی حنا اعمال می‌شود.
@@ -455,6 +460,8 @@ export function SupportCommerceView() {
       {notice && <p className="form-status support-panel__notice" role="status">
         {notice}
       </p>}
+
+      <SupportShipping ref={shipping} />
 
       <section className="support-panel__content">
         <div className="seller-commerce__section-title">
@@ -485,14 +492,16 @@ export function SupportCommerceView() {
               <div className="support-incident__summary">
                 <div>
                   <p className="seller-panel__eyebrow">
-                    {incident.type === "DAMAGED_ITEM"
-                      ? "گزارش آسیب‌دیدگی"
-                      : "گزارش کسری"}
+                    {incident.type==="EXPIRED_ITEM"?"گزارش کالای تاریخ‌گذشته":incident.type==="COUNTERFEIT_ITEM"?"گزارش کالای تقلبی":incident.type === "DAMAGED_ITEM"?"گزارش آسیب‌دیدگی":"گزارش کسری"}
                   </p>
                   <h3>
                     سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8)}</bdi>
                   </h3>
                   <p>ثبت‌شده در {staffTime(incident.reportedAtUtc)}</p>
+                  <button type="button" className="seller-commerce__refresh"
+                    onClick={() => shipping.current?.openOrder(incident.orderId)}>
+                    پیگیری ارسال این سفارش
+                  </button>
                 </div>
                 <span className="seller-commerce__state">
                   {stateLabel[incident.state]}
@@ -528,7 +537,9 @@ export function SupportCommerceView() {
                     </div>
                   )}
 
-                  {incident.state === "UNDER_REVIEW" && (
+                  {incident.state==="AWAITING_REPLACEMENT"&&<p>جایگزینی سالم یا ثبت عدم اقدام در <a href="/admin/sellers">نظارت و تخلفات فروشندگان</a> پیگیری می‌شود.</p>}
+                  {incident.state==="UNDER_REVIEW"&&(incident.type==="EXPIRED_ITEM"||incident.type==="COUNTERFEIT_ITEM")&&adminAccess.kind==="ready"&&adminAccess.caps.admin&&<p>تصمیم پرونده کیفیت فقط توسط پشتیبان مجاز انجام می‌شود.</p>}
+                  {incident.state === "UNDER_REVIEW" && (!(incident.type==="EXPIRED_ITEM"||incident.type==="COUNTERFEIT_ITEM")||adminAccess.kind!=="ready"||!adminAccess.caps.admin) && (
                     <>
                       <label className="field">
                         <span className="field__label">دلیل تصمیم</span>
@@ -636,7 +647,7 @@ export function SupportCommerceView() {
         </div>
       </section>
 
-      {state.kind === "ready" && <SupportTickets />}
+      {state.kind === "ready" && <SupportTickets onLookupOrder={id=>shipping.current?.openOrder(id)} />}
     </main>
   );
 }

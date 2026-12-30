@@ -28,7 +28,7 @@ public sealed class SupporterCreditPurchaseReadService(HanaCommerceDbContext db)
             ?? throw new InvalidOperationException("Credit program not found.");
         var program = JsonSerializer.Deserialize<CreditProgram>(programRow.Body)
             ?? throw new InvalidOperationException("Credit program is corrupt.");
-        if (program.Id != programId)
+        if (program.Id != programId || program.ProgramKind=="WELFARE")
             throw new InvalidOperationException("Credit program identity mismatch.");
 
         // The PostgreSQL jsonb predicate scopes the grant rows in the database,

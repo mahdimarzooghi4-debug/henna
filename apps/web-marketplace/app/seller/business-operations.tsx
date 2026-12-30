@@ -1,7 +1,14 @@
 "use client";
+import {availabilityAcknowledged,ownAvailability,type SellerAvailability} from "../../../../packages/seller-commerce/availability";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view";
+import {resolveBuyerAccount} from "../../lib/buyer-commerce";
+import {CatalogRequestForm} from "./catalog-request-form";
+import {SellerTicketThread} from "./ticket-thread";
+import {sellerMoney as staffRial,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../../packages/seller-commerce/money";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  catalogImageBrowserPath,
   parseBuyerPage,
   parseBuyerProduct,
   type BuyerProduct,
@@ -11,7 +18,6 @@ import {
   staffGet,
   staffIntent,
   staffPost,
-  staffRial,
   staffTime,
   type StaffIntent,
   type StaffNotification,
@@ -44,6 +50,7 @@ function withoutDraft<T>(drafts: Record<string, T>, id: string) {
   return next;
 }
 
+const faDigits=(value:string)=>value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 function sellerInteger(value: string) {
   const digits = value.trim().replace(/[۰-۹٠-٩]/g, digit => String(
     digit.charCodeAt(0) - (digit >= "۰" ? 0x06f0 : 0x0660),
@@ -128,7 +135,8 @@ function PublishedSellerCatalog({
           aria-pressed={selected === product.id}
           disabled={disabled}
           onClick={() => onSelect(product)}>
-          <strong>{product.name}</strong><small>{name}</small>
+          {kind==="GOOD"&&(catalogImageBrowserPath(product.imageUrl)?<img src={catalogImageBrowserPath(product.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain",background:"#fff",borderRadius:8}}/>:<small>بدون تصویر تأییدشده</small>)}
+          <strong>{product.name}</strong><small>{name} · انتخاب</small>
         </button>)}
       </div> : <p className="form-status" role="status">در این صفحه نتیجه‌ای برای {name} نیست.</p>}
       <nav className="seller-commerce__pager" aria-label={"صفحه‌بندی کاتالوگ " + name}>
@@ -150,12 +158,18 @@ function failure(error: unknown) {
 
 function notificationLabel(code: string) {
   const labels: Record<string, string> = {
+    MONO_COURIER_ASSIGNED: "پیک برای دریافت سفارش تعیین شد",
+    MONO_COURIER_ARRIVED_PICKUP: "پیک به فروشگاه رسید",
+    PLACE_ORDER: "سفارش جدید",
+    SELLER_ORDER_CANCELLED: "لغو فروشگاه",
     SELLER_ORDER_STATE: "تغییر وضعیت سفارش",
     CANCEL_ORDER: "لغو سفارش",
     CONFIRM_PICKUP: "تأیید دریافت سفارش",
     DECIDE_INCIDENT: "تصمیم پشتیبانی درباره گزارش",
     REPLY_TICKET: "پاسخ پشتیبانی",
-    WITHDRAWAL_SLA_BREACHED: "پیگیری برداشت",
+    SELLER_CATALOG_REQUEST_REVIEWED: "نتیجه بررسی درخواست کالا",
+    SELLER_QUALITY_SALES_STOPPED:"فروش جدید به دلیل بررسی کیفیت متوقف شد",SELLER_QUALITY_SALES_RESTORED:"توقف کیفیت رفع شد",SELLER_QUALITY_REPLACEMENT_REQUIRED:"نیاز به جمع‌آوری و تحویل جایگزین سالم",
+  WITHDRAWAL_SLA_BREACHED: "پیگیری برداشت",
   };
   return labels[code] ?? code.replaceAll("_", " ");
 }
@@ -183,17 +197,36 @@ async function publicProduct(
 }
 
 export function SellerBusinessOperations({
-  offerManagementEnabled,
+  actor,focus=null,offerManagementEnabled,
   serviceListingEnabled,
   settlementsEnabled,
   reportsEnabled,
 }: {
+  actor:string;
+  focus?:"catalog"|"inventory"|"pricing"|"settlements"|"reports"|"notifications"|"support"|null;
   offerManagementEnabled: boolean;
   serviceListingEnabled: boolean;
   settlementsEnabled: boolean;
   reportsEnabled: boolean;
 }) {
-  const [activated, setActivated] = useState(false);
+  const [activated, setActivated] = useState(!!focus);
+  useEffect(()=>{if(focus)setActivated(true);},[focus]);
+  const stockOnly=focus==="inventory",priceOnly=focus==="pricing";
+  const canCreate=!stockOnly&&!priceOnly;
+  const catalogVisible=!focus||["catalog","inventory","pricing"].includes(focus);
+  const focusAnchor=focus==="catalog"?"seller-offers":focus==="inventory"?"seller-inventory":focus==="pricing"?"seller-pricing":focus?"seller-"+focus:"seller-business";
+
+  const [availability,setAvailability]=useState<SellerAvailability|null>(null);
+  const [availabilityError,setAvailabilityError]=useState("");
+  const loadAvailability=useCallback(async(signal?:AbortSignal)=>{
+    setAvailability(null);setAvailabilityError("");
+    try {
+      const current=ownAvailability(await staffGet("seller","availability",signal,actor),actor);
+      if(!current)throw Error();
+      if(!signal?.aborted)setAvailability(current);
+    } catch { if(!signal?.aborted)setAvailabilityError("دریافت وضعیت پذیرش سفارش تأیید نشد."); }
+  },[actor]);
+  useEffect(()=>{const abort=new AbortController();void loadAvailability(abort.signal);return()=>abort.abort();},[loadAvailability]);
   const [offersPage, setOffersPage] = useState(1);
   const [serviceListingsPage, setServiceListingsPage] = useState(1);
   const [settlementsPage, setSettlementsPage] = useState(1);
@@ -212,6 +245,8 @@ export function SellerBusinessOperations({
   const [notifications, setNotifications] =
     useState<Load<StaffNotification>>({ kind: "idle" });
   const [tickets, setTickets] = useState<Load<StaffTicket>>({ kind: "idle" });
+  const [catalogProducts,setCatalogProducts]=useState<Record<string,BuyerProduct>>({});
+  const [catalogRequestRevision,setCatalogRequestRevision]=useState(0);
   const [productNames, setProductNames] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, OfferDraft>>({});
   const [serviceDrafts, setServiceDrafts] = useState<Record<string, ServiceDraft>>({});
@@ -232,20 +267,20 @@ export function SellerBusinessOperations({
     if (!reportsEnabled) return;
     setReport({ kind: "loading" });
     try {
-      const value = await staffGet<StaffReport>("seller", "report", signal);
+      const value = await staffGet<StaffReport>("seller", "report", signal, actor);
       setReport({ kind: "ready", value });
     } catch (error) {
       if (!signal?.aborted)
         setReport({ kind: "error", message: failure(error) });
     }
-  }, [reportsEnabled]);
+  }, [actor,reportsEnabled]);
 
   const loadOffers = useCallback(async (page: number, signal?: AbortSignal) => {
     if (!offerManagementEnabled) return;
     setOffers({ kind: "loading" });
     try {
       const items = await staffGet<StaffOffer[]>(
-        "seller", "offers?page=" + page, signal);
+        "seller", "offers?page=" + page, signal, actor);
       setOffers({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
@@ -254,6 +289,7 @@ export function SellerBusinessOperations({
           productId,
           product: await publicProduct(productId, signal),
         })));
+        if (!signal?.aborted) setCatalogProducts(current=>({...current,...Object.fromEntries(resolved.filter(entry=>entry.product).map(entry=>[entry.productId,entry.product!]))}));
         if (!signal?.aborted)
           setProductNames(current => {
             const next = { ...current };
@@ -267,7 +303,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setOffers({ kind: "error", message: failure(error) });
     }
-  }, [offerManagementEnabled, productNames]);
+  }, [actor,offerManagementEnabled, productNames]);
 
   const loadServiceListings = useCallback(async (
     page: number,
@@ -277,7 +313,7 @@ export function SellerBusinessOperations({
     setServiceListings({ kind: "loading" });
     try {
       const items = await staffGet<StaffServiceListing[]>(
-        "seller", "service-listings?page=" + page, signal);
+        "seller", "service-listings?page=" + page, signal, actor);
       setServiceListings({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
         .filter(productId => !(productId in productNames));
@@ -299,7 +335,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setServiceListings({ kind: "error", message: failure(error) });
     }
-  }, [serviceListingEnabled, productNames]);
+  }, [actor,serviceListingEnabled, productNames]);
 
   const loadSettlements = useCallback(async (
     page: number,
@@ -309,13 +345,13 @@ export function SellerBusinessOperations({
     setSettlements({ kind: "loading" });
     try {
       const items = await staffGet<StaffSettlement[]>(
-        "seller", "settlements?page=" + page, signal);
+        "seller", "settlements?page=" + page, signal, actor);
       setSettlements({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setSettlements({ kind: "error", message: failure(error) });
     }
-  }, [settlementsEnabled]);
+  }, [actor,settlementsEnabled]);
 
   const loadNotifications = useCallback(async (
     page: number,
@@ -324,19 +360,19 @@ export function SellerBusinessOperations({
     setNotifications({ kind: "loading" });
     try {
       const items = await staffGet<StaffNotification[]>(
-        "seller", "notifications?page=" + page, signal);
+        "seller", "notifications?page=" + page, signal, actor);
       setNotifications({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setNotifications({ kind: "error", message: failure(error) });
     }
-  }, []);
+  }, [actor]);
 
   const loadTickets = useCallback(async (page: number, signal?: AbortSignal) => {
     setTickets({ kind: "loading" });
     try {
       const items = await staffGet<StaffTicket[]>(
-        "seller", "tickets?page=" + page, signal);
+        "seller", "tickets?page=" + page, signal, actor);
       setTickets({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
@@ -356,7 +392,7 @@ export function SellerBusinessOperations({
       if (area === "business") setActivated(true);
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }, []);
 
@@ -366,7 +402,7 @@ export function SellerBusinessOperations({
       setPendingIntent(restoreSellerCommerceIntent());
     } catch {
       setStorageFailure(
-        "وضعیت retry امن فروشنده در این تب قابل اعتماد نیست. عملیات جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+        "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
   }), []);
 
@@ -388,7 +424,24 @@ export function SellerBusinessOperations({
     serviceListingsPage, settlementsPage, ticketsPage,
   ]);
 
+  useEffect(() => {
+    if (!activated) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const update = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void loadNotifications(notificationsPage, controller.signal), 500);
+    };
+    window.addEventListener("hana:seller-courier-notices", update);
+    return () => {
+      if (timer) clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener("hana:seller-courier-notices", update);
+    };
+  }, [activated, actor, loadNotifications, notificationsPage]);
+
   const refreshBusinessPath = useCallback(async (path: string) => {
+    if(path==="availability"){await loadAvailability();return;}
     if (path === "offers") {
       setSelectedProduct(null);
       setNewPrice("");
@@ -403,7 +456,8 @@ export function SellerBusinessOperations({
       await loadServiceListings(serviceListingsPage);
       return;
     }
-    if (path === "tickets") {
+    if (path === "catalog-requests" || path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) {
+      if(path==="catalog-requests")setCatalogRequestRevision(v=>v+1);
       setTicketSubject("");
       setTicketMessage("");
       await loadTickets(ticketsPage);
@@ -412,7 +466,7 @@ export function SellerBusinessOperations({
     if (/^notifications\/[0-9a-f-]+\/read$/i.test(path))
       await loadNotifications(notificationsPage);
   }, [
-    loadNotifications, loadOffers, loadServiceListings, loadTickets,
+    loadAvailability,loadNotifications, loadOffers, loadServiceListings, loadTickets,
     notificationsPage, offersPage, serviceListingsPage, ticketsPage,
   ]);
 
@@ -424,33 +478,36 @@ export function SellerBusinessOperations({
     setBusyPath(intent.path);
     setNotice(null);
     try {
+      if(intent.accountId!==actor||await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       const value = await staffPost<T>("seller", intent);
+      if(intent.path==="availability"&&!availabilityAcknowledged(value,JSON.parse(intent.body),actor))throw new StaffCommerceError(503);
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
       if (!clearSellerCommerceIntent(intent.key)) {
         setStorageFailure(
-          "پاسخ سرور دریافت شد، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+          "نتیجه دریافت شد؛ قبل از تغییر دیگر وضعیت درخواست را بررسی کنید.");
         return;
       }
       setPendingIntent(null);
       await onSuccess(value);
       setNotice(successMessage);
     } catch (error) {
-      if (error instanceof StaffCommerceError && error.status === 503) {
+      if (error instanceof StaffCommerceError && ([401,429,503].includes(error.status)||error.code==="PACKAGING_ACCOUNT_CHANGED")) {
         setPendingIntent(intent);
-        setNotice(
-          "نتیجه درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
+        setNotice(error.code==="PACKAGING_ACCOUNT_CHANGED"?"حساب فروشنده تغییر کرده؛ برای بررسی درخواست قبلی به حساب اولیه برگردید.":"نتیجه درخواست هنوز قطعی نیست. همان کلید و بدنه در همین تب حفظ شده‌اند و پس از reload نیز فقط همان درخواست قابل تکرار است.");
       } else {
         if (!clearSellerCommerceIntent(intent.key)) {
           setStorageFailure(
-            "نتیجه سرور قطعی است، اما پاک‌سازی retry محلی تأیید نشد. عملیات جدید متوقف است.");
+            "نتیجه درخواست مشخص شد؛ قبل از تغییر دیگر صفحه را تازه‌سازی کنید.");
           return;
         }
         setPendingIntent(null);
+        if(intent.path==="availability")void loadAvailability();
         setNotice(failure(error));
       }
     } finally {
       setBusyPath(null);
     }
-  }, []);
+  }, [actor,loadAvailability]);
 
   const mutate = useCallback(async <T,>(
     path: string,
@@ -459,17 +516,20 @@ export function SellerBusinessOperations({
     successMessage: string,
   ) => {
     if (pendingIntent) return;
-    const intent = staffIntent(null, path, input);
+    const intent = {...staffIntent(null, path, input),accountId:actor};
     try {
+      if(await resolveBuyerAccount().catch(()=>null)!==actor)throw Error();
       persistSellerCommerceIntent(intent);
     } catch {
       setStorageFailure(
-        "ذخیره retry امن فروشنده تأیید نشد؛ هیچ تغییری به سرور ارسال نشد.");
+        "درخواست ثبت نشد؛ هیچ تغییری انجام نشده است.");
       return;
     }
     setPendingIntent(intent);
     await sendIntent(intent, onSuccess, successMessage);
-  }, [pendingIntent, sendIntent]);
+  }, [actor,pendingIntent, sendIntent]);
+
+  const submitCatalogRequest=(request:import("../../../../packages/seller-commerce/catalog-request").SellerCatalogRequest)=>void mutate<StaffTicket>("catalog-requests",request,async()=>{setCatalogRequestRevision(v=>v+1);await loadTickets(ticketsPage);},"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.");
 
   const retryPending = useCallback(async () => {
     if (!pendingIntent || sellerCommerceIntentArea(pendingIntent) !== "business")
@@ -485,8 +545,8 @@ export function SellerBusinessOperations({
   async function saveExisting(offer: StaffOffer) {
     const draft = drafts[offer.id];
     if (!draft || draft.version !== offer.version) return;
-    const priceRial = sellerInteger(draft.price);
-    const stock = sellerInteger(draft.stock);
+    const priceRial = stockOnly?offer.priceRial:sellerPriceRial(draft.price,offer.priceRial);
+    const stock = priceOnly?offer.stock:sellerInteger(draft.stock);
     if (priceRial === null || priceRial < 1 ||
         stock === null || stock > 1000000) {
       setNotice("قیمت یا موجودی معتبر نیست.");
@@ -507,7 +567,7 @@ export function SellerBusinessOperations({
 
   async function createOffer() {
     if (!selectedProduct || selectedProduct.kind !== "GOOD") return;
-    const priceRial = sellerInteger(newPrice);
+    const priceRial = sellerPriceRial(newPrice);
     const stock = sellerInteger(newStock);
     if (priceRial === null || priceRial < 1 ||
         stock === null || stock > 1000000) {
@@ -532,8 +592,8 @@ export function SellerBusinessOperations({
   async function saveExistingService(item: StaffServiceListing) {
     const draft = serviceDrafts[item.id];
     if (!draft || draft.version !== item.version) return;
-    const priceRial = sellerInteger(draft.price);
-    const availabilityNote = draft.availability.trim();
+    const priceRial = stockOnly?item.priceRial:sellerPriceRial(draft.price,item.priceRial);
+    const availabilityNote = priceOnly?item.availabilityNote:draft.availability.trim();
     if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
       setNotice("قیمت یا توضیح دسترس‌پذیری خدمت معتبر نیست.");
@@ -554,7 +614,7 @@ export function SellerBusinessOperations({
 
   async function createServiceListing() {
     if (!selectedService || selectedService.kind !== "SERVICE") return;
-    const priceRial = sellerInteger(servicePrice);
+    const priceRial = sellerPriceRial(servicePrice);
     const availabilityNote = serviceAvailability.trim();
     if (priceRial === null || priceRial < 1 ||
         !availabilityNote || availabilityNote.length > 500) {
@@ -603,9 +663,29 @@ export function SellerBusinessOperations({
     : null;
   const mutationFrozen = pendingIntent !== null;
 
+  const availabilityControl=<section className="seller-commerce__section" aria-label="پذیرش سفارش جدید">
+    <div className="seller-commerce__section-title">
+      <div>
+        <h3>پذیرش سفارش جدید</h3>
+        <p>در صورت تعطیلی موقت یا مشکل فنی، پذیرش سفارش‌های جدید را متوقف کنید. سفارش‌های قبلی لغو نمی‌شوند و همچنان قابل پیگیری و رسیدگی هستند.</p>
+      </div>
+      {availability&&<span className="seller-commerce__state">{availability.qualityHoldState&&availability.qualityHoldState!=="CLEAR"?"فروش جدید به دلیل بررسی کیفیت متوقف است":availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است"}</span>}
+    </div>
+    {availabilityError?<><p role="status">{availabilityError}</p><button type="button" className="seller-commerce__refresh" disabled={busyPath!==null} onClick={()=>void loadAvailability()}>دریافت مجدد وضعیت</button></>:!availability?<p role="status">در حال دریافت وضعیت پذیرش…</p>:<>
+      <button type="button" className={availability.acceptingOrders?"seller-commerce__refresh":"primary-button"} disabled={mutationFrozen||busyPath!==null}
+        onClick={()=>{
+          const acceptingOrders=!availability.acceptingOrders;
+          if(!window.confirm(acceptingOrders?"پذیرش سفارش‌های جدید از سر گرفته شود؟":"پذیرش سفارش‌های جدید موقتاً متوقف شود؟ سفارش‌های قبلی لغو نمی‌شوند."))return;
+          setActivated(true);
+          void mutate<SellerAvailability>("availability",{acceptingOrders,expectedVersion:availability.version},async()=>{await loadAvailability();},"وضعیت پذیرش سفارش ثبت و تأیید شد.");
+        }}>{availability.acceptingOrders?"توقف موقت سفارش‌های جدید":"از سرگیری پذیرش سفارش‌ها"}</button>
+      {availability.qualityHoldState&&availability.qualityHoldState!=="CLEAR"&&<p>توقف کیفیت مستقل از انتخاب پذیرش سفارش فروشگاه است؛ امور سفارش‌های قبلی برقرار می‌ماند.</p>}{availability.updatedAtUtc&&<p>آخرین تغییر: {staffTime(availability.updatedAtUtc)}</p>}
+    </>}
+  </section>;
+
   if (storageFailure) {
     return (
-      <section className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id={focusAnchor} tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <p className="form-status form-status--error" role="alert">
           {storageFailure}
         </p>
@@ -615,14 +695,13 @@ export function SellerBusinessOperations({
 
   if (!activated) {
     return (
-      <section className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
+      <section id={focusAnchor} tabIndex={-1} className="seller-commerce" aria-label="کسب‌وکار و مالی فروشنده">
         <div className="seller-commerce__heading">
           <div>
             <p className="seller-panel__eyebrow">قیمت، موجودی و پیگیری</p>
             <h2>عملیات تکمیلی فروشگاه</h2>
             <p>
-              پیشنهاد کالا، تسویه آماده‌شده، اعلان و تیکت فقط با اقدام صریح شما
-              از سرور حنا خوانده می‌شوند.
+              قیمت و موجودی، گزارش‌های مالی و درخواست‌های پشتیبانی فروشگاه را مدیریت کنید.
             </p>
           </div>
           <button type="button" className="seller-commerce__refresh"
@@ -631,6 +710,7 @@ export function SellerBusinessOperations({
             بارگیری عملیات تکمیلی
           </button>
         </div>
+        {availabilityControl}
       </section>
     );
   }
@@ -640,8 +720,9 @@ export function SellerBusinessOperations({
   const ticketFrozen = mutationFrozen;
 
   return (
-    <section className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
+    <section id={focusAnchor} tabIndex={-1} className="seller-business-ops" aria-label="عملیات تکمیلی فروشگاه">
       {notice && <p className="form-status" role="status">{notice}</p>}
+      {(!focus||focus==="inventory")&&availabilityControl}
       {pendingIntent && pendingArea === "business" && (
         <button type="button" className="primary-button seller-commerce__action"
           disabled={busyPath !== null}
@@ -652,14 +733,13 @@ export function SellerBusinessOperations({
         </button>
       )}
 
-      {reportsEnabled && (
-        <section id="seller-reports" className="seller-commerce__section">
+      {reportsEnabled && (!focus||focus==="reports") && (
+        <section id={focus==="reports"?undefined:"seller-reports"} tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
               <h3>گزارش عملیاتی فروشگاه</h3>
               <p>
-                این گزارش از read-model سرور ساخته می‌شود و پرداخت بانکی را
-                انجام‌شده فرض نمی‌کند.
+                خلاصه فروش، سفارش‌ها و تسویه‌های در انتظار انتقال را ببینید.
               </p>
             </div>
           </div>
@@ -667,38 +747,15 @@ export function SellerBusinessOperations({
             <p className="form-status">در حال دریافت گزارش…</p>}
           {report.kind === "error" &&
             <p className="form-status form-status--error">{report.message}</p>}
-          {report.kind === "ready" && (
-            <>
-              <div className="seller-report-grid">
-                <article><span>کل سفارش</span><strong>{report.value.orders}</strong></article>
-                <article><span>پرداخت‌شده</span><strong>{report.value.paid}</strong></article>
-                <article><span>آماده‌سازی</span><strong>{report.value.preparing}</strong></article>
-                <article><span>آماده دریافت</span><strong>{report.value.readyForPickup}</strong></article>
-                <article><span>تحویل‌شده</span><strong>{report.value.collected}</strong></article>
-                <article><span>لغوشده</span><strong>{report.value.cancelled}</strong></article>
-                <article><span>فروش ناخالص فعال</span><strong>{staffRial(report.value.grossRial)}</strong></article>
-                <article><span>پرونده باز</span><strong>{report.value.openIncidents}</strong></article>
-                <article><span>بازپرداخت پرونده‌ها</span><strong>{staffRial(report.value.incidentRefundRial)}</strong></article>
-                <article><span>تسویه آماده</span><strong>{report.value.preparedSettlements}</strong></article>
-                <article><span>خالص آماده تسویه</span><strong>{staffRial(report.value.settlementNetRial)}</strong></article>
-                <article><span>نیازمند بررسی مالی</span><strong>{report.value.financeReviewRequired}</strong></article>
-              </div>
-              <dl className="seller-commerce__facts seller-report-breakdown">
-                <div><dt>ناخالص تسویه‌ها</dt><dd>{staffRial(report.value.settlementGrossRial)}</dd></div>
-                <div><dt>بازپرداخت تسویه‌ها</dt><dd>{staffRial(report.value.settlementRefundRial)}</dd></div>
-                <div><dt>جریمه‌ها</dt><dd>{staffRial(report.value.settlementPenaltyRial)}</dd></div>
-                <div><dt>کارمزدها</dt><dd>{staffRial(report.value.settlementFeeRial)}</dd></div>
-              </dl>
-            </>
-          )}
+          {report.kind === "ready" && <SellerFinancialReport report={report.value}/>}
         </section>
       )}
 
-      {serviceListingEnabled && (
-        <section id="seller-service-listings" className="seller-commerce__section">
+      {serviceListingEnabled && catalogVisible && (
+        <section id="seller-service-listings" tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
-              <h3>خدمات و دسترس‌پذیری</h3>
+              <h3>{stockOnly?"دسترس‌پذیری خدمات":priceOnly?"قیمت‌گذاری خدمات":"خدمات و دسترس‌پذیری"}</h3>
               <p>
                 فقط SERVICEهای منتشرشده ثبت می‌شوند؛ این بخش موجودی کالایی،
                 ارسال یا رزرو زمان را جعل نمی‌کند.
@@ -709,6 +766,7 @@ export function SellerBusinessOperations({
             </span>
           </div>
 
+          {canCreate&&<>
           <PublishedSellerCatalog kind="SERVICE"
             disabled={serviceFrozen || busyPath !== null} selected={selectedService?.id ?? null}
             onSelect={product => {
@@ -723,9 +781,9 @@ export function SellerBusinessOperations({
             <div className="seller-offer-new">
               <strong>{selectedService.name}</strong>
               <label className="field">
-                <span className="field__label">قیمت پایه، ریال</span>
+                <span className="field__label">قیمت پایه، تومان</span>
                 <input className="field__input" inputMode="numeric"
-                  value={servicePrice}
+                  value={faDigits(servicePrice)}
                   disabled={serviceFrozen || busyPath !== null}
                   onChange={event => setServicePrice(event.target.value)}
                   placeholder="مثلاً 250000" />
@@ -749,6 +807,7 @@ export function SellerBusinessOperations({
             </div>
           )}
 
+          </>}
           {serviceListings.kind === "loading" &&
             <p className="form-status">در حال دریافت خدمات…</p>}
           {serviceListings.kind === "error" &&
@@ -763,7 +822,7 @@ export function SellerBusinessOperations({
           {serviceListings.kind === "ready" &&
             serviceListings.items.map(item => {
               const draft = serviceDrafts[item.id] ?? {
-                price: String(item.priceRial),
+                price: sellerPriceText(item.priceRial),
                 availability: item.availabilityNote, version: item.version,
               };
               const changed = draft.version !== item.version;
@@ -775,16 +834,14 @@ export function SellerBusinessOperations({
                         "در حال دریافت نام خدمت…"}
                     </strong>
                     <p>
-                      نسخه {new Intl.NumberFormat("fa-IR").format(item.version)}
-                      {" · "}
                       {item.published ? "منتشر" : "غیرفعال"}
                     </p>
                   </div>
                   <label className="field">
-                    <span className="field__label">قیمت پایه، ریال</span>
+                    <span className="field__label">قیمت پایه، {sellerPriceUnit(item.priceRial)}</span>
                     <input className="field__input" inputMode="numeric"
-                      value={draft.price}
-                      disabled={serviceFrozen || busyPath !== null || changed}
+                      value={faDigits(stockOnly?sellerPriceText(item.priceRial):draft.price)}
+                      disabled={stockOnly||serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -797,8 +854,8 @@ export function SellerBusinessOperations({
                     <span className="field__label">دسترس‌پذیری</span>
                     <textarea className="field__input support-incident__reason"
                       maxLength={500}
-                      value={draft.availability}
-                      disabled={serviceFrozen || busyPath !== null || changed}
+                      value={priceOnly?item.availabilityNote:draft.availability}
+                      disabled={priceOnly||serviceFrozen || busyPath !== null || changed}
                       onChange={event => setServiceDrafts(current => ({
                         ...current,
                         [item.id]: {
@@ -841,11 +898,11 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      {offerManagementEnabled && (
-        <section id="seller-offers" className="seller-commerce__section">
+      {offerManagementEnabled && catalogVisible && (
+        <section id={focus==="catalog"?undefined:"seller-offers"} tabIndex={-1} className="seller-commerce__section">
           <div className="seller-commerce__section-title">
             <div>
-              <h3>قیمت و موجودی کالاها</h3>
+              <h3>{stockOnly?"موجودی کالاها":priceOnly?"قیمت‌گذاری کالاها":"کالاهای فروشگاه"}</h3>
               <p>
                 فقط کالاهای منتشرشدهٔ کاتالوگ قابل ثبت‌اند. ثبت پیشنهاد، آن را منتشر می‌کند.
               </p>
@@ -858,6 +915,7 @@ export function SellerBusinessOperations({
             </div>
           </div>
 
+          {canCreate&&<>
           <PublishedSellerCatalog kind="GOOD"
             disabled={offerFrozen || busyPath !== null} selected={selectedProduct?.id ?? null}
             onSelect={product => {
@@ -868,13 +926,16 @@ export function SellerBusinessOperations({
               setSelectedProduct(product);
             }} />
 
+          <CatalogRequestForm key={"new:"+catalogRequestRevision} product={null} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>
+          {selectedProduct&&!catalogImageBrowserPath(selectedProduct.imageUrl)&&<CatalogRequestForm key={selectedProduct.id+":"+catalogRequestRevision} product={selectedProduct} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
           {selectedProduct && (
             <div className="seller-offer-new">
+              {catalogImageBrowserPath(selectedProduct.imageUrl)&&<img src={catalogImageBrowserPath(selectedProduct.imageUrl)!} alt="" width={72} height={72} style={{objectFit:"contain"}}/>}
               <strong>{selectedProduct.name}</strong>
               <label className="field">
-                <span className="field__label">قیمت، ریال</span>
+                <span className="field__label">قیمت، تومان</span>
                 <input className="field__input" inputMode="numeric"
-                  value={newPrice}
+                  value={faDigits(newPrice)}
                   disabled={offerFrozen || busyPath !== null}
                   onChange={event => setNewPrice(event.target.value)}
                   placeholder="مثلاً 250000" />
@@ -882,7 +943,7 @@ export function SellerBusinessOperations({
               <label className="field">
                 <span className="field__label">موجودی</span>
                 <input className="field__input" inputMode="numeric"
-                  value={newStock}
+                  value={faDigits(newStock)}
                   disabled={offerFrozen || busyPath !== null}
                   onChange={event => setNewStock(event.target.value)}
                   placeholder="مثلاً 12" />
@@ -897,6 +958,7 @@ export function SellerBusinessOperations({
             </div>
           )}
 
+          </>}
           {offers.kind === "loading" &&
             <p className="form-status">در حال دریافت پیشنهادها…</p>}
           {offers.kind === "error" &&
@@ -907,25 +969,25 @@ export function SellerBusinessOperations({
             </p>}
           {offers.kind === "ready" && offers.items.map(offer => {
             const draft = drafts[offer.id] ?? {
-              price: String(offer.priceRial), stock: String(offer.stock),
+              price: sellerPriceText(offer.priceRial), stock: String(offer.stock),
               version: offer.version,
             };
             const changed = draft.version !== offer.version;
             return (
               <article className="seller-offer-card" key={offer.id}>
                 <div>
+                  {catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)&&<img src={catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain"}}/>}
                   <strong>{productNames[offer.productId] ?? "در حال دریافت نام کالا…"}</strong>
                   <p>
-                    نسخه {new Intl.NumberFormat("fa-IR").format(offer.version)}
-                    {" · "}
                     {offer.published ? "منتشر" : "غیرفعال"}
                   </p>
+                  {canCreate&&catalogProducts[offer.productId]&&!catalogImageBrowserPath(catalogProducts[offer.productId].imageUrl)&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
                 </div>
                 <label className="field">
-                  <span className="field__label">قیمت، ریال</span>
+                  <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
                   <input className="field__input" inputMode="numeric"
-                    value={draft.price}
-                    disabled={offerFrozen || busyPath !== null || changed}
+                    value={faDigits(stockOnly?sellerPriceText(offer.priceRial):draft.price)}
+                    disabled={stockOnly||offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, price: event.target.value },
@@ -934,8 +996,8 @@ export function SellerBusinessOperations({
                 <label className="field">
                   <span className="field__label">موجودی</span>
                   <input className="field__input" inputMode="numeric"
-                    value={draft.stock}
-                    disabled={offerFrozen || busyPath !== null || changed}
+                    value={faDigits(priceOnly?String(offer.stock):draft.stock)}
+                    disabled={priceOnly||offerFrozen || busyPath !== null || changed}
                     onChange={event => setDrafts(current => ({
                       ...current,
                       [offer.id]: { ...draft, stock: event.target.value },
@@ -970,11 +1032,12 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      {settlementsEnabled && (
-        <section id="seller-settlements" className="seller-commerce__section">
+      {settlementsEnabled && (!focus||focus==="settlements") && (
+        <section id={focus==="settlements"?undefined:"seller-settlements"} tabIndex={-1} className="seller-commerce__section">
+          {focus==="settlements"&&<SellerDailyPayoutList key={actor} actor={actor}/>}
           <div className="seller-commerce__section-title">
             <div>
-              <h3>تسویه‌های آماده‌شده</h3>
+              <h3>ریز تسویه فاکتورها</h3>
               <p>
                 این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.
               </p>
@@ -991,31 +1054,7 @@ export function SellerBusinessOperations({
             <p className="seller-commerce__empty">
               هنوز تسویه آماده‌شده‌ای برای این فروشگاه وجود ندارد.
             </p>}
-          {settlements.kind === "ready" && settlements.items.map(item => (
-            <article className="seller-settlement-card" key={item.id}>
-              <div className="seller-commerce__card-head">
-                <div>
-                  <strong>
-                    فاکتور <bdi dir="ltr">{item.orderId.slice(0, 8)}</bdi>
-                  </strong>
-                  <p>{staffTime(item.createdAtUtc)}</p>
-                </div>
-                <span className="seller-commerce__state">
-                  {item.state === "READY_FOR_BANK_TRANSFER"
-                    ? "آماده انتقال بانکی"
-                    : "نیازمند بررسی مالی"}
-                </span>
-              </div>
-              <dl className="seller-commerce__facts">
-                <div><dt>فروش ناخالص</dt><dd>{staffRial(item.grossRial)}</dd></div>
-                <div><dt>بازپرداخت</dt><dd>{staffRial(item.refundRial)}</dd></div>
-                <div><dt>جریمه</dt><dd>{staffRial(item.penaltyRial)}</dd></div>
-                <div><dt>کارمزد</dt><dd>{staffRial(item.fixedFeeRial)}</dd></div>
-                <div><dt>خالص</dt><dd>{staffRial(item.netRial)}</dd></div>
-                <div><dt>نسخه تعرفه</dt><dd>{item.feeVersion}</dd></div>
-              </dl>
-            </article>
-          ))}
+          {settlements.kind === "ready" && settlements.items.map(item => <SellerFinancialSettlementCard key={item.id} item={item}/>)}
           <div className="seller-commerce__pager">
             <button type="button"
               disabled={settlementsPage === 1 || busyPath !== null}
@@ -1032,7 +1071,7 @@ export function SellerBusinessOperations({
         </section>
       )}
 
-      <section id="seller-notifications" className="seller-commerce__section">
+      {(!focus||focus==="notifications")&&<section id={focus==="notifications"?undefined:"seller-notifications"} tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <h3>اعلان‌های داخلی</h3>
           <span>بدون ادعای ارسال پیامک</span>
@@ -1049,6 +1088,7 @@ export function SellerBusinessOperations({
           <article className="seller-notification-card" key={item.id}>
             <div>
               <strong>{notificationLabel(item.code)}</strong>
+              {item.code.startsWith("MONO_COURIER_") && <p>سفارش <bdi>{item.resourceId}</bdi></p>}
               <p>{staffTime(item.createdAtUtc)}</p>
             </div>
             {item.read ? (
@@ -1064,9 +1104,14 @@ export function SellerBusinessOperations({
             )}
           </article>
         ))}
-      </section>
+        <nav className="seller-commerce__pager" aria-label="صفحه‌بندی اعلان‌ها">
+          <button type="button" disabled={notificationsPage<=1||busyPath!==null} onClick={()=>setNotificationsPage(p=>p-1)}>صفحه قبل</button>
+          <span>صفحه {new Intl.NumberFormat("fa-IR").format(notificationsPage)}</span>
+          <button type="button" disabled={notificationsPage>=10000||notifications.kind!=="ready"||notifications.items.length<20||busyPath!==null} onClick={()=>setNotificationsPage(p=>p+1)}>صفحه بعد</button>
+        </nav>
+      </section>}
 
-      <section id="seller-support" className="seller-commerce__section">
+      {(!focus||focus==="support")&&<section id={focus==="support"?undefined:"seller-support"} tabIndex={-1} className="seller-commerce__section">
         <div className="seller-commerce__section-title">
           <div>
             <h3>پشتیبانی</h3>
@@ -1090,7 +1135,7 @@ export function SellerBusinessOperations({
               onChange={event => setTicketMessage(event.target.value)} />
           </label>
           <button type="submit" className="primary-button"
-            disabled={busyPath !== null || !ticketSubject.trim() ||
+            disabled={ticketFrozen || busyPath !== null || !ticketSubject.trim() ||
               !ticketMessage.trim()}>
             {busyPath === "tickets"
               ? "در حال ثبت…"
@@ -1110,7 +1155,7 @@ export function SellerBusinessOperations({
                 <p>{staffTime(item.createdAtUtc)}</p>
               </div>
               <span className="seller-commerce__state">
-                {item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}
+                {item.state === "RESOLVED" ? "رسیدگی پایان یافت" : item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}
               </span>
             </div>
             <p>{item.message}</p>
@@ -1120,9 +1165,15 @@ export function SellerBusinessOperations({
                 <p>{item.reply}</p>
               </div>
             )}
+            <SellerTicketThread ticket={item} disabled={busyPath!==null||pendingIntent!==null}/>
           </article>
         ))}
-      </section>
+        <nav className="seller-commerce__pager" aria-label="صفحه‌بندی تیکت‌ها">
+          <button type="button" disabled={ticketsPage<=1||busyPath!==null} onClick={()=>setTicketsPage(p=>p-1)}>صفحه قبل</button>
+          <span>صفحه {new Intl.NumberFormat("fa-IR").format(ticketsPage)}</span>
+          <button type="button" disabled={ticketsPage>=10000||tickets.kind!=="ready"||tickets.items.length<20||busyPath!==null} onClick={()=>setTicketsPage(p=>p+1)}>صفحه بعد</button>
+        </nav>
+      </section>}
     </section>
   );
 }

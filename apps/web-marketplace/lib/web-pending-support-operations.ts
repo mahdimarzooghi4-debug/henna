@@ -28,7 +28,7 @@ function cleanReason(value: unknown) {
 export type SupportOperationDetails =
   | { kind: "return-sla" }
   | { kind: "unavailability"; incidentId: string; reason: string }
-  | { kind: "ticket-reply"; ticketId: string; reply: string };
+  | { kind: "ticket-reply"; ticketId: string; reply: string; evidenceReference?:string; outcomeConfirmed?:boolean };
 
 export function supportOperationIntentDetails(
   intent: Pick<StaffIntent, "path" | "body">,
@@ -54,7 +54,7 @@ export function supportOperationIntentDetails(
 
   const ticket = /^tickets\/([0-9a-f-]+)\/reply$/i.exec(intent.path);
   if (ticket && commerceId(ticket[1]) &&
-      exactKeys(value, ["reply"]) &&
+      (exactKeys(value, ["reply"]) || exactKeys(value,["reply","outcomeConfirmed"])&&value.outcomeConfirmed===true || exactKeys(value, ["reply","outcomeConfirmed","confirmNondelivery","evidenceReference"])&&value.outcomeConfirmed===true&&value.confirmNondelivery===true&&typeof value.evidenceReference==="string"&&/^[A-Za-z0-9._:-]{1,120}$/.test(value.evidenceReference)) &&
       typeof value.reply === "string" &&
       value.reply.length > 0 &&
       value.reply.length <= 2000 &&
@@ -64,6 +64,8 @@ export function supportOperationIntentDetails(
       kind: "ticket-reply",
       ticketId: ticket[1],
       reply: value.reply,
+      ...(typeof value.evidenceReference==="string"?{evidenceReference:value.evidenceReference}:{}),
+      ...(value.outcomeConfirmed===true?{outcomeConfirmed:true}:{}),
     };
 
   return null;

@@ -246,6 +246,11 @@ test("seller pending intent survives reload and rejects overwrite or tamper", ()
     assert.equal(clearSellerCommerceIntent(first.key), true);
     assert.equal(restoreSellerCommerceIntent(), null);
 
+    const cancelled=staffIntent(null,`orders/${ORDER}/state`,{expectedVersion:2,state:"CANCELLED",reason:"STORE_CLOSED"});
+    assert.throws(()=>persistSellerCommerceIntent(staffIntent(null,`orders/${ORDER}/state`,{expectedVersion:2,state:"CANCELLED"})),/invalid/);
+    persistSellerCommerceIntent(cancelled);
+    assert.deepEqual(restoreSellerCommerceIntent(),cancelled);
+    assert.equal(clearSellerCommerceIntent(cancelled.key),true);
     persistSellerCommerceIntent(first);
     const storageKey = store.key(0);
     const tampered = JSON.parse(store.getItem(storageKey));
@@ -418,6 +423,11 @@ test("support SLA, unavailability and ticket reply share one durable lock", () =
       /must be resolved first/);
     assert.equal(clearSupportOperationIntent(ticketReply.key), true);
     assert.equal(restoreSupportOperationIntent(), null);
+    const review=staffIntent(null,`tickets/${ORDER}/reply`,{reply:"تأیید عدم تحویل",outcomeConfirmed:true,confirmNondelivery:true,evidenceReference:"CI-REVIEW"});
+    persistSupportOperationIntent(review);
+    assert.deepEqual(restoreSupportOperationIntent(),review);
+    assert.equal(supportOperationIntentDetails(review)?.evidenceReference,"CI-REVIEW");
+    assert.equal(clearSupportOperationIntent(review.key),true);
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

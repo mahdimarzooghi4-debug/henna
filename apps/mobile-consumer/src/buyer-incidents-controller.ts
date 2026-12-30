@@ -4,7 +4,7 @@ import type {
  MobilePendingCommerceStore,PendingIncidentContext,
 } from "./pending-commerce.ts";
 export type IncidentPhoto={uri:string;base64:string};
-export type IncidentDraft={itemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM";quantity:number;photo:IncidentPhoto|null};
+export type IncidentDraft={itemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM"|"EXPIRED_ITEM"|"COUNTERFEIT_ITEM";quantity:number;photo:IncidentPhoto|null};
 export type NativeIncidentsState={order:BuyerIncidentOrder|null;incidents:BuyerIncident[]|null;page:number;busy:boolean;error:BuyerCommerceError|null;intent:MobileCommerceIntent|null;draft:IncidentDraft;returnConsent:string|null;message:string};
 const blankDraft=():IncidentDraft=>({itemId:"",type:"DAMAGED_ITEM",quantity:1,photo:null});
 export const initialNativeIncidentsState=():NativeIncidentsState=>({order:null,incidents:null,page:1,busy:false,error:null,intent:null,draft:blankDraft(),returnConsent:null,message:""});
@@ -76,11 +76,11 @@ export class NativeIncidentsController {
    void this.pending?.discardPhoto(old.uri).catch(()=>{});
   this.emit({draft:{...this.state.draft,...p},message:""});
  }}
- consent(id:string|null){if(!this.locked&&!this.state.busy&&!this.state.intent&&(id===null||this.state.incidents?.some(i=>i.id===id&&i.state==="AWAITING_RETURN")))this.emit({returnConsent:id});}
+ consent(id:string|null){if(!this.locked&&!this.state.busy&&!this.state.intent&&(id===null||this.state.incidents?.some(i=>i.id===id&&(i.state==="AWAITING_RETURN"||i.state==="AWAITING_REPLACEMENT"&&!!i.replacementOfferedAtUtc))))this.emit({returnConsent:id});}
  async page(delta:1|-1){if(this.locked||this.state.busy||this.state.intent||!this.state.incidents||delta===1&&this.state.incidents.length<20)return;const page=this.state.page+delta;if(page<1||page>10000)return;this.emit({page});await this.refresh();}
- canReport(){const s=this.state,d=s.draft,item=s.order?.incidentItems.find(i=>i.id===d.itemId);return !s.busy&&!s.intent&&!s.error&&reportWindowOpen(s.order,this.now())&&!!item&&Number.isInteger(d.quantity)&&d.quantity>=1&&d.quantity<=item.quantity-item.refundedQuantity&&["DAMAGED_ITEM","MISSING_ITEM"].includes(d.type)&&evidencePhotoValid(d.photo);}
+ canReport(){const s=this.state,d=s.draft,item=s.order?.incidentItems.find(i=>i.id===d.itemId);return !s.busy&&!s.intent&&!s.error&&reportWindowOpen(s.order,this.now())&&!!item&&Number.isInteger(d.quantity)&&d.quantity>=1&&d.quantity<=item.quantity-item.refundedQuantity&&["DAMAGED_ITEM","MISSING_ITEM","EXPIRED_ITEM","COUNTERFEIT_ITEM"].includes(d.type)&&evidencePhotoValid(d.photo);}
  async report(){if(this.locked||!this.canReport())return;const d=this.state.draft;this.snapshot={...d,photo:d.photo?{...d.photo}:null};this.emit({intent:mobileCommerceIntent("evidence",{contentType:"image/jpeg",contentBase64:d.photo!.base64},this.uuid())});await this.retry();}
- async confirmReturn(id:string){if(this.locked||this.state.busy||this.state.intent||this.state.error||this.state.returnConsent!==id||!this.state.incidents?.some(i=>i.id===id&&i.state==="AWAITING_RETURN"))return;this.emit({intent:mobileCommerceIntent(`item-returns/${id}/confirm-collection`,{},this.uuid())});await this.retry();}
+ async confirmReturn(id:string){if(this.locked||this.state.busy||this.state.intent||this.state.error||this.state.returnConsent!==id||!this.state.incidents?.some(i=>i.id===id&&(i.state==="AWAITING_RETURN"||i.state==="AWAITING_REPLACEMENT"&&!!i.replacementOfferedAtUtc)))return;this.emit({intent:mobileCommerceIntent(`item-returns/${id}/confirm-collection`,{},this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;
   const intent=this.state.intent;
   if(intent.path==="evidence"&&(!this.snapshot||!this.orderId||!this.state.order)){
@@ -93,8 +93,8 @@ export class NativeIncidentsController {
   }
   this.locked=true;const epoch=++this.epoch;this.emit({busy:true,message:"",error:null});let next=false,reload=false;
   try{
-   await this.pending?.save("incidents",intent,this.context());
-   const result=await this.api.post<BuyerEvidence|BuyerIncident>(intent);
+   const expectedAccount=await this.pending?.save("incidents",intent,this.context());
+   const result=await this.api.post<BuyerEvidence|BuyerIncident>(intent,expectedAccount);
    if(!this.active||epoch!==this.epoch)return;
    if(intent.path==="evidence"){
     const d=this.snapshot;
@@ -120,35 +120,35 @@ export class NativeIncidentsController {
    }else{
     try{await this.pending?.clear(intent.key);}catch{}
     this.snapshot=null;this.emit({intent:null,draft:blankDraft(),returnConsent:null,
-     message:intent.path.startsWith("orders/")?"گزارش ثبت شد و منتظر بررسی پشتیبانی است.":"تحویل کالای مرجوعی در سرور تأیید شد."});reload=true;
+     message:intent.path.startsWith("orders/")?"گزارش ثبت شد و منتظر بررسی پشتیبانی است.":"نتیجه تحویل مرجوعی یا جایگزینی در سرور تأیید شد."});reload=true;
    }
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
    const cleanupPath=/^evidence\/[0-9a-f-]+\/discard$/i.test(intent.path);
    const evidenceId=this.reportEvidenceId(intent);
    let moved=false;
-   if(error.status!==503&&evidenceId){
+   if(![401,429,503].includes(error.status)&&evidenceId){
     try{
      moved=await this.moveToCleanup(intent,evidenceId,
       "ثبت گزارش تأیید نشد؛ مدرک بدون گزارش برای پاک‌سازی امن نگه داشته شد.");
      next=moved&&error.status!==401;
     }catch{}
    }
-   if(error.status!==503&&!moved&&!(cleanupPath&&error.status===401))
+   if(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401))
     try{await this.pending?.clear(intent.key);}catch{}
    if(this.active&&epoch===this.epoch){
-    const photoReset=error.status!==503&&!moved&&
+    const photoReset=![401,429,503].includes(error.status)&&!moved&&
       (intent.path==="evidence"||cleanupPath&&error.status!==401)
      ?{draft:{...this.state.draft,photo:null}}:{};
     this.emit({message:moved
        ?"ثبت گزارش تأیید نشد؛ مدرک بدون گزارش برای پاک‌سازی امن نگه داشته شد."
        :error.message,
      returnConsent:null,
-     ...(error.status!==503&&!moved&&!(cleanupPath&&error.status===401)
+     ...(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401)
        ?{intent:null}:{}),...photoReset,
      ...(error.status===401?{error,order:null,incidents:null,
        ...(moved||cleanupPath?{}:{draft:blankDraft()})}: {})});
-    if(error.status!==503&&!moved&&!(cleanupPath&&error.status===401))
+    if(![401,429,503].includes(error.status)&&!moved&&!(cleanupPath&&error.status===401))
      this.snapshot=null;
     reload=error.status===409&&!moved&&!cleanupPath;
    }

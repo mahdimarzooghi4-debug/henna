@@ -1,7 +1,28 @@
 import Link from "next/link";
 import { BuyerAccountNav } from "./buyer-account-nav";
 import styles from "./figma-buyer-account.module.css";
-export function BuyerAccountUnavailable({kind}:{kind:"payments"|"settings"}){
- const payments=kind==="payments";
- return <main className={styles.page} dir="rtl" data-testid={"preview-" + kind}><div className={styles.layout}><BuyerAccountNav active={kind}/><section className={styles.content}><article className={styles.summary}><h1>{payments?"روش‌های پرداخت":"تنظیمات"}</h1><p>نسخه آزمایشی حساب کاربری</p></article><article className={styles.infoCard}><h2>{payments?"روش پرداخت ثبت‌شده‌ای در نسخه آزمایشی وجود ندارد":"مدیریت حساب کاربری"}</h2><p>{payments?"ثبت و مدیریت اطلاعات پرداخت واقعی در این محیط فعال نیست.":"تغییر تنظیمات واقعی حساب در این محیط فعال نیست. برای مشاهده یا ویرایش نمایشی اطلاعات حساب از لینک زیر استفاده کنید."}</p><div className={styles.infoActions}><Link href={payments?"/support":"/buyer/profile?mode=preview"} className={styles.edit}>{payments?"راهنمای پشتیبانی":"ویرایش اطلاعات حساب"}</Link></div></article></section></div></main>;
+
+export function BuyerAccountUnavailable({kind,preview=false}:{
+ kind:"payments"|"settings"|"profile"; preview?:boolean;
+}){
+ const title=kind==="payments"?"روش‌های پرداخت":kind==="profile"?"پروفایل":"تنظیمات";
+ const liveMessage=kind==="payments"?"مدیریت روش‌های پرداخت در این بخش فعال نیست."
+   :kind==="profile"?"مشاهده یا ویرایش اطلاعات پروفایل در این بخش هنوز فعال نیست."
+   :"تغییر تنظیمات حساب در این بخش هنوز فعال نیست.";
+ return <main className={styles.page} dir="rtl" data-testid={preview?"preview-"+kind:"account-capability-unavailable"}>
+  <div className={styles.layout}>
+   <BuyerAccountNav active={kind==="profile"?"account":kind} preview={preview}/>
+   <section className={styles.content}>
+    <article className={styles.summary}><h1>{title}</h1>{preview&&<p>پیش‌نمایش طراحی حساب کاربری</p>}</article>
+    <article className={styles.infoCard}>
+     <h2>مدیریت حساب کاربری</h2><p>{liveMessage}</p>
+     <div className={styles.infoActions}>
+      <Link href={preview&&kind==="settings"?"/buyer/profile?mode=preview":"/account"} className={styles.edit}>
+       {preview&&kind==="settings"?"مشاهدهٔ پیش‌نمایش پروفایل":"رفتن به مرکز حساب"}
+      </Link>
+     </div>
+    </article>
+   </section>
+  </div>
+ </main>;
 }

@@ -1,7 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 import * as FileSystem from "expo-file-system/legacy";
+import {BuyerCommerceError,commerceId} from "../../../packages/buyer-commerce/contracts.ts";
 import {
-  MobilePendingCommerceStore,
+  MobilePendingCommerceStore,accountScopedPendingTextStore,
   type PendingPhotoStore,
   type PendingTextStore,
 } from "./pending-commerce.ts";
@@ -30,12 +31,12 @@ function ownedEvidenceUri(uri: string) {
   catch { return false; }
 }
 
-const textStore: PendingTextStore = {
-  read: () => SecureStore.getItemAsync(pendingKey, secureOptions),
-  write: value => SecureStore.setItemAsync(pendingKey, value, secureOptions),
-  remove: () => SecureStore.deleteItemAsync(pendingKey, secureOptions),
+const keyStorage={
+  get:(key:string)=>SecureStore.getItemAsync(key,secureOptions),
+  set:(key:string,value:string)=>SecureStore.setItemAsync(key,value,secureOptions),
+  remove:(key:string)=>SecureStore.deleteItemAsync(key,secureOptions),
 };
-
+const textStore:PendingTextStore=accountScopedPendingTextStore(keyStorage,pendingKey);
 const photoStore: PendingPhotoStore = {
   async readBase64(uri) {
     if (!ownedEvidenceUri(uri)) throw Error("Evidence file is not owned.");
@@ -51,19 +52,26 @@ const photoStore: PendingPhotoStore = {
     if (!ownedEvidenceUri(uri)) return;
     await FileSystem.deleteAsync(uri, { idempotent: true });
   },
-  async cleanup(keepUri) {
-    const directory = await ensureEvidenceDirectory();
-    const names = await FileSystem.readDirectoryAsync(directory);
-    await Promise.all(names.map(async name => {
-      const uri = directory + name;
-      if (uri === keepUri) return;
-      await FileSystem.deleteAsync(uri, { idempotent: true });
-    }));
-  },
+  // Photo paths predate account-specific pending records. Never sweep another
+  // account's still-pending evidence. Exact referenced files are removed by
+  // the owning record's successful clear; a future per-account directory can
+  // restore orphan sweeping without risking a different customer's evidence.
+  async cleanup(_keepUri) {},
+
 };
 
-export const pendingCommerceStore =
-  new MobilePendingCommerceStore(textStore, photoStore);
+let accountResolver:(()=>Promise<string>)|undefined;
+export function configurePendingCommerceAccountResolver(resolver:()=>Promise<string>){accountResolver=resolver;}
+export const pendingCommerceStore=new MobilePendingCommerceStore(textStore,photoStore,async()=>{
+  if(!accountResolver)throw Error("Pending account not configured.");
+  try{return await accountResolver();}catch(e){if(e instanceof BuyerCommerceError&&e.status===401)return null;throw e;}
+});
+
+export async function legacyNativePendingQuarantined():Promise<boolean>{
+  const raw=await keyStorage.get(pendingKey);if(!raw)return false;
+  try{const x=JSON.parse(raw);return !commerceId(x?.accountId);}
+  catch{return true;}
+}
 
 export async function persistIncidentPhoto(
   sourceUri: string,

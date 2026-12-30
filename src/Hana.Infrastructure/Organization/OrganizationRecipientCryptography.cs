@@ -100,6 +100,44 @@ public sealed class OrganizationRecipientCryptography
         return HexHmac(canonical);
     }
 
+    // Roster identifiers are organization-scoped, not program membership
+    // and never identity proof. Different domains prevent cross-purpose joins.
+    public string RosterFingerprint(Guid organizationId,string domain,string normalizedValue)
+    {
+        if(organizationId==Guid.Empty||domain is not("PHONE" or "NATIONAL_CODE" or "EMPLOYEE_REFERENCE" or "PREVIEW")||
+           string.IsNullOrEmpty(normalizedValue)||normalizedValue.Contains('\0'))
+            throw new ArgumentException("Invalid roster fingerprint inputs.");
+        return HexHmac(string.Join('\0',"hana:organization:roster:v1",organizationId.ToString("N"),domain,normalizedValue));
+    }
+
+
+    // Separate, authenticated encryption domain for restricted organization documents.
+    // The deployment must retain the independently configured recipient key.
+    private byte[] OnboardingKey() => HMACSHA256.HashData(_key, "hana:organization:onboarding-document:v1"u8);
+    public string ProtectOnboardingContent(byte[] plaintext, string associatedData)
+    {
+        var key=OnboardingKey();
+        try {
+            var buffer=new byte[12+16+plaintext.Length];
+            RandomNumberGenerator.Fill(buffer.AsSpan(0,12));
+            using var aes=new AesGcm(key,16);
+            aes.Encrypt(buffer.AsSpan(0,12),plaintext,buffer.AsSpan(28),buffer.AsSpan(12,16),Encoding.UTF8.GetBytes(associatedData));
+            return Convert.ToBase64String(buffer);
+        } finally { CryptographicOperations.ZeroMemory(key); }
+    }
+    public byte[] UnprotectOnboardingContent(string ciphertext, string associatedData)
+    {
+        var buffer=Convert.FromBase64String(ciphertext);
+        if(buffer.Length<28)throw new CryptographicException("Invalid protected organization document.");
+        var key=OnboardingKey();
+        try {
+            var plaintext=new byte[buffer.Length-28];
+            using var aes=new AesGcm(key,16);
+            aes.Decrypt(buffer.AsSpan(0,12),buffer.AsSpan(28),buffer.AsSpan(12,16),plaintext,Encoding.UTF8.GetBytes(associatedData));
+            return plaintext;
+        } finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     private string HexHmac(string canonical) =>
         Convert.ToHexString(
             HMACSHA256.HashData(

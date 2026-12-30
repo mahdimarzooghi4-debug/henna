@@ -66,6 +66,7 @@ def dismiss_known_emulator_anr():
         }
         known = {
             "Pixel Launcher isn't responding",
+            "Quickstep isn't responding",
             "com.google.android.googlesdksetup isn't responding",
         }
         observed = next((title for title in known if title in values), None)
@@ -76,7 +77,7 @@ def dismiss_known_emulator_anr():
         # or mask an ANR belonging to the Henna application.
         preferred_action = (
             "Close app"
-            if observed == "Pixel Launcher isn't responding"
+            if observed in {"Pixel Launcher isn't responding","Quickstep isn't responding"}
             else "Wait"
         )
         action = next(
@@ -123,6 +124,7 @@ def wait_screen(*phrases, timeout=110):
                 print("Observed seller UI: " + " / ".join(phrases), flush=True)
                 return last
             if ("Pixel Launcher isn't responding" in last or
+                    "Quickstep isn't responding" in last or
                     "com.google.android.googlesdksetup isn't responding" in last):
                 dismiss_known_emulator_anr()
                 continue
@@ -238,15 +240,16 @@ def main():
     )
 
 
-try:
-    main()
-except Exception as exc:
-    print(f"SELLER ANDROID SMOKE FAILED: {exc}", file=sys.stderr)
+if __name__=="__main__":
     try:
-        logs = execute("adb", "logcat", "-d", "-s",
-                       "ReactNativeJS:E", "AndroidRuntime:E",
-                       timeout=30, check=False)
-        print(logs[-11000:], file=sys.stderr)
-    except Exception:
-        pass
-    raise
+        main()
+    except Exception as exc:
+        print(f"SELLER ANDROID SMOKE FAILED: {exc}", file=sys.stderr)
+        try:
+            logs = execute("adb", "logcat", "-d", "-s",
+                           "ReactNativeJS:E", "AndroidRuntime:E",
+                           timeout=30, check=False)
+            print(logs[-11000:], file=sys.stderr)
+        except Exception:
+            pass
+        raise

@@ -13,6 +13,11 @@ using Hana.Api;
 using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+var keycloakOptions = builder.Configuration.GetSection("Keycloak").Get<KeycloakIdentityOptions>() ?? new();
+keycloakOptions.AllowDevelopmentLoopbackHttp = builder.Environment.IsDevelopment();
+builder.Services.AddSingleton(keycloakOptions);
+builder.Services.AddSingleton<KeycloakIdentityClient>();
+builder.Services.AddSingleton<KeycloakTokenProtector>();
 
 // This is process liveness, NOT proof that the database, payment provider,
 // or independent logistics provider are ready.
@@ -47,6 +52,9 @@ if (trustedForwarding is not null)
 builder.Services.AddSingleton<IOtpSmsSender, UnconfiguredOtpSmsSender>();
 builder.Services.AddSingleton<IExternalPaymentProvider,
     UnconfiguredExternalPaymentProvider>();
+builder.Services.AddSingleton<IExternalCustomerSmsProvider,UnconfiguredExternalCustomerSmsProvider>();
+builder.Services.AddSingleton<IExternalKalabargProvider,UnconfiguredExternalKalabargProvider>();
+builder.Services.AddSingleton<IExternalBnplProvider,UnconfiguredExternalBnplProvider>();
 builder.Services.AddSingleton<IExternalIbanOwnershipVerifier,
     UnconfiguredExternalIbanOwnershipVerifier>();
 builder.Services.AddSingleton<IExternalLogisticsProvider,
@@ -56,6 +64,9 @@ builder.Services.AddSingleton<IExternalLogisticsProvider,
 builder.Services.Configure<MonoLogisticsOptions>(
     builder.Configuration.GetSection(MonoLogisticsOptions.SectionName));
 builder.Services.AddSingleton<IMonoLogisticsReadClient, MonoLogisticsClient>();
+// Separate read-only capability; the buyer endpoint still requires an explicit default-off gate.
+builder.Services.AddSingleton<IMonoCourierLocationReadClient, MonoLogisticsClient>();
+builder.Services.AddSingleton(TimeProvider.System);
 var otpKeyConfigured = false;
 try
 {
@@ -153,10 +164,23 @@ if (hasCommerceDb)
 {
     builder.Services.AddDbContext<HanaCommerceDbContext>(options => options.UseNpgsql(commerceConnectionString,
         pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "commerce")));
+    var invoiceIssuerName=builder.Configuration["Commerce:InvoiceIssuer:LegalName"];
+    if (!builder.Environment.IsDevelopment() && string.Equals(invoiceIssuerName?.Trim(),"شرکت حنا (آزمایشی)",StringComparison.Ordinal))
+        invoiceIssuerName=null; // Never issue an operational invoice with the preview placeholder.
+    builder.Services.AddSingleton(new InvoiceIssuerOptions(invoiceIssuerName,
+        builder.Configuration["Commerce:InvoiceIssuer:StampPngBase64"]));
+    // Dedicated organization roster key: never reuse OTP or user secrets.
+    var rosterKey=builder.Configuration["Organization:RecipientKeyBase64"];
+    if(!string.IsNullOrWhiteSpace(rosterKey))
+    {
+        var rosterBytes=Convert.FromBase64String(rosterKey);
+        builder.Services.AddSingleton(new Hana.Infrastructure.Organization.OrganizationRecipientCryptography(rosterBytes));
+    }
     builder.Services.AddScoped<CommerceService>();
     builder.Services.AddScoped<IMonoDeliveryCorrelationStore, MonoDeliveryCorrelationStore>();
     builder.Services.AddScoped<MonoSellerBranchMappingService>();
     builder.Services.AddScoped<MonoDeliveryStatusReader>();
+    builder.Services.AddScoped<MonoCourierLocationReader>();
     if (Guid.TryParse(builder.Configuration["Commerce:AutomationAccountId"], out var automationAccount) && automationAccount != Guid.Empty)
         builder.Services.AddHostedService(services => new CommerceAutomation(
             services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<IClock>(),
@@ -186,6 +210,8 @@ if (hasIdentityDb)
 if (hasIdentityDb)
 {
     builder.Services.AddScoped<AuthSessionService>();
+    builder.Services.AddScoped<KeycloakSessionService>();
+    builder.Services.AddScoped<KeycloakOtpProofService>();
     builder.Services.AddScoped<RoleAuthorizationService>();
 }
 
@@ -218,7 +244,7 @@ app.MapHealthChecks("/health/live");
 app.MapGet("/health/ready", async (IServiceProvider services,
     CancellationToken cancellationToken) =>
 {
-    if (!hasIdentityDb)
+    if (!hasIdentityDb || (keycloakOptions.Enabled && !keycloakOptions.Ready))
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
     try
@@ -300,7 +326,8 @@ app.MapPost("/api/v1/auth/otp/request", async (
             detail: "کدی ارسال نشده یا وضعیت ارسال نامشخص است؛ لطفاً بعداً تلاش کنید.");
 
         if (!hasIdentityDb || !otpKeyConfigured ||
-            !services.GetRequiredService<IOtpSmsSender>().IsAvailable)
+            !services.GetRequiredService<IOtpSmsSender>().IsAvailable ||
+            (keycloakOptions.Enabled && !keycloakOptions.Ready))
             return Unavailable();
 
         try
@@ -344,7 +371,8 @@ app.MapPost("/api/v1/auth/otp/verify", async (
         context.Response.Headers.CacheControl = "no-store";
         if (!IranianMobileNumber.TryParse(payload.Phone, out var phone) ||
             payload.ChallengeId == Guid.Empty ||
-            !OtpCodeCryptography.IsSixDigitCode(payload.Code))
+            !OtpCodeCryptography.IsSixDigitCode(payload.Code) ||
+            KeycloakIdentityOptions.ClientFor(payload.Application) is null)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
@@ -358,7 +386,8 @@ app.MapPost("/api/v1/auth/otp/verify", async (
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
         if (!hasIdentityDb || !otpKeyConfigured ||
-            !services.GetRequiredService<IOtpSmsSender>().IsAvailable)
+            !services.GetRequiredService<IOtpSmsSender>().IsAvailable ||
+            (keycloakOptions.Enabled && !keycloakOptions.Ready))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
         try
@@ -372,6 +401,20 @@ app.MapPost("/api/v1/auth/otp/verify", async (
                 .SignInAsync(
                     payload.ChallengeId, phone!, payload.Code,
                     cancellationToken);
+
+            if (result.Authenticated && keycloakOptions.Enabled)
+            {
+                var client = KeycloakIdentityOptions.ClientFor(payload.Application)!;
+                var proof = await services.GetRequiredService<KeycloakIdentityClient>()
+                    .ExchangeOtpAsync(client, result.AccountId!.Value, result.BearerToken!,
+                        cancellationToken);
+                if (proof is null)
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                result = await services.GetRequiredService<KeycloakSessionService>()
+                    .CompleteAsync(proof, client, result.BearerToken!, cancellationToken);
+                if (!result.Authenticated)
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
 
             return !result.Authenticated
                 ? Results.Unauthorized()
@@ -467,6 +510,32 @@ app.MapDelete("/api/v1/auth/session", async (
     .Produces(StatusCodes.Status401Unauthorized)
     .Produces(StatusCodes.Status503ServiceUnavailable);
 
+// Private Keycloak proof callback. No public login bypass; only an already
+// consumed, accepted local OTP can produce a short-lived one-use proof.
+app.MapPost("/api/internal/keycloak/otp-proof", async (
+    KeycloakOtpProofRequest payload, HttpContext context, IServiceProvider services,
+    CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    if (!hasIdentityDb || !keycloakOptions.Ready ||
+        (!context.Request.IsHttps && !app.Environment.IsDevelopment()))
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    var broker = services.GetRequiredService<KeycloakOtpProofService>();
+    if (!broker.AllowsSecret(context.Request.Headers["X-Hana-Keycloak-Proof"].ToString()))
+        return Results.Unauthorized();
+    if (payload.AccountId == Guid.Empty || !SessionTokenCodec.TryComputeDigest(payload.Proof, out _))
+        return Results.Unauthorized();
+    try
+    {
+        var result = await broker.ConsumeAsync(payload.Proof!, payload.AccountId, cancellationToken);
+        return result is null ? Results.Unauthorized() : Results.Ok(result);
+    }
+    catch (Exception) when (!cancellationToken.IsCancellationRequested)
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+}).ExcludeFromDescription();
+
 app.MapSellerRegistration(hasIdentityDb);
 app.MapSellerBusinessInformation(hasIdentityDb);
 app.MapSellerActivityArea(hasIdentityDb);
@@ -554,7 +623,14 @@ app.Run();
 
 internal sealed record OtpRequest(string? Phone);
 
-internal sealed record OtpVerifyRequest(Guid ChallengeId, string? Phone, string? Code);
+internal sealed record OtpVerifyRequest(Guid ChallengeId, string? Phone, string? Code, string? Application = null);
+
+internal sealed class KeycloakOtpProofRequest
+{
+    public Guid AccountId { get; set; }
+    public string? Proof { get; set; }
+    public override string ToString() => "[redacted OTP proof request]";
+}
 
 internal sealed record SystemStatus(string Service, string Phase, DateTimeOffset TimeUtc);
 

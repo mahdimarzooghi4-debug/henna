@@ -17,6 +17,8 @@ export type SellerIdentity = {
   trackingCode: string;
   storeName: string;
   businessName: string;
+  displayName?: string | null;
+  jobTitle?: "مدیر فروشگاه" | "نماینده فروشگاه";
   offeringType: "GOOD" | "SERVICE" | "BOTH";
   activatedAtUtc: string;
   capabilities: SellerCapabilities;
@@ -42,6 +44,8 @@ export function parseSellerIdentity(value: unknown): SellerIdentity | null {
       typeof data.trackingCode !== "string" ||
       !trackingPattern.test(data.trackingCode) ||
       !name(data.storeName) || !name(data.businessName) ||
+      (Object.hasOwn(data,"displayName")&&data.displayName!==null&&(!name(data.displayName)||data.displayName.length>120||/[\u0000-\u001f\u007f]/.test(data.displayName))) ||
+      (Object.hasOwn(data,"jobTitle")&&!["مدیر فروشگاه","نماینده فروشگاه"].includes(String(data.jobTitle))) ||
       !["GOOD", "SERVICE", "BOTH"].includes(String(data.offeringType)) ||
       typeof data.activatedAtUtc !== "string" ||
       !Number.isFinite(Date.parse(data.activatedAtUtc)) ||
@@ -61,6 +65,8 @@ export function parseSellerIdentity(value: unknown): SellerIdentity | null {
     trackingCode: data.trackingCode,
     storeName: data.storeName.trim(),
     businessName: data.businessName.trim(),
+    ...(Object.hasOwn(data,"displayName")?{displayName:typeof data.displayName==="string"?data.displayName.trim():null}:{}),
+    ...(Object.hasOwn(data,"jobTitle")?{jobTitle:data.jobTitle as "مدیر فروشگاه"|"نماینده فروشگاه"}:{}),
     offeringType: data.offeringType as SellerIdentity["offeringType"],
     activatedAtUtc: data.activatedAtUtc,
     capabilities: capabilities as SellerCapabilities,

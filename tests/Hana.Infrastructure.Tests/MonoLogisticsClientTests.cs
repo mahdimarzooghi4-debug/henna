@@ -211,7 +211,7 @@ public sealed class MonoLogisticsClientTests
     public async Task GetParsesAndValidatesQuoteAndPromiseWithoutTreatingThemAsMissionAcceptance()
     {
         var handler = new StubHandler((_, _) => Task.FromResult(JsonResponse("""
-            {"delivery_request_id":"drq_0123456789abcdef0123456789abcdef","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","mission_id":null,"mission_status":null,"committed_delivery_at":null,"quote":{"quote_id":"qte_test_001","delivery_request_id":"drq_0123456789abcdef0123456789abcdef","version":1,"issued_at":"2026-10-25T12:01:00Z","expires_at":"2026-10-25T12:16:00Z","is_expired":false,"distance_meters":1500,"fare_toman":35000,"buyer_share_toman":17500,"seller_share_toman":17500,"recorded_at":"2026-10-25T12:01:00Z"},"promise":{"promise_id":"prm_test_001","delivery_request_id":"drq_0123456789abcdef0123456789abcdef","version":1,"committed_delivery_at":"2026-10-25T15:00:00Z","outcome":"ACCEPTED"}}
+            {"delivery_request_id":"drq_0123456789abcdef0123456789abcdef","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","mission_id":null,"mission_status":null,"committed_delivery_at":null,"quote":{"quote_id":"qte_test_001","delivery_request_id":"drq_0123456789abcdef0123456789abcdef","version":1,"issued_at":"2026-10-25T12:01:00Z","expires_at":"2026-10-25T12:16:00Z","is_expired":false,"distance_meters":4999.999,"fare_toman":35000,"buyer_share_toman":17500,"seller_share_toman":17500,"recorded_at":"2026-10-25T12:01:00Z"},"promise":{"promise_id":"prm_test_001","delivery_request_id":"drq_0123456789abcdef0123456789abcdef","version":1,"committed_delivery_at":"2026-10-25T15:00:00Z","outcome":"ACCEPTED"}}
             """)));
         using var http = new HttpClient(handler);
         var client = new MonoLogisticsClient(http, Options.Create(Configured()));
@@ -220,9 +220,34 @@ public sealed class MonoLogisticsClientTests
             "drq_0123456789abcdef0123456789abcdef", CancellationToken.None);
 
         Assert.Equal(35000, result.Quote!.FareToman);
+        Assert.Equal(4999.999m, result.Quote.DistanceMeters);
+        Assert.True(result.Quote.HanaDistanceEligible);
+        Assert.Equal(4, result.Quote.HanaDisplayWholeKilometers);
         Assert.Equal(1, result.Promise!.Version);
         Assert.Null(result.MissionId);
         Assert.Null(result.MissionStatus);
+    }
+
+    [Theory]
+    [InlineData("0", false, null)]
+    [InlineData("0.001", true, 0)]
+    [InlineData("999.999", true, 0)]
+    [InlineData("4999.999", true, 4)]
+    [InlineData("4999.99999999999999", true, 4)]
+    [InlineData("5000", false, null)]
+    [InlineData("5000.001", false, null)]
+    public void QuoteDistanceConditionUsesOriginalDecimal(string meters, bool eligible, int? kilometers)
+    {
+        var distance = decimal.Parse(meters, System.Globalization.CultureInfo.InvariantCulture);
+        var now = DateTimeOffset.UtcNow;
+        var quote = new MonoDeliveryQuote("qte_test", "test", 1, now, now.AddMinutes(1),
+            false, distance, 10, 5, 5, now);
+
+        Assert.Equal(eligible, quote.HanaDistanceEligible);
+        Assert.Equal(kilometers, quote.HanaDisplayWholeKilometers);
+        Assert.Equal(distance, quote.DistanceMeters);
+        Assert.Equal(meters, quote.HanaDistanceMetersExact);
+        Assert.True(quote.IsValidFor("test"));
     }
 
     [Fact]
@@ -231,6 +256,8 @@ public sealed class MonoLogisticsClientTests
         var requestId = "drq_0123456789abcdef0123456789abcdef";
         var bodies = new[]
         {
+            """{"delivery_request_id":"REQ_ID","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","mission_id":null,"mission_status":null,"committed_delivery_at":null,"quote":{"quote_id":"qte_test_001","delivery_request_id":"REQ_ID","version":1,"issued_at":"2026-10-25T12:01:00Z","expires_at":"2026-10-25T12:16:00Z","is_expired":false,"fare_toman":35000,"buyer_share_toman":17500,"seller_share_toman":17500,"recorded_at":"2026-10-25T12:01:00Z"},"promise":{"promise_id":"prm_test_001","delivery_request_id":"REQ_ID","version":1,"committed_delivery_at":"2026-10-25T15:00:00Z","outcome":"ACCEPTED"}}""".Replace("REQ_ID", requestId, StringComparison.Ordinal),
+            """{"delivery_request_id":"REQ_ID","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","mission_id":null,"mission_status":null,"committed_delivery_at":null,"quote":{"quote_id":"qte_test_001","delivery_request_id":"REQ_ID","version":1,"issued_at":"2026-10-25T12:01:00Z","expires_at":"2026-10-25T12:16:00Z","is_expired":false,"distance_meters":4999.999,"buyer_share_toman":17500,"seller_share_toman":17500,"recorded_at":"2026-10-25T12:01:00Z"},"promise":{"promise_id":"prm_test_001","delivery_request_id":"REQ_ID","version":1,"committed_delivery_at":"2026-10-25T15:00:00Z","outcome":"ACCEPTED"}}""".Replace("REQ_ID", requestId, StringComparison.Ordinal),
             """{"delivery_request_id":"REQ_ID","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","quote":{"quote_id":"qte_test_001","delivery_request_id":"REQ_ID","version":1,"issued_at":"2026-10-25T12:01:00Z","expires_at":"2026-10-25T12:16:00Z","is_expired":false,"distance_meters":1500,"fare_toman":35000,"buyer_share_toman":20000,"seller_share_toman":10000,"recorded_at":"2026-10-25T12:01:00Z"},"promise":null}""".Replace("REQ_ID", requestId, StringComparison.Ordinal),
             """{"delivery_request_id":"REQ_ID","external_reference":"henna-order-0123","status":"RECEIVED","created_at":"2026-10-25T12:00:00Z","quote":null,"promise":{"promise_id":"prm_test_001","delivery_request_id":"drq_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","version":1,"committed_delivery_at":"2026-10-25T15:00:00Z","outcome":"ACCEPTED"}}""".Replace("REQ_ID", requestId, StringComparison.Ordinal)
         };

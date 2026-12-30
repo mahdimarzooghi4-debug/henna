@@ -43,7 +43,7 @@ export default async function LandingCategoryPage({ params }: {
           <p className={styles.notice}>کارت‌های تصویری صفحه اصلی، دسته‌بندی‌های پیشنهادی طراحی‌اند. کالاها فقط پس از تطبیق با دسته‌های منتشرشده از کاتالوگ واقعی نمایش داده می‌شوند.</p>
           <Link className={styles.allProducts} href="/products">مشاهده همه کالاها و خدمات</Link>
         </div>
-        <Image src={"/landing/" + category.image} alt="" width={168} height={168} className={styles.image} />
+        <Image unoptimized src={"/landing/" + category.image} alt="" width={168} height={168} className={styles.image} />
       </div>
       <BuyerBrowse initialCategoryName={category.label} />
       <LandingFooter />

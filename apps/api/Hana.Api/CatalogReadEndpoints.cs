@@ -26,8 +26,8 @@ internal static class CatalogReadEndpoints
                 var db = services.GetRequiredService<HanaCatalogDbContext>();
                 var items = await db.Categories.AsNoTracking()
                     .Where(c => c.State == PublicationStates.Published)
-                    .OrderBy(c => c.Name).ThenBy(c => c.Id)
-                    .Select(c => new { c.Id, c.Name, c.Slug })
+                    .OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ThenBy(c => c.Id)
+                    .Select(c => new { c.Id, c.Name, c.Slug,c.ParentId,c.SortOrder })
                     .ToListAsync(cancellationToken);
                 return Results.Ok(new { items });
             }
@@ -74,7 +74,7 @@ internal static class CatalogReadEndpoints
                     var pattern = "%" + term.Replace("\\", "\\\\")
                         .Replace("%", "\\%").Replace("_", "\\_") + "%";
                     query = query.Where(p =>
-                        EF.Functions.ILike(p.Name, pattern, "\\"));
+                        EF.Functions.ILike(p.Name, pattern, "\\") || p.Brand!=null&&EF.Functions.ILike(p.Brand,pattern,"\\") || p.Barcode!=null&&EF.Functions.ILike(p.Barcode,pattern,"\\"));
                 }
 
                 var visibleAssets = CatalogMediaAdminEndpoints.VisibleAssets(db);

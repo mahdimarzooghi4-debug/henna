@@ -5,16 +5,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BuyerCommerceError,
   buyerGet,
-  buyerPost,
+  buyerPost,resolveBuyerAccount,retainBuyerIntent,
   commerceIntent,
+  commerceId,
   type BuyerNotification,
   type BuyerTicket,
+  type BuyerTicketThread, ticketStateLabels,
   type CommerceIntent,
 } from "../lib/buyer-commerce";
 import {
   clearWebCommerceIntent,
   persistWebCommerceIntent,
-  restoreWebCommerceIntent,
+  restoreWebCommerceIntent,legacyBuyerPendingQuarantined,
 } from "../lib/web-pending-commerce";
 
 type Load<T> =
@@ -24,6 +26,14 @@ type Load<T> =
 
 const notificationLabels: Record<string, string> = {
   SELLER_ORDER_STATE: "وضعیت سفارش شما تغییر کرد.",
+  QUALITY_REPLACEMENT_PENDING:"گزارش کیفیت تأیید شد؛ منتظر جمع‌آوری و جایگزینی سالم بمانید.",
+  QUALITY_REPLACEMENT_REPORTED:"فروشگاه گزارش تحویل جایگزین را ثبت کرده است؛ پس از دریافت واقعی تأیید کنید.",
+  QUALITY_REPLACEMENT_COMPLETED:"جایگزینی سالم تأیید شد.",
+  QUALITY_REFUND_COMPLETED:"بازپرداخت کالای ناسالم ثبت شد.",
+  BUYER_PURCHASE_RESTRICTED:"خرید جدید موقتاً محدود شد. برای پیگیری از پشتیبانی استفاده کنید.",
+  BUYER_PURCHASE_RESTORED:"محدودیت خرید شما رفع شد.",
+  NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",
+  SELLER_ORDER_CANCELLED: "فروشگاه سفارش شما را لغو کرد؛ وضعیت بازپرداخت را در سفارش ببینید.",
   REPLY_TICKET: "پشتیبانی به تیکت شما پاسخ داد.",
   DECIDE_INCIDENT: "نتیجه بررسی گزارش مشکل شما ثبت شد.",
   VERIFY_UNAVAILABILITY: "نتیجه بررسی مراجعه مرجوعی ثبت شد.",
@@ -35,7 +45,7 @@ function errorMessage(error: unknown) {
     : "دریافت اطلاعات حساب تأیید نشد.";
 }
 
-export function BuyerAccountCenter() {
+export function BuyerAccountCenter({orderId}:{orderId?:string}={}) {
   const [notificationPage, setNotificationPage] = useState(1);
   const [ticketPage, setTicketPage] = useState(1);
   const [notifications, setNotifications] =
@@ -45,9 +55,12 @@ export function BuyerAccountCenter() {
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [thread,setThread]=useState<BuyerTicketThread|null>(null);
+  const [threadBusy,setThreadBusy]=useState(false);
+  const [threadDraft,setThreadDraft]=useState("");
   const [pending, setPending] = useState<CommerceIntent | null>(null);
-  const mounted = useRef(true);
+  const mounted = useRef(true),actor=useRef<string|null>(null);
 
   const loadNotifications = useCallback(async (
     page: number,
@@ -90,8 +103,10 @@ export function BuyerAccountCenter() {
 
   useEffect(() => {
     mounted.current = true;
-    try {
-      const restored = restoreWebCommerceIntent("support");
+    const abort=new AbortController();
+    void (async()=>{try {
+      const accountId=await resolveBuyerAccount(abort.signal);if(abort.signal.aborted)return;
+      const restored = restoreWebCommerceIntent("support",accountId);actor.current=accountId;
       if (restored) {
         setPending(restored);
         if (restored.path === "tickets") {
@@ -103,13 +118,15 @@ export function BuyerAccountCenter() {
         }
         setNotice(
           "یک درخواست پشتیبانی با نتیجه نامشخص از همین تب بازیابی شد؛ فقط همان درخواست قابل تکرار است.");
-      }
+      }else if(legacyBuyerPendingQuarantined())setNotice("درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه درخواست‌ها را بررسی کنید.");
+      setBusy(false);
     } catch {
+      if(abort.signal.aborted)return;
       setNotice(
         "وضعیت درخواست قبلی قابل تأیید نیست؛ برای جلوگیری از ثبت تکراری، عملیات نوشتنی قفل شده است.");
       setBusy(true);
     }
-    return () => { mounted.current = false; };
+    })();return () => { abort.abort();mounted.current = false;actor.current=null; };
   }, []);
 
   useEffect(() => {
@@ -124,17 +141,33 @@ export function BuyerAccountCenter() {
     return () => controller.abort();
   }, [loadTickets, ticketPage]);
 
+  const loadThread=useCallback(async(ticketId:string,cursor?:string,previous?:BuyerTicketThread|null)=>{
+    const accountId=actor.current;if(!accountId)return;
+    setThreadBusy(true);if(!cursor){setThread(null);setThreadDraft("");}
+    try {
+      const result=await buyerGet<BuyerTicketThread>("tickets/"+ticketId+"/messages"+(cursor?"?cursor="+encodeURIComponent(cursor):""));
+      if(await resolveBuyerAccount()!==accountId)throw new BuyerCommerceError(401);if(!mounted.current)return;
+      if(result.ticketId.toLowerCase()!==ticketId.toLowerCase()||cursor&&(!previous||previous.ticketId!==ticketId||previous.nextCursor!==cursor||result.items.some(m=>previous.items.some(old=>old.id===m.id))))throw new BuyerCommerceError(503);
+      setThread({...result,items:cursor&&previous?[...previous.items,...result.items]:result.items});
+    } catch(error) {
+      if(mounted.current){setNotice(errorMessage(error));if(error instanceof BuyerCommerceError&&error.status===401)setThread(null);}
+    } finally {if(mounted.current)setThreadBusy(false);}
+  },[]);
+
   const mutate = useCallback(async (
     intent: CommerceIntent,
     success: string,
   ) => {
+    const accountId=actor.current;if(!accountId)return;
     setBusy(true);
     setNotice("");
     try {
-      persistWebCommerceIntent("support", intent);
+      persistWebCommerceIntent("support", intent,accountId);
       setPending(intent);
-      await buyerPost(intent);
-      clearWebCommerceIntent(intent.key);
+      const result=await buyerPost<BuyerTicket>(intent,accountId);
+      const threadId=/^tickets\/([^/]+)\/messages$/.exec(intent.path)?.[1];
+      if(threadId&&result.id.toLowerCase()!==threadId.toLowerCase())throw new BuyerCommerceError(503);
+      if(!clearWebCommerceIntent(intent.key,accountId))throw Error();
       if (!mounted.current) return;
       setPending(null);
       setNotice(success);
@@ -143,24 +176,25 @@ export function BuyerAccountCenter() {
         setMessage("");
       }
       await refresh();
+      if(threadId)await loadThread(threadId);
     } catch (error) {
       if (!mounted.current) return;
       const normalized = error instanceof BuyerCommerceError
         ? error : new BuyerCommerceError(503);
-      if (normalized.status === 503) {
+      if (retainBuyerIntent(normalized)) {
         setPending(intent);
         setNotice(
           "نتیجه درخواست قطعی نیست؛ همان اقدام را دوباره بزنید تا کلید و بدنه بدون تغییر تکرار شوند.");
       } else {
-        clearWebCommerceIntent(intent.key);
+        if(!clearWebCommerceIntent(intent.key,accountId)){setNotice("درخواست قبلی قابل پاک‌سازی نیست.");return;}
         setPending(null);
         setNotice(normalized.message);
-        if (normalized.status === 409) await refresh();
+        if (normalized.status === 409) {await refresh(); const threadId=/^tickets\/([^/]+)\/messages$/.exec(intent.path)?.[1];if(threadId)await loadThread(threadId);}
       }
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [refresh]);
+  }, [refresh,loadThread]);
 
   const openTicket = () => {
     if (pending || busy) return;
@@ -174,7 +208,7 @@ export function BuyerAccountCenter() {
     void mutate(
       commerceIntent(null, "tickets", {
         subject: cleanSubject,
-        message: cleanMessage,
+        message: cleanMessage,...(orderId?{orderId}:{}),
       }),
       "تیکت برای پشتیبانی حنا ثبت شد.",
     );
@@ -194,7 +228,7 @@ export function BuyerAccountCenter() {
       pending,
       pending.path === "tickets"
         ? "تیکت برای پشتیبانی حنا ثبت شد."
-        : "اعلان به‌عنوان خوانده‌شده ثبت شد.",
+        : pending.path.endsWith("/messages")?"پیام در همین تیکت ثبت شد.":"اعلان به‌عنوان خوانده‌شده ثبت شد.",
     );
   };
 
@@ -214,6 +248,7 @@ export function BuyerAccountCenter() {
           </p>
         </div>
         <div className="buyer-account__header-actions">
+          <Link href="/buyer/profile" className="auth-card__secondary">اطلاعات حساب</Link>
           <Link href="/" className="auth-card__secondary">فروشگاه</Link>
           <Link href="/orders" className="auth-card__secondary">سفارش‌های من</Link>
         </div>
@@ -246,7 +281,7 @@ export function BuyerAccountCenter() {
       )}
 
       <section className="buyer-account__grid">
-        <article className="buyer-account__panel">
+        <article className="buyer-account__panel" id="notifications">
           <div className="seller-commerce__section-title">
             <h2>اعلان‌های من</h2>
             <span>صفحه {new Intl.NumberFormat("fa-IR").format(notificationPage)}</span>
@@ -276,6 +311,11 @@ export function BuyerAccountCenter() {
                       timeStyle: "short",
                     }).format(new Date(item.createdAtUtc))}
                   </small>
+                  {["SELLER_ORDER_STATE","SELLER_ORDER_CANCELLED","NONDELIVERY_CONFIRMED"].includes(item.code) && commerceId(item.resourceId) && (
+                    <Link className="auth-card__secondary" href={`/orders/${item.resourceId}`}>
+                      مشاهدهٔ سفارش
+                    </Link>
+                  )}
                 </div>
                 {!item.read && (
                   <button type="button" className="seller-commerce__refresh"
@@ -301,8 +341,8 @@ export function BuyerAccountCenter() {
           </div>
         </article>
 
-        <article className="buyer-account__panel">
-          <h2>تماس با پشتیبانی</h2>
+        <article className="buyer-account__panel" id="support">
+          <h2>تماس با پشتیبانی</h2>{orderId&&!pending&&<p>پیگیری سفارش <bdi>{orderId}</bdi></p>}{orderId&&!pending&&<div className="commerce-actions">{["تأخیر یا نرسیدن سفارش","عدم حضور هنگام تحویل","مشکل پرداخت یا وضعیت نامشخص"].map(label=><button type="button" key={label} className="commerce-button commerce-button--secondary" onClick={()=>setSubject(label)}>{label}</button>)}</div>}{pending?.path==="tickets"&&<p>در حال پیگیری درخواست قبلی؛ شناسه سفارش قبلی همراه همان درخواست باقی می‌ماند.</p>}
           <label className="field">
             <span className="field__label">عنوان</span>
             <input className="field__input" maxLength={120}
@@ -344,15 +384,29 @@ export function BuyerAccountCenter() {
               <article className="buyer-account__ticket" key={item.id}>
                 <div className="buyer-account__ticket-head">
                   <strong>{item.subject}</strong>
-                  <span>{item.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}</span>
+                  <span>{ticketStateLabels[item.state]}</span>
                 </div>
-                <p>{item.message}</p>
-                {item.reply && (
+                {thread?.ticketId!==item.id&&<p>{item.message}</p>}
+                {thread?.ticketId!==item.id&&item.reply && (
                   <div className="buyer-account__reply">
                     <b>پاسخ پشتیبانی</b>
                     <p>{item.reply}</p>
                   </div>
                 )}
+                <button type="button" className="auth-card__secondary" disabled={busy||threadBusy||!!pending} onClick={()=>void loadThread(item.id)}>مشاهده گفتگو</button>
+                {thread?.ticketId===item.id&&<>
+                  {thread.items.map(m=><div key={m.id} className={m.sender==="SUPPORT"?"buyer-account__reply":"buyer-account__ticket"}>
+                    <b>{m.sender==="SUPPORT"?"پشتیبانی":"شما"}</b><p>{m.message}</p>
+                    {m.createdAtUtc&&<small>{new Date(m.createdAtUtc).toLocaleString("fa-IR")}</small>}
+                  </div>)}
+                  {thread.nextCursor&&<button type="button" className="auth-card__secondary" disabled={busy||threadBusy||!!pending} onClick={()=>void loadThread(item.id,thread.nextCursor??undefined,thread)}>پیام‌های بیشتر</button>}
+                  {thread.state!=="RESOLVED"&&<>
+                    <label className="field"><span className="field__label">ادامه گفتگو</span><textarea className="field__input buyer-account__textarea" maxLength={2000}
+                      disabled={busy||threadBusy||!!pending} value={threadDraft} onChange={event=>setThreadDraft(event.target.value)} placeholder="پیام جدید"/></label>
+                    <button type="button" className="primary-button" disabled={busy||threadBusy||!!pending||!threadDraft.trim()}
+                      onClick={()=>void mutate(commerceIntent(null,"tickets/"+item.id+"/messages",{message:threadDraft.trim()}),"پیام در همین تیکت ثبت شد.")}>ارسال پیام</button>
+                  </>}
+                </>}
               </article>
             ))}
             <div className="seller-commerce__pager">

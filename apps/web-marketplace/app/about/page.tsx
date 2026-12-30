@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { PublicGuide, type GuideSection } from "../../components/public-guide";
+import {publishedContent} from "../../lib/server-public-content";
+export const dynamic="force-dynamic";
 
 export const metadata: Metadata = {
   title: "درباره حنا | بازارگاه خرید محلی",
@@ -40,7 +42,10 @@ const sections: GuideSection[] = [
     ], links:[{label:"مرکز پشتیبانی",href:"/support"}] },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const live=await publishedContent("about",3000);
+  if(live.status==="ok")return <PublicGuide eyebrow="آشنایی با حنا" title={live.content.title} description="متن منتشرشده حنا" actions={[{label:"پشتیبانی حنا",href:"/support"},{label:"مشاهده کالاها",href:"/products"}]} sections={[{id:"published",title:"اطلاعات منتشرشده",paragraphs:live.content.text.split(/\r?\n/).filter(x=>x.trim())}]}/>;
+
   return <PublicGuide eyebrow="آشنایی با حنا" title="خرید محلی، انتخاب آگاهانه، حمایت مسئولانه"
     description="حنا تلاش می‌کند خریداران، فروشگاه‌های محلی و برنامه‌های حمایتی را در یک تجربه شفاف به هم نزدیک کند؛ با تکیه بر اطلاعات معتبر، اختیار خریدار و مسئولیت روشن هر نقش."
     actions={[{label:"شروع مرور کالاها",href:"/products"},{label:"همکاری با حنا",href:"/seller/register"}]}

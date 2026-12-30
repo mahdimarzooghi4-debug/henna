@@ -1,0 +1,29 @@
+# Candidate-only overlay: same isolated network, no published ports.
+services:
+  api:
+    environment:
+      Kestrel__Endpoints__Http__Url: http://+:8080
+      Kestrel__Endpoints__Https__Url: https://+:8443
+      Kestrel__Endpoints__Https__Certificate__Path: /fixture-tls/api.pfx
+      Kestrel__Endpoints__Https__Certificate__Password: disposable_fixture_only
+    volumes:
+      - ${HANA_FIXTURE_CERT_DIR:?Run smoke.sh --web}/api.pfx:/fixture-tls/api.pfx:ro
+
+  web:
+    platform: linux/amd64
+    build:
+      context: ../..
+      dockerfile: deploy/host-candidate/Web.Dockerfile
+    environment:
+      HANA_API_BASE_URL: https://api:8443
+      NODE_EXTRA_CA_CERTS: /fixture-tls/ca.crt
+    volumes:
+      - ${HANA_FIXTURE_CERT_DIR:?Run smoke.sh --web}/ca.crt:/fixture-tls/ca.crt:ro
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    networks: [fixture]
+
+  probe:
+    volumes:
+      - ./verify_web.py:/probe/verify_web.py:ro
+      - ${HANA_FIXTURE_CERT_DIR:?Run smoke.sh --web}/ca.crt:/fixture-tls/ca.crt:ro

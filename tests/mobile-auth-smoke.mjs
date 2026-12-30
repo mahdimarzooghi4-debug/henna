@@ -74,7 +74,7 @@ test("200 with complete actual-format session stores opaque bearer, never return
   assert.equal(storage.value, BEARER);
   assert.deepEqual(storage.events, ["write"]);
   assert.deepEqual(JSON.parse(calls[0].body),
-    { phone: PHONE, code: "123456", challengeId: CHALLENGE });
+    { phone: PHONE, code: "123456", challengeId: CHALLENGE, application: "buyer" });
   assert.ok(!JSON.stringify(outcome).includes(BEARER));
 });
 test("invalid or expired 200 cannot persist an untrusted token", async () => {

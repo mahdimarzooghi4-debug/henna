@@ -7,6 +7,7 @@ import {
   staffIntent,
   staffPost,
   staffTime,
+  supportEvidenceUrl,
   type StaffIntent,
   type StaffTicket,
 } from "../../lib/staff-commerce";
@@ -22,6 +23,8 @@ import {
   supportOperationIntentDetails,
 } from "../../lib/web-pending-support-operations";
 
+import { ticketStateLabels,type BuyerTicketThread } from "../../../../packages/buyer-commerce/contracts.ts";
+
 type Load =
   | { kind: "loading" }
   | { kind: "ready"; items: StaffTicket[] }
@@ -31,10 +34,15 @@ function failure(error: unknown) {
   return error instanceof Error ? error.message : "پاسخ سرور تأیید نشد.";
 }
 
-export function SupportTickets() {
+export function SupportTickets({onLookupOrder}:{onLookupOrder?:(id:string)=>void}={}) {
   const [page, setPage] = useState(1);
   const [state, setState] = useState<Load>({ kind: "loading" });
+  const [thread,setThread]=useState<BuyerTicketThread|null>(null);
+  const [threadBusy,setThreadBusy]=useState(false);
+  const [finalOutcome,setFinalOutcome]=useState<Record<string,boolean>>({});
   const [replies, setReplies] = useState<Record<string, string>>({});
+  const [evidenceReferences,setEvidenceReferences]=useState<Record<string,string>>({});
+  const [nonDelivery,setNonDelivery]=useState<Record<string,boolean>>({});
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [storageFailure, setStorageFailure] = useState<string | null>(null);
@@ -64,6 +72,8 @@ export function SupportTickets() {
       setPendingOperationIntent(restored);
       if (details.kind === "ticket-reply") {
         setReplies({ [details.ticketId]: details.reply });
+        if(details.outcomeConfirmed)setFinalOutcome({[details.ticketId]:true});
+        if(details.evidenceReference){setNonDelivery({[details.ticketId]:true});setEvidenceReferences({[details.ticketId]:details.evidenceReference});}
         setNotice(
           "یک پاسخ پشتیبانی نتیجه قطعی ندارد. همان پاسخ، کلید و بدنه برای تکرار امن بازیابی شد.");
       } else {
@@ -100,9 +110,23 @@ export function SupportTickets() {
     return () => controller.abort();
   }, [load, page]);
 
+  async function loadThread(ticketId:string,cursor?:string){
+    const previous=cursor?thread:null;
+    setThreadBusy(true);if(!cursor)setThread(null);
+    try{
+      const data=await staffGet<BuyerTicketThread>("support","tickets/"+ticketId+"/messages"+(cursor?"?cursor="+encodeURIComponent(cursor):""));
+      if(data.ticketId.toLowerCase()!==ticketId.toLowerCase()||cursor&&(!previous||previous.ticketId!==ticketId||previous.nextCursor!==cursor||data.items.some(m=>previous.items.some(old=>old.id===m.id))))throw new StaffCommerceError(503);
+      setThread({...data,items:previous?[...previous.items,...data.items]:data.items});
+    }catch(error){setNotice(failure(error));if(error instanceof StaffCommerceError&&error.status===401)setThread(null);}
+    finally{setThreadBusy(false);}
+  }
+
   async function reply(ticket: StaffTicket) {
     const path = `tickets/${ticket.id}/reply`;
     const text = replies[ticket.id]?.trim() ?? "";
+    const evidence=nonDelivery[ticket.id]?evidenceReferences[ticket.id]?.trim():undefined;
+    const confirmed=!!evidence||!!finalOutcome[ticket.id];
+    if(nonDelivery[ticket.id]&&(!ticket.orderId||!evidence||!/^[A-Za-z0-9._:-]{1,120}$/.test(evidence))){setNotice("مرجع معتبر بررسی عدم تحویل الزامی است.");return;}
     if (!text) {
       setNotice("متن پاسخ الزامی است.");
       return;
@@ -118,7 +142,7 @@ export function SupportTickets() {
       : null;
     if (pendingOperationIntent &&
         (!restored || restored.kind !== "ticket-reply" ||
-          restored.ticketId !== ticket.id || restored.reply !== text)) {
+          restored.ticketId !== ticket.id || restored.reply !== text || restored.evidenceReference !== evidence || !!restored.outcomeConfirmed!==confirmed)) {
       setNotice(
         "ابتدا عملیات پشتیبانی قبلی با همان ورودی تعیین تکلیف شود.");
       return;
@@ -126,6 +150,7 @@ export function SupportTickets() {
 
     const intent = staffIntent(pendingOperationIntent, path, {
       reply: text,
+      ...(evidence?{outcomeConfirmed:true,confirmNondelivery:true,evidenceReference:evidence}:confirmed?{outcomeConfirmed:true}:{}),
     });
     try {
       persistSupportOperationIntent(intent);
@@ -138,7 +163,8 @@ export function SupportTickets() {
     setBusyPath(path);
     setNotice(null);
     try {
-      await staffPost<StaffTicket>("support", intent);
+      const result=await staffPost<StaffTicket>("support", intent);
+      if(result.id!==ticket.id||confirmed&&result.state!=="RESOLVED"||evidence&&result.resolution!=="NONDELIVERY_CONFIRMED")throw new StaffCommerceError(503);
       if (!clearSupportOperationIntent(intent.key)) {
         setStorageFailure(
           "پاسخ سرور دریافت شد، اما پاک‌سازی retry پاسخ تأیید نشد. ارسال پاسخ جدید متوقف است.");
@@ -148,8 +174,9 @@ export function SupportTickets() {
       setReplies(current => ({ ...current, [ticket.id]: "" }));
       setNotice("پاسخ پشتیبانی در سرور ثبت شد.");
       await load(page);
+      if(thread?.ticketId===ticket.id)await loadThread(ticket.id);
     } catch (error) {
-      if (error instanceof StaffCommerceError && error.status === 503) {
+      if (error instanceof StaffCommerceError && [401,429,503].includes(error.status)) {
         setPendingOperationIntent(intent);
         setNotice(
           "نتیجه پاسخ هنوز قطعی نیست. همان پاسخ، کلید و بدنه در این تب حفظ شده‌اند و پس از reload نیز قابل تکرار امن هستند.");
@@ -209,21 +236,27 @@ export function SupportTickets() {
           <article className="support-ticket" key={ticket.id}>
             <div className="seller-commerce__card-head">
               <div>
-                <strong>{ticket.subject}</strong>
+                <strong>{ticket.subject}</strong>{ticket.orderId&&onLookupOrder&&<button type="button" onClick={()=>onLookupOrder(ticket.orderId!)}>پیگیری ارسال همین سفارش</button>}
                 <p>{staffTime(ticket.createdAtUtc)}</p>
               </div>
               <span className="seller-commerce__state">
-                {ticket.state === "ANSWERED" ? "پاسخ داده شده" : "باز"}
+                {ticketStateLabels[ticket.state]}
               </span>
             </div>
-            <p className="support-ticket__message">{ticket.message}</p>
-            {ticket.reply && (
+            {thread?.ticketId!==ticket.id&&<p className="support-ticket__message">{ticket.message}</p>}
+            {ticket.catalogEvidenceId&&<a href={supportEvidenceUrl(ticket.catalogEvidenceId)} target="_blank" rel="noopener noreferrer">مشاهده تصویر پیشنهادی فروشنده</a>}
+            {thread?.ticketId!==ticket.id&&ticket.reply && (
               <div className="support-incident__result">
                 <strong>پاسخ ثبت‌شده</strong>
                 <p>{ticket.reply}</p>
               </div>
             )}
-            {ticket.state === "OPEN" && (
+            <button type="button" className="auth-card__secondary" disabled={threadBusy||busyPath!==null} onClick={()=>void loadThread(ticket.id)}>مشاهده گفتگو</button>
+            {thread?.ticketId===ticket.id&&<>
+              {thread.items.map(m=><div key={m.id} className={m.sender==="SUPPORT"?"support-incident__result":"support-ticket__message"}><strong>{m.sender==="SUPPORT"?"پشتیبانی":"درخواست‌دهنده"}</strong><p>{m.message}</p>{m.createdAtUtc&&<small>{staffTime(m.createdAtUtc)}</small>}</div>)}
+              {thread.nextCursor&&<button type="button" className="auth-card__secondary" disabled={threadBusy||busyPath!==null} onClick={()=>void loadThread(ticket.id,thread.nextCursor??undefined)}>پیام‌های بیشتر</button>}
+            </>}
+            {ticket.state!=="RESOLVED" && (
               <div className="support-ticket__reply">
                 <label className="field">
                   <span className="field__label">پاسخ پشتیبانی</span>
@@ -236,11 +269,13 @@ export function SupportTickets() {
                       [ticket.id]: event.target.value,
                     }))} />
                 </label>
+                <label><input type="checkbox" checked={!!finalOutcome[ticket.id]||!!nonDelivery[ticket.id]} disabled={globalFrozen||busyPath!==null||!!nonDelivery[ticket.id]} onChange={event=>setFinalOutcome(current=>({...current,[ticket.id]:event.target.checked}))}/>پایان رسیدگی و اعلام نتیجه</label>
+                {ticket.orderId&&!ticket.resolution&&<div><label><input type="checkbox" checked={!!nonDelivery[ticket.id]} disabled={globalFrozen||busyPath!==null} onChange={event=>setNonDelivery(current=>({...current,[ticket.id]:event.target.checked}))}/>عدم تحویل سفارش بعد از بررسی تأیید شده است</label>{nonDelivery[ticket.id]&&<label>شناسه مستند بررسی<input value={evidenceReferences[ticket.id]??""} maxLength={120} disabled={globalFrozen||busyPath!==null} onChange={event=>setEvidenceReferences(current=>({...current,[ticket.id]:event.target.value}))}/></label>}</div>}
                 <button type="button" className="primary-button"
                   disabled={!replies[ticket.id]?.trim() || busyPath !== null ||
                     decisionLocked ||
                     (pendingOperationIntent !== null && !pendingHere)}
-                  onClick={() => void reply(ticket)}>
+                  onClick={() => {if(!nonDelivery[ticket.id]||pendingHere||window.confirm("عدم تحویل تأیید شده و بازپرداخت کامل سفارش ثبت خواهد شد. ادامه می‌دهید؟"))void reply(ticket);}}>
                   {busyPath === path
                     ? "در حال ثبت…"
                     : pendingHere

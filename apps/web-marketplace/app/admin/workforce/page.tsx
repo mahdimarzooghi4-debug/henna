@@ -1,0 +1,1 @@
+import {Workforce} from "./workforce-view";export default function Page(){return <Workforce/>}

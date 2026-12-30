@@ -1,3 +1,5 @@
+import {parseSellerAvailabilityCommand} from "../../../packages/seller-commerce/availability.ts";
+import {validCatalogRequest,catalogRequestBodyLimit,catalogRequestStoredLimit} from "../../../packages/seller-commerce/catalog-request.ts";
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
 import type { StaffIntent } from "./staff-commerce";
 import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
@@ -5,6 +7,8 @@ import { parseMonoPackagingCommand } from "./mono-packaging-contract.ts";
 const storageKey = "hana.seller.commerce-operations.pending.v1";
 const changeEvent = "hana:seller-pending-commerce-changed";
 const maxStored = 12000;
+const bodyLimit=(path:unknown)=>path==="catalog-requests"?catalogRequestBodyLimit:8192;
+const storedLimit=(path:unknown)=>path==="catalog-requests"?catalogRequestStoredLimit:maxStored;
 
 function row(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -39,10 +43,10 @@ function pathArea(path: string): SellerPendingArea | null {
   // Dedicated owner: existing business/operations retry buttons must not send packaging.
   if (path === "mono-packaging-profiles") return "packaging";
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
-      /^returns\/[0-9a-f-]+\/(contact|visit)$/i.test(path))
+      /^returns\/[0-9a-f-]+\/(contact|visit|replacement)$/i.test(path))
     return "operations";
-  if (path === "offers" || path === "service-listings" ||
-      path === "tickets" || /^notifications\/[0-9a-f-]+\/read$/i.test(path))
+  if (path === "availability" || path === "catalog-requests" || path === "offers" || path === "service-listings" ||
+      (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) || /^notifications\/[0-9a-f-]+\/read$/i.test(path))
     return "business";
   return null;
 }
@@ -53,17 +57,17 @@ export function sellerCommerceIntentArea(
   return pathArea(intent.path);
 }
 
-function validIntent(path: string, body: unknown) {
+export function validSellerCommerceCommand(path: string, body: unknown) {
   const value = row(body);
   if (!value) return false;
 
   const order = /^orders\/([0-9a-f-]+)\/state$/i.exec(path);
   if (order && commerceId(order[1]))
-    return exactKeys(value, ["expectedVersion", "state"]) &&
-      integer(value.expectedVersion, 1, 2147483647) &&
-      ["PREPARING", "READY_FOR_PICKUP"].includes(String(value.state));
+    return integer(value.expectedVersion, 1, 2147483647) &&
+      (exactKeys(value, ["expectedVersion", "state"]) && ["PREPARING", "READY_FOR_PICKUP"].includes(String(value.state)) ||
+       exactKeys(value, ["expectedVersion", "state","reason"]) && value.state==="CANCELLED" && ["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(String(value.reason)));
 
-  const returned = /^returns\/([0-9a-f-]+)\/(contact|visit)$/i.exec(path);
+  const returned = /^returns\/([0-9a-f-]+)\/(contact|visit|replacement)$/i.exec(path);
   if (returned && commerceId(returned[1]))
     return exactKeys(value, ["evidenceReference"]) &&
       evidenceReference(value.evidenceReference);
@@ -71,6 +75,8 @@ function validIntent(path: string, body: unknown) {
   if (path === "mono-packaging-profiles")
     return parseMonoPackagingCommand(value) !== null;
 
+  if (path === "catalog-requests") return validCatalogRequest(value);
+  if(path==="availability")return parseSellerAvailabilityCommand(value)!==null;
   if (path === "offers")
     return exactKeys(value, [
       "offerId", "productId", "priceRial", "stock", "expectedVersion",
@@ -90,6 +96,8 @@ function validIntent(path: string, body: unknown) {
       boundedText(value.availabilityNote, 500) &&
       integer(value.expectedVersion, 0, 2147483647);
 
+  const followup=/^tickets\/([0-9a-f-]+)\/messages$/i.exec(path);
+  if(followup&&commerceId(followup[1]))return exactKeys(value,["message"])&&boundedText(value.message,2000);
   if (path === "tickets")
     return exactKeys(value, ["subject", "message"]) &&
       boundedText(value.subject, 120) && boundedText(value.message, 2000);
@@ -101,9 +109,10 @@ function validIntent(path: string, body: unknown) {
   return false;
 }
 
+function requiresActor(path:unknown){return path==="availability"||path==="catalog-requests"||path==="mono-packaging-profiles"||typeof path==="string"&&/^tickets\/[0-9a-f-]+\/messages$/i.test(path);}
 function parse(raw: string | null): StaffIntent | null {
   if (raw === null) return null;
-  if (raw.length > maxStored)
+  if (raw.length > catalogRequestStoredLimit)
     throw Error("Pending seller commerce state is too large.");
 
   let parsed: unknown;
@@ -111,25 +120,25 @@ function parse(raw: string | null): StaffIntent | null {
     throw Error("Pending seller commerce state is invalid.");
   }
   const value = row(parsed);
-  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...(value.path === "mono-packaging-profiles" ? ["accountId"] : [])]) ||
+  if (!value || !exactKeys(value, ["version", "scope", "path", "body", "key", ...("accountId" in value ? ["accountId"] : [])]) ||
       value.version !== 1 || value.scope !== "seller-commerce" ||
       typeof value.path !== "string" || typeof value.body !== "string" ||
-      value.body.length > 8192 || !commerceId(value.key) ||
-      (value.path === "mono-packaging-profiles" && !commerceId(value.accountId)))
+      value.body.length > bodyLimit(value.path) || raw.length > storedLimit(value.path) || !commerceId(value.key) ||
+      (("accountId" in value || requiresActor(value.path)) && !commerceId(value.accountId)))
     throw Error("Pending seller commerce state is invalid.");
 
   let body: unknown;
   try { body = JSON.parse(value.body); } catch {
     throw Error("Pending seller commerce body is invalid.");
   }
-  if (!validIntent(value.path, body) || JSON.stringify(body) !== value.body)
+  if (!validSellerCommerceCommand(value.path, body) || JSON.stringify(body) !== value.body)
     throw Error("Pending seller commerce body is not canonical.");
 
   return Object.freeze({
     path: value.path,
     body: value.body,
     key: value.key,
-    ...(value.path === "mono-packaging-profiles" ? {accountId: value.accountId as string} : {}),
+    ...(commerceId(value.accountId) ? {accountId: value.accountId as string} : {}),
   });
 }
 
@@ -148,15 +157,15 @@ export function restoreSellerCommerceIntent(): StaffIntent | null {
 }
 
 export function persistSellerCommerceIntent(intent: StaffIntent) {
-  if (!commerceId(intent.key) || intent.body.length > 8192 ||
-      (intent.path === "mono-packaging-profiles" ? !commerceId(intent.accountId) : intent.accountId !== undefined))
+  if (!commerceId(intent.key) || intent.body.length > bodyLimit(intent.path) ||
+      ((requiresActor(intent.path)||intent.accountId!==undefined) && !commerceId(intent.accountId)))
     throw Error("Pending seller commerce intent is invalid.");
 
   let body: unknown;
   try { body = JSON.parse(intent.body); } catch {
     throw Error("Pending seller commerce intent is invalid.");
   }
-  if (!validIntent(intent.path, body) || JSON.stringify(body) !== intent.body)
+  if (!validSellerCommerceCommand(intent.path, body) || JSON.stringify(body) !== intent.body)
     throw Error("Pending seller commerce intent is invalid.");
 
   const store = storage();
@@ -175,9 +184,9 @@ export function persistSellerCommerceIntent(intent: StaffIntent) {
     path: intent.path,
     body: intent.body,
     key: intent.key,
-    ...(intent.path === "mono-packaging-profiles" ? {accountId:intent.accountId} : {}),
+    ...(commerceId(intent.accountId) ? {accountId:intent.accountId} : {}),
   });
-  if (record.length > maxStored)
+  if (record.length > storedLimit(intent.path))
     throw Error("Pending seller commerce state is too large.");
   store.setItem(storageKey, record);
   window.dispatchEvent(new Event(changeEvent));

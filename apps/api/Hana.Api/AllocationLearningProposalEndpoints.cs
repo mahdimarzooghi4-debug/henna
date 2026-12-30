@@ -28,6 +28,7 @@ internal static class AllocationLearningProposalEndpoints
                 var account = await services.GetRequiredService<AuthSessionService>()
                     .ResolveAccountAsync(header[7..], http.RequestAborted);
                 if (account is null) return Results.Unauthorized();
+                if(http.Request.Headers.TryGetValue("X-Hana-Expected-Actor",out var expected)&&(!Guid.TryParse(expected.ToString(),out var actor)||actor!=account.Value))return Results.Conflict();
                 if (!await services.GetRequiredService<RoleAuthorizationService>()
                     .HasRoleAsync(account.Value, HanaRoles.Admin, http.RequestAborted))
                     return Results.StatusCode(403);
@@ -35,6 +36,9 @@ internal static class AllocationLearningProposalEndpoints
                 return await next(context);
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" }) { return Results.Conflict(); }
+            catch (Hana.Infrastructure.Commerce.CommerceForbidden) { return Results.StatusCode(403); }
+            catch (Hana.Infrastructure.Commerce.CommerceMissing) { return Results.NotFound(); }
+            catch (Hana.Infrastructure.Commerce.CommerceConflict) { return Results.Conflict(); }
             catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
             catch (AllocationProposalConflictException) { return Results.Conflict(); }
             catch (AllocationTrainingIdempotencyConflictException) { return Results.Conflict(); }
@@ -65,10 +69,14 @@ internal static class AllocationLearningProposalEndpoints
                 s.Size.Value, s.Care.Value, s.Education.Value);
             // The documented baseline is fixed here. Input is an attributed external snapshot,
             // not a payment authorization or an automatically verified household profile.
+            var source=input.SourceInstructionReference;
+            if(input.OrganizationMembershipId is Guid membership){
+                source=await services.GetRequiredService<Hana.Infrastructure.Commerce.CommerceService>().BindOrganizationResearchSourceAsync((Guid)http.Items["AllocationReviewerAccount"]!,membership,input.HouseholdKey,source,ct);
+            }else if(source?.StartsWith("henna-org-assessment:",StringComparison.Ordinal)==true)return Results.BadRequest();
             var created = await services.GetRequiredService<AllocationLearningRecorder>()
                 .RecordAssessmentIdempotentlyAsync(
                     input.SnapshotId, new(input.HouseholdKey, scores, input.GeographicFactor.Value),
-                    AllocationWeightProfile.Baseline.Version, input.DatasetVersion, input.SourceInstructionReference,
+                    AllocationWeightProfile.Baseline.Version, input.DatasetVersion, source,
                     input.AllocatedRial.Value, input.AssessedAtUtc.Value, ct,
                     (Guid)http.Items["AllocationReviewerAccount"]!, input.EvidenceReference);
             var payload = new { id = input.SnapshotId, active = false, replayed = !created };
@@ -77,6 +85,31 @@ internal static class AllocationLearningProposalEndpoints
                 : Results.Ok(payload);
         });
 
+        routes.MapGet("/research/comparison-sets", async (int? page,IServiceProvider services,CancellationToken ct) =>
+        {
+            var p=page??1;if(p is <1 or >10000)return Results.BadRequest();
+            var db=services.GetRequiredService<HanaAllocationLearningDbContext>();
+            var sets=db.ModelBenchmarks.AsNoTracking().Select(x=>new{x.EvaluationFingerprint,x.RecordedAtUtc})
+                .Concat(db.ShadowModelBenchmarks.AsNoTracking().Select(x=>new{x.EvaluationFingerprint,x.RecordedAtUtc}))
+                .Concat(db.EbmModelBenchmarks.AsNoTracking().Select(x=>new{x.EvaluationFingerprint,x.RecordedAtUtc}));
+            var items=await sets.GroupBy(x=>x.EvaluationFingerprint).Select(g=>new{evaluationFingerprint=g.Key,recordedAtUtc=g.Max(x=>x.RecordedAtUtc)})
+                .OrderByDescending(x=>x.recordedAtUtc).ThenBy(x=>x.evaluationFingerprint).Skip((p-1)*20).Take(20).ToListAsync(ct);
+            return Results.Ok(new{items,page=p,pageSize=20,active=false});
+        });
+        routes.MapGet("/research/overview", async (IServiceProvider services, CancellationToken ct) =>
+        {
+            var db=services.GetRequiredService<HanaAllocationLearningDbContext>();
+            var count=await db.Assessments.AsNoTracking().LongCountAsync(ct);
+            long? eligible=null;
+            // Bounded verified lineage count; an oversized registry is unknown,
+            // never silently reported as zero or today's partial sample.
+            if(count<=5000){
+                var rows=await db.Assessments.AsNoTracking().Take(5001).ToListAsync(ct);
+                if(rows.Count<=5000)eligible=(await AllocationTrainingLineageResolver.ResolveEligibleAsync(db,rows,ct)).Count;
+            }
+            var runs=await db.TrainingRuns.AsNoTracking().LongCountAsync(ct);
+            return Results.Ok(new{assessmentCount=count,trainingEligibleCount=eligible,trainingRunCount=runs,active=false});
+        });
         routes.MapGet("/research/assessments", async (int? page, IServiceProvider services, CancellationToken ct) =>
         {
             var p = page ?? 1;
@@ -1092,4 +1125,4 @@ internal sealed record TrainAllocationRequest(Guid[]? LabelIds, long PoolRial, D
 internal sealed record AssessmentScores(int? Health, int? Hardship, int? Age, int? Size, int? Care, int? Education);
 internal sealed record CaptureAssessmentRequest(Guid SnapshotId, Guid HouseholdKey, AssessmentScores? Scores,
     decimal? GeographicFactor, long? AllocatedRial, DateTimeOffset? AssessedAtUtc,
-    string DatasetVersion, string SourceInstructionReference, string EvidenceReference);
+    string DatasetVersion, string SourceInstructionReference, string EvidenceReference, Guid? OrganizationMembershipId = null);

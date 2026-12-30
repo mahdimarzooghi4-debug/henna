@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -15,7 +16,13 @@ const png = Buffer.from(
 
 let web, browser, logs = "";
 let orderState = "PAID", orderVersion = 1, contactAt = null, doorVisitAt = null;
-let supportState = "UNDER_REVIEW", supportRefund = 0;
+let supportState = "UNDER_REVIEW", supportRefund = 0, incidentQueueUnavailable = false;
+let beginDelayedShipping, releaseDelayedShipping, finishDelayedShipping;
+let delayShipping = false;
+const delayedStarted = new Promise(resolve => { beginDelayedShipping = resolve; });
+const delayedReleased = new Promise(resolve => { releaseDelayedShipping = resolve; });
+const delayedSettled = new Promise(resolve => { finishDelayedShipping = resolve; });
+let intakeVersion=0,intakeAccepting=true,intakeAttempts=0,firstIntake=null;
 let offerVersion = 1, notificationRead = false, ticketState = "OPEN";
 let firstDecision = null, decisionAttempts = 0;
 let firstSla = null, slaAttempts = 0;
@@ -24,6 +31,7 @@ let firstTicketReply = null, ticketReplyAttempts = 0;
 let firstSellerState = null, sellerStateAttempts = 0;
 let firstOfferMutation = null, offerMutationAttempts = 0;
 let packagingAttempts=0, packagingRequest=null, packagingVersion=1, actorId=ORDER;
+let catalogAttempts=0,catalogRequest=null;
 const profile=()=>({id:EVIDENCE,productId:PRODUCT,version:packagingVersion,updatedAtUtc:"2026-12-11T12:00:00Z",shipmentModel:"BAG_BASED",bagCount:packagingVersion===1?2:3,loadClass:"M",estimatedWeightKg:1.25,estimatedVolumeM3:0.02,packageCount:null,fragile:null,liquid:false,keepUpright:true,temperatureClass:null});
 
 function json(data, status = 200) {
@@ -110,6 +118,11 @@ async function main() {
     const path = url.pathname;
 
     if(path==="/api/auth/session"&&request.method()==="GET")return route.fulfill(json({authenticated:true,accountId:actorId}));
+    if(path==="/api/seller/registration"&&request.method()==="GET")return route.fulfill(json({
+      status:"SUBMITTED",revision:6,completedStep:6,storeName:"فروشگاه مرورگر",ownerName:"نماینده آزمایشی",phone:"09123456789",city:"تهران",address:"نشانی آزمایشی",postalCode:"1234567890",applicantType:"LEGAL",identityStatus:"RECORDED",nationalCodeMasked:null,legalNationalId:"12345678901",legalName:"شرکت نمونه",legalRegistrationNumber:"00123",legalEconomicCode:"00123456",legalRepresentativeName:"نماینده آزمایشی",legalRepresentativePhone:"09123456789",
+      businessCategoryId:PRODUCT,businessCategoryName:"مواد غذایی",businessName:"کسب‌وکار مرورگر",businessDescription:"فروش آزمایشی",businessPhone:"02112345678",offeringType:"GOOD",
+      activityProvinceId:ITEM,activityProvinceName:"تهران",activityCityId:PRODUCT,activityCityName:"تهران",activityAddress:"نشانی محل فعالیت آزمایشی",activityLatitude:35,activityLongitude:51,activityHours:"۸ تا ۲۰",sellerDelivery:false,pickup:true,serviceArea:"محله آزمایشی",registrationContactName:"نماینده آزمایشی",registrationContactRole:null,backupPhone:null,websiteOrSocial:null,businessEmail:null,responseHours:"۸ تا ۲۰",documentsRequired:false,submittedAtUtc:"2026-10-05T02:00:00Z",trackingCode:"HNA-A1B2C3D4E5F60718"
+    }));
     if(path==="/api/seller/commerce/mono-packaging-profiles"){
       assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       if(request.method()==="GET")return route.fulfill(json([profile()]));
@@ -124,13 +137,25 @@ async function main() {
         sellerAccess: true, sellerPanelEnabled: true,
         trackingCode: "HNA-A1B2C3D4E5F60718",
         activatedAtUtc: "2026-10-05T02:00:00Z",
-        storeName: "فروشگاه مرورگر", businessName: "کسب‌وکار مرورگر",
+        storeName: "فروشگاه مرورگر", businessName: "کسب‌وکار مرورگر",displayName:"علی رضایی",jobTitle:"مدیر فروشگاه",
         offeringType: "GOOD",
         capabilities: { dashboard:true, orders:true, listings:true,
           serviceListings:false, inventory:true, pricing:true,
           settlements:true, reports: true },
       }));
 
+    if(path==="/api/seller/commerce/availability"){
+      assert.equal(request.headers()["x-hana-expected-account"],actorId);
+      const projection=()=>({sellerId:actorId,acceptingOrders:intakeAccepting,version:intakeVersion,updatedAtUtc:intakeVersion?"2026-12-29T10:00:00Z":null});
+      if(request.method()==="GET")return route.fulfill(json(projection()));
+      assert.equal(actorId,ORDER);
+      const current={key:request.headers()["idempotency-key"],body:request.postData()};
+      intakeAttempts++;
+      if(intakeAttempts===1){assert.deepEqual(request.postDataJSON(),{acceptingOrders:false,expectedVersion:0});firstIntake=current;return route.fulfill(json({},503));}
+      if(intakeAttempts===2){assert.deepEqual(current,firstIntake);intakeAccepting=false;intakeVersion=1;return route.fulfill(json(projection()));}
+      assert.deepEqual(request.postDataJSON(),{acceptingOrders:true,expectedVersion:1});
+      intakeAccepting=true;intakeVersion=2;return route.fulfill(json(projection()));
+    }
     if (path === "/api/seller/commerce/orders" && request.method() === "GET") {
       assert.equal(url.searchParams.get("page"), "1");
       return route.fulfill(json([order()]));
@@ -148,6 +173,11 @@ async function main() {
       return route.fulfill(json([offer()]));
     if (path === "/api/seller/commerce/settlements" && request.method() === "GET")
       return route.fulfill(json([settlement()]));
+    if(path==="/api/seller/commerce/payout-batches"&&request.method()==="GET"){
+      assert.equal(request.headers()["x-hana-expected-account"],actorId);
+      const a={grossRial:1800,refundRial:0,penaltyRial:0,fixedFeeRial:100,netRial:1700};
+      return route.fulfill(json([{...a,id:ITEM,cycleId:INCIDENT,sellerId:actorId,businessDate:"2026-10-05",cutoffUtc:"2026-10-05T20:30:00Z",preparedAtUtc:"2026-10-05T20:31:00Z",state:"AWAITING_VERIFIED_BANK_DESTINATION",lines:[{...a,settlementId:EVIDENCE,orderId:ORDER,feeVersion:"fee-ci"}]}]));
+    }
     if (path === "/api/seller/commerce/report" && request.method() === "GET")
       return route.fulfill(json({
         orders:5,paid:1,preparing:1,readyForPickup:1,collected:1,
@@ -178,8 +208,21 @@ async function main() {
         id: PRODUCT, categoryId: ITEM, name: "کالای مرورگر",
         kind: "GOOD", description: "شرح CI",
       }));
+    if(path==="/api/seller/commerce/catalog-requests"&&request.method()==="POST"){
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
+      assert.ok(request.headers()["idempotency-key"]);
+      const body=request.postDataJSON();
+      assert.equal(body.productId,null);assert.equal(body.name,"کالای جدید آزمایشی");
+      assert.equal(body.details,"برند آزمایشی");assert.match(body.photoBase64,/^\/9j\//);
+      const exact={key:request.headers()["idempotency-key"],body:request.postData()};
+      catalogAttempts++;
+      if(catalogAttempts===1){catalogRequest=exact;return route.fulfill(json({message:"unknown outcome"},503));}
+      assert.deepEqual(exact,catalogRequest);
+      return route.fulfill(json({...ticket(),subject:"درخواست افزودن کالا",state:"OPEN",catalogEvidenceId:INCIDENT,catalogProductId:null}));
+    }
     if (path === "/api/seller/commerce/orders/" + ORDER + "/state" &&
         request.method() === "POST") {
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       sellerStateAttempts++;
       const current = {
         key: request.headers()["idempotency-key"],
@@ -195,6 +238,8 @@ async function main() {
       }
       assert.deepEqual(current, firstSellerState,
         "seller retry after reload must retain exact key and body");
+      if (sellerStateAttempts === 2) return route.fulfill(json({message:"temporary rate limit"},429));
+      if (sellerStateAttempts === 3) return route.fulfill(json({...order(),id:INCIDENT}));
       orderState = "PREPARING";
       orderVersion = 2;
       return route.fulfill(json(order()));
@@ -220,6 +265,7 @@ async function main() {
       }));
     }
     if (path === "/api/seller/commerce/offers" && request.method() === "POST") {
+      assert.equal(request.headers()["x-hana-expected-account"],ORDER);
       offerMutationAttempts++;
       const body = request.postDataJSON();
       const current = {
@@ -255,8 +301,29 @@ async function main() {
       return route.fulfill(json(ticket()));
     }
 
+    if (request.method() === "GET" && path.startsWith("/api/support/commerce/orders/")) {
+      const expected = path.split("/")[5];
+      if (expected === EVIDENCE)
+        return route.fulfill(json({ message: "denied fixture" }, 403));
+      if (expected === ORDER && delayShipping) {
+        beginDelayedShipping();
+        await delayedReleased;
+        return route.fulfill(json({
+          orderId: ORDER, orderState: "PAID", shippingState: "DELIVERED",
+        })).catch(() => undefined) // Input change may abort the exact request.
+          .finally(finishDelayedShipping);
+      }
+      return route.fulfill(json({
+        orderId: expected === ITEM ? ORDER : expected,
+        orderState: "PAID",
+        shippingState: expected === INCIDENT ? "NOT_RECORDED" :
+          expected === PRODUCT ? "UNAVAILABLE" : "IN_TRANSIT",
+      }));
+    }
     if (path === "/api/support/commerce/incidents" && request.method() === "GET")
-      return route.fulfill(json([incident()]));
+      return route.fulfill(incidentQueueUnavailable
+        ? json({ message: "queue unavailable fixture" }, 503)
+        : json([incident()]));
     if (path === "/api/support/commerce/tickets" && request.method() === "GET")
       return route.fulfill(json([ticket()]));
     if (path === "/api/support/commerce/evidence/" + EVIDENCE &&
@@ -355,6 +422,25 @@ async function main() {
   });
 
   await page.goto(base + "/seller");
+  const sellerNav = page.getByRole("navigation",{name:"ناوبری پنل فروشنده"});
+  await page.locator(".seller-panel__person").getByText("علی رضایی",{exact:true}).waitFor();await page.locator(".seller-panel__person").getByText("مدیر فروشگاه",{exact:true}).waitFor();
+  await sellerNav.waitFor();
+  assert.equal(await sellerNav.locator('[aria-current="location"]').count(),1);
+  assert.equal(await sellerNav.locator('[aria-current="location"]').evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(248, 233, 227)");
+  assert.equal(await sellerNav.locator(".seller-panel__nav-icon").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(181, 82, 59)");
+  assert.equal(await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).getAttribute("href"),"#seller-orders");
+  assert.equal(await sellerNav.getByRole("link",{name:"گزارش‌ها",exact:true}).getAttribute("href"),"#seller-reports");
+  // Every direct link must work from a fresh authenticated page, without the
+  // legacy dashboard's manual activation buttons or another menu choice.
+  for(const [hash, heading] of [["seller-orders","سفارش‌های فروشگاه"],["seller-reports","گزارش عملیاتی فروشگاه"],["seller-inventory","موجودی کالاها"],["seller-pricing","قیمت‌گذاری کالاها"]]){
+    await page.goto(base+"/seller#"+hash);
+    await page.reload();
+    await page.locator("#"+hash).waitFor();
+    if(hash==="seller-orders")await page.getByText("کالای مرورگر",{exact:true}).waitFor();
+    else await page.getByRole("heading",{name:heading,exact:true}).waitFor();
+  }
+  await page.goto(base+"/seller");
+  await page.reload();
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
   }).waitFor();
@@ -367,6 +453,11 @@ async function main() {
   await page.getByText("نتیجه این درخواست هنوز قطعی نیست.", {
     exact: false,
   }).waitFor();
+  actorId=ITEM;await page.reload();
+  await page.getByRole("button",{name:"تکرار امن درخواست قبلی",exact:true}).click();
+  await page.getByText("حساب فروشنده تغییر کرده؛", {exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,1,"different account must not replay");
+  actorId=ORDER;
   await page.reload();
   await page.getByRole("heading", {
     name: "پیشخوان مدیریت کسب‌وکار",
@@ -377,15 +468,27 @@ async function main() {
   await page.getByRole("button", {
     name: "تکرار امن درخواست قبلی",
   }).click();
+  await page.getByText("سرور موقتاً درخواست را نپذیرفت.", {exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,2);
+  await page.reload();
+  const sellerRetry=page.getByRole("button",{name:"تکرار امن درخواست قبلی",exact:true});
+  await sellerRetry.waitFor();
+  assert.equal(sellerStateAttempts,2,"reload never sends a seller command");
+  await sellerRetry.click();
+  await page.getByText("نتیجه این درخواست هنوز قطعی نیست.",{exact:false}).waitFor();
+  assert.equal(sellerStateAttempts,3);
+  assert.equal(await page.getByRole("button",{name:"اعلام آماده دریافت"}).count(),0);
+  await sellerRetry.click();
   await page.getByText("در حال آماده‌سازی", { exact: true }).first().waitFor();
   await page.getByRole("button", { name: "اعلام آماده دریافت" }).waitFor();
-  assert.equal(sellerStateAttempts, 2);
+  assert.equal(sellerStateAttempts, 4);
 
   const reference = page.getByPlaceholder(
     "مثلاً شماره ثبت داخلی یا یادداشت قابل پیگیری");
   await reference.fill("CI-call-log");
   await page.getByRole("button", { name: "ثبت تماس اول" }).click();
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).waitFor();
+  await assertResponsivePanel(page);
   await reference.fill("CI-door-log");
   await page.getByRole("button", { name: "ثبت مراجعه حضوری" }).click();
 
@@ -393,11 +496,49 @@ async function main() {
     name: "بارگیری عملیات تکمیلی",
   }).click();
   await page.getByRole("heading", { name: "گزارش عملیاتی فروشگاه" }).waitFor();
-  await page.getByText("۹٬۰۰۰ ریال", { exact: true }).waitFor();
+  await page.getByText("۹۰۰ تومان", { exact: true }).waitFor();
   await page.getByText("آماده انتقال بانکی", { exact: true }).waitFor();
   await page.getByText("این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.", {
     exact: true,
   }).waitFor();
+  const visualViewport = page.viewportSize();
+  await page.setViewportSize({width:1440,height:1000});
+  mkdirSync("artifacts/seller-web-pages",{recursive:true});
+  for(const [label, target] of [
+    ["سفارش‌ها", "seller-orders"], ["کالاها و خدمات","seller-offers"],
+    ["موجودی و دسترس‌پذیری","seller-inventory"], ["قیمت‌گذاری","seller-pricing"],
+    ["تسویه‌حساب‌ها","seller-settlements"], ["گزارش‌ها","seller-reports"],
+    ["اعلان‌ها","seller-notifications"], ["پشتیبانی","seller-support"],
+    ["اطلاعات کسب‌وکار","seller-profile"], ["محدوده فعالیت","seller-activity"],
+    ["داشبورد","seller-dashboard"],
+  ]) {
+    await sellerNav.getByRole("link",{name:label,exact:true}).click();
+    await page.waitForURL(base+"/seller#"+target);
+    await page.locator("#"+target).waitFor();
+    assert.ok(await page.locator("#"+target).isVisible());
+    assert.equal(await sellerNav.locator('[aria-current="location"]').innerText(),label);
+    if(target==="seller-inventory"||target==="seller-pricing"){
+      const card=page.locator("#"+target).locator(".seller-offer-card").first();
+      await card.waitFor();
+      assert.equal(await card.getByLabel("قیمت، تومان").isDisabled(),target==="seller-inventory");
+      assert.equal(await card.getByLabel("موجودی").isDisabled(),target==="seller-pricing");
+      assert.equal(await page.locator("#"+target).getByLabel("جست‌وجوی کالای منتشرشده").count(),0);
+    }
+    if(target==="seller-settlements"){
+      const daily=page.locator("[aria-label=\"تسویه تجمیعی روزانه\"]");
+      await daily.getByText("در انتظار اتصال و تأیید بانکی",{exact:true}).waitFor();
+      await daily.getByText("ریز فاکتورهای این تسویه",{exact:true}).click();
+      await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).waitFor();
+      await daily.getByText("۶۰۰۰۰۰۰۰",{exact:true}).waitFor();
+      assert.equal(await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).getAttribute("href"),"/seller/orders/"+ORDER+"/invoice");
+    }
+    if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
+    if(target==="seller-notifications")await page.getByRole("navigation",{name:"صفحه‌بندی اعلان‌ها"}).waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:`artifacts/seller-web-pages/${target}.png`,animations:"disabled",fullPage:false});
+  }
+  if(visualViewport)await page.setViewportSize(visualViewport);
+  await page.locator("#seller-profile").getByText("00123456",{exact:true}).waitFor();
   const goods = page.locator("#seller-offers");
   const picker = goods.getByLabel("جست‌وجوی کالای منتشرشده");
   await picker.fill("نمونه CI");
@@ -406,11 +547,12 @@ async function main() {
   await goods.getByRole("button", { name: "صفحه بعد کاتالوگ" }).click();
   await goods.getByRole("button", { name: /کالای صفحه دوم/ }).click();
   await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).waitFor();
+  await assertResponsivePanel(page);
   await picker.fill("جست‌وجوی تازه");
   assert.equal(await goods.getByRole("button", { name: "ثبت پیشنهاد", exact: true }).count(), 0);
 
   const offerCard = goods.locator(".seller-offer-card").first();
-  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("قیمت، تومان").fill("۱۹۰");
   await offerCard.getByLabel("موجودی").fill("");
   await offerCard.getByRole("button", { name: "ذخیره" }).click();
   await page.getByText("قیمت یا موجودی معتبر نیست.", { exact: true }).waitFor();
@@ -425,9 +567,9 @@ async function main() {
   assert.equal(await offerCard.getByRole("button", { name: "ذخیره" }).isDisabled(), true);
   assert.equal(offerMutationAttempts, 0, "new server version must not silently promote an old draft");
   await useServer.click();
-  assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "5");
+  assert.equal(await offerCard.getByLabel("موجودی").inputValue(), "۵");
 
-  await offerCard.getByLabel("قیمت، ریال").fill("۱٬۹۰۰");
+  await offerCard.getByLabel("قیمت، تومان").fill("۱۹۰");
   await offerCard.getByLabel("موجودی").fill("۷");
   await offerCard.getByRole("button", { name: "ذخیره" }).click();
   await page.getByText("نتیجه درخواست هنوز قطعی نیست.", {
@@ -447,6 +589,25 @@ async function main() {
     exact: true,
   }).waitFor();
   assert.equal(offerMutationAttempts, 2);
+  // New catalog image is a bounded private proposal, not a public offer. Exercise
+  // the real file picker and JPEG conversion, then retry the identical request.
+  await goods.getByRole("button",{name:"کالای موردنظر در کتابخانه نیست؟ درخواست افزودن کالا"}).click();
+  const catalogForm=goods.locator("form").filter({hasText:"پیشنهاد کالای جدید برای کاتالوگ حنا"});
+  await catalogForm.getByLabel("نام دقیق کالا").fill("کالای جدید آزمایشی");
+  await catalogForm.getByLabel("توضیحات (برند، بارکد یا مشخصات روی بسته)").fill("برند آزمایشی");
+  await catalogForm.getByLabel("عکس واقعی کالا").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:png});
+  await catalogForm.getByText("تصویر برای ارسال آماده است.").waitFor();
+  mkdirSync("artifacts",{recursive:true});
+  await catalogForm.screenshot({path:"artifacts/seller-catalog-review-form.png",animations:"disabled"});
+  await catalogForm.getByRole("button",{name:"ارسال برای بررسی"}).click();
+  await page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"}).waitFor();
+  assert.equal(catalogAttempts,1);
+  await page.reload();
+  await page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"}).click();
+  await page.getByText("درخواست قبلی با همان کلید و بدنه با موفقیت تأیید شد.",{exact:true}).waitFor();
+  assert.equal(catalogAttempts,2);
+  assert.equal(offerMutationAttempts,2,"catalog proposal cannot create a store offer");
+
   await page.getByRole("button", { name: "علامت خوانده" }).click();
   await page.getByText("خوانده‌شده", { exact: true }).waitFor();
   await page.getByLabel("موضوع").fill("موضوع مرورگر");
@@ -464,6 +625,7 @@ async function main() {
   await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").fill("3");
   await packaging.getByRole("button",{name:"ذخیره مشخصات"}).click();
   await packaging.getByRole("button",{name:"تکرار امن درخواست بسته‌بندی"}).waitFor();
+  await packaging.getByText("اگر نتیجه نامعلوم است فقط همان درخواست را تکرار کنید.",{exact:false}).waitFor();
   assert.equal(packagingAttempts,1);
   actorId=ITEM;await page.reload();
   await packaging.getByRole("alert").waitFor();
@@ -476,6 +638,7 @@ async function main() {
   assert.equal(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").inputValue(),"3");
   mkdirSync("artifacts/mono-seller-packaging",{recursive:true});
   await page.evaluate(()=>document.fonts.ready);
+  await assertResponsivePanel(page);
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:1000});
     assert.equal(await packaging.evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
@@ -483,10 +646,72 @@ async function main() {
   }
   await page.setViewportSize({width:1440,height:1000});
 
+  // Actual seller dashboard accepts a durable pause and resume, while existing
+  // order area and listings remain accessible. First request is ambiguous.
+  await page.goto(base+"/seller");await page.reload();
+  const intake=page.getByRole("region",{name:"پذیرش سفارش جدید"});
+  const pause=intake.getByRole("button",{name:"توقف موقت سفارش‌های جدید"});
+  await pause.waitFor();
+  page.once("dialog",dialog=>dialog.dismiss());await pause.click();
+  assert.equal(intakeAttempts,0);
+  page.once("dialog",dialog=>dialog.accept());await pause.click();
+  await page.getByText("نتیجه درخواست هنوز قطعی نیست.",{exact:false}).waitFor();
+  await page.reload();
+  const intakeRetry=page.getByRole("button",{name:"تکرار امن درخواست تکمیلی قبلی"});
+  await intakeRetry.click();
+  await intake.getByText("پذیرش موقتاً متوقف است",{exact:true}).waitFor();
+  assert.equal(intakeAttempts,2);
+  await sellerNav.getByRole("link",{name:"سفارش‌ها",exact:true}).click();
+  await page.locator("#seller-orders").getByText("کالای مرورگر",{exact:true}).waitFor();
+  await sellerNav.getByRole("link",{name:"داشبورد",exact:true}).click();
+  page.once("dialog",dialog=>dialog.accept());
+  await intake.getByRole("button",{name:"از سرگیری پذیرش سفارش‌ها"}).click();
+  await intake.getByText("در حال پذیرش",{exact:true}).waitFor();
+  assert.equal(intakeAttempts,3);
+
   await page.goto(base + "/support");
   await page.getByRole("heading", {
     name: "بررسی گزارش آسیب و کسری",
   }).waitFor();
+  const shipping = page.getByRole("region", {name: "پیگیری ارسال سفارش"});
+  const shippingId = shipping.getByLabel("شناسهٔ سفارش حنا");
+  const checkShipping = async (id, message) => {
+    await shippingId.fill(id);
+    await shipping.getByRole("button", {name: "استعلام وضعیت ارسال"}).click();
+    await shipping.getByText(message, {exact: false}).waitFor();
+  };
+  // The phone lookup stays available even if reports fail, with no report data
+  // or shipping status exposed until a separately authorized exact read.
+  incidentQueueUnavailable = true;
+  await page.reload();
+  await page.getByText("پاسخ سرور تأیید نشد", {exact: false}).first().waitFor();
+  assert.equal(await page.getByRole("button", {name: "پیگیری ارسال این سفارش"}).count(), 0);
+  assert.equal(await shipping.getByRole("status").count(), 0);
+  await checkShipping(EVIDENCE, "مجوز مشاهدهٔ وضعیت ارسال را ندارید");
+  assert.equal(await shipping.getByText("وضعیت ارسال:", { exact: false }).count(), 0);
+  await checkShipping(ORDER, "مرسوله در مسیر است");
+
+  incidentQueueUnavailable = false;
+  await page.reload();
+  await page.getByRole("button", {name: "پیگیری ارسال این سفارش"}).click();
+  await shipping.getByText("مرسوله در مسیر است", {exact: false}).waitFor();
+  assert.equal(await shippingId.inputValue(), ORDER);
+  assert.equal(await shipping.getByRole("heading").evaluate(el => el === document.activeElement), true);
+
+  delayShipping = true;
+  await shippingId.fill(ORDER);
+  await shipping.getByRole("button", {name: "استعلام وضعیت ارسال"}).click();
+  await delayedStarted;
+  await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
+  releaseDelayedShipping();
+  await delayedSettled;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await shipping.getByText(INCIDENT).waitFor();
+  assert.equal(await shipping.getByText("مونو تحویل مرسوله را ثبت کرده است", {exact: false}).count(), 0);
+  await checkShipping(INCIDENT, "سابقهٔ اتصال به مرسولهٔ مونو ثبت نشده است");
+  await checkShipping(PRODUCT, "مونو در دسترس نیست یا پاسخ آن قابل تأیید نیست");
+  await checkShipping(ITEM, "وضعیت ارسال تأیید نشد");
+  assert.equal(await shipping.getByText("مرسوله در مسیر است").count(), 0);
   await page.getByRole("button", {
     name: "ارزیابی SLA مرجوعی",
   }).click();

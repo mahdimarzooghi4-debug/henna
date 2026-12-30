@@ -1,18 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
 import styles from "./henna-homepage.module.css";
-import { LandingCartCount } from "./landing-demo-cart";
+import { HeaderAccountLink } from "./header-account-link";
 import { catalogCollectionHref } from "../lib/buyer-catalog-collections";
 
-export function LandingHeader({ referencePage = false }: { referencePage?: boolean }) {
+export function LandingHeader({ referencePage = false, authFormOwnsSession = false }: { referencePage?: boolean; authFormOwnsSession?: boolean }) {
   return (
     <div className={referencePage ? `${styles.chrome} ${styles.referenceChrome}` : styles.chrome}>
-      <div className={styles.announcement}>🎉 طرح جدید کالابرگ حنا فعال شد؛ خریدی هوشمندانه با بیشترین حمایت اجتماعی</div>
+      <div className={styles.announcement}>حنا؛ خریدی هوشمندانه با هدف حمایت اجتماعی</div>
       <header className={styles.header}>
         <div className={styles.headerTop} data-testid="landing-header-top">
           <div className={styles.actions}>
-            <Link className={styles.cart} href="/buyer/cart?mode=preview"><span className={styles.cartCount}><LandingCartCount /></span> سبد خرید <svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 4h2l2.2 11h10.7L20 8H6"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/></svg></Link>
-            <Link className={styles.login} href="/auth">{referencePage ? "ورود یا حساب کاربری" : "حساب کاربری"} <svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 21c.5-4 2.8-6 7-6s6.5 2 7 6"/></svg></Link>
+            <Link className={styles.cart} href="/cart"><svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 4h2l2.2 11h10.7L20 8H6"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/></svg><span>سبد خرید</span></Link>
+            <HeaderAccountLink authFormOwnsSession={authFormOwnsSession}/>
             <span className={styles.divider} />
             <Link className={styles.sellerLink} href="/seller/register">ثبت‌نام فروشگاه‌ها</Link>
           </div>
@@ -21,7 +21,7 @@ export function LandingHeader({ referencePage = false }: { referencePage?: boole
             <button aria-label="جست‌وجو"><svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
           </form>
           <Link href="/" className={styles.brand} aria-label="حنا، صفحه اصلی">
-            <Image src="/hana-logo.png" alt="حنا" width={220} height={124} unoptimized priority />
+            <Image src="/hana-logo.png" alt="حنا" width={290} height={116} unoptimized priority />
           </Link>
         </div>
         <nav className={styles.nav} aria-label="دسته‌بندی اصلی">
@@ -70,10 +70,10 @@ export function LandingFooter({ accountPage = false }: { accountPage?: boolean }
               </div>
             </address>
           </div>
-          <div><h3>همکاری با حنا</h3><Link href="/seller/register">ثبت فروشگاه جدید</Link><Link href="/seller/login">پنل پذیرندگان</Link><Link href="/download">دریافت اپلیکیشن حنا</Link></div>
-          <div><h3>دسترسی سریع</h3><Link href="/faq">سوالات متداول</Link><Link href="/terms">قوانین و مقررات</Link><Link href="/about">درباره حنا</Link><Link href="/buyer/support">تماس با پشتیبانی</Link></div>
+          <div dir="rtl" data-testid="footer-cooperation"><h3>همکاری با حنا</h3><Link href="/seller/register">ثبت فروشگاه جدید</Link><Link href="/seller/login">پنل پذیرندگان</Link><Link href="/cooperation">همکاری سازمانی</Link><Link href="/download">دریافت اپلیکیشن حنا</Link></div>
+          <div dir="rtl" data-testid="footer-quick-links"><h3>دسترسی سریع</h3><Link href="/faq">سوالات متداول</Link><Link href="/terms">قوانین و مقررات</Link><Link href="/about">درباره حنا</Link><Link href="/buyer/support">تماس با پشتیبانی</Link></div>
           <div className={styles.footerBrand} data-testid="footer-brand">
-            <Link href="/" aria-label="حنا، بازگشت به صفحه اصلی"><Image src="/hana-logo.png" alt="حنا" width={220} height={124} unoptimized /></Link>
+            <Link href="/" aria-label="حنا، بازگشت به صفحه اصلی"><Image src="/hana-logo.png" alt="حنا" width={290} height={116} unoptimized /></Link>
             <p dir="rtl">حنا اولین بازارگاه هوشمند اجتماعی برای خریدهای روزمره در ایران است که اولویت خود را بر توسعه عادلانه و حمایت اجتماعی قرار داده است.</p>
           </div>
         </div>

@@ -14,3 +14,8 @@ This is a scoped recovery, not an assertion of pixel-perfect Figma approval or p
 | #248 | Current main and tests independently pin buyer #239 and seller preview #1783-1; no URL changes. Public disclaimer regression covers preview boundary. | Historical buyer artifact tag hana-buyer-figma-android-4655ad8 conflicts with main. No pointer switch, new publication or release claim without explicit owner approval and verified artifact identity. |
 
 All new fixtures are CI-only. No API additions, real-order assertions, external credentials, iOS native, APK pointer or release changes. Keep new and existing integration PRs Draft/Open. Full exact-HEAD CI and COMMENTED review precede owner-authorized merge. Legacy closure only after verified replacement on main and recorded residual disposition.
+
+
+### Operational order detail integrity
+
+On the authenticated /orders/[id] route the buyer detects mismatched order identifiers before rendering or accepting a mutation result, rejects the payload without showing unrelated line items, and can retry the same read. A new read cancels an older one. This hardening is separate from the #208 preview and does not restore demo phone, distance, shipment, invoice, or precise Figma parity. #208 remains open pending design disposition. No eligibility or settlement rule changes.

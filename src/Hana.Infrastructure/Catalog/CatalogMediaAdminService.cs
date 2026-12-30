@@ -13,7 +13,8 @@ namespace Hana.Infrastructure.Catalog;
 /// </summary>
 public sealed class CatalogMediaAdminService(
     HanaCatalogDbContext db, RoleAuthorizationService roles,
-    IAmazonS3 client, CatalogMediaStorageOptions storage)
+    IAmazonS3 client, CatalogMediaStorageOptions storage,
+    AuthSessionService? sessions=null, Func<Guid,CancellationToken,Task<bool>>? explicitCatalogEditor=null)
 {
     public async Task<CatalogMediaFinalizedUpload> UploadAsync(
         string? bearerToken, Guid productId, Guid uploadKey, Stream source,
@@ -61,6 +62,11 @@ public sealed class CatalogMediaAdminService(
             throw new InvalidOperationException("Catalog media requires independent admission.");
         var actor = await roles.ResolveAccountInRoleAsync(
             bearerToken, HanaRoles.Admin, cancellationToken);
+        if(actor is null&&sessions is not null&&explicitCatalogEditor is not null)
+        {
+            var candidate=await sessions.ResolveAccountAsync(bearerToken,cancellationToken);
+            if(candidate.HasValue&&await explicitCatalogEditor(candidate.Value,cancellationToken))actor=candidate;
+        }
         if (actor is null || actor == Guid.Empty)
             throw new UnauthorizedAccessException("Catalog media administrator required.");
         cancellationToken.ThrowIfCancellationRequested();

@@ -22,7 +22,7 @@ test("buyer preview welcome, phone, code and browse stay isolated from real OTP"
  assert.match(buyer,/Platform\.OS !== "web"\) await SecureStore\.setItemAsync/);
  assert.match(buyer,/SecureStore\.setItemAsync\(previewSessionKey/);
  assert.match(buyer,/SecureStore\.deleteItemAsync\(previewSessionKey/);
- assert.match(buyer,/onCart=\{\(id\) => \{[\s\S]*?if \(isPreviewSession\)/);
+ assert.match(buyer,/onCart=\{\(id,quantity=1\) => \{[\s\S]*?if \(isPreviewSession\)/);
 });
 test("seller preview never presents itself as authorized shop or shows private orders",()=>{
  assert.match(seller,/sellerPreviewAllowed/);
@@ -32,11 +32,15 @@ test("seller preview never presents itself as authorized shop or shows private o
  assert.match(seller,/این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند/);
  assert.match(seller,/فهرست زیر نمونه است و به تیکت واقعی دسترسی ندارد/);
  assert.match(seller,/SecureStore\.deleteItemAsync\(previewKey/);
- assert.match(seller,/!sellerPreviewAllowed && \(otpStep === "phone"/);
+ // An explicit API origin allows OTP alongside the isolated developer preview.
+ // Offline preview-only builds still hide real OTP controls.
+ assert.match(seller,/\(!sellerPreviewAllowed \|\| !!apiBase\) && \(otpStep === "phone"/);
+ assert.match(seller,/const apiBase = process\.env\.EXPO_PUBLIC_HANA_API_BASE_URL/);
 });
 test("status bar icons use dark content against light surfaces",()=>{
  assert.match(buyer,/<StatusBar barStyle="dark-content" backgroundColor=\{colors\.cream\} translucent=\{false\}/);
- assert.match(seller,/<StatusBar barStyle="dark-content" backgroundColor="#FAF8F5" translucent=\{false\}/);
+ assert.match(seller,/<StatusBar barStyle="dark-content" \/>/); // Edge-to-edge: safe area owns the light background, not deprecated Android bar overrides.
+ assert.match(seller,/backgroundColor: "#FAF8F5"/);
  assert.equal(bcfg.expo.androidStatusBar.barStyle,"dark-content");
  assert.equal(scfg.expo.androidStatusBar.barStyle,"dark-content");
  assert.equal(scfg.expo.android.adaptiveIcon.backgroundColor,"#055247");
@@ -82,4 +86,11 @@ test("buyer account preview is isolated and every account destination has an exp
  for(const route of ["account","profile","company","addresses","wallet","social","support","notifications","orders"]){assert.ok(account.includes('page==="'+route+'"'),route);}
  assert.match(account,/setState\(v=>\(\{\.\.\.v,company:/);
  assert.doesNotMatch(account,/fetch\(|localStorage|sessionStorage|SecureStore/);
+});
+
+
+test("seller navigation chevrons point left as approved",()=>{
+ assert.match(seller,/path d="M15 18l-6-6 6-6"/);
+ assert.doesNotMatch(seller,/path d="M9 18l6-6-6-6"/);
+ assert.match(seller,/styles\.accountChevron\}>‹/);
 });

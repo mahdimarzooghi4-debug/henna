@@ -55,6 +55,7 @@ const valid = {
   quote: { quote_id: "qte_test", delivery_request_id: requestId, version: 1,
     issued_at: "2026-12-11T12:00:00Z", expires_at: "2026-12-11T12:15:00Z",
     recorded_at: "2026-12-11T12:00:00Z", is_expired: false, distance_meters: 1500,
+    hana_distance_meters_exact: "1500", hana_distance_eligible: true, hana_display_whole_kilometers: 1,
     fare_toman: 35000, buyer_share_toman: 17500, seller_share_toman: 17500 },
   promise: { promise_id: "prm_test", delivery_request_id: requestId, version: 1,
     committed_delivery_at: "2026-12-11T15:00:00Z", outcome: "ACCEPTED" },
@@ -94,3 +95,21 @@ test("browser projection binds the requested order and never projects private fi
   assert.deepEqual(clean,projected);
   assert.equal(JSON.stringify(clean).includes("secret"),false);
 });
+
+{
+  const asDistance = (exact, hana_distance_eligible, hana_display_whole_kilometers) =>
+    ({...valid, quote:{...valid.quote, distance_meters:Number(exact),
+      hana_distance_meters_exact:exact, hana_distance_eligible, hana_display_whole_kilometers}});
+  for(const [exact, eligible, display] of [["0",false,null],["0.001",true,0],
+      ["999.999",true,0],["1000",true,1],["4999.999",true,4],
+      ["4999.99999999999999",true,4],["5000",false,null],["5000.001",false,null]]) {
+    const parsed=parseMonoDeliveryStatusView(asDistance(exact,eligible,display));
+    assert.equal(parsed?.quote?.hanaDistanceMetersExact,exact);
+    assert.equal(parsed?.quote?.hanaDistanceEligible,eligible);
+    assert.equal(parsed?.quote?.hanaDisplayWholeKilometers,display);
+    assert.deepEqual(parseMonoDeliveryStatusProjection(parsed,orderId),parsed);
+    assert.equal(parseMonoDeliveryStatusView(asDistance(exact,!eligible,display)),null);
+  }
+  assert.equal(parseMonoDeliveryStatusView(asDistance("5e3",false,null)),null);
+  assert.equal(parseMonoDeliveryStatusView(asDistance("05000",false,null)),null);
+}

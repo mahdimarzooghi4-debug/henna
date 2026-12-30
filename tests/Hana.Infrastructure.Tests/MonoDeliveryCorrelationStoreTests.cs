@@ -39,16 +39,31 @@ public sealed class MonoDeliveryCorrelationStoreTests
         var mappingConflict = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(
             () => store.RecordRequestIntentAsync(orderId, wrongBranch));
         Assert.Equal("SELLER_BRANCH_MAPPING_CHANGED", mappingConflict.Code);
+        foreach (var unbound in new[]
+        {
+            request with { Dropoff = request.Dropoff with { AddressText = "another fixture destination" } },
+            request with { Dropoff = request.Dropoff with { Longitude = 51.5m } },
+            request with { Dropoff = request.Dropoff with { RecipientName = "not in order snapshot" } }
+        })
+        {
+            var mismatch = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(
+                () => store.RecordRequestIntentAsync(orderId, unbound));
+            Assert.Equal("ORDER_DROPOFF_MISMATCH", mismatch.Code);
+            var unchanged = await store.FindAsync(orderId);
+            Assert.Equal(1, unchanged!.Revision);
+            Assert.Null(unchanged.RequestFingerprint);
+            Assert.Null(unchanged.DeliveryRequestId);
+        }
         var intent = await store.RecordRequestIntentAsync(orderId, request);
         var intentReplay = await store.RecordRequestIntentAsync(orderId, request);
         Assert.NotNull(intent.RequestFingerprint);
         Assert.Equal(intent.RequestFingerprint, intentReplay.RequestFingerprint);
         Assert.Equal(2, intentReplay.Revision);
-        Assert.False(JsonSerializer.Serialize(intent).Contains("test dropoff", StringComparison.Ordinal));
+        Assert.DoesNotContain("test-only destination", JsonSerializer.Serialize(intent), StringComparison.Ordinal);
 
         var changedRequest = request with
         {
-            Dropoff = new MonoDeliveryLocation("changed test dropoff", 35.8m, 51.5m)
+            Shipment = request.Shipment with { BagCount = 2 }
         };
         var changedIntent = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(
             () => store.RecordRequestIntentAsync(orderId, changedRequest));
@@ -145,7 +160,7 @@ public sealed class MonoDeliveryCorrelationStoreTests
     private static MonoDeliveryRequestInput Request(Guid orderId) => new(
         orderId.ToString("N"), "br_0123456789abcdef0123456789abcdef",
         new MonoDeliveryLocation("test pickup", 35.7m, 51.4m),
-        new MonoDeliveryLocation("test dropoff", 35.8m, 51.5m),
+        new MonoDeliveryLocation("test-only destination", 35.7m, 51.4m),
         new MonoShipment("BAG_BASED", 1, "S"));
 
     private static async Task AddDeliveryOrderAsync(

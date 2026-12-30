@@ -26,19 +26,29 @@ function utc(value: unknown): value is string {
 export type OrganizationSummaryItem = {
   id: string;
   name: string;
+  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|null;
+  employeeCount?: number;
+  supportRecipientCount?: number;
+  enrollmentPendingCount?:number; enrollmentLinkedCount?:number; enrollmentRevokedCount?:number;
   managerCount: number;
   beneficiaryCount: number;
   programCount: number;
 };
 
+export type OrganizationUsageMonth={year:number;month:number;fundedRial:number;allocatedRial:number;chargedRial:number;refundedRial:number};
+export type OrganizationProgramUsage = { allocatedRial:number; availableRial:number; consumedRial:number; chargedRial:number; refundedRial:number; grantCount:number; orderCount:number; months?:OrganizationUsageMonth[] };
 export type OrganizationProgramItem = {
   id: string;
   organizationId: string;
   name: string;
+  programKind?: "SUPPORTIVE"|"WELFARE";
+  fundingOrigin?: "HANA"|"ORGANIZATION";
+  allocationMode?: "HANA_MODEL"|"ORGANIZATION_DEFINED";
   fundedRial: number;
   unallocatedRial: number;
   expiresAtUtc: string;
   categoryCount: number;
+  usage?: OrganizationProgramUsage|null;
 };
 
 export type OrganizationDashboardData = {
@@ -66,6 +76,9 @@ export function parseOrganizationDashboard(
     if (!item || !id(item.id) || !textValue(item.name, 200) ||
         !integer(item.managerCount) || !integer(item.beneficiaryCount) ||
         !integer(item.programCount)) return null;
+    if(item.cooperationType!=null&&item.cooperationType!=="SUPPORTIVE"&&item.cooperationType!=="COMMERCIAL")return null;
+    if((item.employeeCount!==undefined||item.supportRecipientCount!==undefined)&&(!integer(item.employeeCount)||!integer(item.supportRecipientCount)||item.employeeCount+item.supportRecipientCount>item.beneficiaryCount))return null;
+    if([item.enrollmentPendingCount,item.enrollmentLinkedCount,item.enrollmentRevokedCount].some(v=>v!==undefined)&&![item.enrollmentPendingCount,item.enrollmentLinkedCount,item.enrollmentRevokedCount].every(v=>integer(v)))return null;
     const organizationId = item.id.toLowerCase();
     if (allowed.has(organizationId)) return null;
     allowed.add(organizationId);
@@ -74,6 +87,9 @@ export function parseOrganizationDashboard(
     organizations.push({
       id: organizationId,
       name: item.name.trim(),
+      ...(item.cooperationType==="SUPPORTIVE"||item.cooperationType==="COMMERCIAL"?{cooperationType:item.cooperationType}:{}),
+      ...(integer(item.employeeCount)&&integer(item.supportRecipientCount)?{employeeCount:item.employeeCount,supportRecipientCount:item.supportRecipientCount}:{}),
+      ...(integer(item.enrollmentPendingCount)&&integer(item.enrollmentLinkedCount)&&integer(item.enrollmentRevokedCount)?{enrollmentPendingCount:item.enrollmentPendingCount,enrollmentLinkedCount:item.enrollmentLinkedCount,enrollmentRevokedCount:item.enrollmentRevokedCount}:{}),
       managerCount: item.managerCount,
       beneficiaryCount: item.beneficiaryCount,
       programCount: item.programCount,
@@ -92,6 +108,21 @@ export function parseOrganizationDashboard(
         item.unallocatedRial > item.fundedRial ||
         !utc(item.expiresAtUtc) || !integer(item.categoryCount, 1, 100))
       return null;
+    if(item.programKind!==undefined&&item.programKind!=="SUPPORTIVE"&&item.programKind!=="WELFARE")return null;
+    if(item.fundingOrigin!=null&&item.fundingOrigin!=="HANA"&&item.fundingOrigin!=="ORGANIZATION")return null;
+    if(item.allocationMode!=null&&item.allocationMode!=="HANA_MODEL"&&item.allocationMode!=="ORGANIZATION_DEFINED")return null;
+    if(item.allocationMode==="ORGANIZATION_DEFINED"&&item.fundingOrigin!=="ORGANIZATION")return null;
+    let usage:OrganizationProgramUsage|null|undefined;
+    if(item.usage===null)usage=null;
+    else if(item.usage!==undefined){
+      const u=row(item.usage);
+      if(!u||!integer(u.allocatedRial)||!integer(u.availableRial)||!integer(u.consumedRial)||!integer(u.chargedRial)||!integer(u.refundedRial)||!integer(u.grantCount)||!integer(u.orderCount)||
+         u.allocatedRial!==item.fundedRial-item.unallocatedRial||u.availableRial!==u.allocatedRial-u.consumedRial||
+         u.consumedRial!==u.chargedRial-u.refundedRial||u.refundedRial>u.chargedRial||
+         (u.grantCount===0&&u.allocatedRial!==0)||(u.orderCount===0&&u.chargedRial!==0))return null;
+      usage={allocatedRial:u.allocatedRial,availableRial:u.availableRial,consumedRial:u.consumedRial,chargedRial:u.chargedRial,refundedRial:u.refundedRial,grantCount:u.grantCount,orderCount:u.orderCount};
+      if(u.months!==undefined){if(!Array.isArray(u.months)||u.months.length>2400)return null;const months:OrganizationUsageMonth[]=[],seen=new Set<string>();let funded=0,allocated=0,charged=0,refunded=0;for(const raw of u.months){const m=row(raw);if(!m||!integer(m.year,1300,1500)||!integer(m.month,1,12)||!integer(m.fundedRial)||!integer(m.allocatedRial)||!integer(m.chargedRial)||!integer(m.refundedRial)||seen.has(m.year+"-"+m.month))return null;seen.add(m.year+"-"+m.month);funded+=m.fundedRial;allocated+=m.allocatedRial;charged+=m.chargedRial;refunded+=m.refundedRial;if(![funded,allocated,charged,refunded].every(Number.isSafeInteger))return null;months.push({year:m.year,month:m.month,fundedRial:m.fundedRial,allocatedRial:m.allocatedRial,chargedRial:m.chargedRial,refundedRial:m.refundedRial});}if(funded!==item.fundedRial||allocated!==u.allocatedRial||charged!==u.chargedRial||refunded!==u.refundedRial)return null;usage.months=months;}
+    }
     const programId = item.id.toLowerCase();
     if (programIds.has(programId)) return null;
     programIds.add(programId);
@@ -103,10 +134,14 @@ export function parseOrganizationDashboard(
       id: programId,
       organizationId: item.organizationId.toLowerCase(),
       name: item.name.trim(),
+      ...(item.programKind==="SUPPORTIVE"||item.programKind==="WELFARE"?{programKind:item.programKind}:{}),
+      ...(item.fundingOrigin==="HANA"||item.fundingOrigin==="ORGANIZATION"?{fundingOrigin:item.fundingOrigin}:{}),
+      ...(item.allocationMode==="HANA_MODEL"||item.allocationMode==="ORGANIZATION_DEFINED"?{allocationMode:item.allocationMode}:{}),
       fundedRial: item.fundedRial,
       unallocatedRial: item.unallocatedRial,
       expiresAtUtc: item.expiresAtUtc,
       categoryCount: item.categoryCount,
+      ...(usage!==undefined?{usage}:{}),
     });
   }
 
@@ -125,11 +160,11 @@ export function parseOrganizationDashboard(
 }
 
 export function organizationRial(value: number) {
-  return new Intl.NumberFormat("fa-IR").format(value) + " ریال";
+  return new Intl.NumberFormat("fa-IR-u-nu-arabext").format(value%10===0?value/10:value) + (value%10===0?" تومان":" ریال");
 }
 
 export function organizationDate(value: string) {
-  return new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" })
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "medium", calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran" })
     .format(new Date(value));
 }
 
@@ -165,4 +200,41 @@ export function filterOrganizationPrograms(
     (filters.organizationId === "all" || program.organizationId === filters.organizationId) &&
     (filters.expiry === "all" || organizationProgramExpiry(program, atMs) === filters.expiry) &&
     (!search || clean(program.name).includes(search)));
+}
+
+/** A snapshot summary, not an eligibility, usage, financial or person-level report. */
+export function organizationReportSummary(
+  data: OrganizationDashboardData,
+  organizationId: string,
+  atMs: number,
+) {
+  const org = data.organizations.find(item => item.id === organizationId);
+  if (!org) return null;
+  const plans = data.programs.filter(program => program.organizationId === organizationId);
+  const expiredPlanCount = plans.filter(program => organizationProgramExpiry(program, atMs) === "expired").length;
+  return {
+    organizationName: org.name,
+    managerMembershipCount: org.managerCount,
+    beneficiaryMembershipCount: org.beneficiaryCount,
+    recordedPlanCount: plans.length,
+    expiredPlanCount,
+    unexpiredPlanCount: plans.length - expiredPlanCount,
+  };
+}
+
+/** Complete scoped snapshot only. Null is not a zero balance. */
+export function organizationUsageTotals(data:OrganizationDashboardData,organizationId:string){
+ const plans=data.programs.filter(p=>p.organizationId===organizationId);
+ if(!data.organizations.some(o=>o.id===organizationId)||plans.some(p=>!p.usage))return null;
+ const sum:OrganizationProgramUsage={allocatedRial:0,availableRial:0,consumedRial:0,chargedRial:0,refundedRial:0,grantCount:0,orderCount:0};
+ for(const plan of plans)for(const key of ["allocatedRial","availableRial","consumedRial","chargedRial","refundedRial","grantCount","orderCount"] as const){
+  sum[key]+=plan.usage![key];if(!Number.isSafeInteger(sum[key]))return null;
+ }
+ return sum;
+}
+
+export function organizationMonthlyTrend(data:OrganizationDashboardData,organizationId:string):OrganizationUsageMonth[]|null{
+ if(!data.organizations.some(x=>x.id===organizationId))return null;const programs=data.programs.filter(p=>p.organizationId===organizationId);if(programs.some(p=>!p.usage?.months))return null;
+ const grouped=new Map<string,OrganizationUsageMonth>();for(const p of programs)for(const m of p.usage!.months!){const key=m.year+"-"+m.month,prior=grouped.get(key)??{year:m.year,month:m.month,fundedRial:0,allocatedRial:0,chargedRial:0,refundedRial:0};for(const field of ["fundedRial","allocatedRial","chargedRial","refundedRial"] as const){prior[field]+=m[field];if(!Number.isSafeInteger(prior[field]))return null;}grouped.set(key,prior);}
+ return [...grouped.values()].sort((a,b)=>a.year-b.year||a.month-b.month);
 }

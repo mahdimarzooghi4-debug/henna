@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import {parseAdminPayoutPage} from "./admin-daily-payout";
 import {
   accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName,
 } from "./server-auth";
@@ -53,17 +54,17 @@ const resourceMap:Record<string,{kind:string;parse:AdminResourceKind}> = {
 };
 const actions=new Set([
   "SET_STAFF_PERMISSION","SAVE_CONTENT","PUBLISH_CONTENT",
-  "CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER",
+  "CREATE_ORGANIZATION","CLASSIFY_ORGANIZATION","GRANT_ORGANIZATION_MEMBER",
   "REVOKE_ORGANIZATION_MEMBER","SET_FEE_POLICY",
   "BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA",
-  "CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD",
+  "CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","LINK_HOUSEHOLD",
 ]);
 
 function validate(action:string,raw:unknown):Record<string,unknown>|null{
   if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
   const x=raw as Record<string,unknown>;
   if(action==="SET_STAFF_PERMISSION")
-    return adminOperationId(x.accountId)&&["FINANCE","SUPPORT"].includes(String(x.permission))&&
+    return adminOperationId(x.accountId)&&["FINANCE","SUPPORT","OPERATIONS"].includes(String(x.permission))&&
       typeof x.active==="boolean"
       ? {accountId:x.accountId,permission:x.permission,active:x.active}:null;
   if(action==="LINK_HOUSEHOLD"){
@@ -73,9 +74,12 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
         evidenceReference:evidence}:null;
   }
   if(action==="CREATE_PROGRAM"){
+    if(x.programKind!==undefined&&x.programKind!=="SUPPORTIVE"&&x.programKind!=="WELFARE")return null;
     const name=cleanText(x.name,120),funding=cleanText(x.fundingReference,1000);
     const categories=Array.isArray(x.categoryIds)?x.categoryIds:null;
     const organization=x.organizationId;
+    if(x.programKind==="WELFARE"&&(x.fundingOrigin!=="ORGANIZATION"||x.allocationMode!=="ORGANIZATION_DEFINED"||!adminOperationId(organization)))return null;
+    if(!(x.fundingOrigin==="HANA"||x.fundingOrigin==="ORGANIZATION")||!(x.allocationMode==="HANA_MODEL"||x.allocationMode==="ORGANIZATION_DEFINED")||(x.fundingOrigin==="HANA"&&x.allocationMode!=="HANA_MODEL")||(x.fundingOrigin==="ORGANIZATION"&&!adminOperationId(organization)))return null;
     if(!name||!funding||!Number.isSafeInteger(x.fundedRial)||
        Number(x.fundedRial)<1||typeof x.expiresAtUtc!=="string"||
        x.expiresAtUtc.length>50||!Number.isFinite(Date.parse(x.expiresAtUtc))||
@@ -85,7 +89,23 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
        !(organization===null||adminOperationId(organization))) return null;
     return {name,fundingReference:funding,fundedRial:x.fundedRial,
       expiresAtUtc:x.expiresAtUtc,categoryIds:categories,
-      organizationId:organization};
+      organizationId:organization,fundingOrigin:x.fundingOrigin,allocationMode:x.allocationMode,...(x.programKind==="WELFARE"?{programKind:"WELFARE"}:{})};
+  }
+  if(action==="ALLOCATE_WELFARE_CREDIT"){
+    const approvalReference=cleanText(x.approvalReference,1000);if(!adminOperationId(x.programId)||!approvalReference||!Array.isArray(x.beneficiaries)||x.beneficiaries.length<1||x.beneficiaries.length>500)return null;
+    const beneficiaries=[];for(const raw of x.beneficiaries){if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;const item=raw as Record<string,unknown>;if(Object.keys(item).length!==2||!adminOperationId(item.accountId)||!Number.isSafeInteger(item.amountRial)||Number(item.amountRial)<1)return null;beneficiaries.push({accountId:item.accountId,amountRial:item.amountRial});}return {programId:x.programId,approvalReference,beneficiaries};
+  }
+  if(action==="ALLOCATE_ORGANIZATION_CREDIT"){
+    const approvalReference=cleanText(x.approvalReference,1000);
+    if(!adminOperationId(x.programId)||!approvalReference||!Array.isArray(x.beneficiaries)||x.beneficiaries.length<1||x.beneficiaries.length>500)return null;
+    const beneficiaries=[];
+    for(const raw of x.beneficiaries){
+      if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+      const item=raw as Record<string,unknown>;
+      if(!adminOperationId(item.accountId)||!adminOperationId(item.householdKey)||!Number.isSafeInteger(item.amountRial)||Number(item.amountRial)<1)return null;
+      beneficiaries.push({accountId:item.accountId,householdKey:item.householdKey,amountRial:item.amountRial});
+    }
+    return {programId:x.programId,approvalReference,beneficiaries};
   }
   if(action==="ALLOCATE_CREDIT"){
     if(!adminOperationId(x.programId)||!Number.isSafeInteger(x.poolRial)||
@@ -124,12 +144,14 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
       ? {contentId:x.contentId,published:x.published,expectedVersion:x.expectedVersion}:null;
   if(action==="CREATE_ORGANIZATION"){
     const name=cleanText(x.name,200),ref=cleanText(x.registrationReference,1000);
-    return name&&ref?{name,registrationReference:ref}:null;
+    return name&&ref&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{name,registrationReference:ref,cooperationType:x.cooperationType}:null;
   }
+  if(action==="CLASSIFY_ORGANIZATION") return adminOperationId(x.organizationId)&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{organizationId:x.organizationId,cooperationType:x.cooperationType}:null;
   if(action==="GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(x.organizationId)&&adminOperationId(x.accountId)&&
-      ["MANAGER","BENEFICIARY"].includes(String(x.role))
-      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role}:null;
+      (x.role==="MANAGER"&&x.memberGroup==null||x.role==="BENEFICIARY"&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(x.memberGroup)))
+      &&((x.enrollmentId==null&&x.approvalReference==null)||(x.role==="BENEFICIARY"&&adminOperationId(x.enrollmentId)&&cleanText(x.approvalReference,1000)))
+      ? {organizationId:x.organizationId,accountId:x.accountId,role:x.role,...(x.role==="BENEFICIARY"?{memberGroup:x.memberGroup}:{}),...(x.enrollmentId!=null?{enrollmentId:x.enrollmentId,approvalReference:cleanText(x.approvalReference,1000)}:{})}:null;
   if(action==="REVOKE_ORGANIZATION_MEMBER")
     return adminOperationId(x.membershipId)?{membershipId:x.membershipId}:null;
   if(action==="SET_FEE_POLICY"){
@@ -151,7 +173,7 @@ export async function forwardAdminOperations(
     return fail(401,"برای دسترسی مدیریتی ابتدا وارد شوید.");
 
   let upstream="",expectedPage=1,parseKind:AdminResourceKind|null=null;
-  let body:string|undefined,key:string|undefined,summary=false,integrity=false;
+  let body:string|undefined,key:string|undefined,summary=false,integrity=false,payouts=false;
 
   if(method==="GET"&&segments.length===1&&segments[0]==="summary"&&
       request.nextUrl.searchParams.size===0){
@@ -159,7 +181,9 @@ export async function forwardAdminOperations(
   } else if(method==="GET"&&segments.length===1&&segments[0]==="integrity"&&
       request.nextUrl.searchParams.size===0){
     upstream="/api/v1/commerce/resources/INTEGRITY"; integrity=true;
-  } else if(method==="GET"&&segments.length===1&&resourceMap[segments[0]]){
+  } else if(method==="GET"&&segments.length===1&&segments[0]==="payout-batches"){
+    const p=page(request);if(p===null)return fail(400,"صفحه‌بندی معتبر نیست.");expectedPage=p;payouts=true;upstream="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page="+p;
+  } else if(method==="GET"&&segments.length===1&&Object.hasOwn(resourceMap,segments[0])){
     const p=page(request); if(p===null)return fail(400,"صفحه‌بندی معتبر نیست.");
     expectedPage=p; const mapped=resourceMap[segments[0]];
     parseKind=mapped.parse;
@@ -219,6 +243,7 @@ export async function forwardAdminOperations(
       return parsed?NextResponse.json(parsed,{headers:noStore}):
         fail(503,"پاسخ کنترل یکپارچگی قابل اعتماد نیست.");
     }
+    if(payouts){const data=parseAdminPayoutPage(raw,expectedPage,true);return data?NextResponse.json(data,{headers:noStore}):fail(503,"اطلاعات تسویه روزانه قابل تأیید نیست.");}
     const parsed=parseAdminResourcePage(parseKind!,raw,expectedPage);
     return parsed?NextResponse.json(parsed,{headers:noStore}):
       fail(503,"پاسخ منبع مدیریتی قابل اعتماد نیست.");

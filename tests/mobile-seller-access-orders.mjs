@@ -14,7 +14,7 @@ const approved = {
   sellerAccess: true, sellerPanelEnabled: true,
   trackingCode: "HNA-0123456789ABCDEF",
   activatedAtUtc: "2026-10-05T11:00:00Z",
-  storeName: "فروشگاه واقعی", businessName: "کسب و کار تأییدشده",
+  storeName: "فروشگاه واقعی", businessName: "کسب و کار تأییدشده",displayName:"علی رضایی",jobTitle:"مدیر فروشگاه",
   offeringType: "GOOD",
   capabilities: {
     dashboard: true, orders: true, listings: true, serviceListings: false,
@@ -34,6 +34,8 @@ const makeStore = (initial = token) => {
 
 test("seller access accepts only approved active complete backend capability identity", () => {
   assert.equal(parseSellerIdentity(approved)?.storeName, approved.storeName);
+  assert.equal(parseSellerIdentity(approved)?.displayName,"علی رضایی");assert.equal(parseSellerIdentity(approved)?.jobTitle,"مدیر فروشگاه");
+  assert.equal(parseSellerIdentity({...approved,displayName:""}),null);assert.equal(parseSellerIdentity({...approved,jobTitle:"نامعتبر"}),null);
   assert.equal(parseSellerIdentity({ ...approved, sellerPanelEnabled: false }), null);
   assert.equal(parseSellerIdentity({ ...approved, capabilities: {
     ...approved.capabilities, orders: false,

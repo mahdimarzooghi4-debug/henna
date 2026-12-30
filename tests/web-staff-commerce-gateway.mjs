@@ -16,7 +16,8 @@ const token = "hn1_" + Buffer.alloc(32, 9).toString("base64url");
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
   "base64");
-let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", actorId=ORDER;
+let mode = "ok", payoutMode="ok";
+let server, web, logs = "", calls = [], broken = false, packagingMode = "ok", intakeMode="ok", actorId=ORDER;
 const packagingInput = {
   productId: PRODUCT, expectedVersion: 1, shipmentModel: "BAG_BASED", bagCount: 2, loadClass: "M",
   estimatedWeightKg: 1.25, fragile: null, liquid: false, keepUpright: true,
@@ -109,6 +110,12 @@ async function main() {
       if (req.method === "GET" && req.url === "/api/v1/support/incidents?page=1")
         return res.end(JSON.stringify({ items: [rawIncident()],
           page: 1, pageSize: 20 }));
+      if(req.url==="/api/v1/seller/availability"){
+        assert.equal(req.headers["x-hana-expected-actor"],ORDER);
+        if(intakeMode==="stale"){res.statusCode=409;return res.end(JSON.stringify({error:"SELLER_AVAILABILITY_VERSION_CHANGED"}));}
+        const state=req.method==="GET"?{SellerId:ORDER,AcceptingOrders:true,Version:0,UpdatedAtUtc:null}:{SellerId:ORDER,AcceptingOrders:false,Version:1,UpdatedAtUtc:"2026-12-29T10:00:00Z"};
+        return res.end(JSON.stringify(intakeMode==="foreign"?{...state,SellerId:ITEM}:intakeMode==="wrongVersion"?{...state,Version:5}:state));
+      }
       if (req.method === "GET" && req.url === "/api/v1/auth/session")
         return res.end(JSON.stringify({accountId:actorId}));
       if (req.method === "GET" && req.url === "/api/v1/seller/mono-packaging-profiles?page=2")
@@ -124,6 +131,15 @@ async function main() {
           req.url === "/api/v1/seller/service-listings?page=1")
         return res.end(JSON.stringify({ items: [rawServiceListing()],
           page: 1, pageSize: 20 }));
+      if(req.method==="GET"&&req.url==="/api/v1/seller/payout-batches?page=1"){
+        const a={GrossRial:2000,RefundRial:100,PenaltyRial:50,FixedFeeRial:100,NetRial:1750};
+        const item={...a,Id:ITEM,CycleId:PRODUCT,SellerId:payoutMode==="foreign"?ID:ORDER,BusinessDate:"2026-10-05",CutoffUtc:"2026-10-05T20:30:00Z",PreparedAtUtc:"2026-10-05T20:31:00Z",State:"AWAITING_VERIFIED_BANK_DESTINATION",Lines:[{...a,SettlementId:ID,OrderId:ORDER,FeeVersion:"fee-ci"}]};
+        if(payoutMode==="badTotal")item.NetRial=1751;
+        if(payoutMode==="unconfirmed")item.BankStatus="FINANCE_REVIEW_REQUIRED";
+        if(payoutMode==="badProof")item.BankStatus="CONFIRMED_RECONCILED";
+        if(payoutMode==="confirmed"){item.BankStatus="CONFIRMED_RECONCILED";item.BankConfirmedAtUtc="2026-10-05T20:32:00Z";item.BankReference="sensitive-bank-reference";item.DestinationReference="sensitive-destination";}
+        return res.end(JSON.stringify({items:[item],page:1,pageSize:20}));
+      }
       if (req.method === "GET" && req.url === "/api/v1/seller/settlements?page=1")
         return res.end(JSON.stringify({ items: [rawSettlement],
           page: 1, pageSize: 20 }));
@@ -137,7 +153,7 @@ async function main() {
           settlementFeeRial: 200, settlementNetRial: 5300,
           financeReviewRequired: 1, BuyerIds: ["SECRET-BUYER"],
         }));
-      if (req.method === "GET" && req.url === "/api/v1/me/notifications?page=1")
+      if (req.method === "GET" && req.url === "/api/v1/seller/notifications?page=1")
         return res.end(JSON.stringify({ items: [rawNotification()],
           page: 1, pageSize: 20 }));
       if (req.method === "GET" && req.url === "/api/v1/me/tickets?page=1")
@@ -151,11 +167,15 @@ async function main() {
       if (req.method === "POST" &&
           req.url === "/api/v1/me/notifications/" + ID + "/read")
         return res.end(JSON.stringify(rawNotification(true)));
-      if (req.method === "POST" && req.url === "/api/v1/support/tickets")
+      if (req.method === "POST" && req.url === "/api/v1/seller/tickets")
         return res.end(JSON.stringify(rawTicket()));
       if (req.method === "POST" &&
-          req.url === "/api/v1/seller/orders/" + ORDER + "/state")
-        return res.end(JSON.stringify(rawOrder("PREPARING", 2)));
+          req.url === "/api/v1/seller/orders/" + ORDER + "/state") {
+        const input=JSON.parse(body);
+        if(input.state==="CANCELLED") return res.end(JSON.stringify({...rawOrder("CANCELLED",input.expectedVersion+1),FulfillmentMode:"PICKUP",RefundState:mode==="bad-cancel-proof"?"NONE":"REFUNDED",CancelledBy:"SELLER",CancellationReason:input.reason}));
+        return res.end(JSON.stringify(mode === "wrong-seller-order"
+          ? {...rawOrder("PREPARING",2),Id:ID} : rawOrder("PREPARING", 2)));
+      }
       if (req.method === "POST" &&
           req.url === "/api/v1/seller/item-returns/" + ID + "/contact")
         return res.end(JSON.stringify({
@@ -258,6 +278,24 @@ async function main() {
   assert.deepEqual(JSON.parse(calls.at(-1).body),
     {expectedVersion:1,state:"PREPARING"});
 
+  mode="wrong-seller-order";
+  const wrongSellerOrder=await post("seller",`orders/${ORDER}/state`,{expectedVersion:1,state:"PREPARING"});
+  assert.equal(wrongSellerOrder.status,503);
+  assert.equal(wrongSellerOrder.headers.get("cache-control"),"no-store");
+  assert.equal((await wrongSellerOrder.text()).includes(ID),false);
+  mode="ok";
+
+  const beforeCancel=calls.length;
+  assert.equal((await post("seller",`orders/${ORDER}/state`,{expectedVersion:2,state:"CANCELLED"})).status,400);
+  assert.equal(calls.length,beforeCancel);
+  const cancelInput={expectedVersion:2,state:"CANCELLED",reason:"STORE_CLOSED"};
+  mode="bad-cancel-proof";
+  assert.equal((await post("seller",`orders/${ORDER}/state`,cancelInput)).status,503);
+  mode="ok";
+  const cancelled=await post("seller",`orders/${ORDER}/state`,cancelInput);
+  assert.equal(cancelled.status,200);
+  assert.equal((await cancelled.json()).cancelledBy,"SELLER");
+  assert.deepEqual(JSON.parse(calls.at(-1).body),cancelInput);
   const offers = await sellerGet("offers?page=1");
   assert.equal(offers.status, 200);
   const offerBody = await offers.json();
@@ -309,6 +347,23 @@ async function main() {
   assert.equal((await stale.json()).code,"PACKAGING_PROFILE_VERSION_CHANGED");
   packagingMode="ok";
 
+  const intakeHeader={"X-Hana-Expected-Account":ORDER};
+  const intakeGet=()=>fetch(base+"/api/seller/commerce/availability",{headers:{...cookie,...intakeHeader}});
+  assert.equal((await sellerGet("availability")).status,400);
+  assert.equal((await fetch(base+"/api/seller/commerce/availability?page=1",{headers:{...cookie,...intakeHeader}})).status,400);
+  assert.deepEqual(await (await intakeGet()).json(),{sellerId:ORDER,acceptingOrders:true,version:0,updatedAtUtc:null});
+  const pause={acceptingOrders:false,expectedVersion:0};
+  assert.equal((await post("seller","availability",pause)).status,400);
+  assert.equal((await post("seller","availability",{...pause,sellerId:ITEM},intakeHeader)).status,400);
+  assert.equal((await post("seller","availability",pause,{...intakeHeader,Origin:"https://evil.test"})).status,403);
+  actorId=ITEM;assert.equal((await post("seller","availability",pause,intakeHeader)).status,409);actorId=ORDER;
+  const paused=await post("seller","availability",pause,intakeHeader);
+  assert.equal(paused.status,200);assert.equal((await paused.json()).acceptingOrders,false);
+  intakeMode="foreign";assert.equal((await intakeGet()).status,503);assert.equal((await post("seller","availability",pause,intakeHeader)).status,503);
+  intakeMode="wrongVersion";assert.equal((await post("seller","availability",pause,intakeHeader)).status,503);
+  intakeMode="stale";assert.equal((await post("seller","availability",pause,intakeHeader)).status,409);
+  intakeMode="ok";
+
   const services = await sellerGet("service-listings?page=1");
   assert.equal(services.status, 200);
   const serviceBody = await services.json();
@@ -324,6 +379,14 @@ async function main() {
   const settlements = await sellerGet("settlements?page=1");
   assert.equal(settlements.status, 200);
   assert.equal((await settlements.json())[0].netRial, -500);
+  const payoutGet=()=>fetch(base+"/api/seller/commerce/payout-batches?page=1",{headers:{...cookie,"X-Hana-Expected-Account":ORDER}});
+  assert.equal((await sellerGet("payout-batches?page=1")).status,400);
+  const payouts=await payoutGet();assert.equal(payouts.status,200);assert.equal((await payouts.json())[0].lines[0].netRial,1750);
+  payoutMode="foreign";assert.equal((await payoutGet()).status,503);
+  payoutMode="badTotal";assert.equal((await payoutGet()).status,503);
+  payoutMode="unconfirmed";const unconfirmed=await payoutGet();assert.equal(unconfirmed.status,200);assert.equal((await unconfirmed.json())[0].bankStatus,"FINANCE_REVIEW_REQUIRED");
+  payoutMode="badProof";assert.equal((await payoutGet()).status,503);
+  payoutMode="confirmed";const confirmed=await payoutGet();assert.equal(confirmed.status,200);const confirmedBody=await confirmed.json();assert.equal(confirmedBody[0].bankStatus,"CONFIRMED_RECONCILED");assert.equal(confirmedBody[0].bankConfirmedAtUtc,"2026-10-05T20:32:00Z");assert.ok(!JSON.stringify(confirmedBody).includes("sensitive-"));payoutMode="ok";
 
   const report = await sellerGet("report");
   assert.equal(report.status, 200);

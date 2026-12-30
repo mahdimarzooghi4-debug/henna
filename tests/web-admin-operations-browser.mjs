@@ -1,3 +1,4 @@
+import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
@@ -110,6 +111,7 @@ async function main(){
       assert.equal(input.fundedRial,10000);
       assert.deepEqual(input.categoryIds,[CATEGORY]);
       assert.equal(input.organizationId,null);
+      assert.equal(input.fundingOrigin,"HANA");assert.equal(input.allocationMode,"HANA_MODEL");
       assert.ok(Number.isFinite(Date.parse(input.expiresAtUtc)));
       programs=[{id:PROGRAM,name:"برنامه مرورگر",fundedRial:10000,
         unallocatedRial:10000,expiresAtUtc:input.expiresAtUtc,
@@ -138,6 +140,7 @@ async function main(){
   await page.getByRole("heading",{name:"عملیات ادمین"}).waitFor();
   await page.getByText("۱۲٬۰۰۰ ریال",{exact:true}).waitFor();
   await page.getByText("سازگاری داخلی داده‌ها تأیید شد.",{exact:true}).waitFor();
+  await assertResponsivePanel(page);
 
   await page.getByPlaceholder("UUID حساب").first().fill(ACCOUNT);
   await page.getByLabel("فعال").uncheck();

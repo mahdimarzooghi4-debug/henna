@@ -22,3 +22,19 @@ test("stopped cart rejects stale asynchronous rendering",async()=>{
  let resolve,state,count=0;const api={cart:()=>new Promise(r=>resolve=r)};
  const c=new NativeCartController(api,catalog,()=>ID,s=>{state=s;count++;});c.start();c.stop();resolve(cart);await new Promise(r=>setTimeout(r,5));assert.equal(count,1);assert.equal(state.cart,null);
 });
+test("first addition, repeated addition and final removal use the current cart version",async()=>{
+ let state,version=0,items=[];const requests=[];
+ const api={cart:async()=>({id:ID,version,items}),post:async intent=>{
+   const body=JSON.parse(intent.body);requests.push(body);
+   assert.equal(body.expectedVersion,version);version++;
+   items=body.quantity?[{productId:body.productId,quantity:body.quantity}]:[];
+   return {id:ID,version,items};
+ }};
+ const c=new NativeCartController(api,catalog,()=>ID,s=>state=s);
+ c.start();await wait(()=>state?.cart&&!state.busy);
+ await c.add(ID,2);assert.equal(state.cart.items[0].quantity,2);
+ await c.add(ID,1);assert.equal(state.cart.items[0].quantity,3);
+ await c.set(ID,0);assert.deepEqual(state.cart.items,[]);
+ assert.deepEqual(requests.map(r=>[r.quantity,r.expectedVersion]),[[2,0],[3,1],[0,2]]);
+ c.stop();
+});

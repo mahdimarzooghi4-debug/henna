@@ -111,6 +111,13 @@ public sealed class MonoDeliveryCorrelationStore(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockOrderAsync(orderId, cancellationToken);
         var order = await RequireDeliverableOrderAsync(orderId, cancellationToken);
+        // The persisted order's buyer-owned destination is the snapshot. Never
+        // use an editable address-book entry or caller-supplied contact details.
+        var destination = order.Address;
+        if (destination is null || destination.BuyerId != order.BuyerId
+            || request.Dropoff != new MonoDeliveryLocation(
+                destination.Text, destination.Latitude, destination.Longitude))
+            throw new MonoDeliveryCorrelationException("ORDER_DROPOFF_MISMATCH");
         var mapping = await db.MonoSellerBranchMappings.AsNoTracking()
             .SingleOrDefaultAsync(item => item.SellerId == order.SellerId, cancellationToken);
         if (mapping is null)
@@ -263,7 +270,7 @@ public sealed class MonoDeliveryCorrelationStore(
         if (document is null)
             throw new MonoDeliveryCorrelationException("ORDER_NOT_FOUND");
         var order = JsonSerializer.Deserialize<Order>(document.Body);
-        if (order is null || order.Id != orderId
+        if (order is null || order.Id != orderId || document.OwnerId != order.BuyerId
             || order.FulfillmentMode != "DELIVERY"
             || order.State is "CANCELLED" or "COLLECTED")
             throw new MonoDeliveryCorrelationException("ORDER_NOT_DELIVERABLE");

@@ -94,3 +94,5 @@ test("native support marks only a real unread notification",async()=>{
   assert.equal(state.intent,null);
   controller.stop();
 });
+
+import "./buyer-ticket-thread.mjs";

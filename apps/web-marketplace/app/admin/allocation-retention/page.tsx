@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
+const recordedTime=(v:string)=>new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(v));
 import { useEffect, useState } from "react";
 import {
   parseAllocationRetentionEvents,
@@ -92,7 +95,8 @@ async function sendPurge(intent: AllocationRetentionIntent) {
   return parsed;
 }
 
-export default function AllocationRetentionPage() {
+export default function AllocationRetentionPage() {return <AdminAccess roles={["admin"]}><AllocationRetentionPageBody/></AdminAccess>}
+function AllocationRetentionPageBody() {
   const [cutoff, setCutoff] = useState("");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -114,7 +118,7 @@ export default function AllocationRetentionPage() {
       if (!restored) return;
       setPending(restored);
       setNotice(
-        "نتیجه یک حذف retention قطعی نیست. همان cutoff، digest، دلیل، بدنه و کلید برای تکرار امن بازیابی شد.",
+        "نتیجه حذف قبلی قطعی نیست؛ همان درخواست و دلیل برای تکرار ایمن بازیابی شد.",
       );
     } catch {
       setStorageFailure(
@@ -160,7 +164,7 @@ export default function AllocationRetentionPage() {
       setPreview(data);
       setNotice(data.selectedSnapshotCount === 0
         ? "در این cutoff هیچ رکورد پژوهشی واجد شرایط حذف نیست."
-        : "پیش‌نمایش آماده است. قبل از حذف، تعدادها و digest را بررسی کنید.");
+        : "پیش‌نمایش آماده است. قبل از حذف، تعدادها و شناسه پیش‌نمایش را بررسی کنید.");
     } catch (e) {
       setError(e instanceof Error
         ? e.message : "پیش‌نمایش retention ممکن نشد.");
@@ -186,11 +190,11 @@ export default function AllocationRetentionPage() {
       setConfirmed(false);
       setReason("");
       setNotice(
-        "Retention اجرا و audit شد: " +
+        "حذف پژوهشی انجام و ثبت شد: " +
         result.deletedSnapshotCount +
-        " snapshot و " +
+        " ارزیابی و " +
         result.deletedOutcomeCount +
-        " outcome حذف شد.",
+        " مشاهده حذف شد.",
       );
       setEventsPage(1);
       const history = await fetchEvents(1);
@@ -199,7 +203,7 @@ export default function AllocationRetentionPage() {
       if (e instanceof RequestError && e.status === 503) {
         setPending(intent);
         setNotice(
-          "نتیجه retention قطعی نیست. فقط همان درخواست ذخیره‌شده را تکرار کنید؛ درخواست جدید مجاز نیست.",
+          "نتیجه حذف پژوهشی قطعی نیست. فقط همان درخواست ذخیره‌شده را تکرار کنید؛ درخواست جدید مجاز نیست.",
         );
       } else {
         if (!clearAllocationRetentionIntent(intent.key)) {
@@ -246,16 +250,11 @@ export default function AllocationRetentionPage() {
     : null;
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training">امتیازدهی و آموزش</Link>
-      <Link href="/auth">ورود</Link>
-    </header>
-    <h1>Retention داده‌های پژوهشی تخصیص</h1>
+    <AdminAiHeader active="retention" subtitle="کنترل نگهداری داده پژوهشی با پیش‌نمایش و دلیل"/>
+    <h1>نگهداری داده پژوهشی</h1>
     <aside className={styles.note}>
       این ابزار فقط برای داده‌های منتسبِ پژوهشی است. حنا هیچ مدت نگهداری
-      پیش‌فرضی تعیین نمی‌کند. snapshotهای first-party، داده‌های دارای label،
-      training، proposal یا runtime lineage از این purge خارج‌اند. ابتدا
-      Preview بگیرید و سپس فقط همان digest را با دلیل صریح تأیید کنید.
+      پیش‌فرضی تعیین نمی‌کند. داده‌های داخلی حنا و داده‌های مرتبط با امتیازدهی، آموزش، پیشنهاد یا اجرای مدل از این حذف مستثنا هستند. ابتدا پیش‌نمایش را بگیرید و فقط همان مجموعه را با دلیل صریح تأیید کنید.
     </aside>
 
     {storageFailure &&
@@ -267,13 +266,13 @@ export default function AllocationRetentionPage() {
       <section className={styles.card}>
         <h2>درخواست حذف با نتیجه نامشخص</h2>
         <p>
-          cutoff: <b dir="ltr" className={styles.version}>
-            {pendingDetails.cutoffUtc}
+          تاریخ پایان نگهداری: <b dir="ltr" className={styles.version}>
+            {recordedTime(pendingDetails.cutoffUtc)}
           </b>
         </p>
         <p>
-          digest: <b dir="ltr" className={styles.version}>
-            {pendingDetails.previewDigest}
+          شناسه پیش‌نمایش: <b dir="ltr" className={styles.version}>
+            {pendingDetails.previewDigest.slice(-12).toUpperCase()}
           </b>
         </p>
         <p>دلیل ثبت‌شده: {pendingDetails.reason}</p>
@@ -288,7 +287,7 @@ export default function AllocationRetentionPage() {
 
     <section className={styles.card}>
       <h2>۱. پیش‌نمایش رکوردهای واجد شرایط</h2>
-      <label htmlFor="retention-cutoff">cutoff صریح</label>
+      <label htmlFor="retention-cutoff">بازه پایان نگهداری</label>
       <input
         id="retention-cutoff"
         type="datetime-local"
@@ -301,8 +300,7 @@ export default function AllocationRetentionPage() {
         }}
       />
       <p>
-        زمان واردشده با منطقه زمانی دستگاه شما تفسیر و به UTC تبدیل می‌شود.
-        هیچ cutoff خودکاری انتخاب نمی‌شود.
+        زمان بر اساس منطقه زمانی دستگاه شما ثبت می‌شود؛ تاریخ خودکار انتخاب نمی‌شود.
       </p>
       <button
         type="button"
@@ -310,34 +308,32 @@ export default function AllocationRetentionPage() {
           storageFailure !== null || !cutoff}
         onClick={() => void loadPreview()}
       >
-        {busy ? "در حال بررسی…" : "گرفتن Preview"}
+        {busy ? "در حال بررسی…" : "پیش‌نمایش رکوردهای واجد شرایط"}
       </button>
     </section>
 
     {preview && <section className={styles.card}>
-      <h2>۲. بررسی Preview و تأیید حذف</h2>
+      <h2>۲. بررسی پیش‌نمایش و تأیید حذف</h2>
       <dl className={styles.weights}>
-        <div><dt>کل واجد شرایط</dt>
-          <dd>{preview.totalEligibleSnapshotCount}</dd></div>
-        <div><dt>snapshot این batch</dt>
-          <dd>{preview.selectedSnapshotCount}</dd></div>
-        <div><dt>outcome وابسته</dt>
-          <dd>{preview.selectedOutcomeCount}</dd></div>
+        <div><dt>کل ارزیابی‌های واجد شرایط</dt>
+          <dd>{preview.totalEligibleSnapshotCount.toLocaleString("fa-IR")}</dd></div>
+        <div><dt>ارزیابی پژوهشی این مرحله</dt>
+          <dd>{preview.selectedSnapshotCount.toLocaleString("fa-IR")}</dd></div>
+        <div><dt>مشاهدات وابسته</dt>
+          <dd>{preview.selectedOutcomeCount.toLocaleString("fa-IR")}</dd></div>
       </dl>
       {preview.truncated &&
         <p className={styles.error}>
-          بیش از ۵۰۰۰ snapshot واجد شرایط است. این درخواست فقط batch
-          نمایش‌داده‌شده را حذف می‌کند؛ برای batch بعدی باید Preview جدید
-          بگیرید.
+          بیش از ۵۰۰۰ ارزیابی واجد شرایط است. این درخواست فقط مجموعه نمایش‌داده‌شده را حذف می‌کند؛ برای مجموعه بعدی باید پیش‌نمایش جدید بگیرید.
         </p>}
       <p>
-        cutoff UTC: <b dir="ltr" className={styles.version}>
-          {preview.cutoffUtc}
+        تاریخ پایان نگهداری: <b dir="ltr" className={styles.version}>
+          {recordedTime(preview.cutoffUtc)}
         </b>
       </p>
       <p>
-        Preview digest: <b dir="ltr" className={styles.version}>
-          {preview.previewDigest}
+        شناسه پیش‌نمایش: <b dir="ltr" className={styles.version}>
+          {preview.previewDigest.slice(-12).toUpperCase()}
         </b>
       </p>
       <label htmlFor="retention-reason">دلیل مصوب حذف</label>
@@ -358,8 +354,7 @@ export default function AllocationRetentionPage() {
             preview.selectedSnapshotCount < 1}
           onChange={e => setConfirmed(e.target.checked)}
         />
-        تعدادها، cutoff و digest بالا را بررسی کرده‌ام و حذف همین batch
-        پژوهشی را تأیید می‌کنم.
+        تعداد، تاریخ و شناسه پیش‌نمایش را بررسی کرده‌ام و حذف همین مجموعه پژوهشی را تأیید می‌کنم.
       </label>
       <button
         type="button"
@@ -368,31 +363,31 @@ export default function AllocationRetentionPage() {
           !confirmed || !reason.trim()}
         onClick={() => void startPurge()}
       >
-        {busy ? "در حال اجرای retention…" : "حذف batch پژوهشی و ثبت audit"}
+        {busy ? "در حال حذف…" : "حذف داده پژوهشی و ثبت سابقه"}
       </button>
     </section>}
 
     <section className={styles.card}>
-      <h2>سابقهٔ Audit Retention</h2>
+      <h2>سوابق نگهداری داده</h2>
       {eventsBusy && <p>در حال دریافت سابقه…</p>}
       {!eventsBusy && events.length === 0 &&
-        <p>سابقه retention در این صفحه وجود ندارد.</p>}
+        <p>سابقه نگهداری در این صفحه وجود ندارد.</p>}
       {events.length > 0 && <div className={styles.table}>
         <table>
           <thead><tr>
             <th>زمان اجرا</th>
-            <th>cutoff</th>
-            <th>snapshot</th>
-            <th>outcome</th>
+            <th>پایان نگهداری</th>
+            <th>ارزیابی</th>
+            <th>مشاهده</th>
             <th>مدیر</th>
             <th>دلیل</th>
           </tr></thead>
           <tbody>{events.map(event => <tr key={event.id}>
-            <td dir="ltr">{event.recordedAtUtc}</td>
-            <td dir="ltr">{event.cutoffUtc}</td>
-            <td>{event.deletedSnapshotCount}</td>
-            <td>{event.deletedOutcomeCount}</td>
-            <td dir="ltr">{event.actorAccountId}</td>
+            <td>{recordedTime(event.recordedAtUtc)}</td>
+            <td>{recordedTime(event.cutoffUtc)}</td>
+            <td>{event.deletedSnapshotCount.toLocaleString("fa-IR")}</td>
+            <td>{event.deletedOutcomeCount.toLocaleString("fa-IR")}</td>
+            <td dir="ltr">{event.actorAccountId.slice(-8).toUpperCase()}</td>
             <td>{event.reason}</td>
           </tr>)}</tbody>
         </table>
@@ -405,7 +400,7 @@ export default function AllocationRetentionPage() {
         >
           قبلی
         </button>
-        <span>صفحه {eventsPage}</span>
+        <span>صفحه {eventsPage.toLocaleString("fa-IR")}</span>
         <button
           type="button"
           disabled={eventsBusy || events.length < 20 || eventsPage >= 10000}

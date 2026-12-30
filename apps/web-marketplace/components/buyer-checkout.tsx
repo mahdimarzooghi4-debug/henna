@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
+import {readAllBuyerAddresses,selectedAddressId,addressTitle} from "../../../packages/buyer-commerce/saved-addresses";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, rial, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type CommerceIntent } from "../lib/buyer-commerce";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, buyerGet, buyerPost, commerceId, commerceIntent, buyerCheckoutPolicy, buyerAddressPoint, checkoutMoney, rankBuyerComparisons, buyerComparisonLabel, buyerQuoteChanged, checkoutInvalidatesQuote, checkoutQuoteMatchesRequest, type BuyerAddress, type BuyerCart, type BuyerComparison, type BuyerCredit, type BuyerOrder, type BuyerQuote, type SubstituteProposal, type CommerceIntent } from "../lib/buyer-commerce";
 import { parseBuyerProduct, type BuyerProduct } from "../lib/buyer-catalog";
 import { BuyerCommerceStatus } from "./buyer-commerce-status";
 import { CoordinateMapPicker } from "./coordinate-map-picker";
@@ -9,43 +10,71 @@ import type { MapPoint } from "../../../packages/buyer-commerce/map-tiles";
 import {
   clearWebCommerceIntent,
   persistWebCommerceIntent,
-  restoreWebCommerceIntent,
+  restoreWebCommerceIntent,legacyBuyerPendingQuarantined,
 } from "../lib/web-pending-commerce";
 type Reference = { id: string; name: string };
 type CheckoutData = { cart: BuyerCart; comparisons: BuyerComparison[]; addresses: BuyerAddress[]; credits: BuyerCredit[]; balanceRial: number };
 export function BuyerCheckout() {
+  const [comparisonBusy,setComparisonBusy]=useState(false),[comparisonError,setComparisonError]=useState(""),[comparisonRevision,setComparisonRevision]=useState(0);
+  const [quoteReviewRequired,setQuoteReviewRequired]=useState(false),[quoteReviewConfirmed,setQuoteReviewConfirmed]=useState(false),[previousTotalRial,setPreviousTotalRial]=useState<number|null>(null);
   const [data, setData] = useState<CheckoutData | null>(null), [error, setError] = useState<Error | null>(null);
   const [products, setProducts] = useState<Record<string, BuyerProduct>>({}), [seller, setSeller] = useState(""), [addressId, setAddressId] = useState(""), [purchaseType, setPurchaseType] = useState<"PERSONAL" | "LEGAL">("PERSONAL");
+  const [requestedCredit,setRequestedCredit]=useState<number|null>(null),[requestedWallet,setRequestedWallet]=useState<number|null>(null);
   const [quote, setQuote] = useState<BuyerQuote | null>(null), [creditId, setCreditId] = useState(""), [disposition, setDisposition] = useState(""), [confirmed, setConfirmed] = useState(false), [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const intent = useRef<CommerceIntent | null>(null), lock = useRef(false);
   const [provinces, setProvinces] = useState<Reference[]>([]), [cities, setCities] = useState<Reference[]>([]), [province, setProvince] = useState(""), [city, setCity] = useState(""), [addressText, setAddressText] = useState(""), [latitude, setLatitude] = useState(""), [longitude, setLongitude] = useState(""), [locationMessage, setLocationMessage] = useState("");
+  const actor = useRef<string | null>(null);
+  const [identityBlocked, setIdentityBlocked] = useState("");
   const addressIdentity = useRef<string | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveSelection=false) => {
     setData(null); setError(null); setQuote(null);
     try {
-      const [cart, comparisons, addresses, credits, wallet] = await Promise.all([buyerGet<BuyerCart>("cart"), buyerGet<BuyerComparison[]>("comparison"), buyerGet<BuyerAddress[]>("addresses"), buyerGet<BuyerCredit[]>("credits"), buyerGet<{ balanceRial: number }>("wallet")]);
-      setData({ cart, comparisons, addresses, credits, balanceRial: wallet.balanceRial }); setAddressId(addresses[0]?.id ?? "");
+      const [cart, addresses, credits, wallet] = await Promise.all([buyerGet<BuyerCart>("cart"), readAllBuyerAddresses(page=>buyerGet<BuyerAddress[]>(page===1?"addresses":"addresses?page="+page)), buyerGet<BuyerCredit[]>("credits"), buyerGet<{ balanceRial: number }>("wallet")]);
+      const comparisons:BuyerComparison[]=[];
+      setData({ cart, comparisons, addresses, credits, balanceRial: wallet.balanceRial }); if(!preserveSelection)setSeller("");setAddressId(current=>selectedAddressId(addresses,current));if(preserveSelection)setComparisonRevision(v=>v+1);
     } catch (e) { setError(e instanceof Error ? e : new BuyerCommerceError(503)); }
   }, []);
   useEffect(() => {
-    try {
-      const restored=restoreWebCommerceIntent("checkout");
-      if(restored){
-        intent.current=restored;
-        setMessage("درخواست خریدِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
+    const abort = new AbortController();
+    async function initialize() {
+      try {
+        const response = await fetch("/api/auth/session", {cache:"no-store",credentials:"same-origin",redirect:"error",signal:abort.signal});
+        if(response.status === 401){if(!abort.signal.aborted)setError(new BuyerCommerceError(401));return;}
+        if(!response.ok)throw Error();
+        const x: unknown=await response.json();
+        if(abort.signal.aborted)return;
+        if(!x || typeof x!=="object" || !("authenticated" in x) || x.authenticated!==true || !("accountId" in x) || !commerceId(x.accountId))throw Error();
+        const id=x.accountId.toLowerCase();
+        const restored=restoreWebCommerceIntent("checkout",id);
+        actor.current=id;
+        if(restored){
+          intent.current=restored;
+          setMessage("درخواست خریدِ تأییدنشده از قبل بازیابی شد؛ همان درخواست را بررسی کنید.");
+        }else if(legacyBuyerPendingQuarantined())setMessage("درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از خرید دوباره، سابقه سفارش را بررسی کنید.");
+        void load();
+      } catch {
+        if(!abort.signal.aborted)setIdentityBlocked("هویت حساب یا درخواست قبلی تأیید نشد. هیچ درخواست خریدی ارسال نمی‌شود. با همان حساب قبلی وارد شوید و صفحه را دوباره باز کنید.");
       }
-    } catch {
-      setError(new BuyerCommerceError(503));
-      setMessage("وضعیت درخواست خرید قبلی قابل اعتماد نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
     }
-    void load();
+    void initialize();
+    return () => { abort.abort(); actor.current=null; };
   }, [load]);
+  useEffect(()=>{
+    setQuote(null);setComparisonError("");setData(d=>d?{...d,comparisons:[]}:d);
+    if(!addressId){setSeller("");setComparisonBusy(false);return;}
+    const abort=new AbortController();setComparisonBusy(true);
+    void buyerGet<BuyerComparison[]>("comparison?addressId="+encodeURIComponent(addressId),abort.signal)
+      .then(comparisons=>{if(!abort.signal.aborted){setData(d=>d?{...d,comparisons}:d);setSeller(current=>comparisons.some(c=>c.sellerId===current&&c.pickupAvailable&&(c.available.length||c.substitutes.length))?current:"");}})
+      .catch(e=>{if(!abort.signal.aborted)setComparisonError(e instanceof Error?e.message:"پیشنهادها دریافت نشد.");})
+      .finally(()=>{if(!abort.signal.aborted)setComparisonBusy(false);});
+    return()=>abort.abort();
+  },[addressId,data?.cart.version,comparisonRevision]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
     if (!data) return; const abort = new AbortController();
     void Promise.all(data.cart.items.map(async i => { try { const r = await fetch("/api/catalog/products/" + i.productId, { cache: "no-store", credentials: "omit", signal: abort.signal }); const p = r.ok ? parseBuyerProduct(await r.json(), i.productId) : null; return p; } catch { return null; } })).then(items => { if (!abort.signal.aborted) setProducts(Object.fromEntries(items.filter((p): p is BuyerProduct => p !== null).map(p => [p.id, p]))); });
     return () => abort.abort();
-  }, [data]);
+  }, [data?.cart]);
   useEffect(() => {
     const abort = new AbortController();
     void fetch("/api/geography/provinces", { cache: "no-store", credentials: "omit", signal: abort.signal }).then(async r => { if (!r.ok) throw Error(); const x = await r.json(); if (!Array.isArray(x.items)) throw Error(); if (!abort.signal.aborted) setProvinces(x.items); }).catch(() => { if (!abort.signal.aborted) setLocationMessage("فهرست استان‌ها دریافت نشد؛ می‌توانید از نشانی ثبت‌شده استفاده کنید یا صفحه را دوباره دریافت کنید."); });
@@ -56,26 +85,32 @@ export function BuyerCheckout() {
     void fetch("/api/geography/cities?provinceId=" + province, { cache: "no-store", credentials: "omit", signal: abort.signal }).then(async r => { if (!r.ok) throw Error(); const x = await r.json(); if (!Array.isArray(x.items)) throw Error(); if (!abort.signal.aborted) setCities(x.items); }).catch(() => { if (!abort.signal.aborted) setLocationMessage("فهرست شهرها دریافت نشد؛ استان را دوباره انتخاب کنید."); });
     return () => abort.abort();
   }, [province]);
-  function resetQuote() { setQuote(null); setConfirmed(false); setDisposition(""); setMessage(""); }
+  function resetQuote(keepReview=false) { setRequestedCredit(null);setRequestedWallet(null);setCreditId("");setQuote(null);setConfirmed(false);setDisposition("");setMessage("");setQuoteReviewConfirmed(false);if(!keepReview){setQuoteReviewRequired(false);setPreviousTotalRial(null);} }
+  function invalidateQuote(){const prior=quote?.itemsTotalRial??previousTotalRial;resetQuote(true);setPreviousTotalRial(prior);setQuoteReviewRequired(true);void load(true);}
   async function run(path: string, body: unknown, onSuccess: (x: unknown) => void) {
-    if (lock.current) return; lock.current = true; setBusy(true); setMessage("");
+    const accountId = actor.current;
+    if (!accountId || lock.current || identityBlocked) return; lock.current = true; setBusy(true); setMessage("");
     intent.current = commerceIntent(intent.current, path, body);
     try {
-      persistWebCommerceIntent("checkout",intent.current);
-      const result = await buyerPost(intent.current);
-      clearWebCommerceIntent(intent.current.key);
+      persistWebCommerceIntent("checkout",intent.current,accountId);
+      const result = await buyerPost(intent.current,accountId);
+      if(intent.current.path==="quotes"&&!checkoutQuoteMatchesRequest(result,JSON.parse(intent.current.body)))throw new BuyerCommerceError(503);
+      if (!clearWebCommerceIntent(intent.current.key,accountId)) throw Error();
       intent.current = null;
       onSuccess(result);
     }
     catch (e) {
-      if (e instanceof BuyerCommerceError && e.status !== 503) {
-        if(intent.current)clearWebCommerceIntent(intent.current.key);
-        intent.current = null;
+      if (e instanceof BuyerCommerceError && (e.status===401 || e.code==="CHECKOUT_ACCOUNT_CHANGED" || e.code==="CHECKOUT_ACCOUNT_REQUIRED")) {
+        actor.current=null;
+        setIdentityBlocked("حساب خرید تأیید نشد. درخواست قبلی حذف نشد؛ برای ادامه با همان حساب وارد شوید و صفحه را دوباره باز کنید.");
+      } else if (e instanceof BuyerCommerceError && !checkoutRetryableStatus(e.status)) {
+        if (intent.current && clearWebCommerceIntent(intent.current.key,accountId)) {intent.current=null;if(checkoutInvalidatesQuote(e))invalidateQuote();}
+        else setIdentityBlocked("وضعیت درخواست قبلی قابل تأیید نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
       } else if (!(e instanceof BuyerCommerceError)) {
-        setError(new BuyerCommerceError(503));
+        setIdentityBlocked("وضعیت درخواست قبلی قابل تأیید نیست؛ درخواست تازه‌ای ارسال نمی‌شود.");
       }
-      setMessage(e instanceof Error ? e.message :
-        "ثبت درخواست تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
+      setMessage(e instanceof BuyerCommerceError && e.status === 429 ? checkoutThrottleMessage :
+        e instanceof Error ? e.message : "ثبت درخواست تأیید نشد؛ همان درخواست را دوباره بررسی کنید.");
       if (e instanceof BuyerCommerceError && e.status === 401) setError(e);
     } finally { lock.current = false; setBusy(false); }
   }
@@ -86,13 +121,15 @@ export function BuyerCheckout() {
   function saveAddress() {
     addressIdentity.current ??= crypto.randomUUID();
     void run("addresses", { addressId: addressIdentity.current, cityId: city, text: addressText.trim(), latitude: Number(latitude), longitude: Number(longitude) }, x => {
-      const a = x as BuyerAddress; setData(d => d ? { ...d, addresses: [a, ...d.addresses.filter(v => v.id !== a.id)] } : d); setAddressId(a.id); addressIdentity.current = null; resetQuote(); setMessage("نشانی ذخیره شد.");
+      const a = x as BuyerAddress; setData(d => d ? { ...d, addresses: [a, ...d.addresses.filter(v => v.id !== a.id)] } : d); setAddressId(a.id);setSeller(""); addressIdentity.current = null; resetQuote(); setMessage("نشانی ذخیره شد.");
     });
   }
-  function receiveQuote(x: unknown) { const q = x as BuyerQuote; setQuote(q); setDisposition(q.unavailable.length ? "" : "KEEP"); setConfirmed(false); setNow(Date.now()); }
+  function receiveSubstitution(x:unknown,sellerId:string) {const cart=x as BuyerCart;setData(d=>d?{...d,cart,comparisons:[]}:d);setSeller(sellerId);resetQuote(true);setMessage("جایگزین با انتخاب شما به سبد اضافه شد.");}
+  function chooseSubstitute(c:BuyerComparison,s:SubstituteProposal){if(!data||!addressId)return;void run("substitution",{sellerId:c.sellerId,addressId,originalProductId:s.originalProductId,offerId:s.candidate.offerId,expectedVersion:data.cart.version,expectedPriceRial:s.candidate.unitPriceRial,expectedOfferVersion:s.candidate.offerVersion,expectedPackLabel:s.packLabel},x=>receiveSubstitution(x,c.sellerId));}
+  function receiveQuote(x: unknown) {const q=x as BuyerQuote;const comparison=data?.comparisons.find(c=>c.sellerId===q.sellerId);const baseline=quote??(comparison?{items:comparison.available,unavailable:comparison.unavailable,itemsTotalRial:comparison.itemsTotalRial}:null);const review=quoteReviewRequired||!baseline||buyerQuoteChanged(baseline,q);setSeller(q.sellerId);setQuoteReviewRequired(review);setQuoteReviewConfirmed(false);setPreviousTotalRial(review?(previousTotalRial??baseline?.itemsTotalRial??null):null);setRequestedCredit(null);setRequestedWallet(null);setCreditId("");setQuote(q);setDisposition(q.unavailable.length?"":"KEEP");setConfirmed(false);setNow(Date.now());}
   function placeOrder() {
-    if (!quote) return;
-    void run("orders", { quoteId: quote.id, creditGrantId: creditId || null, unavailableDisposition: disposition, confirmUnavailable: confirmed }, x => window.location.assign("/orders/" + (x as BuyerOrder).id));
+    if (!quote||!policy.canPlace) return;
+    void run("orders", { quoteId: quote.id, creditGrantId: creditId || null, unavailableDisposition: disposition, confirmUnavailable: confirmed, creditAmountRial:creditAmount,walletAmountRial:cashAmount }, x => window.location.assign("/orders/" + (x as BuyerOrder).id));
   }
   async function retryPending() {
     const pending = intent.current; if (!pending || lock.current) return;
@@ -100,37 +137,41 @@ export function BuyerCheckout() {
     await run(pending.path, JSON.parse(pending.body), x => {
       if (pending.path === "orders") window.location.assign("/orders/" + (x as BuyerOrder).id);
       else if (pending.path === "quotes") receiveQuote(x);
-      else { const a = x as BuyerAddress; setData(d => d ? { ...d, addresses: [a, ...d.addresses.filter(v => v.id !== a.id)] } : d); setAddressId(a.id); addressIdentity.current = null; resetQuote(); setMessage("نشانی ذخیره شد."); }
+      else if(pending.path==="substitution")receiveSubstitution(x,JSON.parse(pending.body).sellerId);
+      else { const a = x as BuyerAddress; setData(d => d ? { ...d, addresses: [a, ...d.addresses.filter(v => v.id !== a.id)] } : d); setAddressId(a.id);setSeller(""); addressIdentity.current = null; resetQuote(); setMessage("نشانی ذخیره شد."); }
     });
   }
   const name = (id: string) => products[id]?.name ?? "نام کالا در دسترس نیست";
   const expirySeconds = quote ? Math.max(0, Math.ceil((Date.parse(quote.expiresAtUtc) - now) / 1000)) : 0;
-  const eligibleCredits = data?.credits.filter(c => c.availableRial > 0 && Date.parse(c.expiresAtUtc) > now && quote && quote.items.every(i => products[i.productId] && c.categoryIds.includes(products[i.productId].categoryId))) ?? [];
-  const selectedCredit = eligibleCredits.find(c => c.id === creditId);
-  const creditAmount = quote && purchaseType === "PERSONAL" && selectedCredit ? Math.min(selectedCredit.availableRial, quote.itemsTotalRial) : 0;
-  const cashAmount = quote ? quote.itemsTotalRial - creditAmount : 0;
+  const policy=buyerCheckoutPolicy({quote,purchaseType,credits:data?.credits??[],products,balanceRial:data?.balanceRial??0,creditId,requestedCredit,requestedWallet,disposition,confirmed,now,quoteReviewRequired,quoteReviewConfirmed});
+  const {credits:eligibleCredits,selectedCredit,creditLimit,credit:creditAmount,cash:cashAmount,gateway,valid:splitValid}=policy;
+  const creditLabel=selectedCredit?.fundKind==="WELFARE"?"اعتبار رفاهی":"اعتبار حمایتی";const hasWelfare=eligibleCredits.some(c=>c.fundKind==="WELFARE");
+  const parseAmount=(raw:string)=>raw===""?null:/^[0-9]+$/.test(raw)?Number(raw)*10:Number.NaN;
   const locked = busy || intent.current !== null;
-  const addressValid = city && addressText.trim() && latitude.trim() && longitude.trim() && Number.isFinite(Number(latitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number.isFinite(Number(longitude)) && Number(longitude) >= -180 && Number(longitude) <= 180;
-  const mapPoint: MapPoint | null =
-    Number.isFinite(Number(latitude)) && Number(latitude) >= -90 &&
-    Number(latitude) <= 90 && Number.isFinite(Number(longitude)) &&
-    Number(longitude) >= -180 && Number(longitude) <= 180
-      ? { latitude: Number(latitude), longitude: Number(longitude) }
-      : null;
+  const mapPoint:MapPoint|null=buyerAddressPoint(latitude,longitude);
+  const addressValid=!!city&&!!addressText.trim()&&!!mapPoint;
   return <main className="commerce-main" dir="rtl" data-node-id="723:2"><p className="commerce-eyebrow">خرید از حنا</p><h1>مقایسهٔ پیشنهادهای فروشندگان</h1><p className="commerce-muted">برای خرید، یک فروشگاه و نشانی را انتخاب کنید.</p><p className="commerce-notice">هر سفارش از یک فروشگاه است. فعلاً فقط دریافت حضوری فعال است؛ مقایسه و پیش‌فاکتور، موجودی را رزرو نمی‌کنند.</p>
-    {error ? <BuyerCommerceStatus error={error} returnTo="/checkout" retry={() => void load()}/> : !data ? <p role="status">در حال دریافت سبد و پیشنهادها…</p> : <>
+    {identityBlocked ? <p role="alert">{identityBlocked}</p> : error ? <BuyerCommerceStatus error={error} returnTo="/checkout" retry={() => void load()}/> : !data ? <p role="status">در حال دریافت سبد و پیشنهادها…</p> : <>
       <div className="commerce-comparison-layout"><section className="commerce-card"><h2>اقلام سبد مرجع</h2>{data.cart.items.length === 0 ? <p>سبد شما خالی است.</p> : data.cart.items.map(i => <p key={i.productId}>{name(i.productId)} · تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)}</p>)}</section><section className="commerce-card"><h2>قواعد خرید</h2><p>اقلام ناموجود فقط با تصمیم شما از سبد حذف می‌شوند.</p><p>اعتبار حمایتی برای خرید شخصی و دسته‌های مجاز قابل استفاده است.</p></section></div>
-      {data.cart.items.length > 0 && data.comparisons.length === 0 && <section className="commerce-card"><h2>پیشنهاد قابل تأمین پیدا نشد</h2><p>در حال حاضر فروشگاهی با موجودی کافی برای اقلام سبد پیدا نشد؛ می‌توانید تعداد یا کالاها را تغییر دهید.</p></section>}
-      {data.comparisons.map(c => <section className="commerce-card" key={c.sellerId}><h2>{c.storeName}</h2>{c.available.map(i => <article className="commerce-item" key={i.productId}><h3>{name(i.productId)}</h3><p>تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · قیمت هر عدد: {rial(i.unitPriceRial)}</p></article>)}{c.unavailable.length > 0 && <p className="commerce-muted">ناموجود: {c.unavailable.map(i => name(i.productId)).join("، ")}</p>}<p>جمع اقلام موجود: <strong>{rial(c.itemsTotalRial)}</strong></p><button className="commerce-button" disabled={locked} aria-pressed={seller === c.sellerId} onClick={() => { setSeller(c.sellerId); resetQuote(); document.getElementById("checkout-options")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{seller === c.sellerId ? "فروشگاه انتخاب شده" : "انتخاب این فروشگاه"}</button></section>)}
-      {data.comparisons.length > 0 && <section className="commerce-card" id="checkout-options"><h2>نشانی و نوع خرید</h2><label>نشانی ثبت‌شده<select value={addressId} disabled={locked} onChange={e => { setAddressId(e.target.value); resetQuote(); }}><option value="">نشانی را انتخاب کنید</option>{data.addresses.map(a => <option value={a.id} key={a.id}>{a.text}</option>)}</select></label>
+      {<section className="commerce-card" id="checkout-address"><h2>نشانی و نوع خرید</h2><label>نشانی ثبت‌شده<select value={addressId} disabled={locked} onChange={e => { setAddressId(e.target.value);setSeller("");resetQuote(); }}><option value="">نشانی را انتخاب کنید</option>{data.addresses.map(a => <option value={a.id} key={a.id}>{addressTitle(a)}</option>)}</select></label>
         <details className="commerce-address"><summary>ثبت نشانی جدید</summary><div className="commerce-form-grid"><label>استان<select value={province} disabled={locked} onChange={e => setProvince(e.target.value)}><option value="">انتخاب استان</option>{provinces.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label><label>شهر<select value={city} disabled={locked || !province} onChange={e => setCity(e.target.value)}><option value="">انتخاب شهر</option>{cities.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label></div><label>نشانی کامل<textarea maxLength={1000} value={addressText} disabled={locked} onChange={e => setAddressText(e.target.value)}/></label><button className="commerce-button commerce-button--secondary" disabled={locked} onClick={locate}>دریافت موقعیت فعلی</button><CoordinateMapPicker value={mapPoint} disabled={locked} label="انتخاب موقعیت نشانی خریدار روی نقشه" onChange={point => { setLatitude(String(point.latitude)); setLongitude(String(point.longitude)); setLocationMessage("مختصات از روی نقشه انتخاب شد؛ نشانی متنی را نیز بررسی کنید."); }}/><div className="commerce-form-grid"><label>عرض جغرافیایی<input dir="ltr" type="number" step="any" min={-90} max={90} value={latitude} disabled={locked} onChange={e => setLatitude(e.target.value)}/></label><label>طول جغرافیایی<input dir="ltr" type="number" step="any" min={-180} max={180} value={longitude} disabled={locked} onChange={e => setLongitude(e.target.value)}/></label></div>{locationMessage && <p role="status">{locationMessage}</p>}<button className="commerce-button" disabled={locked || !addressValid} onClick={saveAddress}>ذخیره نشانی</button></details>
-        <label>نوع خرید<select value={purchaseType} disabled={locked} onChange={e => { setPurchaseType(e.target.value as "PERSONAL" | "LEGAL"); setCreditId(""); resetQuote(); }}><option value="PERSONAL">شخصی</option><option value="LEGAL">سازمانی / حقوقی</option></select></label><p>روش دریافت: حضوری از فروشگاه</p><button className="commerce-button" disabled={locked || !seller || !addressId} onClick={() => void run("quotes", { sellerId: seller, addressId, purchaseType, fulfillmentMode: "PICKUP" }, receiveQuote)}>دریافت پیش‌فاکتور</button>
+        <Link href="/buyer/profile">اطلاعات حساب و شرکت</Link><label>نوع خرید<select value={purchaseType} disabled={locked} onChange={e => { setPurchaseType(e.target.value as "PERSONAL" | "LEGAL"); setCreditId(""); resetQuote(); }}><option value="PERSONAL">شخصی</option><option value="LEGAL">سازمانی / حقوقی</option></select></label>
       </section>}
-      {quote && <section className="commerce-card commerce-quote"><h2>بازبینی و ثبت سفارش</h2>{quote.items.map(i => <p key={i.productId}>{name(i.productId)} · {new Intl.NumberFormat("fa-IR").format(i.quantity)} عدد · {rial(i.quantity * i.unitPriceRial)}</p>)}<p>جمع سفارش: <strong>{rial(quote.itemsTotalRial)}</strong></p><p role="status">{expirySeconds > 0 ? `اعتبار پیش‌فاکتور: ${new Intl.NumberFormat("fa-IR").format(expirySeconds)} ثانیه` : "پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید."}</p>
-        {purchaseType === "PERSONAL" && <label>اعتبار حمایتی<select aria-label="اعتبار حمایتی" disabled={locked} value={creditId} onChange={e => setCreditId(e.target.value)}><option value="">بدون استفاده از اعتبار حمایتی</option>{eligibleCredits.map(c => <option value={c.id} key={c.id}>{rial(c.availableRial)} · تا {new Date(c.expiresAtUtc).toLocaleDateString("fa-IR")}</option>)}</select></label>}
-        <p>سهم اعتبار: {rial(creditAmount)}</p><p>سهم نقدی: {rial(cashAmount)}</p><p>موجودی کیف پول نقدی: {rial(data.balanceRial)}</p>{cashAmount > data.balanceRial && <p role="alert">موجودی کافی نیست؛ پرداخت از درگاه هنوز فعال نشده است.</p>}
-        {quote.unavailable.length > 0 && <fieldset disabled={locked}><legend>اقلام ناموجود</legend><p>{quote.unavailable.map(i => name(i.productId)).join("، ")}</p><label><input type="radio" name="unavailable" checked={disposition === "KEEP"} onChange={() => setDisposition("KEEP")}/>در سبد بمانند</label><label><input type="radio" name="unavailable" checked={disposition === "REMOVE"} onChange={() => setDisposition("REMOVE")}/>بعد از خرید از سبد حذف شوند</label><label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>خرید فقط اقلام موجود را تأیید می‌کنم</label></fieldset>}
-        <button className="commerce-button" disabled={locked || quote.used || expirySeconds === 0 || cashAmount > data.balanceRial || !disposition || quote.unavailable.length > 0 && !confirmed || !!creditId && !selectedCredit} onClick={placeOrder}>ثبت سفارش و کسر مبلغ</button>
+      {addressId && !comparisonBusy && !comparisonError && data.cart.items.length > 0 && data.comparisons.length === 0 && <section className="commerce-card"><h2>پیشنهاد قابل تأمین پیدا نشد</h2><p>در حال حاضر فروشگاهی با موجودی کافی برای اقلام سبد پیدا نشد؛ می‌توانید تعداد یا کالاها را تغییر دهید.</p></section>}
+      {!addressId&&<p>ابتدا نشانی خرید را انتخاب کنید.</p>}{comparisonBusy&&<p role="status">در حال پیدا کردن فروشگاه‌های نزدیک…</p>}{comparisonError&&<p role="alert">{comparisonError}</p>}
+      {rankBuyerComparisons(data.comparisons).map((c,index) => <section className="commerce-card" key={c.sellerId}><h2>{c.storeName}</h2><p>{new Intl.NumberFormat("fa-IR").format(c.distanceMeters/1000)} کیلومتر فاصله مستقیم</p>{c.available.map(i => <article className="commerce-item" key={i.productId}><h3>{name(i.productId)}</h3><p>تعداد: {new Intl.NumberFormat("fa-IR").format(i.quantity)} · قیمت هر عدد: {checkoutMoney(i.unitPriceRial)}</p></article>)}{c.unavailable.length > 0 && <p className="commerce-muted">ناموجود: {c.unavailable.map(i => name(i.productId)).join("، ")}</p>}{c.substitutes?.map(s=><article className="commerce-item" key={s.originalProductId+s.candidate.offerId}><h3>جایگزین پیشنهادی برای {name(s.originalProductId)}</h3><p>{s.productName} · {s.packLabel} · تعداد {new Intl.NumberFormat("fa-IR").format(s.candidate.quantity)} · {checkoutMoney(s.candidate.unitPriceRial)} هر عدد</p><button className="commerce-button commerce-button--secondary" disabled={locked||comparisonBusy||!c.pickupAvailable} onClick={()=>chooseSubstitute(c,s)}>تأیید جایگزینی با این کالا</button></article>)}<p>{buyerComparisonLabel(c,index,"CHEAPEST")}: <strong>{checkoutMoney(c.itemsTotalRial)}</strong></p><button className="commerce-button" disabled={locked || comparisonBusy || !c.pickupAvailable || (!c.available.length&&!c.substitutes.length)} aria-pressed={seller === c.sellerId} onClick={() => { setSeller(c.sellerId); resetQuote(seller===c.sellerId); document.getElementById("checkout-options")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{!c.pickupAvailable?"دریافت حضوری فعال نیست":seller === c.sellerId ? "فروشگاه انتخاب شده" : "انتخاب این فروشگاه"}</button></section>)}
+      {seller&&<section className="commerce-card" id="checkout-options"><h2>روش دریافت</h2><p>حضوری از فروشگاه</p><button className="commerce-button" disabled={locked || comparisonBusy || !seller || !addressId || !data.comparisons.some(c=>c.sellerId===seller&&c.pickupAvailable&&c.available.length)} onClick={() => void run("quotes", { sellerId: seller, addressId, purchaseType, fulfillmentMode: "PICKUP" }, receiveQuote)}>دریافت پیش‌فاکتور</button></section>}
+      {quote && <section className="commerce-card commerce-quote"><h2>بازبینی و ثبت سفارش</h2>{quote.items.map(i => <p key={i.productId}>{name(i.productId)} · {new Intl.NumberFormat("fa-IR").format(i.quantity)} عدد · {checkoutMoney(i.quantity * i.unitPriceRial)}</p>)}<p>جمع سفارش: <strong>{checkoutMoney(quote.itemsTotalRial)}</strong></p><p role="status">{expirySeconds > 0 ? `اعتبار پیش‌فاکتور: ${new Intl.NumberFormat("fa-IR").format(expirySeconds)} ثانیه` : "پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید."}</p>
+        {quoteReviewRequired&&<div className="commerce-notice"><p>پیش‌فاکتور به‌روز شد؛ قیمت و اقلام جدید را بررسی کنید.{previousTotalRial!==null?` جمع قبلی: ${checkoutMoney(previousTotalRial)}`:""}</p><label><input type="checkbox" checked={quoteReviewConfirmed} disabled={locked} onChange={e=>setQuoteReviewConfirmed(e.target.checked)}/>قیمت و اقلام جدید را تأیید می‌کنم</label></div>}
+        {purchaseType === "PERSONAL" && <label>{hasWelfare?"اعتبار خرید":"اعتبار حمایتی"}<select aria-label={hasWelfare?"اعتبار خرید":"اعتبار حمایتی"} disabled={locked} value={creditId} onChange={e => {setCreditId(e.target.value);setRequestedCredit(null);setRequestedWallet(null);}}><option value="">{hasWelfare?"بدون استفاده از اعتبار":"بدون استفاده از اعتبار حمایتی"}</option>{eligibleCredits.map(c => <option value={c.id} key={c.id}>{c.fundKind==="WELFARE"?"رفاهی · ":hasWelfare?"حمایتی · ":""}{checkoutMoney(c.availableRial)} · تا {new Date(c.expiresAtUtc).toLocaleDateString("fa-IR")}</option>)}</select></label>}
+        <p className="commerce-muted">کد تخفیف و کالابرگ فعلاً قابل استفاده نیستند.</p>
+        {selectedCredit&&<label>مبلغ {creditLabel} (تومان)<input type="number" dir="ltr" min={0} step={1} max={Math.floor(creditLimit/10)} disabled={locked} placeholder={checkoutMoney(creditLimit)} value={requestedCredit===null?"":requestedCredit/10} onChange={e=>{setRequestedCredit(parseAmount(e.target.value));setRequestedWallet(null);}}/></label>}
+        <p>سهم {creditLabel}: {checkoutMoney(creditAmount)}</p><p>موجودی کیف پول نقدی: {checkoutMoney(data.balanceRial)}</p>
+        <label>مبلغ از کیف پول (تومان)<input type="number" min={0} step={1} dir="ltr" max={Math.floor(Math.min(data.balanceRial,quote.itemsTotalRial-creditAmount)/10)} disabled={locked} placeholder={checkoutMoney(cashAmount)} value={requestedWallet===null?"":requestedWallet/10} onChange={e=>setRequestedWallet(parseAmount(e.target.value))}/></label>
+        <p>سهم کیف پول: {checkoutMoney(cashAmount)}</p><p>پرداخت اعتباری (BNPL): در دسترس نیست</p><p>مانده برای درگاه: {checkoutMoney(gateway)}</p>{(!splitValid||gateway>0)&&<p role="alert">{!splitValid?"مبالغ انتخابی معتبر نیستند.":"مانده پرداخت نشده؛ درگاه هنوز فعال نیست."}</p>}
+        {quote.unavailable.length>0&&<button className="commerce-button commerce-button--secondary" disabled={locked} onClick={invalidateQuote}>بررسی جایگزین همین فروشگاه</button>}
+        {quote.unavailable.length > 0 && <fieldset disabled={locked}><legend>اقلام ناموجود</legend><p>{quote.unavailable.map(i => name(i.productId)).join("، ")}</p><label><input type="radio" name="unavailable" checked={disposition === "KEEP"} onChange={() => {setDisposition("KEEP");setConfirmed(false);}}/>در سبد بمانند</label><label><input type="radio" name="unavailable" checked={disposition === "REMOVE"} onChange={() => {setDisposition("REMOVE");setConfirmed(false);}}/>بعد از خرید از سبد حذف شوند</label><label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>خرید فقط اقلام موجود را تأیید می‌کنم</label></fieldset>}
+        <button className="commerce-button" disabled={locked || !policy.canPlace} onClick={placeOrder}>ثبت سفارش و کسر مبلغ</button>
       </section>}
       {message && <p className="commerce-notice" role="alert">{message}</p>}{intent.current && <section className="commerce-card"><p>نتیجه درخواست قبلی هنوز تأیید نشده است. برای جلوگیری از ثبت دوباره، همان درخواست را بررسی کنید.</p><button className="commerce-button" disabled={busy} onClick={() => void retryPending()}>بررسی نتیجه درخواست قبلی</button><Link href="/orders" className="commerce-button commerce-button--secondary">سفارش‌های من</Link></section>}
     </>}

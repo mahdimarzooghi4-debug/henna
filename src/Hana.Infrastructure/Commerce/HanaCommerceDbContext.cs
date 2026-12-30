@@ -127,6 +127,21 @@ public sealed class HanaCommerceDbContext(
             (e.Entity is CommerceJournal or CommerceCommandReceipt)
             && (e.State is EntityState.Modified or EntityState.Deleted)))
             throw new InvalidOperationException("Commerce journal and receipts are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ" ||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ")))
+            throw new InvalidOperationException("Organization messages and notification history are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind)))
+            throw new InvalidOperationException("Settlement cutoff evidence, cycle records, daily payouts, reservations and bank confirmation snapshots are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind)))
+            throw new InvalidOperationException("Coupon approval, consumption and restoration are append-only.");
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

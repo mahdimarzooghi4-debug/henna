@@ -1,6 +1,6 @@
 namespace Hana.Infrastructure.External;
 
-/// <summary>Read-only capability, deliberately not exposed by runtime DI.</summary>
+/// <summary>Read-only provider capability; no command or dispatch API.</summary>
 public interface IMonoCourierLocationReadClient : IMonoLogisticsReadClient
 {
     Task<MonoCourierCurrentLocation?> GetCourierCurrentLocationAsync(
@@ -8,9 +8,9 @@ public interface IMonoCourierLocationReadClient : IMonoLogisticsReadClient
 }
 
 /// <summary>
-/// Internal preparation for the future authorized admin location read.
+/// Internal current-location reader for an already authorized caller.
 /// Only an already-linked Mission is eligible. No correlation mutation, storage,
-/// HTTP route, BFF, polling, or dispatch. A caller must enforce admin authorization
+/// dispatch or stored location history. A caller must enforce exact order authorization
 /// before invoking this service; it is not itself an authorization boundary.
 /// </summary>
 public sealed class MonoCourierLocationReader(
@@ -25,6 +25,10 @@ public sealed class MonoCourierLocationReader(
     };
 
     public async Task<MonoCourierCurrentLocation?> ReadAsync(
+        Guid orderId, CancellationToken cancellationToken = default) =>
+        (await ReadTrackingAsync(orderId, cancellationToken))?.Location;
+
+    public async Task<MonoActiveCourierTracking?> ReadTrackingAsync(
         Guid orderId, CancellationToken cancellationToken = default)
     {
         if (orderId == Guid.Empty)
@@ -54,20 +58,21 @@ public sealed class MonoCourierLocationReader(
 
         var point = await mono.GetCourierCurrentLocationAsync(
             correlation.MissionId!, cancellationToken);
-        if (point is null)
-            return null;
-        if (!point.IsValidAt(timeProvider.GetUtcNow()))
+        if (point is not null && !point.IsValidAt(timeProvider.GetUtcNow()))
             throw InvalidResponse();
 
         // Fail closed if correlation changed during the provider reads.
         var current = await correlations.FindAsync(orderId, cancellationToken);
         if (current != correlation)
             throw InvalidResponse();
-        if (!point.IsValidAt(timeProvider.GetUtcNow()))
+        if (point is not null && !point.IsValidAt(timeProvider.GetUtcNow()))
             throw InvalidResponse();
-        return point;
+        return new MonoActiveCourierTracking(detail.MissionStatus, point);
     }
 
     private static MonoLogisticsException InvalidResponse() =>
         new(System.Net.HttpStatusCode.BadGateway, "INVALID_PROVIDER_RESPONSE");
 }
+
+/// <summary>Active mission stage and fresh point, with no identity, contact, route or promise.</summary>
+public sealed record MonoActiveCourierTracking(string MissionStatus, MonoCourierCurrentLocation? Location);

@@ -18,11 +18,14 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
             entity.ToTable("categories", "catalog", table =>
             {
                 table.HasCheckConstraint("ck_catalog_categories_state",
-                    "state IN ('DRAFT', 'PUBLISHED')");
+                    "state IN ('DRAFT', 'PUBLISHED', 'DISABLED')");
                 table.HasCheckConstraint("ck_catalog_categories_name",
                     "length(btrim(name)) > 0");
                 table.HasCheckConstraint("ck_catalog_categories_slug",
                     "length(btrim(slug)) > 0");
+                table.HasCheckConstraint("ck_catalog_categories_revision","revision >= 1");
+                table.HasCheckConstraint("ck_catalog_categories_parent","parent_id IS NULL OR parent_id <> id");
+                table.HasCheckConstraint("ck_catalog_categories_sort","sort_order BETWEEN 0 AND 10000");
             });
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -30,6 +33,11 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(120).IsRequired();
             entity.Property(x => x.Slug).HasColumnName("slug")
                 .HasMaxLength(100).IsRequired();
+            entity.Property(x=>x.ParentId).HasColumnName("parent_id");
+            entity.Property(x=>x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            entity.Property(x=>x.Revision).HasColumnName("revision").HasDefaultValue(1).ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            entity.HasOne<CategoryRecord>().WithMany().HasForeignKey(x=>x.ParentId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_catalog_categories_parent");
+            entity.HasIndex(x=>x.ParentId).HasDatabaseName("ix_catalog_categories_parent");
             entity.Property(x => x.State).HasColumnName("state")
                 .HasMaxLength(16).IsRequired().HasDefaultValue(PublicationStates.Draft);
             entity.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc")
@@ -45,11 +53,13 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
             entity.ToTable("products", "catalog", table =>
             {
                 table.HasCheckConstraint("ck_catalog_products_state",
-                    "state IN ('DRAFT', 'PUBLISHED')");
+                    "state IN ('DRAFT', 'PUBLISHED', 'DISABLED')");
                 table.HasCheckConstraint("ck_catalog_products_kind",
                     "kind IN ('GOOD', 'SERVICE')");
                 table.HasCheckConstraint("ck_catalog_products_name",
                     "length(btrim(name)) > 0");
+                table.HasCheckConstraint("ck_catalog_products_revision","revision >= 1");
+                table.HasCheckConstraint("ck_catalog_products_metadata","(brand IS NULL OR length(btrim(brand)) BETWEEN 1 AND 120) AND (barcode IS NULL OR length(btrim(barcode)) BETWEEN 1 AND 64) AND (pack_label IS NULL OR length(btrim(pack_label)) BETWEEN 1 AND 80)");
                 table.HasCheckConstraint("ck_catalog_products_unit_quantity",
                     "(unit_name IS NULL AND quantity_scale IS NULL) OR " +
                     "(kind = 'GOOD' AND unit_name IS NOT NULL AND length(btrim(unit_name)) BETWEEN 1 AND 40 AND quantity_scale IS NOT NULL AND quantity_scale BETWEEN 0 AND 6)");
@@ -64,6 +74,11 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(16).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description")
                 .HasMaxLength(2000);
+            entity.Property(x=>x.Brand).HasColumnName("brand").HasMaxLength(120);
+            entity.Property(x=>x.Barcode).HasColumnName("barcode").HasMaxLength(64);
+            entity.Property(x=>x.PackLabel).HasColumnName("pack_label").HasMaxLength(80);
+            entity.Property(x=>x.Revision).HasColumnName("revision").HasDefaultValue(1).ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            entity.HasIndex(x=>x.Barcode).IsUnique().HasFilter("barcode IS NOT NULL").HasDatabaseName("ux_catalog_products_barcode");
             entity.Property(x => x.State).HasColumnName("state")
                 .HasMaxLength(16).IsRequired().HasDefaultValue(PublicationStates.Draft);
             entity.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc")
@@ -84,6 +99,20 @@ public sealed class HanaCatalogDbContextModelSnapshot : ModelSnapshot
                 .HasDatabaseName("ix_catalog_products_category");
             entity.HasIndex(x => new { x.State, x.CategoryId, x.Name, x.Id })
                 .HasDatabaseName("ix_catalog_products_public_category");
+        });
+
+        modelBuilder.Entity<CatalogAdminReceipt>(entity=>
+        {
+            entity.ToTable("admin_receipts","catalog");
+            entity.HasKey(x=>new{x.ActorId,x.CommandId});
+            entity.Property(x=>x.ActorId).HasColumnName("actor_id");
+            entity.Property(x=>x.CommandId).HasColumnName("command_id");
+            entity.Property(x=>x.ResourceId).HasColumnName("resource_id");
+            entity.Property(x=>x.Action).HasColumnName("action").HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.ResultJson).HasColumnName("result_json").HasColumnType("jsonb").IsRequired();
+            entity.Property(x=>x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.HasIndex(x=>x.ResourceId).HasDatabaseName("ix_catalog_admin_receipt_resource");
         });
 
         modelBuilder.Entity<CatalogMediaAssetRecord>(entity =>

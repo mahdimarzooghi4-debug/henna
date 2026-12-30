@@ -3,6 +3,7 @@ import {
   commerceId,
   type BuyerNotification,
   type BuyerTicket,
+  type BuyerTicketThread,
 } from "../../../packages/buyer-commerce/contracts.ts";
 import {
   mobileCommerceIntent,
@@ -21,31 +22,38 @@ export type NativeBuyerSupportState = {
   error:BuyerCommerceError|null;
   intent:MobileCommerceIntent|null;
   draft:BuyerSupportDraft;
+  thread:BuyerTicketThread|null;
+  threadBusy:boolean;
+  threadDraft:string;
+  selectedTicketId:string|null;
   message:string;
 };
 const blankDraft=():BuyerSupportDraft=>({subject:"",message:""});
 export const initialNativeBuyerSupportState=():NativeBuyerSupportState=>({
   notifications:null,tickets:null,notificationPage:1,ticketPage:1,
-  busy:false,error:null,intent:null,draft:blankDraft(),message:"",
+  busy:false,error:null,intent:null,draft:blankDraft(),message:"",thread:null,threadBusy:false,threadDraft:"",selectedTicketId:null,
 });
 
 export class NativeBuyerSupportController {
   private active=false;
   private epoch=0;
+  private threadEpoch=0;
   private locked=false;
   private state=initialNativeBuyerSupportState();
   private api:MobileCommerceClient;
   private uuid:()=>string;
   private notify:(state:NativeBuyerSupportState)=>void;
   private pending?:MobilePendingCommerceStore;
+  private orderId?:string;
 
   constructor(
     api:MobileCommerceClient,
     uuid:()=>string,
     notify:(state:NativeBuyerSupportState)=>void,
     pending?:MobilePendingCommerceStore,
+    orderId?:string,
   ){
-    this.api=api;this.uuid=uuid;this.notify=notify;this.pending=pending;
+    this.api=api;this.uuid=uuid;this.notify=notify;this.pending=pending;this.orderId=commerceId(orderId)?orderId:undefined;
   }
 
   private emit(partial:Partial<NativeBuyerSupportState>){
@@ -58,7 +66,7 @@ export class NativeBuyerSupportController {
     if(this.pending)void this.resume();
     else void this.refresh();
   }
-  stop(){this.active=false;this.epoch++;}
+  stop(){this.active=false;this.epoch++;this.threadEpoch++;}
 
   private async resume(){
     try{
@@ -70,6 +78,12 @@ export class NativeBuyerSupportController {
           if(typeof body.subject!=="string"||typeof body.message!=="string")
             throw Error();
           draft={subject:body.subject,message:body.message};
+        }
+        const ticketPath=/^tickets\/([^/]+)\/messages$/.exec(restored.intent.path);
+        if(ticketPath){
+          const body=JSON.parse(restored.intent.body) as Record<string,unknown>;
+          if(!commerceId(ticketPath[1])||typeof body.message!=="string")throw Error();
+          this.emit({selectedTicketId:ticketPath[1],threadDraft:body.message});
         }
         this.emit({
           intent:restored.intent,draft,
@@ -102,7 +116,7 @@ export class NativeBuyerSupportController {
         this.emit({
           error:normalized,
           ...(normalized.status===401
-            ?{notifications:null,tickets:null,draft:blankDraft()}:{})
+            ?{notifications:null,tickets:null,draft:blankDraft(),thread:null,selectedTicketId:null,threadDraft:""}:{})
         });
       }
     }finally{
@@ -131,11 +145,44 @@ export class NativeBuyerSupportController {
     if(this.locked||!this.canOpenTicket())return;
     this.emit({intent:mobileCommerceIntent("tickets",{
       subject:this.state.draft.subject.trim(),
-      message:this.state.draft.message.trim(),
+      message:this.state.draft.message.trim(),...(this.orderId?{orderId:this.orderId}:{}),
     },this.uuid())});
     await this.retry();
   }
 
+  async loadThread(ticketId:string,cursor?:string,afterMutation=false){
+    if(!commerceId(ticketId)||this.state.threadBusy||!afterMutation&&(this.locked||this.state.intent)||
+      !afterMutation&&!this.state.tickets?.some(t=>t.id===ticketId))return;
+    if(cursor&&(!this.state.thread||this.state.thread.ticketId!==ticketId||this.state.thread.nextCursor!==cursor))return;
+    const epoch=++this.threadEpoch,old=cursor?this.state.thread:null;
+    this.emit({selectedTicketId:ticketId,threadBusy:true,...(!cursor?{thread:null,threadDraft:""}:{})});
+    try{
+      const data=await this.api.ticketThread(ticketId,cursor);
+      if(!this.active||epoch!==this.threadEpoch)return;
+      if(data.ticketId.toLowerCase()!==ticketId.toLowerCase()||
+         old&&data.items.some(m=>old.items.some(previous=>previous.id===m.id)))throw new BuyerCommerceError(503);
+      this.emit({thread:{...data,items:old?[...old.items,...data.items]:data.items}});
+    }catch(error){
+      if(this.active&&epoch===this.threadEpoch){
+        const e=error instanceof BuyerCommerceError?error:new BuyerCommerceError(503);
+        this.emit({message:e.message,...((e.status===401||e.code==="CHECKOUT_ACCOUNT_CHANGED")?{thread:null,tickets:null,notifications:null,error:e,selectedTicketId:null,threadDraft:""}:{})});
+      }
+    }finally{if(this.active&&epoch===this.threadEpoch)this.emit({threadBusy:false});}
+  }
+  editThread(message:string){
+    if(!this.state.threadBusy&&!this.state.busy&&!this.state.intent)this.emit({threadDraft:message});
+  }
+  canFollowup(){
+    return !this.state.busy&&!this.state.intent&&!this.state.threadBusy&&
+      !!this.state.thread&&this.state.thread.state!=="RESOLVED"&&
+      this.state.threadDraft.trim().length>0&&this.state.threadDraft.trim().length<=2000;
+  }
+  async followup(){
+    if(this.locked||!this.canFollowup()||!this.state.thread)return;
+    const id=this.state.thread.ticketId;
+    this.emit({intent:mobileCommerceIntent("tickets/"+id+"/messages",{message:this.state.threadDraft.trim()},this.uuid())});
+    await this.retry();
+  }
   async markRead(id:string){
     if(this.locked||this.state.busy||this.state.intent||
        !commerceId(id)||!this.state.notifications?.some(
@@ -150,42 +197,46 @@ export class NativeBuyerSupportController {
     this.locked=true;
     const epoch=++this.epoch,intent=this.state.intent;
     this.emit({busy:true,error:null,message:""});
-    let reload=false;
+    let reload=false,threadToReload:string|undefined;
     try{
-      await this.pending?.save("support",intent);
-      await this.api.post<BuyerTicket|BuyerNotification>(intent);
+      const expectedAccount=await this.pending?.save("support",intent);
+      const result=await this.api.post<BuyerTicket|BuyerNotification>(intent,expectedAccount);
+      const ticketPath=/^tickets\/([^/]+)\/messages$/.exec(intent.path);
+      if(ticketPath&&result.id.toLowerCase()!==ticketPath[1].toLowerCase())throw new BuyerCommerceError(503);
       try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
           intent:null,
           ...(intent.path==="tickets"?{draft:blankDraft()}:{}),
+          ...(ticketPath?{threadDraft:""}:{}),
           message:intent.path==="tickets"
             ?"تیکت برای پشتیبانی حنا ثبت شد."
-            :"اعلان به‌عنوان خوانده‌شده ثبت شد.",
+            :ticketPath?"پیام در همین تیکت ثبت شد.":"اعلان به‌عنوان خوانده‌شده ثبت شد.",
         });
-        reload=true;
+        reload=true;threadToReload=ticketPath?.[1];
       }
     }catch(error){
       const normalized=error instanceof BuyerCommerceError
         ?error:new BuyerCommerceError(503);
-      if(normalized.status!==503)
+      if(![401,429,503].includes(normalized.status))
         try{await this.pending?.clear(intent.key);}catch{}
       if(this.active&&epoch===this.epoch){
         this.emit({
           message:normalized.status===503
             ?"نتیجه درخواست قطعی نیست؛ همان اقدام را برای تکرار امن دوباره بزنید."
             :normalized.message,
-          ...(normalized.status!==503?{intent:null}:{}),
+          ...(![401,429,503].includes(normalized.status)?{intent:null}:{}),
           ...(normalized.status===401
-            ?{error:normalized,notifications:null,tickets:null}:{})
+            ?{error:normalized,notifications:null,tickets:null,thread:null,selectedTicketId:null,threadDraft:""}:{})
         });
-        reload=normalized.status===409;
+        reload=normalized.status===409;if(reload)threadToReload=/^tickets\/([^/]+)\/messages$/.exec(intent.path)?.[1];
       }
     }finally{
       this.locked=false;
       if(this.active&&epoch===this.epoch){
         this.emit({busy:false});
         if(reload)await this.loadLists();
+        if(threadToReload&&this.active)await this.loadThread(threadToReload,undefined,true);
       }
     }
   }

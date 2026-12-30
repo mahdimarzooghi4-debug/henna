@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   filterOrganizationPrograms,
   organizationProgramExpiry,
+  organizationReportSummary,
+  organizationUsageTotals,
   parseOrganizationDashboard,
   organizationRial,
   selectOrganizationProgram,
@@ -35,7 +37,8 @@ test("organization dashboard accepts only scoped bounded server data", () => {
   assert.ok(parsed);
   assert.equal(parsed.organizations[0].beneficiaryCount, 14);
   assert.equal(parsed.programs[0].unallocatedRial, 2500);
-  assert.match(organizationRial(2500), /ریال/);
+  assert.equal(organizationRial(2500), "۲۵۰ تومان");
+  assert.equal(organizationRial(2501), "۲٬۵۰۱ ریال");
 });
 
 test("organization dashboard rejects cross-org and malformed values", () => {
@@ -136,4 +139,29 @@ test("program directory filters only the authorized snapshot, with an inclusive 
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:otherOrg, expiry:"expired"}, atMs), []);
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:ORG, query:"  يك "}, atMs), [data.programs[0]]);
   assert.deepEqual(filterOrganizationPrograms(data, {...filters, organizationId:PROGRAM}, atMs), []);
+});
+
+test("report summaries expose counts only and reject a foreign organization selector", () => {
+  const expiry = "2026-11-05T00:00:00Z";
+  const data = parseOrganizationDashboard({
+    organizations:[{id:ORG,name:"سازمان یک",managerCount:1,beneficiaryCount:2,programCount:1}],
+    programs:[{id:PROGRAM,organizationId:ORG,name:"طرح یک",fundedRial:11,unallocatedRial:3,expiresAtUtc:expiry,categoryCount:1}],
+    unreadNotifications:0,openTickets:0,
+  });
+  assert.ok(data);
+  assert.equal(organizationReportSummary(data, PROGRAM, Date.parse(expiry)), null);
+  const summary=organizationReportSummary(data, ORG, Date.parse(expiry));
+  assert.deepEqual(summary, {
+    organizationName:"سازمان یک",managerMembershipCount:1,beneficiaryMembershipCount:2,recordedPlanCount:1,
+    expiredPlanCount:1,unexpiredPlanCount:0,
+  });
+  assert.equal(organizationReportSummary(data, ORG, Date.parse(expiry)-1)?.expiredPlanCount,0);
+});
+
+test("usage report checks exact arithmetic and never equates unavailable with zero",()=>{
+ const data={organizations:[{id:ORG,name:"سازمان",managerCount:1,beneficiaryCount:1,programCount:1}],programs:[{id:PROGRAM,organizationId:ORG,name:"طرح",fundedRial:10000,unallocatedRial:6000,expiresAtUtc:"2099-01-01T00:00:00Z",categoryCount:1,usage:{allocatedRial:4000,availableRial:3500,consumedRial:500,chargedRial:600,refundedRial:100,grantCount:1,orderCount:1}}],unreadNotifications:0,openTickets:0};
+ const parsed=parseOrganizationDashboard(data);assert.ok(parsed);assert.equal(organizationUsageTotals(parsed,ORG).consumedRial,500);
+ assert.equal(organizationUsageTotals(parsed,"foreign"),null);
+ assert.equal(parseOrganizationDashboard({...data,programs:[{...data.programs[0],usage:{...data.programs[0].usage,availableRial:0}}]}),null);
+ const unavailable=parseOrganizationDashboard({...data,programs:[{...data.programs[0],usage:null}]});assert.ok(unavailable);assert.equal(organizationUsageTotals(unavailable,ORG),null);
 });

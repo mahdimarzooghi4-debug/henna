@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import { parseTrainingRuns, parseTrainingRunDetail, type TrainingRun, type TrainingRunDetail } from "../../../lib/allocation-training-runs";
 import styles from "../allocation-proposals/page.module.css";
@@ -9,7 +11,8 @@ async function read(response: Response) {
   if (!response.ok) throw new Error(json.message ?? "دریافت سابقه ممکن نشد.");
   return json;
 }
-export default function TrainingRunsPage() {
+export default function TrainingRunsPage() {return <AdminAccess roles={["admin"]}><TrainingRunsPageBody/></AdminAccess>}
+function TrainingRunsPageBody() {
   const [items,setItems] = useState<TrainingRun[]>([]), [detail,setDetail] = useState<TrainingRunDetail | null>(null);
   const [page,setPage] = useState(1), [selected,setSelected] = useState<string | null>(null), [refresh,setRefresh] = useState(0);
   const [loading,setLoading] = useState(true), [detailLoading,setDetailLoading] = useState(false), [error,setError] = useState("");
@@ -32,7 +35,7 @@ export default function TrainingRunsPage() {
     return () => controller.abort();
   },[selected,refresh]);
   return <main className={styles.page}>
-    <header><Link href="/admin/allocation-training">آموزش آزمایشی</Link><Link href="/admin/allocation-proposals">بررسی پیشنهادها</Link></header>
+    <AdminAiHeader active="training" subtitle="سوابق آموزش آزمایشی"/>
     <h1>سوابق آموزش تخصیص</h1>\n    <Link href="/admin/allocation-shadow-benchmarks">Evidence ارزیابی مستقل XGBoost Shadow</Link>\n    <Link href="/admin/allocation-model-comparison">مقایسه Evidence مدل‌ها</Link>
     <aside className={styles.note}>این فهرست اجراهای تکمیل‌شده را نشان می‌دهد. در صورت قطع ارتباط، پیش از تکرار آموزش نتیجه را اینجا بررسی کنید. نبودن سابقه به‌تنهایی ثابت نمی‌کند درخواست قبلی اجرا نشده است.</aside>
     {error && <p role="alert" className={styles.error}>{error}</p>}

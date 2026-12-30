@@ -1,44 +1,54 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeCartController, initialNativeCartState } from "./buyer-cart-controller.ts";
 import type { MobileCommerceClient } from "./mobile-commerce.ts";
 import { MobileCatalogClient } from "./mobile-catalog.ts";
+import { FigmaIcon } from "./figma-icon";
 import * as Crypto from "expo-crypto";
 import { pendingCommerceStore } from "./native-pending-commerce.ts";
 
 const fa = (value:number) => new Intl.NumberFormat("fa-IR").format(value);
 
 /** Buyer basket screen aligned to Figma frame 452:980. */
-export function BuyerCartScreen({api,onBack,onLogin,onCheckout,selectedProduct}:{api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void;onCheckout:()=>void;selectedProduct:string|null}) {
+export function BuyerCartScreen({api,onBack,onLogin,onCheckout,selectedProduct,selectedQuantity=1,onSelectionHandled}:{api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void;onCheckout:()=>void;selectedProduct:string|null;selectedQuantity?:number;onSelectionHandled:()=>void}) {
  const [state,setState]=useState(initialNativeCartState);
  const [controller]=useState(()=>new NativeCartController(api,new MobileCatalogClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,fetch,__DEV__),Crypto.randomUUID,setState,pendingCommerceStore));
  useEffect(()=>{controller.start();const app=AppState.addEventListener("change",s=>{if(s==="active")void controller.refresh();});return()=>{app.remove();controller.stop();};},[controller]);
  useEffect(()=>{const back=BackHandler.addEventListener("hardwareBackPress",()=>{if(!state.busy&&!state.intent)onBack();return true;});return()=>back.remove();},[onBack,state.busy,state.intent]);
- const disabled=state.busy||!!state.intent;
+ const handled=useRef<string|null>(null);
+ useEffect(()=>{
+   if(!selectedProduct){handled.current=null;return;}
+   if(state.busy||state.intent||state.error||!state.cart||handled.current===selectedProduct)return;
+   handled.current=selectedProduct;
+   // This is the explicit Add press from catalog/detail, not an implicit replay.
+   // The controller records one account-bound absolute mutation before sending.
+   onSelectionHandled();
+   void controller.add(selectedProduct,selectedQuantity);
+ },[state.busy,state.intent,state.error,state.cart,selectedProduct,selectedQuantity,onSelectionHandled,controller]);
+ const disabled=state.busy||!!state.intent||!!selectedProduct;
  const action=(label:string,run:()=>void,off=false,small=false,primary=false,visible=label)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:off}} disabled={off} onPress={run} style={[styles.button,small&&styles.stepButton,primary&&styles.primary,off&&styles.disabled]}><Text style={[styles.buttonText,primary&&styles.primaryText,small&&styles.stepText]}>{visible}</Text></Pressable>;
  return <SafeAreaView style={styles.safe} edges={["top","bottom"]}>
    <View style={styles.header}>
-     {action("بازگشت",onBack,disabled,true,false,"›")}
+     {action("بازگشت",onBack,state.busy||!!state.intent,true,false,"›")}
      <Text style={styles.headerTitle} accessibilityRole="header" accessibilityLabel="سبد مرجع خرید">سبد خرید شما</Text>
      <View style={styles.headerSpacer}/>
    </View>
    <ScrollView style={styles.scroller} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
      {state.error?<View style={styles.inlineState}><Text accessibilityRole="alert" style={styles.body}>{state.error.message}</Text>{state.error.status===401?action("ورود برای مشاهده سبد",onLogin):action("تلاش دوباره",()=>void controller.refresh(),state.busy)}</View>:!state.cart?<Text accessibilityLiveRegion="polite" style={styles.emptyText}>در حال دریافت سبد…</Text>:<>
        {state.cart.items.length===0?<View style={styles.emptyState}><Text style={styles.emptyTitle}>سبد خرید خالی است</Text><Text style={styles.body}>از کاتالوگ، کالاها را به سبد اضافه کنید.</Text>{action("بازگشت به کالاها",onBack,disabled)}</View>:<View style={styles.items}>
-         {state.cart.items.map((item,index)=><View key={item.productId} style={styles.item}>
+         {state.cart.items.map(item=><View key={item.productId} style={styles.item}>
            <View style={styles.quantity}>
              {action("افزایش تعداد",()=>void controller.set(item.productId,item.quantity+1),disabled||item.quantity>=999,true,false,"+")}
              <Text style={styles.quantityValue}>{fa(item.quantity)}</Text>
-             {action("کاهش تعداد",()=>void controller.set(item.productId,item.quantity-1),disabled||item.quantity<=1,true,false,"−")}
+             {action(item.quantity===1?"حذف کالا":"کاهش تعداد",()=>void controller.set(item.productId,item.quantity-1),disabled,true,false,item.quantity===1?"×":"−")}
            </View>
            <View style={styles.itemDetails}>
              <Text style={styles.itemName} numberOfLines={2}>{state.names[item.productId]??"نام کالا"}</Text>
              <Text style={styles.itemMeta}>تعداد درخواستی · {fa(item.quantity)}</Text>
            </View>
-           <View style={styles.productThumb} accessibilityElementsHidden><Text style={styles.thumbGlyph}>{index%2===0?"▦":"◈"}</Text></View>
+           <View style={styles.productThumb} accessibilityElementsHidden><FigmaIcon name="cart" size={28} color="#B5523B"/></View>
          </View>)}
-         {selectedProduct&&!state.cart.items.some(i=>i.productId===selectedProduct)&&action("افزودن کالای انتخاب‌شده",()=>void controller.set(selectedProduct,1),disabled)}
        </View>}
        {state.cart.items.length>0&&<View style={styles.summary}>
          <View style={styles.priceRow}><Text style={styles.priceValue}>—</Text><Text style={styles.priceLabel}>جمع قیمت مرجع:</Text></View>
@@ -49,7 +59,7 @@ export function BuyerCartScreen({api,onBack,onLogin,onCheckout,selectedProduct}:
      {state.intent&&action("بررسی نتیجه درخواست قبلی",()=>void controller.retry(),state.busy)}
    </ScrollView>
    <View style={styles.footer}>
-     {action("مقایسه فروشگاه‌ها و ادامه خرید",onCheckout,disabled,false,true,"مقایسه فروشگاه‌ها و انتخاب")}
+     {action("مقایسه فروشگاه‌ها و ادامه خرید",onCheckout,disabled||!!state.error||!state.cart?.items.length,false,true,"مقایسه فروشگاه‌ها و انتخاب")}
    </View>
  </SafeAreaView>;
 }

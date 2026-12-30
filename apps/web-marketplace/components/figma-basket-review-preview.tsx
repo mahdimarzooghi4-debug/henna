@@ -76,7 +76,7 @@ export function FigmaBasketReviewPreview() {
           if (!product) return null;
           return <li className={styles.item} key={item.productId} data-testid="preview-review-item">
             <div className={styles.product}>
-              <Image src={"/landing/" + product.image} alt={product.title} width={64} height={64} />
+              <Image unoptimized src={"/landing/" + product.image} alt={product.title} width={64} height={64} />
               <div><h2>{product.title}</h2><p>{product.detail}</p></div>
             </div>
             <span className={styles.quantity}>تعداد: {format(item.quantity)} عدد</span>
