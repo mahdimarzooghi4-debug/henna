@@ -107,7 +107,7 @@ try{
  admin=true;await page.goto(base+"/admin/dashboard");
  await page.getByRole("heading",{name:"خلاصه عملکرد"}).waitFor();await page.getByText("۱٬۲۰۰٬۰۰۰ تومان",{exact:true}).waitFor();
  assert.equal(await nav.getByRole("link").count(),10);
- await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-desktop.png"});
+ await page.setViewportSize({width:1440,height:1000});const sidebar=page.locator("aside").filter({has:nav});const menuBox=await sidebar.boundingBox();const logoutBox=await sidebar.getByRole("button",{name:"خروج",exact:true}).boundingBox();assert.ok(menuBox&&logoutBox&&Math.abs(menuBox.x+menuBox.width/2-logoutBox.x-logoutBox.width/2)<3,"Logout should be horizontally centered");await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-desktop.png"});
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-mobile.png"});
  await page.getByRole("button",{name:"منوی مدیریت"}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-menu-mobile.png"});
  await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).click();
