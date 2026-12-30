@@ -220,3 +220,14 @@ test("admin pending operation survives reload and rejects overwrite or tamper",(
     else globalThis.window=previousWindow;
   }
 });
+
+test("admin retry preserves new classification and allocation provenance",()=>{
+ const previousWindow=globalThis.window;const store=memorySessionStorage();Object.defineProperty(globalThis,"window",{value:{sessionStorage:store},configurable:true,writable:true});
+ try{
+  const body={name:"CI",fundingReference:"reviewed",fundedRial:10000,expiresAtUtc:"2026-12-05T05:00:00Z",categoryIds:[ID2],organizationId:ID3,fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED"};
+  const intent=adminOperationIntent(null,"CREATE_PROGRAM",body);persistAdminOperationIntent(intent);assert.deepEqual(restoreAdminOperationIntent(),intent);assert.equal(clearAdminOperationIntent(intent.key),true);
+  assert.throws(()=>persistAdminOperationIntent(adminOperationIntent(null,"CREATE_PROGRAM",{...body,fundingOrigin:"HANA"})));
+  const manual=adminOperationIntent(null,"ALLOCATE_ORGANIZATION_CREDIT",{programId:ID,approvalReference:"review",beneficiaries:[{accountId:ID2,householdKey:ID3,amountRial:1000}]});persistAdminOperationIntent(manual);assert.deepEqual(restoreAdminOperationIntent(),manual);assert.equal(clearAdminOperationIntent(manual.key),true);
+  const member=adminOperationIntent(null,"GRANT_ORGANIZATION_MEMBER",{organizationId:ID,accountId:ID2,role:"BENEFICIARY",memberGroup:"EMPLOYEE"});persistAdminOperationIntent(member);assert.deepEqual(restoreAdminOperationIntent(),member);
+ }finally{if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;}
+});

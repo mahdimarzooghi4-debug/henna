@@ -37,12 +37,14 @@ export const adminRetryActions = [
   "SAVE_CONTENT",
   "PUBLISH_CONTENT",
   "CREATE_ORGANIZATION",
+  "CLASSIFY_ORGANIZATION",
   "GRANT_ORGANIZATION_MEMBER",
   "REVOKE_ORGANIZATION_MEMBER",
   "SET_FEE_POLICY",
   "LINK_HOUSEHOLD",
   "CREATE_PROGRAM",
   "ALLOCATE_CREDIT",
+  "ALLOCATE_ORGANIZATION_CREDIT",
   "BUILD_SETTLEMENTS",
   "ASSESS_WITHDRAWAL_SLA",
 ] as const;
@@ -55,6 +57,7 @@ export function adminRetrySuccessMessage(action: string) {
     SAVE_CONTENT: "محتوا با نسخه جدید ذخیره شد.",
     PUBLISH_CONTENT: "وضعیت انتشار محتوا ثبت شد.",
     CREATE_ORGANIZATION: "سازمان ثبت شد.",
+    CLASSIFY_ORGANIZATION: "نوع سازمان ثبت شد.",
     GRANT_ORGANIZATION_MEMBER: "عضویت سازمانی ثبت شد.",
     REVOKE_ORGANIZATION_MEMBER: "عضویت سازمانی لغو شد.",
     SET_FEE_POLICY:
@@ -63,6 +66,7 @@ export function adminRetrySuccessMessage(action: string) {
     CREATE_PROGRAM:
       "برنامه اعتبار ثبت شد؛ تأمین مالی بیرونی از این عملیات استنتاج نمی‌شود.",
     ALLOCATE_CREDIT: "تخصیص اعتبار با فرمول سرور ثبت شد.",
+    ALLOCATE_ORGANIZATION_CREDIT: "مبالغ مصوب سازمان تخصیص داده شد.",
     BUILD_SETTLEMENTS:
       "تسویه‌های واجد شرایط فقط آماده شدند؛ انتقال بانکی انجام نشده است.",
     ASSESS_WITHDRAWAL_SLA:
@@ -95,14 +99,14 @@ function validActionBody(action: string, body: unknown) {
       safeInt(value.expectedVersion);
 
   if (action === "CREATE_ORGANIZATION")
-    return exactKeys(value, ["name", "registrationReference"]) &&
-      text(value.name) && text(value.registrationReference);
+    return exactKeys(value, ["name", "registrationReference","cooperationType"]) &&
+      text(value.name) && text(value.registrationReference) && ["SUPPORTIVE","COMMERCIAL"].includes(String(value.cooperationType));
+
+  if(action==="CLASSIFY_ORGANIZATION") return exactKeys(value,["organizationId","cooperationType"])&&adminOperationId(value.organizationId)&&["SUPPORTIVE","COMMERCIAL"].includes(String(value.cooperationType));
 
   if (action === "GRANT_ORGANIZATION_MEMBER")
-    return exactKeys(value, ["organizationId", "accountId", "role"]) &&
-      adminOperationId(value.organizationId) &&
-      adminOperationId(value.accountId) &&
-      ["MANAGER", "BENEFICIARY"].includes(String(value.role));
+    return adminOperationId(value.organizationId)&&adminOperationId(value.accountId)&&
+      ((value.role==="MANAGER"&&exactKeys(value,["organizationId","accountId","role"]))||(value.role==="BENEFICIARY"&&exactKeys(value,["organizationId","accountId","role","memberGroup"])&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(value.memberGroup))));
 
   if (action === "REVOKE_ORGANIZATION_MEMBER")
     return exactKeys(value, ["membershipId"]) &&
@@ -126,14 +130,17 @@ function validActionBody(action: string, body: unknown) {
   if (action === "CREATE_PROGRAM")
     return exactKeys(value, [
       "name", "fundingReference", "fundedRial", "expiresAtUtc",
-      "categoryIds", "organizationId",
+      "categoryIds", "organizationId","fundingOrigin","allocationMode",
     ]) &&
       text(value.name) && text(value.fundingReference) &&
       safeInt(value.fundedRial) &&
       typeof value.expiresAtUtc === "string" &&
       Number.isFinite(Date.parse(value.expiresAtUtc)) &&
       uuidArray(value.categoryIds) &&
-      (value.organizationId === null || adminOperationId(value.organizationId));
+      (value.organizationId === null || adminOperationId(value.organizationId))&&
+      ((value.fundingOrigin==="HANA"&&value.allocationMode==="HANA_MODEL")||(value.fundingOrigin==="ORGANIZATION"&&adminOperationId(value.organizationId)&&["HANA_MODEL","ORGANIZATION_DEFINED"].includes(String(value.allocationMode))));
+
+  if(action==="ALLOCATE_ORGANIZATION_CREDIT")return exactKeys(value,["programId","approvalReference","beneficiaries"])&&adminOperationId(value.programId)&&text(value.approvalReference)&&Array.isArray(value.beneficiaries)&&value.beneficiaries.length>0&&value.beneficiaries.length<=500&&value.beneficiaries.every(raw=>{const b=row(raw);return !!b&&exactKeys(b,["accountId","householdKey","amountRial"])&&adminOperationId(b.accountId)&&adminOperationId(b.householdKey)&&safeInt(b.amountRial)&&Number(b.amountRial)>0;});
 
   if (action === "ALLOCATE_CREDIT")
     return exactKeys(value, ["programId", "poolRial", "beneficiaries"]) &&
