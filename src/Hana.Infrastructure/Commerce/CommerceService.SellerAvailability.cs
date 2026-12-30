@@ -33,7 +33,8 @@ public sealed partial class CommerceService
     public async Task<SellerAvailability> SellerAvailabilityAsync(Guid actor, CancellationToken ct = default)
     {
         await EnsureApprovedSeller(actor, ct);
-        return (await SellerAvailabilityState(actor, ct)).Value;
+        var state=(await SellerAvailabilityState(actor,ct)).Value;
+        return state with{QualityHoldState=(await ReadSellerQualityHold(actor,ct))?.State};
     }
 
     private async Task<object> SetSellerAvailability(Guid actor, JsonElement input, CancellationToken ct)
@@ -54,13 +55,13 @@ public sealed partial class CommerceService
         // ExecuteAsync serializes this command with quote and order mutations;
         // it writes the receipt and journal atomically with this document.
         await Put(row?.Id ?? Guid.NewGuid(), actor, SellerAvailabilityKind, state, ct);
-        return state;
+        return state with{QualityHoldState=(await ReadSellerQualityHold(actor,ct))?.State};
     }
 
     private async Task<SellerAvailability> RequireAcceptingOrders(Guid seller, CancellationToken ct)
     {
         var state = (await SellerAvailabilityState(seller, ct)).Value;
-        if (!state.AcceptingOrders) throw new CommerceConflict("SELLER_NOT_ACCEPTING_ORDERS");
+        if (!state.AcceptingOrders||(await ReadSellerQualityHold(seller,ct)) is {State: not "CLEAR"}) throw new CommerceConflict("SELLER_NOT_ACCEPTING_ORDERS");
         return state;
     }
 
@@ -71,6 +72,7 @@ public sealed partial class CommerceService
             .Where(d => d.Kind == SellerAvailabilityKind && active.Contains(d.OwnerId) &&
                 EF.Functions.JsonContains(d.Body, "{\"AcceptingOrders\":false}"))
             .Select(d => d.OwnerId).ToArrayAsync(ct);
-        return active.Except(paused).ToArray();
+        var qualityStopped=await db.Documents.AsNoTracking().Where(d=>d.Kind==SellerQualityHoldKind&&active.Contains(d.OwnerId)&&!EF.Functions.JsonContains(d.Body,"{\"State\":\"CLEAR\"}")).Select(d=>d.OwnerId).ToArrayAsync(ct);
+        return active.Except(paused).Except(qualityStopped).ToArray();
     }
 }

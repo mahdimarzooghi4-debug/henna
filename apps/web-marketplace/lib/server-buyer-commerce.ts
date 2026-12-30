@@ -2,8 +2,8 @@ import { localCatalogQuery,localCatalogQueryFromParams,parseLocalCatalog } from 
 import { NextRequest, NextResponse } from "next/server";
 import { accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName } from "./server-auth";
 import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings,parseBuyerImpactReports,withdrawalResponseMatchesIntent } from "./buyer-commerce";
-const getPaths: Record<string, string> = { profile:"/me/profile","company-invoices":"/me/company-invoices", cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", "withdrawal-destinations":"/me/withdrawal-destinations", withdrawals: "/me/withdrawals", orders: "/orders", notifications: "/me/notifications", tickets: "/me/tickets" };
-const postPaths: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", withdrawals: "/me/withdrawals", tickets: "/support/tickets" };
+const getPaths: Record<string, string> = { profile:"/me/profile","company-invoices":"/me/company-invoices", cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", "withdrawal-destinations":"/me/withdrawal-destinations", withdrawals: "/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications: "/me/notifications", tickets: "/me/tickets" };
+const postPaths: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", withdrawals: "/me/withdrawals", tickets: "/support/tickets" };
 async function boundedText(response: Request | Response, max: number) {
   if (!response.body) throw Error(); const reader = response.body.getReader(); const decoder = new TextDecoder("utf-8", { fatal: true }); let bytes = 0, out = "";
   try { for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > max) { await reader.cancel(); throw Error(); } out += decoder.decode(value, { stream: true }); } return out + decoder.decode(); } finally { reader.releaseLock(); }
@@ -25,10 +25,13 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   } else {
     const allowed = method === "GET" ? getPaths : postPaths;
     upstreamPath = Object.hasOwn(allowed, path) ? allowed[path] : undefined;
-    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && (segments.length === 2 || segments.length===3&&["shipping","tracking","invoice"].includes(segments[2])) || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation"].includes(segments[2]))) {
-      if(segments[2]!=="invoice")requestedOrderId = segments[1].toLowerCase();
+    if (segments[0] === "orders" && commerceId(segments[1]) && (method === "GET" && (segments.length === 2 || segments.length===3&&["shipping","tracking","invoice"].includes(segments[2])) || method === "POST" && segments.length === 3 && ["cancel", "pickup-confirmation","incidents"].includes(segments[2]))) {
+      if(segments[2]!=="invoice"&&segments[2]!=="incidents")requestedOrderId = segments[1].toLowerCase();
       upstreamPath = "/orders/" + segments.slice(1).join("/");
     }
+    if(method==="GET"&&segments[0]==="incident-order"&&segments.length===2&&commerceId(segments[1])){upstreamPath="/orders/"+segments[1];requestedOrderId=segments[1].toLowerCase();}
+    if(method==="POST"&&segments[0]==="item-returns"&&segments.length===3&&commerceId(segments[1])&&segments[2]==="confirm-collection")upstreamPath="/item-returns/"+segments[1]+"/confirm-collection";
+    if(method==="POST"&&segments[0]==="evidence"&&segments.length===3&&commerceId(segments[1])&&segments[2]==="discard")upstreamPath="/me/evidence/"+segments[1]+"/discard";
     if (segments.length===3&&segments[0]==="tickets"&&commerceId(segments[1])&&segments[2]==="messages")
       upstreamPath="/me/tickets/"+segments[1]+"/messages";
     if (method === "POST" && segments.length === 3 &&
@@ -55,7 +58,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   } else if (request.nextUrl.searchParams.size && !publicRead && !localQuery) {
     const value = request.nextUrl.searchParams.get("page");
     if (method !== "GET" ||
-        !["orders","notifications","tickets","withdrawals","addresses","company-invoices"].includes(path) ||
+        !["orders","notifications","tickets","withdrawals","addresses","company-invoices","incidents"].includes(path) ||
         request.nextUrl.searchParams.size !== 1 || !value ||
         !/^[1-9][0-9]{0,4}$/.test(value) || Number(value) > 10000)
       return fail(400);
@@ -98,6 +101,8 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
         : parseServiceListings(x, request.nextUrl.searchParams.get("productId")!)
       : parseCommerce(path, method, x, requestedPage);
     if (result === null) return fail(503);
+    if(method==="POST"&&segments[0]==="orders"&&segments[2]==="incidents"&&(!("orderId" in (result as object))||(result as {orderId:string}).orderId.toLowerCase()!==segments[1].toLowerCase()))return fail(503);
+    if(method==="POST"&&segments[0]==="item-returns"&&(!("id" in (result as object))||(result as {id:string}).id.toLowerCase()!==segments[1].toLowerCase()))return fail(503);
     if(method==="POST"&&(path==="withdrawals"||path.startsWith("withdrawals/"))&&(!body||!withdrawalResponseMatchesIntent(result,path,body)))return fail(503);
     // Keep an unrelated order response out of the browser entirely. A command
     // may still have executed upstream; report ambiguity, do not retry here.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {useAdminAccess} from "../../components/admin-shell";
 import { SupportTickets } from "./support-tickets";
 import { SupportShipping, type SupportShippingHandle } from "./support-shipping";
 import {
@@ -43,6 +44,7 @@ type DecisionResult = {
 const stateLabel: Record<StaffIncident["state"], string> = {
   UNDER_REVIEW: "در انتظار تصمیم",
   REJECTED: "ردشده",
+  AWAITING_REPLACEMENT:"در انتظار جایگزینی سالم",
   AWAITING_RETURN: "تأیید و در انتظار مرجوعی",
   RESOLVED: "حل‌شده",
   COLLECTED: "مرجوعی تحویل شده",
@@ -56,6 +58,7 @@ function message(error: unknown) {
 }
 
 export function SupportCommerceView() {
+  const adminAccess=useAdminAccess();
   const shipping = useRef<SupportShippingHandle>(null);
   const [page, setPage] = useState(1);
   const [state, setState] = useState<Load>({ kind: "loading" });
@@ -489,9 +492,7 @@ export function SupportCommerceView() {
               <div className="support-incident__summary">
                 <div>
                   <p className="seller-panel__eyebrow">
-                    {incident.type === "DAMAGED_ITEM"
-                      ? "گزارش آسیب‌دیدگی"
-                      : "گزارش کسری"}
+                    {incident.type==="EXPIRED_ITEM"?"گزارش کالای تاریخ‌گذشته":incident.type==="COUNTERFEIT_ITEM"?"گزارش کالای تقلبی":incident.type === "DAMAGED_ITEM"?"گزارش آسیب‌دیدگی":"گزارش کسری"}
                   </p>
                   <h3>
                     سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8)}</bdi>
@@ -536,7 +537,9 @@ export function SupportCommerceView() {
                     </div>
                   )}
 
-                  {incident.state === "UNDER_REVIEW" && (
+                  {incident.state==="AWAITING_REPLACEMENT"&&<p>جایگزینی سالم یا ثبت عدم اقدام در <a href="/admin/sellers">نظارت و تخلفات فروشندگان</a> پیگیری می‌شود.</p>}
+                  {incident.state==="UNDER_REVIEW"&&(incident.type==="EXPIRED_ITEM"||incident.type==="COUNTERFEIT_ITEM")&&adminAccess.kind==="ready"&&adminAccess.caps.admin&&<p>تصمیم پرونده کیفیت فقط توسط پشتیبان مجاز انجام می‌شود.</p>}
+                  {incident.state === "UNDER_REVIEW" && (!(incident.type==="EXPIRED_ITEM"||incident.type==="COUNTERFEIT_ITEM")||adminAccess.kind!=="ready"||!adminAccess.caps.admin) && (
                     <>
                       <label className="field">
                         <span className="field__label">دلیل تصمیم</span>

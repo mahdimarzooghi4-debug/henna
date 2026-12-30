@@ -24,6 +24,8 @@ public class SellerSettlementEligibilityTests
   Assert.Equal(SellerSettlementEligibility.FeeUnconfigured,SellerSettlementEligibility.Assess(o,[],false,now));
   Assert.Equal(SellerSettlementEligibility.IncidentHold,SellerSettlementEligibility.Assess(o,[IncidentFor(o,"UNDER_REVIEW")],true,now));
   Assert.Equal(SellerSettlementEligibility.IncidentHold,SellerSettlementEligibility.Assess(o,[IncidentFor(o,"AWAITING_RETURN")],true,now));
+  Assert.Equal(SellerSettlementEligibility.IncidentHold,SellerSettlementEligibility.Assess(o,[IncidentFor(o,"AWAITING_REPLACEMENT",true) with{Type="EXPIRED_ITEM"}],true,now));
+  Assert.Equal(SellerSettlementEligibility.AwaitingPreparation,SellerSettlementEligibility.Assess(o,[IncidentFor(o,"RESOLVED") with{Type="COUNTERFEIT_ITEM"}],true,now));
   Assert.Equal(SellerSettlementEligibility.AwaitingPreparation,SellerSettlementEligibility.Assess(o,[IncidentFor(o,"AWAITING_RETURN",true)],true,now));
   Assert.Equal(SellerSettlementEligibility.AwaitingIssueWindow,SellerSettlementEligibility.Assess(Collected(now.AddHours(-1)),[],true,now));
   Assert.Equal(SellerSettlementEligibility.AwaitingDailyCycle,SellerSettlementEligibility.Assess(Collected(now.AddHours(-2)),[],true,now));

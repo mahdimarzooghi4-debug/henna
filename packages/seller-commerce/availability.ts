@@ -1,7 +1,7 @@
 import {commerceId} from "../buyer-commerce/contracts.ts";
 
 export type SellerAvailability = {
-  sellerId:string; acceptingOrders:boolean; version:number; updatedAtUtc:string|null;
+  sellerId:string; acceptingOrders:boolean; version:number; updatedAtUtc:string|null; qualityHoldState?:"STOPPED"|"SUSPENDED"|"CLEAR"|null;
 };
 export type SellerAvailabilityCommand = {acceptingOrders:boolean;expectedVersion:number};
 
@@ -16,10 +16,11 @@ export function parseSellerAvailability(value:unknown):SellerAvailability|null {
   const sellerId=x.sellerId,acceptingOrders=x.acceptingOrders,version=x.version,updatedAtUtc=x.updatedAtUtc;
   if(!commerceId(sellerId)||typeof acceptingOrders!=="boolean"||typeof version!=="number"||!Number.isSafeInteger(version)||version<0||version>2147483647||
     (version===0?(updatedAtUtc!==null||!acceptingOrders):typeof updatedAtUtc!=="string"||!Number.isFinite(Date.parse(updatedAtUtc))))return null;
-  return {sellerId,acceptingOrders,version,updatedAtUtc:updatedAtUtc as string|null};
+  if(x.qualityHoldState!=null&&!(x.qualityHoldState==="STOPPED"||x.qualityHoldState==="SUSPENDED"||x.qualityHoldState==="CLEAR"))return null;
+  return {sellerId,acceptingOrders,version,updatedAtUtc:updatedAtUtc as string|null,...(x.qualityHoldState===undefined?{}:{qualityHoldState:x.qualityHoldState as SellerAvailability["qualityHoldState"]})};
 }
 export function availabilityFromUpstream(value:unknown):SellerAvailability|null {
-  const x=row(value);return x?parseSellerAvailability({sellerId:x.SellerId,acceptingOrders:x.AcceptingOrders,version:x.Version,updatedAtUtc:x.UpdatedAtUtc}):null;
+  const x=row(value);return x?parseSellerAvailability({sellerId:x.SellerId,acceptingOrders:x.AcceptingOrders,version:x.Version,updatedAtUtc:x.UpdatedAtUtc,qualityHoldState:x.QualityHoldState}):null;
 }
 export function ownAvailability(value:unknown,actor:string):SellerAvailability|null {
   const parsed=parseSellerAvailability(value);return parsed&&parsed.sellerId.toLowerCase()===actor.toLowerCase()?parsed:null;

@@ -199,6 +199,7 @@ function BuyerOrdersForRoute({ id }: { id?: string }) {
           {buyerCancellationPreview(currentOrder)&&!cancellation&&<button className={`commerce-button commerce-button--secondary ${detailStyles.cancel}`} disabled={blocked||busy} onClick={()=>{setReceived(false);setCancellation(buyerCancellationPreview(currentOrder));}}>لغو سفارش و بازگشت مبلغ</button>}
           {currentOrder.fulfillmentMode==="PICKUP"&&currentOrder.state==="READY_FOR_PICKUP"&&!cancellation&&<button className="commerce-button" disabled={blocked||busy||!received} onClick={()=>void change("pickup-confirmation")}>تأیید دریافت حضوری</button>}
         </>}
+        {currentOrder.state==="COLLECTED"&&<Link href={"/orders/"+currentOrder.id+"/issue"} className="commerce-button commerce-button--secondary">گزارش مشکل کالا و پیگیری مرجوعی</Link>}
         <Link href={"/account?orderId="+currentOrder.id+"#support"} className="commerce-button commerce-button--secondary">تماس با پشتیبانی این سفارش</Link>
         {!intent.current&&<Link href="/orders" className={detailStyles.back}>بازگشت به سفارش‌های من</Link>}
       </nav>

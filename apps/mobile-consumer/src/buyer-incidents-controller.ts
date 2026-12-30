@@ -4,7 +4,7 @@ import type {
  MobilePendingCommerceStore,PendingIncidentContext,
 } from "./pending-commerce.ts";
 export type IncidentPhoto={uri:string;base64:string};
-export type IncidentDraft={itemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM";quantity:number;photo:IncidentPhoto|null};
+export type IncidentDraft={itemId:string;type:"DAMAGED_ITEM"|"MISSING_ITEM"|"EXPIRED_ITEM"|"COUNTERFEIT_ITEM";quantity:number;photo:IncidentPhoto|null};
 export type NativeIncidentsState={order:BuyerIncidentOrder|null;incidents:BuyerIncident[]|null;page:number;busy:boolean;error:BuyerCommerceError|null;intent:MobileCommerceIntent|null;draft:IncidentDraft;returnConsent:string|null;message:string};
 const blankDraft=():IncidentDraft=>({itemId:"",type:"DAMAGED_ITEM",quantity:1,photo:null});
 export const initialNativeIncidentsState=():NativeIncidentsState=>({order:null,incidents:null,page:1,busy:false,error:null,intent:null,draft:blankDraft(),returnConsent:null,message:""});
@@ -76,11 +76,11 @@ export class NativeIncidentsController {
    void this.pending?.discardPhoto(old.uri).catch(()=>{});
   this.emit({draft:{...this.state.draft,...p},message:""});
  }}
- consent(id:string|null){if(!this.locked&&!this.state.busy&&!this.state.intent&&(id===null||this.state.incidents?.some(i=>i.id===id&&i.state==="AWAITING_RETURN")))this.emit({returnConsent:id});}
+ consent(id:string|null){if(!this.locked&&!this.state.busy&&!this.state.intent&&(id===null||this.state.incidents?.some(i=>i.id===id&&(i.state==="AWAITING_RETURN"||i.state==="AWAITING_REPLACEMENT"&&!!i.replacementOfferedAtUtc))))this.emit({returnConsent:id});}
  async page(delta:1|-1){if(this.locked||this.state.busy||this.state.intent||!this.state.incidents||delta===1&&this.state.incidents.length<20)return;const page=this.state.page+delta;if(page<1||page>10000)return;this.emit({page});await this.refresh();}
- canReport(){const s=this.state,d=s.draft,item=s.order?.incidentItems.find(i=>i.id===d.itemId);return !s.busy&&!s.intent&&!s.error&&reportWindowOpen(s.order,this.now())&&!!item&&Number.isInteger(d.quantity)&&d.quantity>=1&&d.quantity<=item.quantity-item.refundedQuantity&&["DAMAGED_ITEM","MISSING_ITEM"].includes(d.type)&&evidencePhotoValid(d.photo);}
+ canReport(){const s=this.state,d=s.draft,item=s.order?.incidentItems.find(i=>i.id===d.itemId);return !s.busy&&!s.intent&&!s.error&&reportWindowOpen(s.order,this.now())&&!!item&&Number.isInteger(d.quantity)&&d.quantity>=1&&d.quantity<=item.quantity-item.refundedQuantity&&["DAMAGED_ITEM","MISSING_ITEM","EXPIRED_ITEM","COUNTERFEIT_ITEM"].includes(d.type)&&evidencePhotoValid(d.photo);}
  async report(){if(this.locked||!this.canReport())return;const d=this.state.draft;this.snapshot={...d,photo:d.photo?{...d.photo}:null};this.emit({intent:mobileCommerceIntent("evidence",{contentType:"image/jpeg",contentBase64:d.photo!.base64},this.uuid())});await this.retry();}
- async confirmReturn(id:string){if(this.locked||this.state.busy||this.state.intent||this.state.error||this.state.returnConsent!==id||!this.state.incidents?.some(i=>i.id===id&&i.state==="AWAITING_RETURN"))return;this.emit({intent:mobileCommerceIntent(`item-returns/${id}/confirm-collection`,{},this.uuid())});await this.retry();}
+ async confirmReturn(id:string){if(this.locked||this.state.busy||this.state.intent||this.state.error||this.state.returnConsent!==id||!this.state.incidents?.some(i=>i.id===id&&(i.state==="AWAITING_RETURN"||i.state==="AWAITING_REPLACEMENT"&&!!i.replacementOfferedAtUtc)))return;this.emit({intent:mobileCommerceIntent(`item-returns/${id}/confirm-collection`,{},this.uuid())});await this.retry();}
  async retry(){if(this.locked||this.state.busy||!this.state.intent)return;
   const intent=this.state.intent;
   if(intent.path==="evidence"&&(!this.snapshot||!this.orderId||!this.state.order)){
@@ -120,7 +120,7 @@ export class NativeIncidentsController {
    }else{
     try{await this.pending?.clear(intent.key);}catch{}
     this.snapshot=null;this.emit({intent:null,draft:blankDraft(),returnConsent:null,
-     message:intent.path.startsWith("orders/")?"گزارش ثبت شد و منتظر بررسی پشتیبانی است.":"تحویل کالای مرجوعی در سرور تأیید شد."});reload=true;
+     message:intent.path.startsWith("orders/")?"گزارش ثبت شد و منتظر بررسی پشتیبانی است.":"نتیجه تحویل مرجوعی یا جایگزینی در سرور تأیید شد."});reload=true;
    }
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);

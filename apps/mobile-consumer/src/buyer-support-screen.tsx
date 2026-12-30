@@ -17,6 +17,10 @@ import { ticketStateLabels } from "../../../packages/buyer-commerce/contracts.ts
 
 const labels:Record<string,string>={
   SELLER_ORDER_STATE:"وضعیت سفارش شما تغییر کرد.",
+  QUALITY_REPLACEMENT_PENDING:"گزارش کیفیت تأیید شد؛ منتظر جمع‌آوری و جایگزینی سالم بمانید.",
+  QUALITY_REPLACEMENT_REPORTED:"فروشگاه گزارش تحویل جایگزین را ثبت کرده است؛ پس از دریافت واقعی تأیید کنید.",
+  QUALITY_REPLACEMENT_COMPLETED:"جایگزینی سالم تأیید شد.",
+  QUALITY_REFUND_COMPLETED:"بازپرداخت کالای ناسالم ثبت شد.",
   BUYER_PURCHASE_RESTRICTED:"خرید جدید موقتاً محدود شد. برای پیگیری از پشتیبانی استفاده کنید.",
   BUYER_PURCHASE_RESTORED:"محدودیت خرید شما رفع شد.",
   NONDELIVERY_CONFIRMED:"عدم تحویل سفارش تأیید و بازپرداخت ثبت شد.",

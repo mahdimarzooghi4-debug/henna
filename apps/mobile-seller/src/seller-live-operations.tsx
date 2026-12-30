@@ -22,7 +22,7 @@ const fmt=(n:number)=>new Intl.NumberFormat("fa-IR").format(n);
 const time=(s:string)=>sellerPersianDate(s,true);
 const int=(s:string)=>{const a=s.trim().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660)));if(!/^\d+$/.test(a)&&!/^\d{1,3}(?:[٬,]\d{3})+$/.test(a))return null;const n=Number(a.replace(/[٬,]/g,""));return Number.isSafeInteger(n)?n:null;};
 const orderLabels={PAID:"پرداخت‌شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت",COLLECTED:"تحویل‌شده",CANCELLED:"لغوشده"};
-const incidentLabels={UNDER_REVIEW:"در بررسی پشتیبانی",REJECTED:"رد شده",AWAITING_RETURN:"در انتظار جمع‌آوری",RESOLVED:"حل شده",COLLECTED:"مرجوعی دریافت شد",CUSTOMER_UNAVAILABLE_VERIFIED:"عدم حضور مشتری تأیید شد"};
+const incidentLabels={UNDER_REVIEW:"در بررسی پشتیبانی",REJECTED:"رد شده",AWAITING_RETURN:"در انتظار جمع‌آوری",AWAITING_REPLACEMENT:"در انتظار جایگزینی سالم",RESOLVED:"حل شده",COLLECTED:"مرجوعی دریافت شد",CUSTOMER_UNAVAILABLE_VERIFIED:"عدم حضور مشتری تأیید شد"};
 const reasons=[["STORE_CLOSED","فروشگاه امکان آماده‌سازی ندارد"],["STOCK_UNAVAILABLE","کالا در دسترس نیست"],["TECHNICAL_ISSUE","مشکل فنی"],["OTHER","سایر"]] as const;
 const ticketLabels={OPEN:"باز",ANSWERED:"پاسخ داده شد",RESOLVED:"بسته شد"};
 const noticeLabel:Record<string,string>={MONO_COURIER_ASSIGNED:"پیک برای دریافت سفارش تعیین شد",MONO_COURIER_ARRIVED_PICKUP:"پیک به فروشگاه رسید",PLACE_ORDER:"سفارش جدید",SELLER_ORDER_STATE:"تغییر وضعیت سفارش",SELLER_ORDER_CANCELLED:"لغو فروشگاه",CANCEL_ORDER:"لغو سفارش مشتری",CONFIRM_PICKUP:"تأیید دریافت سفارش",DECIDE_INCIDENT:"تصمیم پشتیبانی درباره گزارش",REPLY_TICKET:"پاسخ پشتیبانی"};
@@ -77,10 +77,10 @@ function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boole
 function ReturnCard({row,locked,mutate}:{row:StaffIncident;locked:boolean;mutate:(path:string,body:object)=>void}){
  const [ref,setRef]=useState("");
  const contact=!row.firstContactAtUtc,visit=!!row.firstContactAtUtc&&!row.doorVisitAtUtc;
- return <View style={styles.card}><Text style={styles.title}>{row.type==="DAMAGED_ITEM"?"کالای آسیب‌دیده":"کسری کالا"}</Text>{info("سفارش "+row.orderId.slice(0,8))}{info(incidentLabels[row.state])}{info("تعداد: "+fmt(row.quantity))}{row.returnDueAtUtc&&info("مهلت جمع‌آوری: "+time(row.returnDueAtUtc))}
- {row.state==="AWAITING_RETURN"&&row.type==="DAMAGED_ITEM"&&(contact||visit)&&<>
+ return <View style={styles.card}><Text style={styles.title}>{row.type==="DAMAGED_ITEM"?"کالای آسیب‌دیده":row.type==="MISSING_ITEM"?"کسری کالا":row.type==="EXPIRED_ITEM"?"کالای تاریخ‌گذشته":"گزارش تقلبی"}</Text>{info("سفارش "+row.orderId.slice(0,8))}{info(incidentLabels[row.state])}{info("تعداد: "+fmt(row.quantity))}{row.returnDueAtUtc&&info("مهلت جمع‌آوری: "+time(row.returnDueAtUtc))}
+ {(row.state==="AWAITING_RETURN"&&row.type==="DAMAGED_ITEM"||row.state==="AWAITING_REPLACEMENT")&&(contact||visit)&&<>
  {input("شناسه مستند تماس یا مراجعه",ref,setRef,240,false,locked)}
- {button(contact?"ثبت تماس اول":"ثبت مراجعه",()=>mutate("returns/"+row.id+(contact?"/contact":"/visit"),{evidenceReference:ref.trim()}),locked||!ref.trim())}</>}
+ {button(contact?"ثبت تماس اول":"ثبت مراجعه",()=>mutate("returns/"+row.id+(contact?"/contact":"/visit"),{evidenceReference:ref.trim()}),locked||!ref.trim())}</>}{row.state==="AWAITING_REPLACEMENT"&&!contact&&!visit&&!row.replacementOfferedAtUtc&&<>{input("مرجع تحویل جایگزین سالم",ref,setRef,240,false,locked)}{button("ثبت گزارش جایگزینی",()=>mutate("returns/"+row.id+"/replacement",{evidenceReference:ref.trim()}),locked||!ref.trim())}</>}{row.state==="AWAITING_REPLACEMENT"&&row.replacementOfferedAtUtc&&info("در انتظار تأیید مشتری یا بررسی مستند پشتیبانی")}
  </View>;
 }
 export function SellerLiveOperations({client,actor,seller,section,onDenied,onNavigate}:Props){
@@ -117,7 +117,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
   <Text style={styles.title}>پذیرش سفارش جدید</Text>
   {info("در صورت تعطیلی موقت، پذیرش سفارش‌های جدید را متوقف کنید. سفارش‌های قبلی لغو نمی‌شوند و همچنان قابل رسیدگی هستند.")}
   {availabilityError?<>{info(availabilityError)}{button("دریافت مجدد وضعیت",()=>refresh(v=>v+1),busy)}</>:!availability?info("در حال دریافت وضعیت پذیرش…"):<>
-   {info(availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است")}
+   {info(availability.qualityHoldState&&availability.qualityHoldState!=="CLEAR"?"فروش جدید به دلیل بررسی کیفیت متوقف است؛ سفارش‌های قبلی قابل رسیدگی‌اند.":availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است")}
    {button(availability.acceptingOrders?"توقف موقت سفارش‌های جدید":"از سرگیری پذیرش سفارش‌ها",()=>{
     const acceptingOrders=!availability.acceptingOrders;
     Alert.alert("پذیرش سفارش جدید",acceptingOrders?"پذیرش سفارش‌های جدید از سر گرفته شود؟":"پذیرش سفارش‌های جدید موقتاً متوقف شود؟ سفارش‌های قبلی لغو نمی‌شوند.",[{text:"انصراف",style:"cancel"},{text:"تأیید",onPress:()=>mutate("availability",{acceptingOrders,expectedVersion:availability.version})}]);

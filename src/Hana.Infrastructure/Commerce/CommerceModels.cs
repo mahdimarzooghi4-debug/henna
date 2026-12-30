@@ -1,6 +1,6 @@
 namespace Hana.Infrastructure.Commerce;
 // Seller's temporary intake switch; approval, suspension and existing orders are separate.
-public sealed record SellerAvailability(Guid SellerId,bool AcceptingOrders,int Version,DateTimeOffset? UpdatedAtUtc);
+public sealed record SellerAvailability(Guid SellerId,bool AcceptingOrders,int Version,DateTimeOffset? UpdatedAtUtc,string? QualityHoldState=null);
 public sealed record Offer(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,int Stock,int Version,bool Published);
 public sealed record ServiceListing(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,string AvailabilityNote,int Version,bool Published);
 public sealed record CartItem(Guid ProductId,int Quantity);
@@ -21,7 +21,7 @@ public sealed record CreditGrant(Guid Id,Guid AccountId,Guid ProgramId,long Gran
 public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null,string? ProgramKind=null,string? FundingOrigin=null,string? AllocationMode=null);
 public sealed record Incident(Guid Id,Guid OrderId,Guid OrderItemId,Guid BuyerId,Guid SellerId,string Type,int Quantity,string EvidenceReference,
     string State,DateTimeOffset ReportedAtUtc,DateTimeOffset? ApprovedAtUtc,DateTimeOffset? ReturnDueAtUtc,
-    DateTimeOffset? FirstContactAtUtc,DateTimeOffset? DoorVisitAtUtc,DateTimeOffset? CollectedAtUtc,bool PenaltyApplied,long RefundRial);
+    DateTimeOffset? FirstContactAtUtc,DateTimeOffset? DoorVisitAtUtc,DateTimeOffset? CollectedAtUtc,bool PenaltyApplied,long RefundRial,DateTimeOffset? ReplacementOfferedAtUtc=null,string? ReplacementEvidenceReference=null,DateTimeOffset? ReplacementConfirmedAtUtc=null);
 public sealed record Settlement(Guid Id,Guid OrderId,Guid SellerId,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,string FeeVersion,long NetRial,string State,DateTimeOffset CreatedAtUtc);
 public sealed record FeePolicy(Guid Id,string Version,long FixedInvoiceFeeRial,string ApprovalReference);
 // Legacy unverified holds stay cancellable. New requests store the trusted opaque

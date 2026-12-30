@@ -33,29 +33,29 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
-  if(action=="REQUEST_BUYER_RESTRICTION")await RequireRestrictionSupport(actor,ct);
-  else if(action=="DECIDE_BUYER_RESTRICTION")await RequireRestrictionManager(actor,ct);
+  if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
+  else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
   if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
-  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
   // Pilot correctness boundary: serialize commerce mutations across API processes. Never an in-memory lock.
   await using var tx=await db.Database.BeginTransactionAsync(ct);
   await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48710261004)",ct);
   // Re-read permissions after waiting for another transaction, including cached command replay.
-  if(action=="REQUEST_BUYER_RESTRICTION")await RequireRestrictionSupport(actor,ct);
-  else if(action=="DECIDE_BUYER_RESTRICTION")await RequireRestrictionManager(actor,ct);
+  if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
+  else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
   else if(privileged.Contains(action)||action=="SET_STAFF_PERMISSION")await Admin(actor,ct);
   if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
-  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT"}.Contains(action))await Seller(actor,ct);
+  else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
   if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
@@ -65,6 +65,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
    "REQUEST_BUYER_RESTRICTION"=>await RequestBuyerRestriction(actor,input,ct),
+   "CREATE_SELLER_OVERSIGHT_CASE"=>await CreateSellerOversightCase(actor,input,ct),
+   "RECORD_QUALITY_REPLACEMENT"=>await RecordQualityReplacement(actor,input,ct),
+   "CONFIRM_QUALITY_REPLACEMENT"=>await ConfirmQualityReplacement(actor,input,false,ct),
+   "SUPPORT_CONFIRM_QUALITY_REPLACEMENT"=>await ConfirmQualityReplacement(actor,input,true,ct),
+   "RESOLVE_QUALITY_FAILURE"=>await ResolveQualityFailure(actor,input,ct),
+   "DECIDE_SELLER_OVERSIGHT_CASE"=>await DecideSellerOversightCase(actor,input,ct),
+   "RESTORE_SELLER_QUALITY_SALES"=>await RestoreSellerQualitySales(actor,input,ct),
    "DECIDE_BUYER_RESTRICTION"=>await DecideBuyerRestriction(actor,input,ct),
    "SET_SELLER_AVAILABILITY"=>await SetSellerAvailability(actor,input,ct),
    "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "SAVE_SUBSTITUTION_GROUP"=>await SaveSubstitutionGroup(actor,input,ct), "REPLACE_CART_ITEM"=>await ReplaceCartItem(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
@@ -583,8 +590,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  private async Task<object> ReportIncident(Guid actor,JsonElement x,CancellationToken ct) {
   var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();if(o.ReceivedAtUtc==null||clock.UtcNow>o.ReceivedAtUtc.Value.AddHours(1))throw new CommerceConflict("INCIDENT_WINDOW_EXPIRED");
-  var item=o.Items.SingleOrDefault(i=>i.Id==Id(x,"orderItemId"))??throw new CommerceMissing();var quantity=Count(x,"quantity");var type=Text(x,"type");if(type is not("DAMAGED_ITEM" or "MISSING_ITEM"))throw new ArgumentException("Incident type.");
-  var pending=(await All<Incident>("INCIDENT",ct)).Where(i=>i.OrderItemId==item.Id&&i.State=="UNDER_REVIEW").Sum(i=>i.Quantity);
+  var item=o.Items.SingleOrDefault(i=>i.Id==Id(x,"orderItemId"))??throw new CommerceMissing();var quantity=Count(x,"quantity");var type=Text(x,"type");if(type is not("DAMAGED_ITEM" or "MISSING_ITEM" or "EXPIRED_ITEM" or "COUNTERFEIT_ITEM"))throw new ArgumentException("Incident type.");
+  var pending=(await All<Incident>("INCIDENT",ct)).Where(i=>i.OrderItemId==item.Id&&(i.State=="UNDER_REVIEW"||i.State=="AWAITING_REPLACEMENT"||i.ReplacementConfirmedAtUtc!=null)).Sum(i=>i.Quantity);
   if(quantity>item.Quantity-item.RefundedQuantity-pending)throw new CommerceConflict("INCIDENT_QUANTITY_EXCEEDED");
   var evidenceId=Id(x,"evidenceId");var evidence=await Get<CommerceEvidence>(evidenceId,"EVIDENCE",ct);if(evidence.AccountId!=actor)throw new CommerceForbidden();
   var incident=new Incident(Guid.NewGuid(),o.Id,item.Id,actor,o.SellerId,type,quantity,evidenceId.ToString(),"UNDER_REVIEW",clock.UtcNow,null,null,null,null,null,false,0);
@@ -592,6 +599,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  private async Task<object> DecideIncident(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"SUPPORT",ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.State!="UNDER_REVIEW")throw new CommerceConflict("INCIDENT_ALREADY_DECIDED");var decision=Text(x,"decision");var reason=Text(x,"reason",1000);
+  if(QualityIncident(i.Type))return await DecideQualityIncident(actor,i,decision,reason,ct);
   if(decision=="REJECT"){i=i with{State="REJECTED"};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",i.Id,i.BuyerId);return new{incident=i,reason};}
   if(decision!="APPROVE")throw new ArgumentException("Decision.");var o=await Get<Order>(i.OrderId,"ORDER",ct);var item=o.Items.Single(t=>t.Id==i.OrderItemId);
   if(i.Quantity>item.Quantity-item.RefundedQuantity)throw new CommerceConflict("REFUND_LIMIT_EXCEEDED");
@@ -611,16 +619,16 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await Put(o.Id,o.BuyerId,"ORDER",o,ct);i=i with{State=i.Type=="DAMAGED_ITEM"?"AWAITING_RETURN":"RESOLVED",ApprovedAtUtc=clock.UtcNow,ReturnDueAtUtc=i.Type=="DAMAGED_ITEM"?clock.UtcNow.AddHours(1):null,RefundRial=amount};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);QueueCustomerSmsIntent("SUPPORT_OUTCOME",i.Id,i.BuyerId);return new{incident=i,reason};
  }
  private async Task<object> ReturnContact(Guid actor,JsonElement x,CancellationToken ct) {
-  await Seller(actor,ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.SellerId!=actor)throw new CommerceForbidden();if(i.State!="AWAITING_RETURN"||i.FirstContactAtUtc!=null)throw new CommerceConflict("RETURN_STATE_INVALID");
+  await Seller(actor,ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.SellerId!=actor)throw new CommerceForbidden();if(i.State is not("AWAITING_RETURN" or "AWAITING_REPLACEMENT")||i.FirstContactAtUtc!=null)throw new CommerceConflict("RETURN_STATE_INVALID");
   var evidence=Text(x,"evidenceReference");i=i with{FirstContactAtUtc=clock.UtcNow};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);return new{incident=i,evidence};
  }
  private async Task<object> ReturnVisit(Guid actor,JsonElement x,CancellationToken ct) {
-  await Seller(actor,ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.SellerId!=actor)throw new CommerceForbidden();if(i.State!="AWAITING_RETURN"||i.FirstContactAtUtc==null||i.DoorVisitAtUtc!=null)throw new CommerceConflict("RETURN_CONTACT_REQUIRED");
+  await Seller(actor,ct);var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.SellerId!=actor)throw new CommerceForbidden();if(i.State is not("AWAITING_RETURN" or "AWAITING_REPLACEMENT")||i.FirstContactAtUtc==null||i.DoorVisitAtUtc!=null)throw new CommerceConflict("RETURN_CONTACT_REQUIRED");
   var evidence=Text(x,"evidenceReference");i=i with{DoorVisitAtUtc=clock.UtcNow};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);return new{incident=i,evidence};
  }
  private async Task<object> ConfirmReturn(Guid actor,JsonElement x,CancellationToken ct) {
   // Buyer confirms actual physical collection; seller alone cannot fabricate receipt.
-  var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.BuyerId!=actor)throw new CommerceForbidden();if(i.State!="AWAITING_RETURN")throw new CommerceConflict("RETURN_STATE_INVALID");
+  var i=await Get<Incident>(Id(x,"incidentId"),"INCIDENT",ct);if(i.BuyerId!=actor)throw new CommerceForbidden();if(QualityIncident(i.Type))return await ConfirmQualityReplacement(actor,x,false,ct);if(i.State!="AWAITING_RETURN")throw new CommerceConflict("RETURN_STATE_INVALID");
   i=i with{State="COLLECTED",CollectedAtUtc=clock.UtcNow,PenaltyApplied=clock.UtcNow>i.ReturnDueAtUtc};await Put(i.Id,i.BuyerId,"INCIDENT",i,ct);return i;
  }
  private async Task<object> VerifyUnavailable(Guid actor,JsonElement x,CancellationToken ct) {

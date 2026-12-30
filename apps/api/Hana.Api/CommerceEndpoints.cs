@@ -75,7 +75,7 @@ internal static class CommerceEndpoints
   ("/orders/{id:guid}/cancel","CANCEL_ORDER","orderId"),("/orders/{id:guid}/pickup-confirmation","CONFIRM_PICKUP","orderId"),
   ("/seller/orders/{id:guid}/state","SELLER_ORDER_STATE","orderId"),("/orders/{id:guid}/incidents","REPORT_INCIDENT","orderId"),
   ("/support/incidents/{id:guid}/decision","DECIDE_INCIDENT","incidentId"),("/seller/item-returns/{id:guid}/contact","RETURN_CONTACT","incidentId"),
-  ("/seller/item-returns/{id:guid}/visit","RETURN_VISIT","incidentId"),("/item-returns/{id:guid}/confirm-collection","CONFIRM_RETURN","incidentId"),
+  ("/seller/item-returns/{id:guid}/visit","RETURN_VISIT","incidentId"),("/seller/item-returns/{id:guid}/replacement","RECORD_QUALITY_REPLACEMENT","incidentId"),("/item-returns/{id:guid}/confirm-collection","CONFIRM_RETURN","incidentId"),
   ("/support/item-returns/{id:guid}/unavailability-decision","VERIFY_UNAVAILABILITY","incidentId"),
   ("/me/withdrawals/{id:guid}/cancel","CANCEL_WITHDRAWAL","withdrawalId"),("/me/notifications/{id:guid}/read","READ_NOTIFICATION","notificationId"),
   ("/me/evidence/{id:guid}/discard","DELETE_EVIDENCE","evidenceId"),
@@ -121,6 +121,10 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().WorkforceAccountsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,role??"ALL",verification??"ALL",purchaseState??"ALL"));
  rest.MapPost("/workforce/find-customer",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().FindWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
+ rest.MapGet("/workforce/seller-oversight-stores",(int? page,string? search,string? status,string? area,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().SellerOversightStoresAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,search,status??"ALL",area));
+ rest.MapGet("/workforce/seller-oversight-cases",(int? page,string? search,string? category,string? status,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().SellerOversightCasesAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,search,category??"ALL",status??"ALL"));
  rest.MapGet("/workforce/buyer-restrictions",(int? page,Guid? accountId,string? view,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
   svc.GetRequiredService<CommerceService>().BuyerRestrictionRequestsAsync((Guid)http.Items["CommerceActor"]!,page??1,accountId,view??"ALL",ct));
  rest.MapPost("/workforce/find-restriction-target",(JsonElement input,HttpContext http,IServiceProvider svc,CancellationToken ct)=>

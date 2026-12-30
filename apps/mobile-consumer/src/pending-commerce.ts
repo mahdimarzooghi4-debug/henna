@@ -9,7 +9,7 @@ export type PendingCommerceScope =
 export type PendingIncidentContext = {
   orderId: string;
   itemId: string;
-  type: "DAMAGED_ITEM" | "MISSING_ITEM";
+  type: "DAMAGED_ITEM" | "MISSING_ITEM" | "EXPIRED_ITEM" | "COUNTERFEIT_ITEM";
   quantity: number;
   photoUri: string;
 };
@@ -75,7 +75,7 @@ function incidentContext(value: unknown): PendingIncidentContext | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const x = value as Record<string, unknown>;
   if (!commerceId(x.orderId) || !commerceId(x.itemId) ||
-      !["DAMAGED_ITEM", "MISSING_ITEM"].includes(String(x.type)) ||
+      !["DAMAGED_ITEM", "MISSING_ITEM", "EXPIRED_ITEM", "COUNTERFEIT_ITEM"].includes(String(x.type)) ||
       !Number.isSafeInteger(x.quantity) || Number(x.quantity) < 1 ||
       Number(x.quantity) > 999 || typeof x.photoUri !== "string" ||
       x.photoUri.length < 8 || x.photoUri.length > 2048 ||

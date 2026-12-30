@@ -167,7 +167,8 @@ function notificationLabel(code: string) {
     CONFIRM_PICKUP: "تأیید دریافت سفارش",
     DECIDE_INCIDENT: "تصمیم پشتیبانی درباره گزارش",
     REPLY_TICKET: "پاسخ پشتیبانی",
-    WITHDRAWAL_SLA_BREACHED: "پیگیری برداشت",
+    SELLER_QUALITY_SALES_STOPPED:"فروش جدید به دلیل بررسی کیفیت متوقف شد",SELLER_QUALITY_SALES_RESTORED:"توقف کیفیت رفع شد",SELLER_QUALITY_REPLACEMENT_REQUIRED:"نیاز به جمع‌آوری و تحویل جایگزین سالم",
+  WITHDRAWAL_SLA_BREACHED: "پیگیری برداشت",
   };
   return labels[code] ?? code.replaceAll("_", " ");
 }
@@ -667,7 +668,7 @@ export function SellerBusinessOperations({
         <h3>پذیرش سفارش جدید</h3>
         <p>در صورت تعطیلی موقت یا مشکل فنی، پذیرش سفارش‌های جدید را متوقف کنید. سفارش‌های قبلی لغو نمی‌شوند و همچنان قابل پیگیری و رسیدگی هستند.</p>
       </div>
-      {availability&&<span className="seller-commerce__state">{availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است"}</span>}
+      {availability&&<span className="seller-commerce__state">{availability.qualityHoldState&&availability.qualityHoldState!=="CLEAR"?"فروش جدید به دلیل بررسی کیفیت متوقف است":availability.acceptingOrders?"در حال پذیرش":"پذیرش موقتاً متوقف است"}</span>}
     </div>
     {availabilityError?<><p role="status">{availabilityError}</p><button type="button" className="seller-commerce__refresh" disabled={busyPath!==null} onClick={()=>void loadAvailability()}>دریافت مجدد وضعیت</button></>:!availability?<p role="status">در حال دریافت وضعیت پذیرش…</p>:<>
       <button type="button" className={availability.acceptingOrders?"seller-commerce__refresh":"primary-button"} disabled={mutationFrozen||busyPath!==null}
@@ -677,7 +678,7 @@ export function SellerBusinessOperations({
           setActivated(true);
           void mutate<SellerAvailability>("availability",{acceptingOrders,expectedVersion:availability.version},async()=>{await loadAvailability();},"وضعیت پذیرش سفارش ثبت و تأیید شد.");
         }}>{availability.acceptingOrders?"توقف موقت سفارش‌های جدید":"از سرگیری پذیرش سفارش‌ها"}</button>
-      {availability.updatedAtUtc&&<p>آخرین تغییر: {staffTime(availability.updatedAtUtc)}</p>}
+      {availability.qualityHoldState&&availability.qualityHoldState!=="CLEAR"&&<p>توقف کیفیت مستقل از انتخاب پذیرش سفارش فروشگاه است؛ امور سفارش‌های قبلی برقرار می‌ماند.</p>}{availability.updatedAtUtc&&<p>آخرین تغییر: {staffTime(availability.updatedAtUtc)}</p>}
     </>}
   </section>;
 

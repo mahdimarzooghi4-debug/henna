@@ -39,7 +39,7 @@ const orderStateLabel: Record<StaffOrder["state"], string> = {
 const incidentStateLabel: Record<StaffIncident["state"], string> = {
   UNDER_REVIEW: "در بررسی پشتیبانی",
   REJECTED: "ردشده",
-  AWAITING_RETURN: "در انتظار جمع‌آوری مرجوعی",
+  AWAITING_RETURN: "در انتظار جمع‌آوری مرجوعی",AWAITING_REPLACEMENT:"در انتظار جایگزینی سالم",
   RESOLVED: "حل‌شده",
   COLLECTED: "مرجوعی دریافت‌شده",
   CUSTOMER_UNAVAILABLE_VERIFIED: "عدم حضور خریدار تأیید شده",
@@ -342,6 +342,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                       : "اعلام آماده دریافت"}
                 </button>
               )}
+
             </article>
           );
         })}
@@ -382,9 +383,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
               <div className="seller-commerce__card-head">
                 <div>
                   <strong>
-                    {incident.type === "DAMAGED_ITEM"
-                      ? "آسیب‌دیدگی کالا"
-                      : "کسری کالا"}
+                    {incident.type === "EXPIRED_ITEM"?"کالای تاریخ‌گذشته":incident.type==="COUNTERFEIT_ITEM"?"گزارش کالای تقلبی":incident.type === "DAMAGED_ITEM"?"آسیب‌دیدگی کالا":"کسری کالا"}
                   </strong>
                   <p>سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8)}</bdi></p>
                 </div>
@@ -399,7 +398,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                 <div><dt>تماس اول</dt><dd>{staffTime(incident.firstContactAtUtc)}</dd></div>
                 <div><dt>مراجعه</dt><dd>{staffTime(incident.doorVisitAtUtc)}</dd></div>
               </dl>
-              {incident.state === "AWAITING_RETURN" &&
+              {(incident.state === "AWAITING_RETURN"||incident.state==="AWAITING_REPLACEMENT") &&
                 incident.doorVisitAtUtc === null && (
                 <div className="seller-commerce__return-actions">
                   <label className="field">
@@ -439,6 +438,8 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                   )}
                 </div>
               )}
+              {incident.state==="AWAITING_REPLACEMENT"&&incident.doorVisitAtUtc!==null&&!incident.replacementOfferedAtUtc&&<div className="seller-commerce__return-actions"><label className="field"><span className="field__label">مرجع تحویل کالای سالم و جمع‌آوری</span><input className="field__input" value={reference} maxLength={240} disabled={frozen||busyPath!==null} onChange={event=>setReferences(current=>({...current,[incident.id]:event.target.value}))}/></label><button className="primary-button" type="button" disabled={!reference.trim()||busyPath!==null} onClick={()=>void mutate("returns/"+incident.id+"/replacement",{evidenceReference:reference.trim()},"گزارش جایگزینی ثبت شد؛ تأیید مشتری لازم است.")}>ثبت گزارش جایگزینی</button></div>}
+              {incident.state==="AWAITING_REPLACEMENT"&&incident.replacementOfferedAtUtc&&<p>در انتظار تأیید دریافت جایگزین سالم توسط مشتری یا بررسی مستند پشتیبانی.</p>}
             </article>
           );
         })}

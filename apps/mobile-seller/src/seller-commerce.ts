@@ -28,11 +28,11 @@ function writePath(path:string){
  if(path==="tickets")return "/support/tickets";
  if(/^tickets\/[0-9a-f-]+\/messages$/i.test(path)&&commerceId(path.split("/")[1]))return "/me/"+path;
  if(path==="availability"||path==="catalog-requests"||path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
- const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|read)$/.exec(path);
+ const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|replacement|read)$/.exec(path);
  if(!match||!commerceId(match[2]))throw new StaffCommerceError(400);
  const [,kind,id,action]=match;
  if(kind==="orders"&&action==="state")return "/seller/orders/"+id+"/state";
- if(kind==="returns"&&["contact","visit"].includes(action))return "/seller/item-returns/"+id+"/"+action;
+ if(kind==="returns"&&["contact","visit","replacement"].includes(action))return "/seller/item-returns/"+id+"/"+action;
  if(kind==="notifications"&&action==="read")return "/me/notifications/"+id+"/read";
  throw new StaffCommerceError(400);
 }
@@ -49,7 +49,7 @@ export function sellerAcknowledges(command:SellerCommand,value:unknown):boolean{
  const [,id,action]=path.split("/");
  if(path.startsWith("orders/"))return eq(p.id,id)&&p.state===body.state&&p.version===Number(body.expectedVersion)+1&&(body.state!=="CANCELLED"||p.cancelledBy==="SELLER"&&p.cancellationReason===body.reason);
  if(path.startsWith("notifications/"))return eq(p.id,id)&&p.read===true;
- if(path.startsWith("returns/")){const incident=obj(p.incident);return !!incident&&eq(incident.id,id)&&p.evidence===body.evidenceReference&&typeof incident[action==="contact"?"firstContactAtUtc":"doorVisitAtUtc"]==="string";}
+ if(path.startsWith("returns/")){const incident=obj(p.incident);return !!incident&&eq(incident.id,id)&&p.evidence===body.evidenceReference&&typeof incident[action==="contact"?"firstContactAtUtc":action==="visit"?"doorVisitAtUtc":"replacementOfferedAtUtc"]==="string";}
  return false;
 }
 export class SellerCommerceClient{

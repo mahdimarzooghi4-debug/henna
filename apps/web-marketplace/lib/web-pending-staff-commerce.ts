@@ -43,7 +43,7 @@ function pathArea(path: string): SellerPendingArea | null {
   // Dedicated owner: existing business/operations retry buttons must not send packaging.
   if (path === "mono-packaging-profiles") return "packaging";
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
-      /^returns\/[0-9a-f-]+\/(contact|visit)$/i.test(path))
+      /^returns\/[0-9a-f-]+\/(contact|visit|replacement)$/i.test(path))
     return "operations";
   if (path === "availability" || path === "catalog-requests" || path === "offers" || path === "service-listings" ||
       (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) || /^notifications\/[0-9a-f-]+\/read$/i.test(path))
@@ -67,7 +67,7 @@ export function validSellerCommerceCommand(path: string, body: unknown) {
       (exactKeys(value, ["expectedVersion", "state"]) && ["PREPARING", "READY_FOR_PICKUP"].includes(String(value.state)) ||
        exactKeys(value, ["expectedVersion", "state","reason"]) && value.state==="CANCELLED" && ["STORE_CLOSED","STOCK_UNAVAILABLE","TECHNICAL_ISSUE","OTHER"].includes(String(value.reason)));
 
-  const returned = /^returns\/([0-9a-f-]+)\/(contact|visit)$/i.exec(path);
+  const returned = /^returns\/([0-9a-f-]+)\/(contact|visit|replacement)$/i.exec(path);
   if (returned && commerceId(returned[1]))
     return exactKeys(value, ["evidenceReference"]) &&
       evidenceReference(value.evidenceReference);

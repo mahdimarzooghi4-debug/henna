@@ -170,7 +170,7 @@ function routeFor(
     };
   if (scope === "seller" && segments.length === 3 &&
       segments[0] === "returns" && commerceId(segments[1]) &&
-      ["contact", "visit"].includes(segments[2]))
+      ["contact", "visit", "replacement"].includes(segments[2]))
     return {
       upstream: "/seller/item-returns/" + segments[1] + "/" + segments[2],
       parsePath: path,

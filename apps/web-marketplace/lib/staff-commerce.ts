@@ -68,10 +68,10 @@ export type StaffIncident = {
   id: string;
   orderId: string;
   orderItemId: string;
-  type: "DAMAGED_ITEM" | "MISSING_ITEM";
+  type: "DAMAGED_ITEM" | "MISSING_ITEM" | "EXPIRED_ITEM" | "COUNTERFEIT_ITEM";
   quantity: number;
   evidenceId: string;
-  state: "UNDER_REVIEW" | "REJECTED" | "AWAITING_RETURN" | "RESOLVED" |
+  state: "UNDER_REVIEW" | "REJECTED" | "AWAITING_RETURN" | "AWAITING_REPLACEMENT" | "RESOLVED" |
     "COLLECTED" | "CUSTOMER_UNAVAILABLE_VERIFIED";
   reportedAtUtc: string;
   approvedAtUtc: string | null;
@@ -79,6 +79,8 @@ export type StaffIncident = {
   firstContactAtUtc: string | null;
   doorVisitAtUtc: string | null;
   collectedAtUtc: string | null;
+  replacementOfferedAtUtc?:string|null;
+  replacementConfirmedAtUtc?:string|null;
   penaltyApplied: boolean;
   refundRial: number;
 };
@@ -200,8 +202,8 @@ const order = (value: unknown): StaffOrder => {
 
 const incident = (value: unknown): StaffIncident => {
   const data = row(value);
-  if (!["DAMAGED_ITEM", "MISSING_ITEM"].includes(String(data.Type)) ||
-      !["UNDER_REVIEW", "REJECTED", "AWAITING_RETURN", "RESOLVED",
+  if (!["DAMAGED_ITEM", "MISSING_ITEM", "EXPIRED_ITEM", "COUNTERFEIT_ITEM"].includes(String(data.Type)) ||
+      !["UNDER_REVIEW", "REJECTED", "AWAITING_RETURN", "AWAITING_REPLACEMENT", "RESOLVED",
         "COLLECTED", "CUSTOMER_UNAVAILABLE_VERIFIED"].includes(String(data.State)) ||
       typeof data.PenaltyApplied !== "boolean") throw Error();
   return {
@@ -218,6 +220,7 @@ const incident = (value: unknown): StaffIncident => {
     firstContactAtUtc: optionalTime(data.FirstContactAtUtc),
     doorVisitAtUtc: optionalTime(data.DoorVisitAtUtc),
     collectedAtUtc: optionalTime(data.CollectedAtUtc),
+    ...(data.ReplacementOfferedAtUtc===undefined?{}:{replacementOfferedAtUtc:optionalTime(data.ReplacementOfferedAtUtc)}),...(data.ReplacementConfirmedAtUtc===undefined?{}:{replacementConfirmedAtUtc:optionalTime(data.ReplacementConfirmedAtUtc)}),
     penaltyApplied: data.PenaltyApplied,
     refundRial: integer(data.RefundRial),
   };
@@ -428,7 +431,7 @@ export function parseStaffCommerce(
     if (scope === "seller" && /^orders\/[^/]+\/state$/.test(path) &&
         method === "POST") return order(value);
     if (scope === "seller" &&
-        /^returns\/[^/]+\/(contact|visit)$/.test(path) &&
+        /^returns\/[^/]+\/(contact|visit|replacement)$/.test(path) &&
         method === "POST") {
       const data = row(value);
       return {
@@ -478,6 +481,8 @@ export const staffMessages: Record<string, string> = {
     "این گزارش قبلاً بررسی شده است؛ وضعیت تازه را دریافت کنید.",
   RETURN_STATE_INVALID:
     "این مرجوعی در وضعیت فعلی قابل ثبت نیست.",
+  QUALITY_REPLACEMENT_STATE_INVALID:"ثبت جایگزینی برای این پرونده در وضعیت فعلی مجاز نیست.",
+  QUALITY_REPLACEMENT_DEADLINE_NOT_MET:"مهلت جایگزینی یا وضعیت پرونده هنوز اجازه بازپرداخت نمی‌دهد.",
   RETURN_CONTACT_REQUIRED:
     "پیش از ثبت مراجعه، تماس اول باید ثبت شده باشد.",
   TIMELY_CALL_AND_DOOR_EVIDENCE_REQUIRED:

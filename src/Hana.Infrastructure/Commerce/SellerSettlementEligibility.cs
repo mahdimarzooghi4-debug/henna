@@ -22,7 +22,7 @@ public static class SellerSettlementEligibility
   // marketplace only writes pickup orders. Never assume a zero courier charge.
   if(order.FulfillmentMode!="PICKUP")return DeliveryEvidenceMissing;
   if(received.AddHours(1)>=now)return AwaitingIssueWindow;
-  if(incidents.Any(i=>i.OrderId==order.Id&&(i.State=="UNDER_REVIEW"||i.State=="AWAITING_RETURN"&&!i.PenaltyApplied)))return IncidentHold;
+  if(incidents.Any(i=>i.OrderId==order.Id&&(i.State=="UNDER_REVIEW"||i.State=="AWAITING_REPLACEMENT"||i.State=="AWAITING_RETURN"&&!i.PenaltyApplied)))return IncidentHold;
   var iran=TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
   var localDay=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,iran).DateTime);
   if(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(received,iran).DateTime)>=localDay)return AwaitingDailyCycle;

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {useAdminAccess} from "../../../components/admin-shell";import {SellerOversightPanel} from "../../../components/seller-oversight-panel";import shell from "../../../components/admin-shell.module.css";import tabStyles from "../../../components/admin-users.module.css";
 import {
   adminSellerId,
   adminSellerIntent,
@@ -62,7 +63,15 @@ async function json(response: Response): Promise<unknown> {
   return body;
 }
 
-export default function AdminSellersPage() {
+export default function SellerManagementPage(){
+ const access=useAdminAccess();const [view,setView]=useState<"applications"|"stores"|"cases">("applications");
+ if(access.kind!=="ready")return <main className={shell.workspace}><p>در حال بررسی دسترسی…</p></main>;
+ const c=access.caps;
+ if(!c.admin&&!c.support&&!c.operationsManager)return <main className={shell.workspace}><p role="alert">دسترسی مدیریت فروشندگان فعال نیست.</p></main>;
+ const active=c.admin?view:view==="applications"?"stores":view;
+ return <><div className={shell.workspace}><div className={tabStyles.tabs} role="tablist" aria-label="مدیریت فروشندگان">{(c.admin?["applications","stores","cases"] as const:["stores","cases"] as const).map(v=><button type="button" role="tab" key={v} aria-selected={active===v} onClick={()=>setView(v)}>{v==="applications"?"درخواست‌های همکاری":v==="stores"?"فروشگاه‌ها":"نظارت و تخلفات"}</button>)}</div></div>{active==="applications"?<AdminSellersPage/>:<SellerOversightPanel view={active}/>}</>;
+}
+function AdminSellersPage() {
   const [page, setPage] = useState(1);
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
@@ -606,10 +615,9 @@ export default function AdminSellersPage() {
                     <p>{adminSellerTime(selectedDetail.activatedAtUtc)}</p>
                   </div>
                   <section className="admin-sellers__activation">
-                    <strong>تعلیق دسترسی فروشنده</strong>
+                    <strong>تعلیق کامل حساب فروشنده (انطباقی)</strong>
                     <p>
-                      تعلیق، نقش SELLER و دسترسی عملیاتی را قطع می‌کند؛
-                      سفارش‌ها، گزارش‌ها و سابقه مالی حذف نمی‌شوند.
+                      این اقدام انطباقی، نقش فروشنده و دسترسی عملیاتی را قطع می‌کند. برای تخلف کالا و توقف فروش جدید، از تب «نظارت و تخلفات» استفاده کنید تا رسیدگی به سفارش‌ها و مرجوعی برقرار بماند.
                     </p>
                     <label className="field">
                       <span className="field__label">دلیل مستند تعلیق</span>

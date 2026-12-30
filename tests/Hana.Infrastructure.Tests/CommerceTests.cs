@@ -1967,6 +1967,63 @@ public sealed class CommerceTests
  var persisted=await db.Documents.SingleAsync(d=>d.Id==changed.Id);persisted.Body="{}";
  await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
  db.ChangeTracker.Clear();
+ // Quality replacement-first workflow: use a freshly funded real pickup purchase
+ // after earlier settlement/cutoff assertions, with no bank or delivery fixture bypass.
+ var qualitySupport=Guid.NewGuid();
+ identity.Accounts.Add(new(){Id=qualitySupport,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ await Command(admin,"SET_STAFF_PERMISSION",new{accountId=qualitySupport,permission="SUPPORT",active=true});
+ var currentManagerPermissions=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="PERMISSION"&&d.OwnerId==stranger).ToListAsync()).Select(d=>JsonSerializer.Deserialize<CommerceStaffPermission>(d.Body)!).Where(x=>x.Active).Select(x=>x.Permission).Order().ToArray();
+ var currentManagerProfile=await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="WORKFORCE_PROFILE"&&d.OwnerId==stranger);
+ var currentManagerProfileVersion=JsonSerializer.Deserialize<JsonElement>(currentManagerProfile.Body).GetProperty("Version").GetInt32();
+ await Command(admin,"SET_WORKFORCE_PROFILE_ACCESS",new{accountId=stranger,expectedPermissions=currentManagerPermissions,permissions=new[]{"OPERATIONS"},firstName="مدیر",lastName="نمونه",jobTitle="مدیر عملیات",operationsManager=true,expectedProfileVersion=currentManagerProfileVersion});
+ var qualityProgram=await Command(admin,"CREATE_PROGRAM",new{name="CI quality",fundingReference="quality-fixture",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
+ var qualityGrantAllocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=qualityProgram.GetProperty("Id").GetGuid(),poolRial=5000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
+ var qualityCreditId=qualityGrantAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
+ var currentQualityOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=currentQualityOffer.Version});
+ var qualityCartDocument=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer);
+ if(qualityCartDocument is not null)foreach(var oldItem in JsonSerializer.Deserialize<Cart>(qualityCartDocument.Body)!.Items.Where(i=>i.ProductId!=product))await Command(buyer,"SET_CART_ITEM",new{productId=oldItem.ProductId,quantity=0});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
+ var qualityQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var qualityOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=qualityQuote.GetProperty("Id").GetGuid(),creditGrantId=qualityCreditId,unavailableDisposition="KEEP",confirmUnavailable=true});
+ var qualityOrderId=qualityOrder.GetProperty("Id").GetGuid();var qualityItemId=qualityOrder.GetProperty("Items").EnumerateArray().Single(x=>x.GetProperty("ProductId").GetGuid()==product).GetProperty("Id").GetGuid();
+ await Command(seller,"SELLER_ORDER_STATE",new{orderId=qualityOrderId,expectedVersion=1,state="PREPARING"});
+ await Command(seller,"SELLER_ORDER_STATE",new{orderId=qualityOrderId,expectedVersion=2,state="READY_FOR_PICKUP"});
+ await Command(buyer,"CONFIRM_PICKUP",new{orderId=qualityOrderId,expectedVersion=3});
+ var qualityReport=await Command(buyer,"REPORT_INCIDENT",new{orderId=qualityOrderId,orderItemId=qualityItemId,type="EXPIRED_ITEM",quantity=1,evidenceId});
+ var qualityIncidentId=qualityReport.GetProperty("Id").GetGuid();
+ var qualityDecision=new{incidentId=qualityIncidentId,decision="APPROVE",reason="CI verified expired item"};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(admin,"DECIDE_INCIDENT",qualityDecision));
+ await Command(qualitySupport,"DECIDE_INCIDENT",qualityDecision);
+ Assert.Equal("STOPPED",(await service.SellerAvailabilityAsync(seller)).QualityHoldState);
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"}));
+ var liveCaseList=JsonSerializer.SerializeToElement(await service.SellerOversightCasesAsync(stranger,1,CancellationToken.None));
+ var qualityCase=Assert.Single(liveCaseList.GetProperty("items").EnumerateArray().Where(x=>x.GetProperty("IncidentId").ValueKind==JsonValueKind.String&&x.GetProperty("IncidentId").GetGuid()==qualityIncidentId));
+ var qualityCaseId=qualityCase.GetProperty("caseId").GetGuid();
+ await Command(stranger,"DECIDE_SELLER_OVERSIGHT_CASE",new{caseId=qualityCaseId,expectedVersion=1,expectedHoldVersion=1,decision="SUSPEND",reason="CI verified quality stop"});
+ Assert.Equal("SUSPENDED",(await service.SellerAvailabilityAsync(seller)).QualityHoldState);
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(stranger,"RESTORE_SELLER_QUALITY_SALES",new{sellerId=seller,expectedHoldVersion=2,reason="premature restore"}));
+ // Existing seller aftercare continues while new sales are stopped.
+ await Command(seller,"RETURN_CONTACT",new{incidentId=qualityIncidentId,evidenceReference="CI contact"});
+ await Command(seller,"RETURN_VISIT",new{incidentId=qualityIncidentId,evidenceReference="CI visit"});
+ await Command(seller,"RECORD_QUALITY_REPLACEMENT",new{incidentId=qualityIncidentId,evidenceReference="CI replacement delivered"});
+ await Command(buyer,"CONFIRM_RETURN",new{incidentId=qualityIncidentId});
+ var replaced=JsonSerializer.Deserialize<Incident>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==qualityIncidentId)).Body)!;Assert.NotNull(replaced.ReplacementConfirmedAtUtc);Assert.Equal(0L,replaced.RefundRial);
+ // Second item is a separate unsafe report and remains held until new review.
+ var secondQuality=await Command(buyer,"REPORT_INCIDENT",new{orderId=qualityOrderId,orderItemId=qualityItemId,type="COUNTERFEIT_ITEM",quantity=1,evidenceId});
+ var secondQualityId=secondQuality.GetProperty("Id").GetGuid();
+ await Command(qualitySupport,"DECIDE_INCIDENT",new{incidentId=secondQualityId,decision="APPROVE",reason="CI counterfeit evidence"});
+ var secondCasePage=JsonSerializer.SerializeToElement(await service.SellerOversightCasesAsync(stranger,1,CancellationToken.None));
+ var secondCase=Assert.Single(secondCasePage.GetProperty("items").EnumerateArray().Where(x=>x.GetProperty("IncidentId").ValueKind==JsonValueKind.String&&x.GetProperty("IncidentId").GetGuid()==secondQualityId));
+ await Command(stranger,"DECIDE_SELLER_OVERSIGHT_CASE",new{caseId=secondCase.GetProperty("caseId").GetGuid(),expectedVersion=1,expectedHoldVersion=2,decision="SUSPEND",reason="CI quality decision"});
+ var failureBody=new{incidentId=secondQualityId,reason="CI seller failed to act"};await Assert.ThrowsAsync<CommerceConflict>(()=>Command(qualitySupport,"RESOLVE_QUALITY_FAILURE",failureBody));
+ clock.UtcNow=clock.UtcNow.AddHours(2);
+ var failureKey=Guid.NewGuid();await Command(qualitySupport,"RESOLVE_QUALITY_FAILURE",failureBody,failureKey);await Command(qualitySupport,"RESOLVE_QUALITY_FAILURE",failureBody,failureKey);
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(qualitySupport,"RESOLVE_QUALITY_FAILURE",failureBody));
+ var refundedQuality=JsonSerializer.Deserialize<Incident>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==secondQualityId)).Body)!;Assert.Equal(1000L,refundedQuality.RefundRial);Assert.False(refundedQuality.PenaltyApplied);
+ await Command(stranger,"RESTORE_SELLER_QUALITY_SALES",new{sellerId=seller,expectedHoldVersion=2,reason="CI documented resolved quality"});
+ Assert.Equal("CLEAR",(await service.SellerAvailabilityAsync(seller)).QualityHoldState);
+
 
  }
  private static HanaCommerceDbContext Context(string connection)=>new(new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(connection,p=>p.MigrationsHistoryTable("__EFMigrationsHistory","commerce")).Options);

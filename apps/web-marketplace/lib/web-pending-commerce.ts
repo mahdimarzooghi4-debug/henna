@@ -2,7 +2,7 @@ import { withdrawalInput,commerceId } from "../../../packages/buyer-commerce/con
 import type { CommerceIntent } from "./buyer-commerce";
 
 const key = "hana.buyer.pending-commerce.v1";
-const maxStored = 12000;
+const maxStored = 66000;
 
 function row(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -27,7 +27,7 @@ function text(value: unknown, max: number) {
     value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-export type WebPendingScope = "cart" | "checkout" | "orders" | "support" | "wallet";
+export type WebPendingScope = "cart" | "checkout" | "orders" | "support" | "wallet" | "incidents";
 
 function validBody(scope: WebPendingScope, path: string, value: unknown, legacyCancel=false) {
   const x = row(value);
@@ -74,6 +74,12 @@ function validBody(scope: WebPendingScope, path: string, value: unknown, legacyC
       x.confirmCancellation===true && int(x.cashRefundRial,0,Number.MAX_SAFE_INTEGER) &&
       int(x.creditRefundRial,0,Number.MAX_SAFE_INTEGER);
   }
+  if(scope==="incidents"){
+    if(path==="evidence")return exactKeys(x,["contentType","contentBase64"])&&["image/jpeg","image/png","image/webp"].includes(String(x.contentType))&&typeof x.contentBase64==="string"&&x.contentBase64.length>=16&&x.contentBase64.length<=55000&&/^[A-Za-z0-9+/]+={0,2}$/.test(x.contentBase64);
+    if(/^orders\/[0-9a-f-]+\/incidents$/i.test(path))return commerceId(path.split("/")[1])&&exactKeys(x,["orderItemId","type","quantity","evidenceId"])&&commerceId(x.orderItemId)&&commerceId(x.evidenceId)&&["DAMAGED_ITEM","MISSING_ITEM","EXPIRED_ITEM","COUNTERFEIT_ITEM"].includes(String(x.type))&&int(x.quantity,1,999);
+    if(/^item-returns\/[0-9a-f-]+\/confirm-collection$/i.test(path)||/^evidence\/[0-9a-f-]+\/discard$/i.test(path))return commerceId(path.split("/")[1])&&exactKeys(x,[]);
+    return false;
+  }
   if (scope === "support" && path === "tickets")
     return exactKeys(x,["subject","message",...(Object.hasOwn(x,"orderId")?["orderId"]:[])]) &&
       (!Object.hasOwn(x,"orderId")||commerceId(x.orderId))&&text(x.subject,120) && text(x.message,2000);
@@ -97,7 +103,7 @@ function validBody(scope: WebPendingScope, path: string, value: unknown, legacyC
 function parse(raw: string | null, scope: WebPendingScope, accountId?: string):
   CommerceIntent | null {
   if (raw === null) return null;
-  if (raw.length > maxStored) throw Error("Pending commerce state is too large.");
+  if (raw.length > (scope==="incidents"?maxStored:12000)) throw Error("Pending commerce state is too large.");
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch {
     throw Error("Pending commerce state is invalid.");
@@ -106,7 +112,7 @@ function parse(raw: string | null, scope: WebPendingScope, accountId?: string):
   if (!x || x.version !== 2 || x.scope !== scope ||
       (!commerceId(accountId) || !commerceId(x.accountId) || x.accountId.toLowerCase() !== accountId.toLowerCase()) ||
       typeof x.path !== "string" || typeof x.body !== "string" ||
-      x.body.length > 8192 || !commerceId(x.key))
+      x.body.length > (scope==="incidents"&&x.path==="evidence"?60000:8192) || !commerceId(x.key))
     throw Error("Pending commerce state is invalid.");
   let body: unknown;
   try { body = JSON.parse(x.body); } catch {
@@ -168,7 +174,7 @@ export function persistWebCommerceIntent(
   accountId?: string,
 ) {
   if (!commerceId(accountId)) throw Error("Checkout account unavailable.");
-  if (!commerceId(intent.key) || intent.body.length > 8192)
+  if (!commerceId(intent.key) || intent.body.length > (scope==="incidents"&&intent.path==="evidence"?60000:8192))
     throw Error("Pending commerce intent is invalid.");
   let body: unknown;
   try { body=JSON.parse(intent.body); } catch { throw Error(); }
@@ -189,7 +195,7 @@ export function persistWebCommerceIntent(
   const record=JSON.stringify({
     version:2,scope,path:intent.path,body:intent.body,key:intent.key,accountId:accountId.toLowerCase(),
   });
-  if(record.length>maxStored)throw Error("Pending commerce state is too large.");
+  if(record.length>(scope==="incidents"?maxStored:12000))throw Error("Pending commerce state is too large.");
   store.setItem(scoped,record);
 }
 
