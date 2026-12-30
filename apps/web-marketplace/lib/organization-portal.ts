@@ -34,6 +34,7 @@ export type OrganizationSummaryItem = {
   programCount: number;
 };
 
+export type OrganizationProgramUsage = { allocatedRial:number; availableRial:number; consumedRial:number; chargedRial:number; refundedRial:number; grantCount:number; orderCount:number };
 export type OrganizationProgramItem = {
   id: string;
   organizationId: string;
@@ -45,6 +46,7 @@ export type OrganizationProgramItem = {
   unallocatedRial: number;
   expiresAtUtc: string;
   categoryCount: number;
+  usage?: OrganizationProgramUsage|null;
 };
 
 export type OrganizationDashboardData = {
@@ -106,6 +108,16 @@ export function parseOrganizationDashboard(
     if(item.fundingOrigin!=null&&item.fundingOrigin!=="HANA"&&item.fundingOrigin!=="ORGANIZATION")return null;
     if(item.allocationMode!=null&&item.allocationMode!=="HANA_MODEL"&&item.allocationMode!=="ORGANIZATION_DEFINED")return null;
     if(item.allocationMode==="ORGANIZATION_DEFINED"&&item.fundingOrigin!=="ORGANIZATION")return null;
+    let usage:OrganizationProgramUsage|null|undefined;
+    if(item.usage===null)usage=null;
+    else if(item.usage!==undefined){
+      const u=row(item.usage);
+      if(!u||!integer(u.allocatedRial)||!integer(u.availableRial)||!integer(u.consumedRial)||!integer(u.chargedRial)||!integer(u.refundedRial)||!integer(u.grantCount)||!integer(u.orderCount)||
+         u.allocatedRial!==item.fundedRial-item.unallocatedRial||u.availableRial!==u.allocatedRial-u.consumedRial||
+         u.consumedRial!==u.chargedRial-u.refundedRial||u.refundedRial>u.chargedRial||
+         (u.grantCount===0&&u.allocatedRial!==0)||(u.orderCount===0&&u.chargedRial!==0))return null;
+      usage={allocatedRial:u.allocatedRial,availableRial:u.availableRial,consumedRial:u.consumedRial,chargedRial:u.chargedRial,refundedRial:u.refundedRial,grantCount:u.grantCount,orderCount:u.orderCount};
+    }
     const programId = item.id.toLowerCase();
     if (programIds.has(programId)) return null;
     programIds.add(programId);
@@ -124,6 +136,7 @@ export function parseOrganizationDashboard(
       unallocatedRial: item.unallocatedRial,
       expiresAtUtc: item.expiresAtUtc,
       categoryCount: item.categoryCount,
+      ...(usage!==undefined?{usage}:{}),
     });
   }
 
@@ -142,11 +155,11 @@ export function parseOrganizationDashboard(
 }
 
 export function organizationRial(value: number) {
-  return new Intl.NumberFormat("fa-IR").format(value) + " ریال";
+  return new Intl.NumberFormat("fa-IR-u-nu-arabext").format(value%10===0?value/10:value) + (value%10===0?" تومان":" ریال");
 }
 
 export function organizationDate(value: string) {
-  return new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" })
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "medium", calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran" })
     .format(new Date(value));
 }
 
@@ -202,4 +215,15 @@ export function organizationReportSummary(
     expiredPlanCount,
     unexpiredPlanCount: plans.length - expiredPlanCount,
   };
+}
+
+/** Complete scoped snapshot only. Null is not a zero balance. */
+export function organizationUsageTotals(data:OrganizationDashboardData,organizationId:string){
+ const plans=data.programs.filter(p=>p.organizationId===organizationId);
+ if(!data.organizations.some(o=>o.id===organizationId)||plans.some(p=>!p.usage))return null;
+ const sum:OrganizationProgramUsage={allocatedRial:0,availableRial:0,consumedRial:0,chargedRial:0,refundedRial:0,grantCount:0,orderCount:0};
+ for(const plan of plans)for(const key of Object.keys(sum) as (keyof OrganizationProgramUsage)[]){
+  sum[key]+=plan.usage![key];if(!Number.isSafeInteger(sum[key]))return null;
+ }
+ return sum;
 }

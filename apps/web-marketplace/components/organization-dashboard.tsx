@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { safeAuthReturnTo } from "../lib/auth-return";
 import directoryStyles from "./organization-directory.module.css";
+import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
   filterOrganizationPrograms,
   organizationDate,
   organizationProgramExpiry,
   organizationProgramExpiryLabel,
   organizationReportSummary,
+  organizationUsageTotals,
   type ProgramExpiry,
   organizationRial,
   parseOrganizationDashboard,
@@ -408,6 +410,9 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
   const [selected, setSelected] = useState(data.organizations[0]?.id ?? "");
   const summary = organizationReportSummary(data, selected, asOf);
   const fa = new Intl.NumberFormat("fa-IR");
+  const usage=organizationUsageTotals(data,selected);
+  const scopedPlans=data.programs.filter(p=>p.organizationId===selected);
+  function download(){const content=organizationReportXlsx(data,selected);if(!content)return;const url=URL.createObjectURL(new Blob([content],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));const a=document.createElement("a");a.href=url;a.download="hana-organization-report.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   const unavailable = "در دسترس نیست";
   return (
     <main className="organization-portal" dir="rtl">
@@ -448,16 +453,23 @@ function OrganizationReportPage({ data, asOf, view, refresh }: {
           <p>شمار عضویت‌ها تعداد افراد یکتا یا مشمولان تطبیق‌یافته نیست.</p>
         </section>
       )}
-      {summary && <section className="organization-portal__panel" aria-label="قابلیت‌های تأییدنشده">
-        <h2>وضعیت داده‌های گزارش</h2>
-        <p>«در دسترس نیست» یعنی دادهٔ قابل تأیید نداریم؛ به معنی صفر نیست.</p>
-        <dl className="seller-commerce__facts">
-          {(reports
-            ? ["تطبیق مشمولان", "مصرف بودجه", "روند توزیع اعتبار", "آخرین همگام‌سازی"]
-            : ["کل اعتبار تخصیص‌یافته", "اعتبار در حال استفاده", "اعتبار مصرف‌شده", "اعتبار استفاده‌نشده", "مصرف هر مشمول", "آخرین همگام‌سازی"]
-          ).map(label => <div key={label}><dt>{label}</dt><dd>{unavailable}</dd></div>)}
-        </dl>
+      {summary && <section className="organization-portal__panel" aria-label="گزارش مصرف اعتبار">
+        <div className="organization-portal__header-actions"><h2>مصرف ثبت‌شده اعتبار</h2><button className="primary-button" type="button" disabled={!usage} onClick={download}>دریافت گزارش اکسل</button></div>
+        <p>مصرف خالص پس از بازگشت اعتبار است؛ این گزارش به معنای تأیید واریز یا موجودی حساب بانکی نیست.</p>
+        {usage ? <dl className="seller-commerce__facts">
+          <div><dt>کل اعتبار تخصیص‌یافته</dt><dd>{organizationRial(usage.allocatedRial)}</dd></div>
+          <div><dt>اعتبار مصرف‌شده</dt><dd>{organizationRial(usage.consumedRial)}</dd></div>
+          <div><dt>مانده اعتبار افراد</dt><dd>{organizationRial(usage.availableRial)}</dd></div>
+          <div><dt>مبلغ برگشت اعتبار</dt><dd>{organizationRial(usage.refundedRial)}</dd></div>
+          <div><dt>تعداد تخصیص‌ها</dt><dd>{fa.format(usage.grantCount)}</dd></div>
+          <div><dt>تعداد سفارش اعتباری</dt><dd>{fa.format(usage.orderCount)}</dd></div>
+        </dl>:<p role="status">گزارش کامل قابل تأیید نیست. مانده یا مصرف نامشخص را صفر نمایش نمی‌دهیم.</p>}
+        <div className="organization-portal__org-grid">{scopedPlans.map(p=><article className="organization-portal__org-card" key={p.id}><h3>{p.name}</h3><dl className="seller-commerce__facts"><div><dt>اعتبار ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):unavailable}</dd></div><div><dt>مانده افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):unavailable}</dd></div></dl></article>)}</div>
+        {!scopedPlans.length&&<p>طرح اعتباری ثبت نشده است.</p>}
       </section>}
+      {summary && <section className="organization-portal__panel" aria-label="قابلیت‌های تأییدنشده"><h2>سایر داده‌های گزارش</h2><dl className="seller-commerce__facts">
+        <div><dt>تطبیق مشمولان</dt><dd>{unavailable}</dd></div><div><dt>روند توزیع اعتبار</dt><dd>{unavailable}</dd></div>
+      </dl></section>}
     </main>
   );
 }
@@ -466,7 +478,7 @@ function OrganizationAuxiliary({data,view,refresh}:{data:OrganizationDashboardDa
  const title={finance:"امور مالی سازمان",support:"پشتیبانی سازمان",account:"اطلاعات و دسترسی‌ها",notifications:"اعلان‌ها"}[view];
  const fa=new Intl.NumberFormat("fa-IR");
  return <main className="organization-portal" dir="rtl"><header className="organization-portal__header"><div><p className="seller-panel__eyebrow">پنل سازمان</p><h1>{title}</h1></div><button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button></header>
- {view==="finance"&&<section className="organization-portal__panel"><h2>اعتبار ثبت‌شده و مانده تخصیص</h2><p>این گزارش از برنامه‌های ثبت‌شده است؛ مانده تخصیص با مانده بانکی یا مصرف متفاوت است.</p><div className="organization-portal__org-grid">{data.programs.map(p=><article key={p.id} className="organization-portal__org-card"><h3><a href={"/organization/programs/"+encodeURIComponent(p.id)}>{p.name}</a></h3><p>{data.organizations.find(o=>o.id===p.organizationId)?.name}</p><dl className="seller-commerce__facts"><div><dt>منبع</dt><dd>{p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"قدیمی؛ تعیین نشده"}</dd></div><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div></dl></article>)}</div>{!data.programs.length&&<p>طرح اعتباری ثبت نشده است.</p>}</section>}
+ {view==="finance"&&<section className="organization-portal__panel"><h2>اعتبار ثبت‌شده و مانده تخصیص</h2><p>این گزارش از برنامه‌های ثبت‌شده است؛ مانده تخصیص با مانده بانکی یا مصرف متفاوت است.</p><div className="organization-portal__org-grid">{data.programs.map(p=><article key={p.id} className="organization-portal__org-card"><h3><a href={"/organization/programs/"+encodeURIComponent(p.id)}>{p.name}</a></h3><p>{data.organizations.find(o=>o.id===p.organizationId)?.name}</p><dl className="seller-commerce__facts"><div><dt>منبع</dt><dd>{p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"قدیمی؛ تعیین نشده"}</dd></div><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):"در دسترس نیست"}</dd></div><div><dt>مانده تخصیص‌یافته نزد افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):"در دسترس نیست"}</dd></div><div><dt>برگشت اعتبار</dt><dd>{p.usage?organizationRial(p.usage.refundedRial):"در دسترس نیست"}</dd></div></dl></article>)}</div>{!data.programs.length&&<p>طرح اعتباری ثبت نشده است.</p>}</section>}
  {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"تجاری":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p></section>}
  {view==="support"&&<section className="organization-portal__panel"><h2>درخواست‌های حساب مدیر</h2><p>درخواست‌های باز حساب شما: {fa.format(data.openTickets)}</p><a className="primary-button" href="/account">مشاهده پشتیبانی حساب</a><p>پرونده مستقل پشتیبانی سازمانی هنوز در دسترس نیست؛ درخواست‌های شخصی به سازمان منتسب نمی‌شوند.</p></section>}
  {view==="notifications"&&<section className="organization-portal__panel"><h2>اعلان‌های حساب مدیر</h2><p>اعلان‌های خوانده‌نشده حساب: {fa.format(data.unreadNotifications)}</p><a className="primary-button" href="/account">مشاهده اعلان‌های حساب</a><p>تاریخچه اعلان سازمانی مستقل هنوز متصل نیست.</p></section>}

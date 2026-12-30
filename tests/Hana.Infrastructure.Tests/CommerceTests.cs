@@ -1553,6 +1553,28 @@ public sealed class CommerceTests
  Assert.Equal(1200L,manualResult.GetProperty("grants")[0].GetProperty("GrantedRial").GetInt64());
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual)).StatusCode);
 
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=stranger,role="MANAGER"})).StatusCode);
+ async Task<JsonElement> ManualUsage(){
+  var report=await Dashboard(other);
+  Assert.DoesNotContain(buyer.ToString(),report.GetRawText(),StringComparison.OrdinalIgnoreCase);
+  return report.GetProperty("programs").EnumerateArray().Single(p=>p.GetProperty("id").GetGuid()==manualProgramId).GetProperty("usage");
+ }
+ var usageBefore=await ManualUsage();
+ Assert.Equal(1200L,usageBefore.GetProperty("allocatedRial").GetInt64());
+ Assert.Equal(1200L,usageBefore.GetProperty("availableRial").GetInt64());
+ Assert.Equal(0L,usageBefore.GetProperty("consumedRial").GetInt64());
+ // Controlled trusted identity fixture for this specific organization. No user
+ // submitted national ID is accepted as evidence.
+ var organizationProof=new SupportIdentityProof(Guid.NewGuid(),buyer,organizationId,households[buyer],"CI organization verified evidence",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(2));
+ db.Documents.Add(new(){Id=organizationProof.Id,OwnerId=buyer,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(organizationProof),Revision=1});await db.SaveChangesAsync();
+ var usageOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=10,stock=4,expectedVersion=usageOffer.Version});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var usageQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var usageOrder=await Command(buyer,"PLACE_ORDER",new{quoteId=usageQuote.GetProperty("Id").GetGuid(),creditGrantId=manualResult.GetProperty("grants")[0].GetProperty("Id").GetGuid(),unavailableDisposition="KEEP"});
+ var usagePaid=await ManualUsage();Assert.Equal(10L,usagePaid.GetProperty("consumedRial").GetInt64());Assert.Equal(1190L,usagePaid.GetProperty("availableRial").GetInt64());
+ await Command(buyer,"CANCEL_ORDER",new{orderId=usageOrder.GetProperty("Id").GetGuid(),expectedVersion=1,confirmCancellation=true,cashRefundRial=usageOrder.GetProperty("CashPaidRial").GetInt64(),creditRefundRial=usageOrder.GetProperty("CreditPaidRial").GetInt64()});
+ var usageReturned=await ManualUsage();Assert.Equal(0L,usageReturned.GetProperty("consumedRial").GetInt64());Assert.Equal(10L,usageReturned.GetProperty("refundedRial").GetInt64());Assert.Equal(1200L,usageReturned.GetProperty("availableRial").GetInt64());
 
  // Legal quote is bound to the exact company revision; the stored invoice request
  // is private, not issued by a fiscal provider, and retains the original snapshot.

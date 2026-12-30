@@ -868,6 +868,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(memberships.GroupBy(m=>new{m.OrganizationId,m.AccountId,m.Role}).Any(group=>group.Count()>1))
    throw new InvalidOperationException("Duplicate active organization membership.");
   programs=programs.OrderBy(p=>p.ExpiresAtUtc).ThenBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id).ToList();
+  var usage=new Dictionary<Guid,OrganizationProgramUsage?>();
+  if(programs.Count<=1000)foreach(var program in programs)usage[program.Id]=await ReadOrganizationProgramUsage(program,ct);
   var notifications=await db.Documents.AsNoTracking().Where(d=>d.Kind=="NOTIFICATION"&&d.OwnerId==actor).ToListAsync(ct);
   var unreadNotifications=notifications.Select(d=>JsonSerializer.Deserialize<CommerceNotification>(d.Body)!).Count(n=>!n.Read);
   var tickets=await db.Documents.AsNoTracking().Where(d=>d.Kind=="TICKET"&&d.OwnerId==actor).ToListAsync(ct);
@@ -883,12 +885,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    }),
    programs=programs.Select(p=>new {
     id=p.Id,organizationId=p.OrganizationId!.Value,name=p.Name,programKind=p.ProgramKind??"SUPPORTIVE",fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode,
-    fundedRial=p.FundedRial,unallocatedRial=p.UnallocatedRial,
+    fundedRial=p.FundedRial,unallocatedRial=p.UnallocatedRial,usage=usage.GetValueOrDefault(p.Id),
     expiresAtUtc=p.ExpiresAtUtc,categoryCount=p.CategoryIds.Count
    }),
    unreadNotifications,openTickets
   };
   await tx.CommitAsync(ct);
+  foreach(var organization in managed)await RequireOrganizationRosterManager(actor,organization,ct);
   return result;
  }
  public async Task<object> PublicOffers(Guid? productId,int page,CancellationToken ct) {

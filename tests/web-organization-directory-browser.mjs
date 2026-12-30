@@ -1,7 +1,7 @@
 import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync,readFileSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3032";
@@ -13,9 +13,9 @@ const organizations = [
 ];
 const programs = [
   {id:PROGRAM, organizationId:ORG, name:"طرح قدیمی", fundedRial:5000, unallocatedRial:2000,
-    expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1},
+    expiresAtUtc:"2000-01-01T00:00:00Z", categoryCount:1,usage:{allocatedRial:3000,availableRial:2000,consumedRial:1000,chargedRial:1500,refundedRial:500,grantCount:3,orderCount:2}},
   {id:SECOND, organizationId:OTHER, name:"طرح آینده", fundedRial:10000, unallocatedRial:3000,
-    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2},
+    expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
 try {
@@ -115,12 +115,17 @@ try {
   await assertResponsivePanel(page);
   const capabilities = page.getByRole("region",{name:"قابلیت‌های تأییدنشده"});
   await capabilities.getByText("تطبیق مشمولان",{exact:true}).waitFor();
-  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),4);
+  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);
   await page.getByRole("link",{name:"مصرف و وضعیت اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).waitFor();
-  await capabilities.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
+  await page.getByText("اعتبار مصرف‌شده",{exact:true}).waitFor();
   await assertResponsivePanel(page);
-  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),6);
+  assert.equal(await capabilities.getByText("در دسترس نیست",{exact:true}).count(),2);
+  const usage=page.getByRole("region",{name:"گزارش مصرف اعتبار"});
+  await usage.getByText("۲۰۰ تومان",{exact:true}).first().waitFor();
+  const download=page.waitForEvent("download");await page.getByRole("button",{name:"دریافت گزارش اکسل"}).click();const workbook=await download;await workbook.saveAs("artifacts/henna-organization/usage-report.xlsx");
+  const xlsx=readFileSync("artifacts/henna-organization/usage-report.xlsx");assert.equal(xlsx.readUInt32LE(0),0x04034b50);assert.ok(xlsx.includes(Buffer.from("طرح آینده")));assert.ok(!xlsx.includes(Buffer.from("طرح قدیمی")));assert.ok(xlsx.includes(Buffer.from('t="n"><v>200</v>')));
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"artifacts/henna-organization/usage-mobile.png"});
   assert.equal(await page.getByText("۲٬۰۰۰ ریال",{exact:true}).count(),0);
   assert.equal(await page.getByText("طرح قدیمی",{exact:true}).count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
