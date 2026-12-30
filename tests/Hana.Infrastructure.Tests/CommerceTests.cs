@@ -1594,6 +1594,44 @@ public sealed class CommerceTests
  Assert.Equal(payoutId,Assert.Single(financePayout.GetProperty("items").EnumerateArray()).GetProperty("Id").GetGuid());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ReadAsync(buyer,SellerDailyPayoutEngine.Kind,null,1));
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==payoutId));
+ // Only synthetic provider contracts here: no real bank transport, destination,
+ // or payment. Verify the reservation survives a lost response and replay can
+ // only query, never re-submit.
+ var disabledResolver=new DisabledSellerPayoutDestinationResolver();
+ var fakeBank=new TestSellerPayoutProvider();
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ProcessSellerBankPayoutAsync(buyer,payoutId,fakeBank,disabledResolver));
+ Assert.Equal("BANK_PROVIDER_DISABLED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,new DisabledSellerBankPayoutProvider(),disabledResolver));
+ Assert.Equal("AWAITING_VERIFIED_BANK_DESTINATION",await service.ProcessSellerBankPayoutAsync(admin,payoutId,fakeBank,disabledResolver));
+ var attemptKey=SellerPayoutAttemptPolicy.AttemptId(payoutId);
+ Assert.False(await db.Documents.AnyAsync(d=>d.Id==attemptKey));
+ var approvedDestination=new TestSellerPayoutResolver(new(persistedPayout.SellerId,"verified-ci-destination",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddHours(1)));
+ bool reservationSeen=false;
+ fakeBank.OnSubmit=async request=>{
+  reservationSeen=request.PayoutId==payoutId&&request.AmountRial==persistedPayout.NetRial&&await db.Documents.AsNoTracking().AnyAsync(d=>d.Id==attemptKey&&d.Kind==SellerPayoutAttemptPolicy.AttemptKind);
+  throw new IOException("Synthetic lost bank response");
+ };
+ Assert.Equal("FINANCE_REVIEW_REQUIRED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,fakeBank,approvedDestination));
+ Assert.True(reservationSeen);Assert.Equal(1,fakeBank.Submissions);Assert.Equal(0,fakeBank.Lookups);
+ var confirmedKey=SellerPayoutAttemptPolicy.ConfirmationId(payoutId);
+ Assert.False(await db.Documents.AnyAsync(d=>d.Id==confirmedKey));
+ // New provider object models worker restart; should have no submissions.
+ var restartedBank=new TestSellerPayoutProvider{Evidence=new(payoutId,persistedPayout.SellerId,persistedPayout.NetRial+1,"verified-ci-destination","ci-receipt","CONFIRMED_RECONCILED")};
+ Assert.Equal("FINANCE_REVIEW_REQUIRED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,restartedBank,disabledResolver));
+ Assert.Equal(0,restartedBank.Submissions);Assert.Equal(1,restartedBank.Lookups);
+ Assert.False(await db.Documents.AnyAsync(d=>d.Id==confirmedKey));
+ restartedBank.Evidence=restartedBank.Evidence! with{AmountRial=persistedPayout.NetRial};
+ Assert.Equal("CONFIRMED_RECONCILED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,restartedBank,disabledResolver));
+ Assert.Equal(0,restartedBank.Submissions);Assert.Equal(2,restartedBank.Lookups);
+ Assert.Equal("CONFIRMED_RECONCILED",await service.ProcessSellerBankPayoutAsync(admin,payoutId,restartedBank,disabledResolver));
+ Assert.Equal(2,restartedBank.Lookups);
+ Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==attemptKey));
+ Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==confirmedKey));
+ Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_REVIEW_REQUIRED"));
+ Assert.Equal(1,await db.Journal.CountAsync(j=>j.ResourceId==payoutId&&j.Event=="SELLER_PAYOUT_BANK_RECONCILED"));
+ db.ChangeTracker.Clear();
+ var attemptRow=await db.Documents.SingleAsync(d=>d.Id==attemptKey);attemptRow.Body="{}";
+ await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());db.ChangeTracker.Clear();
+
 
  var auditCycles=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerSettlementCycleEvidence.CycleKind,null,1));
  Assert.Contains(auditCycles.GetProperty("items").EnumerateArray(),c=>c.GetProperty("Id").GetGuid()==recovered.Id);
@@ -1620,6 +1658,19 @@ public sealed class CommerceTests
   public IReadOnlyList<VerifiedWithdrawalDestination> Destinations{get;set;}=Array.Empty<VerifiedWithdrawalDestination>();
   public Task<IReadOnlyList<VerifiedWithdrawalDestination>> CurrentVerifiedDestinationsAsync(Guid accountId,CancellationToken ct)=>
    Task.FromResult(Destinations);
+ }
+ private sealed class TestSellerPayoutResolver(VerifiedSellerPayoutDestination destination):ISellerPayoutDestinationResolver {
+  public Task<VerifiedSellerPayoutDestination?> ResolveAsync(Guid sellerId,CancellationToken ct)=>Task.FromResult<VerifiedSellerPayoutDestination?>(destination);
+ }
+ private sealed class TestSellerPayoutProvider:ISellerBankPayoutProvider {
+  public bool IsAvailable=>true;
+  public int Submissions{get;private set;} public int Lookups{get;private set;}
+  public SellerBankPayoutEvidence? Evidence{get;set;}
+  public Func<SellerBankPayoutRequest,Task<SellerBankPayoutEvidence>>? OnSubmit{get;set;}
+  public Task<SellerBankPayoutEvidence> SubmitAsync(SellerBankPayoutRequest request,CancellationToken ct) {
+   Submissions++;return OnSubmit?.Invoke(request)??Task.FromException<SellerBankPayoutEvidence>(new InvalidOperationException("Unexpected repeat submit"));
+  }
+  public Task<SellerBankPayoutEvidence?> LookupAsync(Guid payoutId,CancellationToken ct){Lookups++;return Task.FromResult(Evidence);}
  }
  private sealed class Clock:IClock {public DateTimeOffset UtcNow{get;set;}}
  private sealed class FixedRuntimeProfileProvider(Guid proposalId,AllocationWeightProfile profile)
