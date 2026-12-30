@@ -169,6 +169,7 @@ command('REVOKE_ORGANIZATION_MEMBER',{'membershipId':uuid},ref('OrganizationMemb
 command('SET_STAFF_PERMISSION',{'accountId':uuid,'permission':enum('FINANCE','SUPPORT','OPERATIONS'),'active':boolean},ref('CommerceStaffPermission'),permission='ADMIN')
 staff_permissions=arr(enum('FINANCE','OPERATIONS','SUPPORT'),maxItems=3,uniqueItems=True)
 command('SET_WORKFORCE_ACCESS',{'accountId':uuid,'expectedPermissions':staff_permissions,'permissions':staff_permissions},obj({'accountId':uuid,'permissions':staff_permissions}),permission='ADMIN; target is verified non-admin account, expected active grants checked')
+command('SET_WORKFORCE_PROFILE_ACCESS',{'accountId':uuid,'expectedPermissions':staff_permissions,'permissions':staff_permissions,'firstName':text(60),'lastName':text(60),'jobTitle':text(120),'operationsManager':boolean,'expectedProfileVersion':integer(0,2147483646)},obj({'accountId':uuid,'permissions':staff_permissions,'profileVersion':version}),permission='ADMIN only; verified non-admin target; atomic identity and permissions update; operations manager requires explicit OPERATIONS grant')
 command('UPDATE_ORGANIZATION_LEAD',{'leadId':uuid,'expectedVersion':version,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED')},obj({'leadId':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version}),permission='SUPPORT or ADMIN; recorded allowed state transition')
 command('CREATE_ORGANIZATION_FROM_LEAD',{'leadId':uuid,'expectedVersion':version,'registrationReference':text(1000)},obj({'leadId':uuid,'organizationId':uuid,'version':version}),permission='ADMIN; agreed lead only; no automatic role/member grant')
 command('SAVE_CONTENT',{'slug':{'type':'string','maxLength':100,'pattern':'^[a-z0-9]+(?:-[a-z0-9]+)*$'},'title':text(200),'text':text(10000),'expectedVersion':integer(0,2147483647)},ref('CommerceContent'),permission='ADMIN')
@@ -259,15 +260,16 @@ paths.setdefault('/api/v1/seller/availability',{})['get']=operation('get',ref('S
 paths['/api/v1/seller/report']={'get':operation('get',ref('SellerOperationalReport'),'Active seller only. Aggregate order, incident and prepared-settlement metrics scoped to the current seller; no buyer identities.')}
 S['LeadIntake']=obj({'organizationName':text(200),'cooperationType':enum('SUPPORTIVE','COMMERCIAL'),'coveredPeople':integer(1,100000000),'representativeName':text(120),'representativeMobile':text(11)})
 S['OrganizationLeadRead']=obj({**S['LeadIntake']['properties'],'id':uuid,'status':enum('NEW','FOLLOW_UP','AGREED','REJECTED'),'version':version,'createdAtUtc':utc,'updatedAtUtc':utc,'organizationId':{'anyOf':[uuid,{'type':'null'}]}})
-S['WorkforceStaff']=obj({'accountId':uuid,'permissions':staff_permissions,'administrator':boolean,'name':{'anyOf':[text(120),{'type':'null'}]}},optional=('name',))
-S['WorkforceStaffList']=obj({**S['WorkforceStaff']['properties'],'mobileMasked':text(11),'verified':boolean},optional=('name',))
+S['WorkforceProfile']=obj({'firstName':text(60),'lastName':text(60),'jobTitle':text(120),'operationsManager':boolean,'version':version})
+S['WorkforceStaff']=obj({'accountId':uuid,'permissions':staff_permissions,'administrator':boolean,'name':{'anyOf':[text(121),{'type':'null'}]},'profile':{'anyOf':[ref('WorkforceProfile'),{'type':'null'}]}},optional=('name','profile'))
+S['WorkforceStaffList']=obj({**S['WorkforceStaff']['properties'],'mobileMasked':text(11),'verified':boolean},optional=('name','profile'))
 S['WorkforceOrder']=obj({'orderId':uuid,'sellerId':uuid,'orderState':text(48),'fulfillmentMode':text(48)})
 public_intake=operation('post',obj({'accepted':{'const':True}}),'Anonymous contact request; no OTP, account or membership; persistent rate limits; exact retries accepted, no status disclosure.',ref('LeadIntake'),public=True)
 public_intake['responses']['202']=public_intake['responses'].pop('200')
 paths['/api/v1/cooperation-requests']={'post':public_intake}
 S['AdminDashboard']=obj({**{k:integer() for k in ('users','activeSellers','activeOrganizations','orders','cancelled','collected','openIncidents','preparedSettlements','grossRial')},'supportConsumedRial':{'anyOf':[integer(),{'type':'null'}]},'fixedFeeRial':{'anyOf':[integer(),{'type':'null'}]},'receivedRevenueRial':{'type':'null'},'checkedAtUtc':utc})
 paths['/api/v1/workforce/dashboard']={'get':operation('get',ref('AdminDashboard'),'ADMIN only; persisted counters, reconciled internal support credit and prepared fee; bank revenue is not verified.')}
-paths['/api/v1/workforce/capabilities']={'get':operation('get',obj({'accountId':uuid,'admin':boolean,'support':boolean,'operations':boolean,'finance':boolean}),'Current scoped workforce capability flags; no customer identity details.')}
+paths['/api/v1/workforce/capabilities']={'get':operation('get',obj({'accountId':uuid,'admin':boolean,'support':boolean,'operations':boolean,'finance':boolean,'displayName':{'anyOf':[text(121),{'type':'null'}]},'jobTitle':text(120),'operationsManager':boolean}),'Current scoped workforce capability flags and own staff identity; no other customer identity details.')}
 paths['/api/v1/workforce/staff']={'get':operation('get',envelope('WorkforceStaffList'),'ADMIN only; masked staff accounts, active grants.',parameters=[page])}
 lookup=operation('post',ref('WorkforceStaff'),'ADMIN only; exact verified mobile lookup; no public account search.',obj({'mobile':text(11)}))
 lookup['parameters']=[]

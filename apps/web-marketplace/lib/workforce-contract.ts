@@ -5,8 +5,9 @@ export type LeadStatus="NEW"|"FOLLOW_UP"|"AGREED"|"REJECTED";
 export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"در حال پیگیری",AGREED:"توافق‌شده",REJECTED:"ردشده"};
 export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
 export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null};
-export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean};
-export type Staff={accountId:string,permissions:Permission[],administrator:boolean,name?:string|null};
+export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean,displayName?:string|null,jobTitle?:string|null,operationsManager?:boolean};
+export type WorkforceProfile={firstName:string,lastName:string,jobTitle:string,operationsManager:boolean,version:number};
+export type Staff={accountId:string,permissions:Permission[],administrator:boolean,name?:string|null,profile?:WorkforceProfile|null};
 export type StaffListItem=Staff&{mobileMasked:string,verified:boolean};
 export type OpsOrder={orderId:string,sellerId:string,orderState:string,fulfillmentMode:string};
 export const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
@@ -31,10 +32,19 @@ export function parseLead(input:unknown):Lead|null{
 }
 export function parseCapabilities(input:unknown):Capabilities|null{
  const r=row(input);if(!r||!uuid(r.accountId)||typeof r.admin!=="boolean"||typeof r.support!=="boolean"||typeof r.operations!=="boolean"||typeof r.finance!=="boolean")return null;
- return {accountId:r.accountId,admin:r.admin,support:r.support,operations:r.operations,finance:r.finance};
+ if(r.displayName!=null&&!clean(r.displayName,121)||r.jobTitle!=null&&!clean(r.jobTitle,120)||r.operationsManager!==undefined&&typeof r.operationsManager!=="boolean"||r.operationsManager===true&&(r.admin||!r.operations))return null;
+ return {accountId:r.accountId,admin:r.admin,support:r.support,operations:r.operations,finance:r.finance,...(r.displayName===undefined?{}:{displayName:r.displayName as string|null}),...(r.jobTitle===undefined?{}:{jobTitle:r.jobTitle as string|null}),...(r.operationsManager===undefined?{}:{operationsManager:r.operationsManager===true})};
+}
+export function parseWorkforceProfile(input:unknown):WorkforceProfile|null{
+ const r=row(input);if(!r||!exact(r,["firstName","lastName","jobTitle","operationsManager","version"]))return null;
+ const firstName=clean(r.firstName,60),lastName=clean(r.lastName,60),jobTitle=clean(r.jobTitle,120);
+ return firstName&&lastName&&jobTitle&&typeof r.operationsManager==="boolean"&&typeof r.version==="number"&&Number.isSafeInteger(r.version)&&r.version>=1?{firstName,lastName,jobTitle,operationsManager:r.operationsManager,version:r.version}:null;
 }
 export function parseStaff(input:unknown):Staff|null{
- const r=row(input);return r&&uuid(r.accountId)&&validPermissionList(r.permissions)&&typeof r.administrator==="boolean"&&(r.name===undefined||r.name===null||clean(r.name,120))?{accountId:r.accountId,permissions:r.permissions,administrator:r.administrator,...(r.name===undefined?{}:{name:r.name as string|null})}:null;
+ const r=row(input);if(!r||!uuid(r.accountId)||!validPermissionList(r.permissions)||typeof r.administrator!=="boolean"||!(r.name===undefined||r.name===null||clean(r.name,121)))return null;
+ const profile=r.profile==null?null:parseWorkforceProfile(r.profile);
+ if(r.profile!=null&&!profile||profile?.operationsManager&&!r.permissions.includes("OPERATIONS")||profile&&r.name!==profile.firstName+" "+profile.lastName)return null;
+ return {accountId:r.accountId,permissions:r.permissions,administrator:r.administrator,...(r.name===undefined?{}:{name:r.name as string|null}),...(r.profile===undefined?{}:{profile})};
 }
 export function parseStaffListItem(input:unknown):StaffListItem|null{
  const r=row(input),staff=parseStaff(input);

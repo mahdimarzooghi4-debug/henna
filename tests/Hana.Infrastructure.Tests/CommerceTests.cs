@@ -1035,6 +1035,15 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"FINANCE"}})).StatusCode);
  var opsGrant=new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"OPERATIONS"}};
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",opsGrant)).StatusCode);
+ var namedStaff=new{accountId=stranger,expectedPermissions=new[]{"OPERATIONS"},permissions=new[]{"OPERATIONS"},firstName="نام",lastName="خانوادگی",jobTitle="مدیر عملیات حنا",operationsManager=true,expectedProfileVersion=0};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff)).StatusCode);
+ var staffProfileKey=Guid.NewGuid();
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff,staffProfileKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff,staffProfileKey)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"SET_WORKFORCE_PROFILE_ACCESS",namedStaff)).StatusCode);
+ var staffCaps=await other.GetAsync("/api/v1/workforce/capabilities");Assert.Equal(HttpStatusCode.OK,staffCaps.StatusCode);
+ var staffIdentity=await staffCaps.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("نام خانوادگی",staffIdentity.GetProperty("displayName").GetString());Assert.True(staffIdentity.GetProperty("operationsManager").GetBoolean());
+ var managerCaps=await operatorClient.GetAsync("/api/v1/workforce/capabilities");Assert.False((await managerCaps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operationsManager").GetBoolean());
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/organization-leads")).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"BUILD_SETTLEMENTS",new{})).StatusCode);
@@ -1069,6 +1078,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(supportShippingPath)).StatusCode);
  // Restore prior fixture's SUPPORT access for the existing incident tests.
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=Array.Empty<string>(),permissions=new[]{"SUPPORT"}})).StatusCode);
+ var restoredStaffCaps=await other.GetAsync("/api/v1/workforce/capabilities");Assert.False((await restoredStaffCaps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operationsManager").GetBoolean());
  using var supportShipping=await other.GetAsync(supportShippingPath);
  Assert.Equal(HttpStatusCode.OK,supportShipping.StatusCode);
  Assert.True(supportShipping.Headers.CacheControl?.NoStore==true);

@@ -14,6 +14,31 @@ public sealed partial class CommerceService
 {
  private static readonly string[] WorkforcePermissions=["FINANCE","OPERATIONS","SUPPORT"];
  private const string LeadKind="ORGANIZATION_LEAD";
+ private const string WorkforceProfileKind="WORKFORCE_PROFILE";
+ private sealed record WorkforceProfile(Guid Id,Guid AccountId,string FirstName,string LastName,string JobTitle,bool OperationsManager,int Version);
+ private async Task<WorkforceProfile?> ReadWorkforceProfile(Guid account,CancellationToken ct)
+ {
+  var d=await db.Documents.AsNoTracking().SingleOrDefaultAsync(x=>x.OwnerId==account&&x.Kind==WorkforceProfileKind,ct);
+  if(d is null)return null;
+  var p=JsonSerializer.Deserialize<WorkforceProfile>(d.Body);
+  if(p is null||p.Id!=d.Id||p.AccountId!=account||p.Version<1||
+    !ValidStaffText(p.FirstName,60)||!ValidStaffText(p.LastName,60)||!ValidStaffText(p.JobTitle,120))
+   throw new CommerceConflict("WORKFORCE_PROFILE_INCONSISTENT");
+  return p;
+ }
+ private static bool ValidStaffText(string? text,int max)=>!string.IsNullOrWhiteSpace(text)&&text.Length<=max&&!text.Any(char.IsControl);
+ private async Task<bool> IsExplicitOperationsManager(Guid actor,CancellationToken ct)
+ {
+  if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct))return false;
+  if(!await HasPermission(actor,"OPERATIONS",ct))return false;
+  return (await ReadWorkforceProfile(actor,ct))?.OperationsManager==true;
+ }
+ private async Task ClearOperationsManagerIfRevoked(Guid account,bool operationsActive,CancellationToken ct)
+ {
+  if(operationsActive)return;
+  var p=await ReadWorkforceProfile(account,ct);
+  if(p?.OperationsManager==true)await Put(p.Id,account,WorkforceProfileKind,p with{OperationsManager=false,Version=checked(p.Version+1)},ct);
+ }
  private static readonly string[] LeadStatuses=["NEW","FOLLOW_UP","AGREED","REJECTED"];
 
  private static string LeadText(JsonElement x,string key,int max)
@@ -88,7 +113,11 @@ public sealed partial class CommerceService
   var operations=await HasPermission(actor,"OPERATIONS",ct);
   var finance=await HasPermission(actor,"FINANCE",ct);
   if(!admin&&!support&&!operations&&!finance)throw new CommerceForbidden();
-  return new{accountId=actor,admin,support,operations,finance};
+  var profile=await ReadWorkforceProfile(actor,ct);
+  var name=profile is null?await StaffAccountName(actor,ct):profile.FirstName+" "+profile.LastName;
+  var operationsManager=!admin&&operations&&profile?.OperationsManager==true;
+  var title=admin?"مدیر کل حنا":profile?.JobTitle??string.Join("، ",new[]{support?"پشتیبانی حنا":null,operations?"عملیات حنا":null,finance?"امور مالی حنا":null}.Where(t=>t!=null));
+  return new{accountId=actor,admin,support,operations,finance,displayName=name,jobTitle=title,operationsManager};
  }
 
  private async Task VerifiedStaffTarget(Guid account,CancellationToken ct,bool requireVerified=true)
@@ -123,8 +152,10 @@ public sealed partial class CommerceService
   var account=await identity.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.NormalizedPhone==phone.Value&&a.PhoneVerifiedAtUtc!=null,ct)??throw new CommerceMissing();
   var administrator=await roles.HasRoleAsync(account.Id,HanaRoles.Admin,ct);
   var grants=await StaffGrantRows(account.Id,ct);
-  var name=await StaffAccountName(account.Id,ct);await Admin(actor,ct);
-  return new{accountId=account.Id,administrator,name,permissions=grants.Where(p=>p.Active).Select(p=>p.Permission).Order().ToArray()};
+  var profile=await ReadWorkforceProfile(account.Id,ct);
+  var name=profile is null?await StaffAccountName(account.Id,ct):profile.FirstName+" "+profile.LastName;
+  await Admin(actor,ct);
+  return new{accountId=account.Id,administrator,name,profile=profile is null?null:(object)new{firstName=profile.FirstName,lastName=profile.LastName,jobTitle=profile.JobTitle,operationsManager=profile.OperationsManager,version=profile.Version},permissions=grants.Where(p=>p.Active).Select(p=>p.Permission).Order().ToArray()};
  }
  public async Task<object> WorkforceStaffAsync(Guid actor,int page,CancellationToken ct)
  {
@@ -139,9 +170,10 @@ public sealed partial class CommerceService
    var account=await identity.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.Id==id,ct);
    if(account==null)continue;
    var grants=await StaffGrantRows(id,ct);
-   var verified=account.PhoneVerifiedAtUtc!=null;
+   var verified=account.PhoneVerifiedAtUtc!=null;var profile=await ReadWorkforceProfile(id,ct);
    result.Add(new{accountId=id,mobileMasked=account.NormalizedPhone[..3]+"••••"+account.NormalizedPhone[^4..],
-    verified,administrator=await roles.HasRoleAsync(id,HanaRoles.Admin,ct),name=await StaffAccountName(id,ct),
+    verified,administrator=await roles.HasRoleAsync(id,HanaRoles.Admin,ct),name=profile is null?await StaffAccountName(id,ct):profile.FirstName+" "+profile.LastName,
+    profile=profile is null?null:(object)new{firstName=profile.FirstName,lastName=profile.LastName,jobTitle=profile.JobTitle,operationsManager=profile.OperationsManager,version=profile.Version},
     permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()});
   }
   await Admin(actor,ct);return new{items=result,page,pageSize=20};
@@ -219,7 +251,33 @@ public sealed partial class CommerceService
    var grant=new CommerceStaffPermission(prior?.Id??Guid.NewGuid(),account,permission,active);
    await Put(grant.Id,account,"PERMISSION",grant,ct);
   }
+  await ClearOperationsManagerIfRevoked(account,next.Contains("OPERATIONS"),ct);
   return new{accountId=account,permissions=next};
+ }
+ private async Task<object> SetWorkforceProfileAccess(Guid actor,JsonElement input,CancellationToken ct)
+ {
+  await Admin(actor,ct);ExactFields(input,"accountId","expectedPermissions","permissions","firstName","lastName","jobTitle","operationsManager","expectedProfileVersion");
+  var account=Id(input,"accountId");
+  var first=LeadText(input,"firstName",60);var last=LeadText(input,"lastName",60);var title=LeadText(input,"jobTitle",120);
+  var manager=input.GetProperty("operationsManager").ValueKind switch{JsonValueKind.True=>true,JsonValueKind.False=>false,_=>throw new ArgumentException("operationsManager")};
+  var next=PermissionSet(input,"permissions");var expected=PermissionSet(input,"expectedPermissions");
+  if(manager&&!next.Contains("OPERATIONS"))throw new ArgumentException("Operations manager requires operations permission.");
+  await VerifiedStaffTarget(account,ct);
+  var prior=await ReadWorkforceProfile(account,ct);
+  if((prior?.Version??0)!=Count(input,"expectedProfileVersion",0,int.MaxValue))throw new CommerceConflict("WORKFORCE_PROFILE_CHANGED");
+  var grants=await StaffGrantRows(account,ct);
+  if(!expected.SequenceEqual(grants.Where(p=>p.Active).Select(p=>p.Permission).Order()))throw new CommerceConflict("STAFF_ACCESS_CHANGED");
+  foreach(var permission in WorkforcePermissions)
+  {
+   var previous=grants.SingleOrDefault(g=>g.Permission==permission);
+   var active=next.Contains(permission);
+   if((previous?.Active??false)==active)continue;
+   var grant=new CommerceStaffPermission(previous?.Id??Guid.NewGuid(),account,permission,active);
+   await Put(grant.Id,account,"PERMISSION",grant,ct);
+  }
+  var updated=new WorkforceProfile(prior?.Id??Guid.NewGuid(),account,first,last,title,manager,checked((prior?.Version??0)+1));
+  await Put(updated.Id,account,WorkforceProfileKind,updated,ct);
+  return new{accountId=account,permissions=next,profileVersion=updated.Version};
  }
  public async Task<object> OrganizationLeadsAsync(Guid actor,int page,CancellationToken ct)
  {

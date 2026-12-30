@@ -4019,6 +4019,100 @@
         }
       }
     },
+    "/api/v1/commerce/commands/SET_WORKFORCE_PROFILE_ACCESS": {
+      "post": {
+        "description": "ADMIN only; verified non-admin target; atomic identity and permissions update; operations manager requires explicit OPERATIONS grant; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accountId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "FINANCE",
+                          "OPERATIONS",
+                          "SUPPORT"
+                        ]
+                      },
+                      "maxItems": 3,
+                      "uniqueItems": true
+                    },
+                    "profileVersion": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "permissions",
+                    "profileVersion"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_WORKFORCE_PROFILE_ACCESSInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/UPDATE_ORGANIZATION_LEAD": {
       "post": {
         "description": "SUPPORT or ADMIN; recorded allowed state transition; persisted idempotency, all monetary values in IRR.",
@@ -11022,7 +11116,7 @@
     },
     "/api/v1/workforce/capabilities": {
       "get": {
-        "description": "Current scoped workforce capability flags; no customer identity details.",
+        "description": "Current scoped workforce capability flags and own staff identity; no other customer identity details.",
         "security": [
           {
             "session": []
@@ -11052,6 +11146,26 @@
                     },
                     "finance": {
                       "type": "boolean"
+                    },
+                    "displayName": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 121
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "jobTitle": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "operationsManager": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -11059,7 +11173,10 @@
                     "admin",
                     "support",
                     "operations",
-                    "finance"
+                    "finance",
+                    "displayName",
+                    "jobTitle",
+                    "operationsManager"
                   ]
                 }
               }
@@ -18775,6 +18892,75 @@
           "permissions"
         ]
       },
+      "SET_WORKFORCE_PROFILE_ACCESSInput": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedPermissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "FINANCE",
+                "OPERATIONS",
+                "SUPPORT"
+              ]
+            },
+            "maxItems": 3,
+            "uniqueItems": true
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "FINANCE",
+                "OPERATIONS",
+                "SUPPORT"
+              ]
+            },
+            "maxItems": 3,
+            "uniqueItems": true
+          },
+          "firstName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "lastName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "jobTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "operationsManager": {
+            "type": "boolean"
+          },
+          "expectedProfileVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "accountId",
+          "expectedPermissions",
+          "permissions",
+          "firstName",
+          "lastName",
+          "jobTitle",
+          "operationsManager",
+          "expectedProfileVersion"
+        ]
+      },
       "UPDATE_ORGANIZATION_LEADInput": {
         "type": "object",
         "properties": {
@@ -20268,6 +20454,42 @@
           "organizationId"
         ]
       },
+      "WorkforceProfile": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "lastName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "jobTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "operationsManager": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName",
+          "jobTitle",
+          "operationsManager",
+          "version"
+        ]
+      },
       "WorkforceStaff": {
         "type": "object",
         "properties": {
@@ -20296,7 +20518,17 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkforceProfile"
               },
               {
                 "type": "null"
@@ -20338,7 +20570,17 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 121
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkforceProfile"
               },
               {
                 "type": "null"
