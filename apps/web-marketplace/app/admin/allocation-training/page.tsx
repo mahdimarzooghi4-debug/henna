@@ -148,9 +148,9 @@ function AllocationTrainingPageBody() {
     <aside className={styles.note}>آموزش آزمایشی شش شاخص موجود، بدون اجرای عملیاتی. داده پژوهشی منتسب به انسان مستقیماً وارد آموزش نمی‌شود. <p><Link href="/admin/allocation-ai">بازگشت به فضای کاری هوش حنا</Link></p></aside>
     <Link href="/admin/allocation-training-runs">پیگیری سوابق و نتیجه آموزش</Link> · <Link href="/admin/allocation-model-comparison">مقایسه مدل‌ها</Link>
     <Link href="/admin/allocation-assessments">ثبت ارزیابی مستند خانوار</Link>
-    <Link href="/admin/allocation-retention">Retention داده‌های پژوهشی</Link>
-    <Link href="/admin/allocation-outcomes">Outcomeهای غیرمالی مستند</Link>
-    <aside className={styles.note}>هوش حنا فقط از snapshotهای first-party ثبت‌شده داخل خود حنا آموزش می‌بیند؛ ارزیابی‌های منتسب/ورودی دستی فقط برای سابقه پژوهشی‌اند و وارد training نمی‌شوند. حداقل ۳۰ خانوار برای آموزش و ۱۰ خانوار متفاوت برای اعتبارسنجی لازم است. ضرایب پس از آموزش خودکار فعال نمی‌شوند.</aside>
+    <Link href="/admin/allocation-retention">نگهداری داده‌های پژوهشی</Link>
+    <Link href="/admin/allocation-outcomes">نتیجه حمایت مستند</Link>
+    <aside className={styles.note}>هوش حنا فقط از داده‌های معتبر ثبت‌شده داخل خود حنا آموزش می‌بیند؛ ارزیابی ورودی دستی فقط برای سابقه پژوهشی است. حداقل ۳۰ خانوار برای آموزش و ۱۰ خانوار متفاوت برای اعتبارسنجی لازم است. ضرایب پس از آموزش خودکار فعال نمی‌شوند.</aside>
     {storageFailure && <p role="alert" className={styles.error}>{storageFailure}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}{notice && <p role="status">{notice}</p>}
     {pendingTraining && !storageFailure && <button type="button"

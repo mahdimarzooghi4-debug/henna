@@ -305,8 +305,8 @@ try {
   }).waitFor();
   await page.getByLabel("بازه پایان نگهداری").fill("2026-10-01T10:00");
   await page.getByRole("button", { name: "پیش‌نمایش رکوردهای واجد شرایط" }).click();
-  await page.getByText("Preview digest:", { exact: false }).waitFor();
-  await page.getByText("بیش از ۵۰۰۰ snapshot واجد شرایط است.", {
+  await page.getByText("شناسه پیش‌نمایش:", { exact: false }).waitFor();
+  await page.getByText("بیش از ۵۰۰۰ ارزیابی واجد شرایط است.", {
     exact: false,
   }).waitFor();
   await page.getByLabel("دلیل مصوب حذف").fill(
@@ -315,9 +315,9 @@ try {
   await page.getByRole("checkbox").check();
   await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-ai-retention-desktop.png",fullPage:true});
   await page.getByRole("button", {
-    name: "حذف batch پژوهشی و ثبت audit",
+    name: "حذف داده پژوهشی و ثبت سابقه",
   }).click();
-  await page.getByText("نتیجه retention قطعی نیست.", {
+  await page.getByText("نتیجه حذف پژوهشی قطعی نیست.", {
     exact: false,
   }).waitFor();
   assert.equal(retentionAttempts, 1);
@@ -330,7 +330,7 @@ try {
   await page.getByRole("button", {
     name: "تکرار امن همان حذف قبلی",
   }).click();
-  await page.getByText("Retention اجرا و audit شد:", {
+  await page.getByText("حذف پژوهشی انجام و ثبت شد:", {
     exact: false,
   }).waitFor();
   assert.equal(retentionAttempts, 2);
@@ -340,7 +340,7 @@ try {
   ), true);
 
   await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/allocation-credit");await page.getByText("طرح معیشتی نمونه",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-credit-programs-desktop.png",fullPage:true});await page.getByRole("button",{name:"بررسی",exact:true}).click();await page.getByLabel("بودجه مورد تخصیص (تومان)").fill("۱۰۰۰");await page.getByRole("checkbox").check();await page.getByRole("button",{name:"پیش‌نمایش محاسبه تخصیص"}).click();await page.getByText("مبلغی تخصیص نیافت.",{exact:false}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-credit-preview-desktop.png",fullPage:true});
-  await page.goto(base+"/admin/allocation-outcomes");await page.getByRole("heading",{name:"ثبت مشاهده نتیجه حمایت"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-outcomes-desktop.png",fullPage:true});
+  await page.goto(base+"/admin/allocation-outcomes");await page.getByRole("heading",{name:"ثبت مشاهده نتیجه حمایت"}).waitFor();const startBox=await page.locator("#outcome-start").boundingBox(),endBox=await page.locator("#outcome-end").boundingBox();assert.ok(startBox&&endBox&&Math.abs(startBox.y-endBox.y)<3,"desktop date controls aligned");assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:"artifacts/henna-workforce/admin-ai-outcomes-desktop.png",fullPage:true});
   await page.goto(base+"/admin/allocation-model-comparison");await page.getByRole("heading",{name:"مقایسه مدل‌های تخصیص"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-comparison-desktop.png",fullPage:true});
   assert.deepEqual(errors, []);
   console.log("Allocation admin UI: proposal review, training durable retry and retention preview/reload-safe purge passed");
