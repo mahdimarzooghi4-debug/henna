@@ -7977,6 +7977,82 @@
         }
       }
     },
+    "/api/v1/seller/payout-batches": {
+      "get": {
+        "description": "Scoped before pagination. /me and /orders show the buyer; /seller requires active SELLER.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SellerDailyPayout"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/support/tickets/{id}/messages": {
       "get": {
         "description": "Exact owner or authorized support scope; opaque ticket-scoped cursor.",
@@ -9940,6 +10016,7 @@
                 "PROGRAM",
                 "INCIDENT",
                 "SETTLEMENT",
+                "SELLER_DAILY_PAYOUT",
                 "WITHDRAWAL",
                 "TICKET",
                 "NOTIFICATION",
@@ -10255,6 +10332,30 @@
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/Settlement"
+                          }
+                        },
+                        "page": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "pageSize": {
+                          "const": 20
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SellerDailyPayout"
                           }
                         },
                         "page": {
@@ -13622,6 +13723,246 @@
           "supportSpentRial",
           "verifiedHouseholds",
           "publishedBy"
+        ]
+      },
+      "SellerDailyPayoutLine": {
+        "type": "object",
+        "properties": {
+          "SettlementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "OrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "GrossRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "RefundRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "PenaltyRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "FixedFeeRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "NetRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "FeeVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "SettlementId",
+          "OrderId",
+          "GrossRial",
+          "RefundRial",
+          "PenaltyRial",
+          "FixedFeeRial",
+          "NetRial",
+          "FeeVersion"
+        ]
+      },
+      "PublicSellerDailyPayoutLine": {
+        "type": "object",
+        "properties": {
+          "settlementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "penaltyRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fixedFeeRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feeVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "settlementId",
+          "orderId",
+          "grossRial",
+          "refundRial",
+          "penaltyRial",
+          "fixedFeeRial",
+          "netRial",
+          "feeVersion"
+        ]
+      },
+      "SellerDailyPayout": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "CycleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "SellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "BusinessDate": {
+            "type": "string"
+          },
+          "CutoffUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "PreparedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "GrossRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "RefundRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "PenaltyRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "FixedFeeRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "NetRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "State": {
+            "type": "string"
+          },
+          "Lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerDailyPayoutLine"
+            }
+          }
+        },
+        "required": [
+          "Id",
+          "CycleId",
+          "SellerId",
+          "BusinessDate",
+          "CutoffUtc",
+          "PreparedAtUtc",
+          "GrossRial",
+          "RefundRial",
+          "PenaltyRial",
+          "FixedFeeRial",
+          "NetRial",
+          "State",
+          "Lines"
+        ]
+      },
+      "PublicSellerDailyPayout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cycleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "businessDate": {
+            "type": "string"
+          },
+          "cutoffUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "preparedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "penaltyRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fixedFeeRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netRial": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicSellerDailyPayoutLine"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "cycleId",
+          "sellerId",
+          "businessDate",
+          "cutoffUtc",
+          "preparedAtUtc",
+          "grossRial",
+          "refundRial",
+          "penaltyRial",
+          "fixedFeeRial",
+          "netRial",
+          "state",
+          "lines"
         ]
       },
       "SupportShippingRead": {

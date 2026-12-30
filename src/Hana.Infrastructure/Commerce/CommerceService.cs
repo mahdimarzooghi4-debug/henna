@@ -1101,6 +1101,15 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    await Admin(actor,ct);var orders=await All<Order>("ORDER",ct);var cases=await All<Incident>("INCIDENT",ct);var settlements=await All<Settlement>("SETTLEMENT",ct);
    return new{orders=orders.Count,cancelled=orders.Count(o=>o.State=="CANCELLED"),collected=orders.Count(o=>o.State=="COLLECTED"),openIncidents=cases.Count(i=>i.State is "UNDER_REVIEW" or "AWAITING_RETURN"),preparedSettlements=settlements.Count,grossRial=orders.Where(o=>o.State!="CANCELLED").Aggregate(0L,(n,o)=>checked(n+o.TotalRial))};
   }
+  if(kind==SellerDailyPayoutEngine.Kind) {
+   if(view=="SELLER")await Seller(actor,ct);else await Permission(actor,"FINANCE",ct);
+   var payoutQuery=db.Documents.AsNoTracking().Where(d=>d.Kind==SellerDailyPayoutEngine.Kind);
+   if(view=="SELLER")payoutQuery=payoutQuery.Where(d=>d.OwnerId==actor);
+   if(id is not null)payoutQuery=payoutQuery.Where(d=>d.Id==id);
+   var payoutRows=await payoutQuery.OrderBy(d=>d.Id).Skip(id is null?(page-1)*20:0).Take(id is null?20:1).ToListAsync(ct);
+   if(id is not null&&payoutRows.Count==0)throw new CommerceMissing();
+   return new{items=payoutRows.Select(d=>JsonSerializer.Deserialize<JsonElement>(d.Body)).ToArray(),page,pageSize=20};
+  }
   if(kind==SellerSettlementCycleEvidence.CycleKind) {
    await Permission(actor,"FINANCE",ct);
    var cycleRows=await All<SellerSettlementCycle>(kind,ct);

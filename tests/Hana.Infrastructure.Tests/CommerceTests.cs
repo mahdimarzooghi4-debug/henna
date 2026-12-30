@@ -1568,6 +1568,13 @@ public sealed class CommerceTests
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.RunSettlementCyclesAsync(buyer));
  var cycleDay=SellerSettlementCycleEvidence.LocalDate(clock.UtcNow).AddDays(1);
  var cycleCutoff=SellerSettlementCycleEvidence.Cutoff(cycleDay);
+ // A new synthetic collected order uses the existing checkout-generated order
+ // shape. Only the payout cycle's independent persistence is exercised here.
+ var payoutOrderTemplate=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER").ToListAsync()).Select(d=>JsonSerializer.Deserialize<Order>(d.Body)!).First(o=>o.State=="COLLECTED"&&o.FulfillmentMode=="PICKUP");
+ var payoutOrderA=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=1000000,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
+ var payoutOrderB=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=2000000,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
+ db.Documents.AddRange(new CommerceDocument{Id=payoutOrderA.Id,OwnerId=payoutOrderA.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderA)},new CommerceDocument{Id=payoutOrderB.Id,OwnerId=payoutOrderB.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderB)});
+ await db.SaveChangesAsync();
  clock.UtcNow=cycleCutoff.AddMinutes(-1);
  var initialCycles=await service.RunSettlementCyclesAsync(admin);
  Assert.Contains(initialCycles,c=>c.State=="FINANCE_REVIEW_REQUIRED"&&c.Reason=="CUTOFF_CHECKPOINT_MISSING");
@@ -1577,6 +1584,17 @@ public sealed class CommerceTests
  Assert.Equal("PREPARED_INTERNAL",recovered.State);Assert.NotNull(recovered.CheckpointId);
  Assert.Empty(await service.RunSettlementCyclesAsync(admin));
  Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==recovered.Id&&d.Kind==SellerSettlementCycleEvidence.CycleKind));
+ var payoutId=SellerDailyPayoutEngine.BatchId(cycleDay,payoutOrderA.SellerId);
+ var persistedPayout=JsonSerializer.Deserialize<SellerDailyPayout>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==payoutId&&d.Kind==SellerDailyPayoutEngine.Kind)).Body)!;
+ Assert.Equal(recovered.Id,persistedPayout.CycleId);Assert.Equal(SellerDailyPayoutEngine.AwaitingBank,persistedPayout.State);
+ Assert.Contains(persistedPayout.Lines,l=>l.OrderId==payoutOrderA.Id);
+ Assert.Contains(persistedPayout.Lines,l=>l.OrderId==payoutOrderB.Id);
+ Assert.Equal(persistedPayout.Lines.Sum(l=>l.NetRial),persistedPayout.NetRial);
+ var financePayout=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerDailyPayoutEngine.Kind,payoutId,1));
+ Assert.Equal(payoutId,Assert.Single(financePayout.GetProperty("items").EnumerateArray()).GetProperty("Id").GetGuid());
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ReadAsync(buyer,SellerDailyPayoutEngine.Kind,null,1));
+ Assert.Equal(1,await db.Documents.CountAsync(d=>d.Id==payoutId));
+
  var auditCycles=JsonSerializer.SerializeToElement(await service.ReadAsync(admin,SellerSettlementCycleEvidence.CycleKind,null,1));
  Assert.Contains(auditCycles.GetProperty("items").EnumerateArray(),c=>c.GetProperty("Id").GetGuid()==recovered.Id);
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ReadAsync(buyer,SellerSettlementCycleEvidence.CycleKind,null,1));
