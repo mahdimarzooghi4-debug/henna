@@ -8,7 +8,7 @@ namespace Hana.Infrastructure.Commerce;
 public sealed partial class CommerceService
 {
  private const string BuyerRestrictionKind="BUYER_PURCHASE_RESTRICTION";
- private const string BuyerRestrictionRequestKind="BUYER_PURCHASE_RESTRICTION_REQUEST";
+ private const string BuyerRestrictionRequestKind="BUYER_RESTRICTION_REQUEST";
  private sealed record BuyerPurchaseRestriction(Guid Id,Guid AccountId,int Version,DateTimeOffset? RestrictedUntilUtc,Guid LastDecisionId);
  private sealed record BuyerPurchaseRestrictionRequest(Guid Id,Guid AccountId,Guid RequestedBy,string Kind,int DurationHours,string Reason,string CaseReference,int ExpectedStateVersion,DateTimeOffset CreatedAtUtc,string Status,Guid? DecidedBy=null,string? DecisionReason=null,DateTimeOffset? DecidedAtUtc=null);
  private async Task<bool> ExplicitRestrictionSupport(Guid actor,CancellationToken ct)
