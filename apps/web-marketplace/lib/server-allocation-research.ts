@@ -11,6 +11,7 @@ export async function forwardResearch(request: NextRequest, operation: "assessme
   if (write && !isSameOrigin(request)) return fail("درخواست معتبر نیست.", 403);
   const token = request.cookies.get(sessionCookieName)?.value;
   if (!token || !accessTokenPattern.test(token)) return fail("ابتدا وارد شوید.", 401);
+  const expectedActor=request.headers.get("X-Hana-Expected-Actor");if(expectedActor!==null&&!proposalId(expectedActor))return fail("درخواست معتبر نیست.",400);
   let body: string | undefined, query = "";
   const idempotencyKey = operation === "train"
     ? request.headers.get("Idempotency-Key")
@@ -55,6 +56,7 @@ export async function forwardResearch(request: NextRequest, operation: "assessme
     const response = await fetch(target, { method: write ? "POST" : "GET", body, cache: "no-store",
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(expectedActor?{"X-Hana-Expected-Actor":expectedActor}:{}),
         ...(write ? { "Content-Type": "application/json" } : {}),
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },

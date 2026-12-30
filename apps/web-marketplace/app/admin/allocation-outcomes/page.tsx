@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import {
   parseAllocationOutcomeResult,
@@ -86,7 +88,8 @@ async function sendOutcome(intent: AllocationOutcomeIntent) {
   return parsed;
 }
 
-export default function AllocationOutcomesPage() {
+export default function AllocationOutcomesPage() {return <AdminAccess roles={["admin"]}><AllocationOutcomesPageBody/></AdminAccess>}
+function AllocationOutcomesPageBody() {
   const [assessments, setAssessments] =
     useState<AllocationOutcomeAssessmentOption[]>([]);
   const [assessmentPage, setAssessmentPage] = useState(1);
@@ -265,15 +268,12 @@ export default function AllocationOutcomesPage() {
   const pendingDetails = pending ? allocationOutcomeDetails(pending) : null;
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training">امتیازدهی و آموزش</Link>
-      <Link href="/auth">ورود</Link>
-    </header>
-    <h1>Outcomeهای غیرمالی تخصیص</h1>
+    <AdminAiHeader active="outcomes" subtitle="ارزیابی اثر حمایت پس از تخصیص"/>
+    <h1>ثبت مشاهده نتیجه حمایت</h1>
     <aside className={styles.note}>
       این صفحه فقط مشاهده‌های بازبینی‌شده و مستند را ثبت می‌کند.
       مقدار نامشخص باید نامشخص بماند؛ صفر یا false به‌صورت پیش‌فرض ساخته
-      نمی‌شود. ثبت Outcome به‌تنهایی Need Label، eligibility، تغییر وزن یا
+      نمی‌شود. ثبت نتیجه به‌تنهایی امتیاز نیاز، احراز شرایط، تغییر وزن یا
       فعال‌سازی مدل ایجاد نمی‌کند.
     </aside>
 
@@ -285,10 +285,10 @@ export default function AllocationOutcomesPage() {
     {pending && pendingDetails && !storageFailure &&
       <section className={styles.card}>
         <h2>درخواست با نتیجه نامشخص</h2>
-        <p>EventId: <b dir="ltr" className={styles.version}>
+        <p>شماره ثبت: <b dir="ltr" className={styles.version}>
           {pendingDetails.eventId}
         </b></p>
-        <p>Evidence: {pendingDetails.evidenceReference}</p>
+        <p>مرجع سند: {pendingDetails.evidenceReference}</p>
         <button
           type="button"
           disabled={busy}
@@ -300,7 +300,7 @@ export default function AllocationOutcomesPage() {
 
     <section className={styles.card}>
       <h2>ثبت مشاهده بازبینی‌شده</h2>
-      <label htmlFor="outcome-snapshot">snapshot تخصیص</label>
+      <label htmlFor="outcome-snapshot">پرونده تخصیص</label>
       <select
         id="outcome-snapshot"
         value={snapshotId}
@@ -314,20 +314,20 @@ export default function AllocationOutcomesPage() {
             value={item.id}
             disabled={!item.trainingEligible}
           >
-            ردیف {index + 1} · {item.datasetVersion} ·
+            ردیف {(index + 1).toLocaleString("fa-IR")} · {item.datasetVersion} ·
             {" "}{item.trainingEligible
-              ? "first-party / lineage معتبر"
+              ? "پرونده داخلی معتبر"
               : "غیرمجاز برای outcome رسمی"}
           </option>)}
       </select>
-      {loading && <p role="status">در حال دریافت snapshotها…</p>}
+      {loading && <p role="status">در حال دریافت پرونده‌ها…</p>}
       <nav>
         <button
           type="button"
           disabled={loading || assessmentPage === 1}
           onClick={() => setAssessmentPage(p => p - 1)}
         >قبلی</button>
-        <span>صفحه {assessmentPage}</span>
+        <span>صفحه {assessmentPage.toLocaleString("fa-IR")}</span>
         <button
           type="button"
           disabled={loading || assessments.length < 20 ||

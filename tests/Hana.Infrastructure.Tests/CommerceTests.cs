@@ -1780,6 +1780,34 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,manualProgramResponse.StatusCode);
  var manualProgramId=(await manualProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  var hanaProgramId=(await orgProgram.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ // Organization-bound attributed evidence can be used for a read-only
+ // baseline scenario, never a new grant or a training-eligible snapshot.
+ await using(var learningPreviewDb=new HanaAllocationLearningDbContext(new DbContextOptionsBuilder<HanaAllocationLearningDbContext>().UseNpgsql(connection,pg=>pg.MigrationsHistoryTable("__EFMigrationsHistory","allocation_learning")).Options)){
+  await learningPreviewDb.Database.MigrateAsync();
+  var eligibleMember=bothGroups.Single(m=>m.AccountId==buyer&&m.MemberGroup=="SUPPORT_RECIPIENT");
+  var employeeMember=bothGroups.Single(m=>m.AccountId==stranger&&m.MemberGroup=="EMPLOYEE");
+  var eligibleProgram=await service.AdminCreditProgramsAsync(admin,1,"ALL","SUPPORTIVE","PREVIEW",default);
+  Assert.NotEmpty(JsonSerializer.SerializeToElement(eligibleProgram).GetProperty("items").EnumerateArray());
+  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminCreditProgramsAsync(buyer,1,"ALL","SUPPORTIVE","ALL",default));
+  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.BindOrganizationResearchSourceAsync(admin,employeeMember.Id,households[stranger],"CI document",default));
+  await Assert.ThrowsAsync<ArgumentException>(()=>service.BindOrganizationResearchSourceAsync(admin,eligibleMember.Id,Guid.NewGuid(),"CI document",default));
+  var researchSource=await service.BindOrganizationResearchSourceAsync(admin,eligibleMember.Id,households[buyer],"CI support organization",default);
+  var record=new AllocationAssessmentRecord{Id=Guid.NewGuid(),HouseholdKey=households[buyer],RecordedByAccountId=admin,EvidenceReference="CI documented source",FormulaVersion=AllocationWeightProfile.Baseline.Version,DatasetVersion="CI-ORG",SourceInstructionReference=researchSource,GeographicFactor=1m,Health=2,Hardship=1,Age=1,Size=1,Care=1,Education=1,AllocatedRial=0,AssessedAtUtc=clock.UtcNow.AddMinutes(-1),RecordedAtUtc=clock.UtcNow};
+  learningPreviewDb.Assessments.Add(record);await learningPreviewDb.SaveChangesAsync();
+  Assert.Empty(await AllocationTrainingLineageResolver.ResolveEligibleAsync(learningPreviewDb,new[]{record},default));
+  var scenarioId=hanaProgramId;
+  var beforeProgram=(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==scenarioId)).Body;
+  var beforeGrantCount=await db.Documents.CountAsync(d=>d.Kind=="CREDIT");
+  var preview=JsonSerializer.SerializeToElement(await service.AdminCreditPreviewAsync(admin,scenarioId,1234,new[]{eligibleMember.Id},learningPreviewDb,default));
+  Assert.False(preview.GetProperty("active").GetBoolean());Assert.Equal(1234L,preview.GetProperty("allocatedRial").GetInt64());Assert.Equal("RESEARCH_ONLY",preview.GetProperty("items")[0].GetProperty("state").GetString());
+  Assert.Equal(beforeProgram,(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==scenarioId)).Body);
+  Assert.Equal(beforeGrantCount,await db.Documents.CountAsync(d=>d.Kind=="CREDIT"));
+  await Assert.ThrowsAsync<CommerceConflict>(()=>service.AdminCreditPreviewAsync(admin,manualProgramId,100,new[]{eligibleMember.Id},learningPreviewDb,default));
+  await Assert.ThrowsAsync<ArgumentException>(()=>service.AdminCreditPreviewAsync(admin,scenarioId,100,new[]{eligibleMember.Id,eligibleMember.Id},learningPreviewDb,default));
+  var candidatePage=JsonSerializer.SerializeToElement(await service.AdminCreditCandidatesAsync(admin,scenarioId,1,learningPreviewDb,default));
+  Assert.Equal("DOCUMENTED_RESEARCH",Assert.Single(candidatePage.GetProperty("items").EnumerateArray()).GetProperty("state").GetString());
+ }
+
  var approvedManual=new{programId=manualProgramId,approvalReference="verified organizational amounts CI",beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],amountRial=1200}}};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual with{programId=hanaProgramId})).StatusCode);

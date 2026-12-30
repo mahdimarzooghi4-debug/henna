@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
+import { useState,useEffect } from "react";
+import {useCreditRead} from "../../../components/admin-credit";
+import {parseCreditPage,parseComparisonSet,type ComparisonSet} from "../../../lib/admin-credit";
 import {
   parseAllocationModelComparisonSources,
   type AllocationComparisonEvidence,
@@ -24,8 +28,11 @@ const calibration = (metrics: RegressionDiagnostics | null) => {
   return `slope ${number(metrics.calibrationSlope)} · intercept ${number(metrics.calibrationIntercept)}`;
 };
 
-export default function AllocationModelComparisonPage() {
+export default function AllocationModelComparisonPage() {return <AdminAccess roles={["admin"]}><AllocationModelComparisonPageBody/></AdminAccess>}
+function AllocationModelComparisonPageBody() {
   const [input, setInput] = useState("");
+  const get=useCreditRead(),[sets,setSets]=useState<ComparisonSet[]>([]),[page,setPage]=useState(1);
+  useEffect(()=>{const a=new AbortController();setSets([]);setInput("");setComparison(null);void get("comparison-sets?page="+page,a.signal).then(x=>{const p=parseCreditPage(x,page,parseComparisonSet);if(!p)throw Error();if(!a.signal.aborted)setSets(p.items);}).catch(()=>{if(!a.signal.aborted)setError("دریافت مجموعه‌های ارزیابی تأیید نشد.");});return()=>a.abort();},[get,page]);
   const [comparison, setComparison] = useState<AllocationModelComparison | null>(null);
   const [selected, setSelected] = useState<AllocationComparisonEvidence | null>(null);
   const [loading, setLoading] = useState(false);
@@ -76,36 +83,22 @@ export default function AllocationModelComparisonPage() {
     : null;
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training-runs">سوابق آموزش</Link>
-      <Link href="/admin/allocation-shadow-benchmarks">XGBoost Evidence</Link>
-    </header>
+    <AdminAiHeader active="training" subtitle="مقایسه مستقل مدل‌ها بر مجموعه ارزیابی مشترک"/>
 
-    <h1>مقایسه Evidence مدل‌های تخصیص</h1>
-    <aside className={styles.note}>
-      این صفحه فقط evidence ثبت‌شده روی یک Evaluation fingerprint مشترک را کنار هم نشان می‌دهد.
-      ترتیب نمایش زمانی است، نه رتبه‌بندی. هیچ Winner، Approval، Threshold، Pilot یا Runtime
-      Activation در این صفحه ساخته نمی‌شود.
-    </aside>
+    <h2>مقایسه مدل‌های تخصیص</h2>
+    <aside className={styles.note}>فقط نتایج دارای مجموعه ارزیابی و منشأ داده مشترک قابل مقایسه هستند؛ مدل برنده خودکار انتخاب نمی‌شود.</aside>
 
     <section className={styles.card}>
-      <h2>Evaluation Set</h2>
-      <label htmlFor="comparison-fingerprint">Evaluation fingerprint</label>
-      <input
-        id="comparison-fingerprint"
-        dir="ltr"
-        maxLength={64}
-        value={input}
-        disabled={loading}
-        onChange={e => setInput(e.target.value)}
-      />
-      <button type="button" onClick={load} disabled={loading}>
-        {loading ? "در حال دریافت…" : "نمایش مقایسه"}
-      </button>
+      <h2>مجموعه ارزیابی مشترک</h2>
+      <label htmlFor="comparison-fingerprint">مجموعه ارزیابی مشترک</label>
+      <select id="comparison-fingerprint" value={input} disabled={loading} onChange={e=>setInput(e.target.value)}><option value="">انتخاب نسخه و شواهد ارزیابی</option>{sets.map((v,i)=><option key={v.evaluationFingerprint} value={v.evaluationFingerprint}>مجموعه {number((page-1)*20+i+1)} · {new Date(v.recordedAtUtc).toLocaleDateString("fa-IR")}</option>)}</select>
+      <nav><button disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>قبلی</button><span>صفحه {number(page)}</span><button disabled={loading||sets.length<20} onClick={()=>setPage(p=>p+1)}>بعدی</button></nav>
+      <button type="button" onClick={load} disabled={loading||!input}>{loading?"در حال دریافت…":"دریافت مقایسه"}</button>
     </section>
 
     {error && <p role="alert" className={styles.error}>{error}</p>}
 
+    {!comparison&&<section className={styles.card}><div className={styles.table}><table><thead><tr><th>مدل</th><th>داده ارزیابی</th><th>خطای اندازه‌گیری</th><th>قابلیت مقایسه</th><th>وضعیت</th></tr></thead><tbody>{["فرمول پایه","XGBoost آزمایشی","EBM"].map(k=><tr key={k}><td>{k}</td><td>—</td><td>—</td><td>در انتظار شواهد</td><td>ارزیابی تأیید نشده</td></tr>)}</tbody></table></div><Link href="/admin/allocation-training-runs">مشاهده سوابق آموزش</Link></section>}
     {comparison && <>
       <section className={styles.card}>
         <h2>کنترل قابلیت مقایسه</h2>

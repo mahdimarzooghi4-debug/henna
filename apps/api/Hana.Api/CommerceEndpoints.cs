@@ -193,6 +193,14 @@ internal static class CommerceEndpoints
   if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var key)||key==Guid.Empty)return Results.BadRequest();
   return Results.Ok(await s.GetRequiredService<CommerceService>().ExecuteReferenceCatalogAsync((Guid)http.Items["CommerceActor"]!,key,action,input,ct));
  });
+ rest.MapGet("/workforce/credit/programs",(int? page,string? origin,string? kind,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminCreditProgramsAsync((Guid)http.Items["CommerceActor"]!,page??1,origin??"ALL",kind??"SUPPORTIVE",state??"ALL",ct));
+ rest.MapGet("/workforce/credit/candidates",async(Guid? programId,int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  var learning=s.GetService<Hana.Infrastructure.CreditLearning.HanaAllocationLearningDbContext>();if(learning is null)return Results.StatusCode(503);
+  return Results.Ok(await s.GetRequiredService<CommerceService>().AdminCreditCandidatesAsync((Guid)http.Items["CommerceActor"]!,programId,page??1,learning,ct));});
+ rest.MapGet("/workforce/credit/preview",async(Guid programId,long poolRial,string memberships,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  var learning=s.GetService<Hana.Infrastructure.CreditLearning.HanaAllocationLearningDbContext>();if(learning is null)return Results.StatusCode(503);
+  return Results.Ok(await s.GetRequiredService<CommerceService>().AdminCreditPreviewAsync((Guid)http.Items["CommerceActor"]!,programId,poolRial,memberships.Split(',').Select(Guid.Parse).ToArray(),learning,ct));});
  rest.MapGet("/workforce/order-directory",(int? page,string? search,string? sellerSearch,string? state,string? mode,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
   svc.GetRequiredService<CommerceService>().OperationsOrderListAsync((Guid)http.Items["CommerceActor"]!,page??1,search,sellerSearch,state??"ALL",mode??"ALL",ct));
  rest.MapGet("/workforce/order-directory/{id:guid}",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>

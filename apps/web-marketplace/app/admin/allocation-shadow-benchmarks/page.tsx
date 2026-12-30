@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import {
   parseAllocationShadowBenchmarks,
@@ -31,7 +33,8 @@ async function load(page: number, fingerprint: string) {
 const mse = (value: number) =>
   value.toLocaleString("fa-IR", { maximumFractionDigits: 10 });
 
-export default function AllocationShadowBenchmarksPage() {
+export default function AllocationShadowBenchmarksPage() {return <AdminAccess roles={["admin"]}><AllocationShadowBenchmarksPageBody/></AdminAccess>}
+function AllocationShadowBenchmarksPageBody() {
   const [items, setItems] = useState<AllocationShadowBenchmark[]>([]);
   const [selected, setSelected] = useState<AllocationShadowBenchmark | null>(null);
   const [page, setPage] = useState(1);
@@ -69,10 +72,7 @@ export default function AllocationShadowBenchmarksPage() {
   }
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training-runs">سوابق آموزش</Link>
-      <Link href="/admin/allocation-training">آموزش آزمایشی</Link>
-    </header>
+    <AdminAiHeader active="training" subtitle="ارزیابی مستقل مدل آزمایشی"/>
     <h1>Evidence ارزیابی مستقل XGBoost Shadow</h1>
     <aside className={styles.note}>
       این صفحه فقط evidence ثبت‌شده ADR-051 را نمایش می‌دهد. Baseline MSE،

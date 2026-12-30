@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import styles from "../allocation-proposals/page.module.css";
 import {
@@ -49,7 +51,8 @@ async function requestTraining(intent: AllocationTrainingIntent) {
     active: false;
   };
 }
-export default function AllocationTrainingPage() {
+export default function AllocationTrainingPage() {return <AdminAccess roles={["admin"]}><AllocationTrainingPageBody/></AdminAccess>}
+function AllocationTrainingPageBody() {
   const [rows, setRows] = useState<Assessment[]>([]), [labels, setLabels] = useState<Label[]>([]);
   const [page, setPage] = useState(1), [rubric, setRubric] = useState(""), [loadedRubric, setLoadedRubric] = useState("");
   const [snapshot, setSnapshot] = useState(""), [score, setScore] = useState(""), [partition, setPartition] = useState(1);
@@ -123,7 +126,7 @@ export default function AllocationTrainingPage() {
     if (pendingTraining || storageFailure) return;
     let intent: AllocationTrainingIntent;
     try {
-      intent = createAllocationTrainingIntent(selected, Number(pool));
+      intent = createAllocationTrainingIntent(selected, Number(pool)*10);
       persistAllocationTrainingIntent(intent);
     } catch {
       setStorageFailure(
@@ -140,16 +143,10 @@ export default function AllocationTrainingPage() {
   const chosen = labels.filter(x => selected.includes(x.id));
   const training = chosen.filter(x => x.partition === 1).length, validation = chosen.filter(x => x.partition === 2).length;
   return <main className={styles.page}>
-    <header><Link href="/admin/allocation-proposals">بررسی پیشنهادها</Link><Link href="/auth">ورود</Link></header>
+    <AdminAiHeader active="training" subtitle="انتخاب داده معتبر و آموزش آزمایشی"/>
     <h1>آموزش آزمایشی تخصیص — شش‌شاخصی</h1>
-    <aside className={styles.note}>
-      این فرم مربوط به مسیر آزمایشی شش‌شاخصی است. برای نسخه هفت‌شاخصی v1.1،
-      وضعیت مالک/مستأجر و مقیاس پنج‌سطحی شدت نیاز، هنوز مسیر ورود عملیاتی
-      این صفحه تأیید نشده است. شناسه مقیاس پنج‌سطحی را به‌جای Rubric کامل
-      آموزشی وارد نکنید؛ پذیرش Dataset جدید مسدود می‌ماند.
-      <p><Link href="/admin/allocation-ai">بازگشت به فضای کاری هوش حنا</Link></p>
-    </aside>
-    <Link href="/admin/allocation-training-runs">پیگیری سوابق و نتیجه آموزش</Link>
+    <aside className={styles.note}>آموزش آزمایشی شش شاخص موجود، بدون اجرای عملیاتی. داده پژوهشی منتسب به انسان مستقیماً وارد آموزش نمی‌شود. <p><Link href="/admin/allocation-ai">بازگشت به فضای کاری هوش حنا</Link></p></aside>
+    <Link href="/admin/allocation-training-runs">پیگیری سوابق و نتیجه آموزش</Link> · <Link href="/admin/allocation-model-comparison">مقایسه مدل‌ها</Link>
     <Link href="/admin/allocation-assessments">ثبت ارزیابی مستند خانوار</Link>
     <Link href="/admin/allocation-retention">Retention داده‌های پژوهشی</Link>
     <Link href="/admin/allocation-outcomes">Outcomeهای غیرمالی مستند</Link>
@@ -167,9 +164,9 @@ export default function AllocationTrainingPage() {
       <p>ارزیابی‌های ذخیره‌شده؛ ترتیب فیلدها: سلامت، معیشت، سن، اندازه، مراقبت، تحصیلات.</p>
       {!rows.length && <p>ارزیابی ذخیره‌شده‌ای در این صفحه وجود ندارد.</p>}
       <label htmlFor="snapshot">ارزیابی خانوار</label><select id="snapshot" value={snapshot} disabled={busy || pendingTraining !== null || storageFailure !== null} onChange={e => setSnapshot(e.target.value)}>
-        <option value="">انتخاب کنید</option>{rows.map((x,i) => <option key={x.id} value={x.id} disabled={!x.trainingEligible}>ردیف {i+1} · {x.datasetVersion} · {x.sourceInstructionReference} · {x.trainingEligible ? "داده داخلی حنا" : "فقط پژوهش؛ غیرمجاز برای آموزش"} · {[x.health,x.hardship,x.age,x.size,x.care,x.education].join(" / ")}</option>)}
+        <option value="">انتخاب کنید</option>{rows.map((x,i) => <option key={x.id} value={x.id} disabled={!x.trainingEligible}>ردیف {(i+1).toLocaleString("fa-IR")} · {x.datasetVersion} · {x.sourceInstructionReference} · {x.trainingEligible ? "داده داخلی حنا" : "فقط پژوهش؛ غیرمجاز برای آموزش"} · {[x.health,x.hardship,x.age,x.size,x.care,x.education].map(n=>n.toLocaleString("fa-IR")).join(" / ")}</option>)}
       </select>
-      <nav><button disabled={busy || pendingTraining !== null || storageFailure !== null || page === 1} onClick={() => setPage(p => p-1)}>قبلی</button><span>صفحه {page}</span><button disabled={busy || pendingTraining !== null || storageFailure !== null || rows.length < 20 || page >= 10000} onClick={() => setPage(p => p+1)}>بعدی</button></nav>
+      <nav><button disabled={busy || pendingTraining !== null || storageFailure !== null || page === 1} onClick={() => setPage(p => p-1)}>قبلی</button><span>صفحه {page.toLocaleString("fa-IR")}</span><button disabled={busy || pendingTraining !== null || storageFailure !== null || rows.length < 20 || page >= 10000} onClick={() => setPage(p => p+1)}>بعدی</button></nav>
       <form onSubmit={e => { e.preventDefault(); void perform(async () => {
         await request("labels", { snapshotId: snapshot, needScore: Number(score), rubricVersion: rubric.trim(), partition });
         setNotice("امتیاز ثبت شد و قابل بازنویسی نیست."); setScore(""); await loadLabels();
@@ -182,14 +179,14 @@ export default function AllocationTrainingPage() {
     <section className={styles.card}>
       <h2>انتخاب داده و اجرای آموزش</h2>
       <button disabled={busy || storageFailure !== null || !rubric.trim()} onClick={() => void perform(loadLabels)}>دریافت امتیازهای این معیار</button>
-      {loadedRubric && <p>معیار: {loadedRubric} · {labels.length} امتیاز</p>}
+      {loadedRubric && <p>معیار: {loadedRubric} · {labels.length.toLocaleString("fa-IR")} امتیاز</p>}
       {truncated && <p>بیش از ۵۰۰ امتیاز وجود دارد؛ فقط ۵۰۰ مورد اخیر نمایش داده می‌شود.</p>}
       <button disabled={busy || pendingTraining !== null || storageFailure !== null || !labels.length} onClick={() => setSelected(labels.map(x => x.id))}>انتخاب همه موارد نمایش‌داده‌شده</button>
       <button disabled={busy || pendingTraining !== null || storageFailure !== null || !selected.length} onClick={() => setSelected([])}>پاک‌کردن انتخاب</button>
-      <ul>{labels.map((x,i) => <li key={x.id}><label><input type="checkbox" checked={selected.includes(x.id)} disabled={busy || pendingTraining !== null || storageFailure !== null} onChange={e => setSelected(ids => e.target.checked ? [...ids,x.id] : ids.filter(id => id !== x.id))}/>ردیف {i+1} · امتیاز {x.needScore} · {x.partition === 1 ? "آموزش" : "ارزیابی"}</label></li>)}</ul>
-      <p>انتخاب‌شده: {training} آموزش، {validation} ارزیابی. تمام موارد باید از یک مجموعه و دستور تأمین مالی باشند؛ همپوشانی خانوار پذیرفته نمی‌شود.</p>
+      <ul className={styles.labelList}>{labels.map((x,i) => <li key={x.id}><label><input type="checkbox" checked={selected.includes(x.id)} disabled={busy || pendingTraining !== null || storageFailure !== null} onChange={e => setSelected(ids => e.target.checked ? [...ids,x.id] : ids.filter(id => id !== x.id))}/>ردیف {(i+1).toLocaleString("fa-IR")} · امتیاز {x.needScore.toLocaleString("fa-IR")} · {x.partition === 1 ? "آموزش" : "ارزیابی"}</label></li>)}</ul>
+      <div className={styles.table}><table><thead><tr><th>بخش داده</th><th>تعداد خانوار انتخاب‌شده</th><th>وضعیت</th></tr></thead><tbody><tr><td>آموزش</td><td>{training.toLocaleString("fa-IR")}</td><td>{training>=30?"حداقل تعداد فراهم است":"در انتظار داده کافی"}</td></tr><tr><td>ارزیابی مستقل</td><td>{validation.toLocaleString("fa-IR")}</td><td>{validation>=10?"حداقل تعداد فراهم است":"در انتظار داده کافی"}</td></tr><tr><td>اعتبارسنجی جداگانه</td><td>—</td><td>در این مسیر تعریف نشده</td></tr></tbody></table></div><p>انتخاب‌شده: {training.toLocaleString("fa-IR")} آموزش، {validation.toLocaleString("fa-IR")} ارزیابی. تمام موارد باید از یک مجموعه و دستور تأمین مالی باشند؛ همپوشانی خانوار پذیرفته نمی‌شود.</p>
       <form onSubmit={e => { e.preventDefault(); void startTraining(); }}>
-        <label htmlFor="pool">مبلغ شبیه‌سازی به ریال</label><input id="pool" type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" required value={pool}
+        <label htmlFor="pool">مبلغ شبیه‌سازی به تومان</label><input id="pool" type="number" min="1" max={Math.floor(Number.MAX_SAFE_INTEGER/10)} step="1" required value={pool}
           disabled={busy || pendingTraining !== null || storageFailure !== null}
           onChange={e => setPool(e.target.value)}/>
         <button disabled={busy || pendingTraining !== null || storageFailure !== null ||

@@ -18459,6 +18459,278 @@
           }
         }
       }
+    },
+    "/api/v1/workforce/credit/programs": {
+      "get": {
+        "description": "ADMIN; funded program list and allocation-policy classification, no grants.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "HANA",
+                "ORGANIZATION",
+                "UNKNOWN"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "SUPPORTIVE",
+                "WELFARE"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PREVIEW",
+                "FINANCE",
+                "CLOSED",
+                "REVIEW"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminCreditProgram"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/credit/candidates": {
+      "get": {
+        "description": "ADMIN; actual current support recipients, verified mobile and linked pseudonymous household, no national ID. Research evidence is not allocation authorization.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "programId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminCreditCandidate"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/credit/preview": {
+      "get": {
+        "description": "ADMIN; baseline-only read-only simulation of explicit documented organization research, not a decision or actual grant.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "programId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "poolRial",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "memberships",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 739
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCreditPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -31276,6 +31548,251 @@
           "replacementConfirmedAtUtc",
           "penaltyApplied",
           "evidenceId"
+        ]
+      },
+      "AdminCreditProgram": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "organizationName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fundingOrigin": {
+            "type": "string",
+            "enum": [
+              "HANA",
+              "ORGANIZATION",
+              "UNKNOWN"
+            ]
+          },
+          "programKind": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "WELFARE",
+              "UNKNOWN"
+            ]
+          },
+          "allocationMode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "HANA_MODEL",
+                  "ORGANIZATION_DEFINED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unallocatedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fundedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "FINANCE",
+              "CLOSED",
+              "REVIEW"
+            ]
+          }
+        },
+        "required": [
+          "programId",
+          "name",
+          "organizationName",
+          "fundingOrigin",
+          "programKind",
+          "allocationMode",
+          "unallocatedRial",
+          "fundedRial",
+          "expiresAtUtc",
+          "state"
+        ]
+      },
+      "AdminCreditCandidate": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "householdKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "householdReference": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{8}$"
+          },
+          "organizationName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "IDENTITY_INCOMPLETE",
+              "EVIDENCE_INCOMPLETE",
+              "DOCUMENTED_RESEARCH",
+              "ALREADY_ALLOCATED"
+            ]
+          },
+          "assessmentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assessedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "householdKey",
+          "householdReference",
+          "organizationName",
+          "state",
+          "assessmentId",
+          "assessedAtUtc"
+        ]
+      },
+      "AdminCreditPreview": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "allocatedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unallocatedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "formulaVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "membershipId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "householdReference": {
+                  "type": "string",
+                  "pattern": "^[A-F0-9]{8}$"
+                },
+                "organizationName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "assessmentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "amountRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "state": {
+                  "const": "RESEARCH_ONLY"
+                }
+              },
+              "required": [
+                "membershipId",
+                "householdReference",
+                "organizationName",
+                "assessmentId",
+                "amountRial",
+                "state"
+              ]
+            },
+            "maxItems": 20
+          },
+          "active": {
+            "const": false
+          }
+        },
+        "required": [
+          "programId",
+          "poolRial",
+          "allocatedRial",
+          "unallocatedRial",
+          "formulaVersion",
+          "items",
+          "active"
         ]
       }
     }

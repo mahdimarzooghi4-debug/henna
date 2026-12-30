@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import {
   parseAllocationRetentionEvents,
@@ -92,7 +94,8 @@ async function sendPurge(intent: AllocationRetentionIntent) {
   return parsed;
 }
 
-export default function AllocationRetentionPage() {
+export default function AllocationRetentionPage() {return <AdminAccess roles={["admin"]}><AllocationRetentionPageBody/></AdminAccess>}
+function AllocationRetentionPageBody() {
   const [cutoff, setCutoff] = useState("");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -246,11 +249,8 @@ export default function AllocationRetentionPage() {
     : null;
 
   return <main className={styles.page}>
-    <header>
-      <Link href="/admin/allocation-training">امتیازدهی و آموزش</Link>
-      <Link href="/auth">ورود</Link>
-    </header>
-    <h1>Retention داده‌های پژوهشی تخصیص</h1>
+    <AdminAiHeader active="retention" subtitle="کنترل نگهداری داده پژوهشی با پیش‌نمایش و دلیل"/>
+    <h1>نگهداری داده پژوهشی</h1>
     <aside className={styles.note}>
       این ابزار فقط برای داده‌های منتسبِ پژوهشی است. حنا هیچ مدت نگهداری
       پیش‌فرضی تعیین نمی‌کند. snapshotهای first-party، داده‌های دارای label،
@@ -288,7 +288,7 @@ export default function AllocationRetentionPage() {
 
     <section className={styles.card}>
       <h2>۱. پیش‌نمایش رکوردهای واجد شرایط</h2>
-      <label htmlFor="retention-cutoff">cutoff صریح</label>
+      <label htmlFor="retention-cutoff">بازه پایان نگهداری</label>
       <input
         id="retention-cutoff"
         type="datetime-local"
@@ -310,18 +310,18 @@ export default function AllocationRetentionPage() {
           storageFailure !== null || !cutoff}
         onClick={() => void loadPreview()}
       >
-        {busy ? "در حال بررسی…" : "گرفتن Preview"}
+        {busy ? "در حال بررسی…" : "پیش‌نمایش رکوردهای واجد شرایط"}
       </button>
     </section>
 
     {preview && <section className={styles.card}>
-      <h2>۲. بررسی Preview و تأیید حذف</h2>
+      <h2>۲. بررسی پیش‌نمایش و تأیید حذف</h2>
       <dl className={styles.weights}>
-        <div><dt>کل واجد شرایط</dt>
+        <div><dt>کل ارزیابی‌های واجد شرایط</dt>
           <dd>{preview.totalEligibleSnapshotCount}</dd></div>
-        <div><dt>snapshot این batch</dt>
+        <div><dt>ارزیابی پژوهشی این مرحله</dt>
           <dd>{preview.selectedSnapshotCount}</dd></div>
-        <div><dt>outcome وابسته</dt>
+        <div><dt>مشاهدات وابسته</dt>
           <dd>{preview.selectedOutcomeCount}</dd></div>
       </dl>
       {preview.truncated &&
