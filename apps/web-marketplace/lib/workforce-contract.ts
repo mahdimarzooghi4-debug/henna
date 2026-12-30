@@ -57,3 +57,8 @@ export function parseRoster(input:unknown,organizationId:string,page:number):Ros
  result.push({membershipId:m.membershipId,role:m.role,mobileMasked:m.mobileMasked,verified:m.verified,...(m.memberGroup==="EMPLOYEE"||m.memberGroup==="SUPPORT_RECIPIENT"?{memberGroup:m.memberGroup}:{})});}
  return result;
 }
+
+export type WorkforceCustomer={accountId:string;name:string|null;mobileMasked:string;verified:boolean;createdAtUtc:string;administrator:boolean;seller:boolean;corporate:boolean;organizationManager:boolean;organizationMember:boolean;permissions:Permission[]};
+export function parseWorkforceCustomer(v:unknown):WorkforceCustomer|null{const x=row(v);if(!x||!uuid(x.accountId)||!(x.name===null||clean(x.name,120))||typeof x.mobileMasked!=="string"||!/^09[0-9]••••[0-9]{4}$/.test(x.mobileMasked)||!date(x.createdAtUtc)||!validPermissionList(x.permissions)||typeof x.verified!=="boolean"||typeof x.administrator!=="boolean"||typeof x.seller!=="boolean"||typeof x.corporate!=="boolean"||typeof x.organizationManager!=="boolean"||typeof x.organizationMember!=="boolean")return null;
+ return {accountId:x.accountId,name:x.name as string|null,mobileMasked:x.mobileMasked,verified:x.verified,createdAtUtc:x.createdAtUtc,administrator:x.administrator,seller:x.seller,corporate:x.corporate,organizationManager:x.organizationManager,organizationMember:x.organizationMember,permissions:x.permissions};
+}

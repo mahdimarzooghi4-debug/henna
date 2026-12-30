@@ -1,6 +1,6 @@
 import { NextRequest,NextResponse } from "next/server";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "./server-auth";
-import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,row,uuid,validPermissionList} from "./workforce-contract";
+import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,row,uuid,validPermissionList} from "./workforce-contract";
 const fail=(status:number)=>NextResponse.json({message:({
   400:"اطلاعات واردشده معتبر نیست.",401:"برای ادامه وارد حساب کاربری شوید.",403:"دسترسی لازم را ندارید.",
   404:"موردی پیدا نشد.",409:"اطلاعات تغییر کرده است؛ دوباره بررسی کنید.",429:"تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید.",
@@ -44,10 +44,10 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
  let upstream="",body:string|undefined,key:string|undefined,expectedActor:string|undefined,requestBody:Record<string,unknown>|null=null,p=1,parse:(r:unknown)=>unknown=()=>null;
  if(method==="GET"){
   if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
-  else if(["staff","organization-leads","orders","stores"].includes(kind)){
+  else if(["staff","organization-leads","orders","stores","accounts","shipments"].includes(kind)){
    const n=page(request);if(n===null)return fail(400);p=n;
    upstream="/api/v1/workforce/"+kind+"?page="+p;
-   parse=raw=>list(raw,p,kind==="staff"?parseStaffListItem:kind==="organization-leads"?parseLead:kind==="stores"?parseOpsStore:parseOpsOrder);
+   parse=raw=>list(raw,p,kind==="staff"?parseStaffListItem:kind==="organization-leads"?parseLead:kind==="stores"?parseOpsStore:kind==="accounts"?parseWorkforceCustomer:kind==="shipments"?(raw=>{const x=parseOpsOrder(raw);return x?.fulfillmentMode==="DELIVERY"?x:null;}):parseOpsOrder);
   }else return fail(404);
  }else{
   if(!isSameOrigin(request))return fail(403);
@@ -56,6 +56,8 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
   const x=requestBody;
   if(kind==="find-account"&&exact(x,["mobile"])&&mobile(x.mobile)){
    body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-account";parse=parseStaff;
+  }else if(kind==="find-customer"&&exact(x,["mobile"])&&mobile(x.mobile)){
+   body=JSON.stringify({mobile:mobile(x.mobile)});upstream="/api/v1/workforce/find-customer";parse=parseWorkforceCustomer;
   }else{
    const candidate=request.headers.get("Idempotency-Key"),actor=request.headers.get("X-Hana-Expected-Actor");if(!uuid(candidate)||!uuid(actor))return fail(400);key=candidate;expectedActor=actor;
    if(kind==="set-access"&&exact(x,["accountId","expectedPermissions","permissions"])&&uuid(x.accountId)&&validPermissionList(x.expectedPermissions)&&validPermissionList(x.permissions)){

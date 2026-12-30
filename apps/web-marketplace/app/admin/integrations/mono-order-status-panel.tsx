@@ -26,8 +26,8 @@ function Identifier({value}:{value:string|null}){
   return value===null?<>{unavailable}</>:<bdi dir="ltr">{value}</bdi>;
 }
 
-export function MonoOrderStatusPanel(){
-  const [orderId,setOrderId]=useState("");
+export function MonoOrderStatusPanel({selectedOrderId}:{selectedOrderId?:string}={}){
+  const [orderId,setOrderId]=useState(selectedOrderId??"");
   const [state,setState]=useState<State>({kind:"idle"});
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -68,14 +68,14 @@ export function MonoOrderStatusPanel(){
     <h2 id="mono-order-status-heading">رهگیری وضعیت ارسال سفارش</h2>
     <p className={styles.description}>فقط خواندن وضعیت مأموریت‌های مرتبط با سفارش حنا؛ تخصیص پیک و اجرای حمل در مونو انجام می‌شود.</p>
     <form className={styles.card} onSubmit={lookup} aria-busy={state.kind==="loading"}>
-      <label className={styles.heading} htmlFor="mono-order-id">شناسه سفارش حنا</label>
+      {selectedOrderId?<p>سفارش انتخاب‌شده: <bdi dir="ltr">{exactPersianMeters(selectedOrderId.slice(0,8))}</bdi></p>:<><label className={styles.heading} htmlFor="mono-order-id">شناسه سفارش حنا</label>
       <input id="mono-order-id" className={styles.input} dir="ltr" value={orderId} maxLength={36}
-        onChange={event=>change(event.target.value)} placeholder="شناسه سفارش را وارد کنید" autoComplete="off" required/>
+        onChange={event=>change(event.target.value)} placeholder="شناسه سفارش را وارد کنید" autoComplete="off" required/></>}
       <button className={styles.action} type="submit" disabled={state.kind==="loading"}>
         {state.kind==="loading"?"در حال دریافت…":"مشاهده وضعیت"}
       </button>
     </form>
-    {state.kind==="idle"&&<p className={styles.hint} role="status">برای مشاهده وضعیت، شناسه سفارش را وارد کنید.</p>}
+    {state.kind==="idle"&&<p className={styles.hint} role="status">{selectedOrderId?"برای مشاهده وضعیت، دکمه مشاهده وضعیت را بزنید.":"برای مشاهده وضعیت، شناسه سفارش را وارد کنید."}</p>}
     {state.kind==="loading"&&<p className={styles.hint} role="status">در حال دریافت وضعیت ارسال…</p>}
     {state.kind==="error"&&<p className="form-status form-status--error" role="alert">{state.message}</p>}
     {value&&<>

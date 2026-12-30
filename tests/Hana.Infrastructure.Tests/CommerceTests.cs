@@ -1039,6 +1039,18 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"BUILD_SETTLEMENTS",new{})).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await other.GetAsync(supportShippingPath)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/accounts")).StatusCode);
+ Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/api/v1/workforce/accounts")).StatusCode);
+ var adminAccountPage=await operatorClient.GetAsync("/api/v1/workforce/accounts?page=1");Assert.Equal(HttpStatusCode.OK,adminAccountPage.StatusCode);
+ var adminAccountItems=(await adminAccountPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();Assert.InRange(adminAccountItems.Length,1,20);
+ Assert.All(adminAccountItems,a=>{Assert.Contains("••••",a.GetProperty("mobileMasked").GetString()!);Assert.False(a.TryGetProperty("normalizedPhone",out _));Assert.False(a.TryGetProperty("nationalId",out _));});
+ var buyerPhoneForAdmin=(await identity.Accounts.AsNoTracking().SingleAsync(a=>a.Id==buyer)).NormalizedPhone;
+ var findBuyerForAdmin=await PostPath(operatorClient,"/api/v1/workforce/find-customer",new{mobile=buyerPhoneForAdmin});Assert.Equal(HttpStatusCode.OK,findBuyerForAdmin.StatusCode);
+ var foundBuyerForAdmin=await findBuyerForAdmin.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(buyer,foundBuyerForAdmin.GetProperty("accountId").GetGuid());Assert.Equal(buyerPhoneForAdmin[..3]+"••••"+buyerPhoneForAdmin[^4..],foundBuyerForAdmin.GetProperty("mobileMasked").GetString());
+ Assert.Equal(HttpStatusCode.Forbidden,(await PostPath(other,"/api/v1/workforce/find-customer",new{mobile=buyerPhoneForAdmin})).StatusCode);
+ var shipListForOps=await other.GetAsync("/api/v1/workforce/shipments");Assert.Equal(HttpStatusCode.OK,shipListForOps.StatusCode);
+ Assert.All((await shipListForOps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),o=>Assert.Equal("DELIVERY",o.GetProperty("fulfillmentMode").GetString()));
+ Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/workforce/shipments")).StatusCode);
  var ordersForOps=await other.GetAsync("/api/v1/workforce/orders");Assert.Equal(HttpStatusCode.OK,ordersForOps.StatusCode);
  Assert.All((await ordersForOps.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),o=>Assert.Equal(4,o.EnumerateObject().Count()));
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"OPERATIONS"},permissions=Array.Empty<string>()})).StatusCode);

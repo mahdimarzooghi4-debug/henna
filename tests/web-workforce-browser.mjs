@@ -72,6 +72,8 @@ try{
   if(path==="capabilities")return route.fulfill(json({accountId:ACCOUNT,admin,support:true,operations:admin,finance:admin}));
   if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",permissions:active}])));
   if(path==="organization-leads")return route.fulfill(json(paged([{id:LEAD,organizationName:"شرکت نمونه",cooperationType:"COMMERCIAL",coveredPeople:50,representativeName:"نماینده نمونه",representativeMobile:"09123456789",status:leadStatus,version:leadVersion,createdAtUtc:"2026-12-28T12:00:00Z",updatedAtUtc:"2026-12-28T12:00:00Z",organizationId:null}])));
+  if(path==="accounts"||path==="find-customer"){if(!admin)return route.fulfill(json({},403));const a={accountId:STAFF,name:"کاربر نمونه",mobileMasked:"091••••6789",verified:true,createdAtUtc:"2026-12-29T12:00:00Z",administrator:false,seller:false,corporate:false,organizationManager:false,organizationMember:false,permissions:active};return route.fulfill(json(path==="accounts"?paged([a]):a));}
+  if(path==="shipments")return route.fulfill(json(paged([{orderId:LEAD,sellerId:STAFF,orderState:"PAID",fulfillmentMode:"DELIVERY"}])));
   if(path==="orders"||path==="stores")return route.fulfill(json(paged([])));
   if(path==="find-account")return route.fulfill(json({accountId:STAFF,administrator:false,permissions:active}));
   if(path==="set-access"){const now={key:request.headers()["idempotency-key"],body:request.postData()};
@@ -111,13 +113,14 @@ try{
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-mobile.png"});
  await page.getByRole("button",{name:"منوی مدیریت"}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-menu-mobile.png"});
  await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).click();
- await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();
+ await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("کاربر نمونه",{exact:true}).waitFor();await page.getByLabel("جست‌وجو با موبایل").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی کاربر"}).click();await page.getByText("کاربر نمونه",{exact:true}).waitFor();await page.getByRole("button",{name:"نمایش همه"}).click();
  assert.equal(await page.getByRole("heading",{name:"درخواست‌های همکاری"}).count(),0);
  await page.screenshot({path:"artifacts/henna-workforce/admin-users-mobile.png"});
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-users-desktop.png"});
  await page.goto(base+"/admin/orders");await page.getByRole("heading",{name:"عملیات سفارش‌ها"}).waitFor();
  await page.screenshot({path:"artifacts/henna-workforce/admin-orders-desktop.png"});
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-orders-mobile.png"});
+ await page.route("**/api/support/commerce/orders/**/shipping",route=>route.fulfill(json({orderId:LEAD,shippingState:"IN_TRANSIT"})));await page.goto(base+"/admin/orders/logistics");await page.getByRole("heading",{name:"لجستیک و وضعیت ارسال"}).waitFor();await page.getByRole("button",{name:"بررسی وضعیت ارسال"}).click();await page.getByText("در حال ارسال",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-logistics-mobile.png"});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-logistics-desktop.png"});
  await page.goto(base+"/admin/finance");await page.getByRole("heading",{name:"تسویه روزانه فروشندگان"}).waitFor();await page.getByText("فروشگاه آزمایشی",{exact:true}).waitFor();await page.getByText("جزئیات ۱ فاکتور",{exact:true}).click();await page.getByText("در انتظار اتصال و تأیید بانکی",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-mobile.png"});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-finance-desktop.png"});
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");

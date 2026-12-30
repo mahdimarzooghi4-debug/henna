@@ -145,6 +145,37 @@ public sealed partial class CommerceService
   }
   return new{items=result,page,pageSize=20};
  }
+ private async Task<object[]> ProjectAdminAccounts(List<AccountRecord> accounts,CancellationToken ct)
+ {
+  var ids=accounts.Select(a=>a.Id).ToArray();
+  var names=await db.Documents.AsNoTracking().Where(d=>d.Kind==ProfileKind&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var companyIds=await db.Documents.AsNoTracking().Where(d=>d.Kind==CompanyKind&&ids.Contains(d.OwnerId)).Select(d=>d.OwnerId).Distinct().ToListAsync(ct);
+  var memberships=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var activeGrants=await db.Documents.AsNoTracking().Where(d=>d.Kind=="PERMISSION"&&ids.Contains(d.OwnerId)).ToListAsync(ct);
+  var assignments=await identity.RoleAssignments.AsNoTracking().Where(a=>ids.Contains(a.AccountId)&&(a.Role==HanaRoles.Admin||a.Role==HanaRoles.Seller)).ToListAsync(ct);
+  var nameMap=names.ToDictionary(d=>d.OwnerId,d=>{var n=JsonSerializer.Deserialize<BuyerName>(d.Body);if(n is null||n.AccountId!=d.OwnerId||n.Id!=d.Id||string.IsNullOrWhiteSpace(n.Name)||n.Name.Length>120||n.Name.Any(char.IsControl))throw new CommerceConflict("BUYER_PROFILE_INCONSISTENT");return n.Name;});
+  var memberMap=memberships.Select(d=>{var m=JsonSerializer.Deserialize<OrganizationMembership>(d.Body);if(m is null||m.AccountId!=d.OwnerId||m.Id!=d.Id)throw new CommerceConflict("MEMBERSHIP_INCONSISTENT");return m;}).ToLookup(m=>m.AccountId);
+  var grantMap=activeGrants.Select(d=>{var g=JsonSerializer.Deserialize<CommerceStaffPermission>(d.Body);if(g is null||g.AccountId!=d.OwnerId||g.Id!=d.Id||!WorkforcePermissions.Contains(g.Permission))throw new CommerceConflict("STAFF_PERMISSION_INTEGRITY");return g;}).ToLookup(g=>g.AccountId);
+  return accounts.Select(a=>{
+    if(a.NormalizedPhone.Length!=11)throw new CommerceConflict("ACCOUNT_INCONSISTENT");
+    var grants=grantMap[a.Id].ToArray();if(grants.Select(g=>g.Permission).Distinct().Count()!=grants.Length)throw new CommerceConflict("STAFF_PERMISSION_INTEGRITY");
+    return (object)new{accountId=a.Id,name=nameMap.GetValueOrDefault(a.Id),mobileMasked=a.NormalizedPhone[..3]+"••••"+a.NormalizedPhone[^4..],verified=a.PhoneVerifiedAtUtc!=null,createdAtUtc=a.CreatedAtUtc,administrator=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Admin),seller=assignments.Any(r=>r.AccountId==a.Id&&r.Role==HanaRoles.Seller),corporate=companyIds.Contains(a.Id),organizationManager=memberMap[a.Id].Any(m=>m.Role=="MANAGER"),organizationMember=memberMap[a.Id].Any(m=>m.Role=="BENEFICIARY"),permissions=grants.Where(g=>g.Active).Select(g=>g.Permission).Order().ToArray()};
+  }).ToArray();
+ }
+ public async Task<object> WorkforceAccountsAsync(Guid actor,int page,CancellationToken ct)
+ {
+  await Admin(actor,ct);if(page is <1 or >10000)throw new ArgumentException("Page.");
+  var accounts=await identity.Accounts.AsNoTracking().OrderByDescending(a=>a.CreatedAtUtc).ThenBy(a=>a.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  var items=await ProjectAdminAccounts(accounts,ct);await Admin(actor,ct);
+  return new{items,page,pageSize=20};
+ }
+ public async Task<object> FindWorkforceAccountAsync(Guid actor,JsonElement input,CancellationToken ct)
+ {
+  await Admin(actor,ct);ExactFields(input,"mobile");
+  if(!IranianMobileNumber.TryParse(LeadText(input,"mobile",32),out var phone)||phone is null)throw new ArgumentException("Mobile.");
+  var account=await identity.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.NormalizedPhone==phone.Value,ct)??throw new CommerceMissing();
+  var item=(await ProjectAdminAccounts([account],ct)).Single();await Admin(actor,ct);return item;
+ }
  private async Task<object> SetWorkforceAccess(Guid actor,JsonElement input,CancellationToken ct)
  {
   await Admin(actor,ct);ExactFields(input,"accountId","expectedPermissions","permissions");
@@ -206,14 +237,16 @@ public sealed partial class CommerceService
   await Put(lead.Id,Guid.Empty,LeadKind,changed,ct);
   return new{leadId=lead.Id,organizationId=org.Id,version=changed.Version};
  }
- public async Task<object> OperationsOrdersAsync(Guid actor,int page,CancellationToken ct)
+ public async Task<object> OperationsOrdersAsync(Guid actor,int page,CancellationToken ct,bool deliveryOnly=false)
  {
   await Permission(actor,"OPERATIONS",ct);
   if(page is <1 or >10000)throw new ArgumentException("Page.");
-  var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER").OrderBy(d=>d.Id)
-   .Skip((page-1)*20).Take(20).ToListAsync(ct);
-  return new{items=rows.Select(d=>JsonSerializer.Deserialize<Order>(d.Body)!).Select(o=>new{
-   orderId=o.Id,sellerId=o.SellerId,orderState=o.State,fulfillmentMode=o.FulfillmentMode}),page,pageSize=20};
+  var query=db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER");
+  if(deliveryOnly){var filter=JsonSerializer.Serialize(new{FulfillmentMode="DELIVERY"});query=query.Where(d=>EF.Functions.JsonContains(d.Body,filter));}
+  var rows=await query.OrderBy(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  var orders=rows.Select(d=>{var o=JsonSerializer.Deserialize<Order>(d.Body);if(o==null||o.Id!=d.Id||o.BuyerId!=d.OwnerId||(deliveryOnly&&o.FulfillmentMode!="DELIVERY"))throw new CommerceConflict("ORDER_INCONSISTENT");return o;}).ToArray();
+  await Permission(actor,"OPERATIONS",ct);
+  return new{items=orders.Select(o=>new{orderId=o.Id,sellerId=o.SellerId,orderState=o.State,fulfillmentMode=o.FulfillmentMode}),page,pageSize=20};
  }
  public async Task<object> OperationsStoresAsync(Guid actor,int page,CancellationToken ct)
  {

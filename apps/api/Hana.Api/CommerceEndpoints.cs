@@ -115,6 +115,12 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().WorkforceCapabilitiesAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/staff",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().WorkforceStaffAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/workforce/accounts",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().WorkforceAccountsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapPost("/workforce/find-customer",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().FindWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
+ rest.MapGet("/workforce/shipments",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,true));
  rest.MapPost("/workforce/find-account",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().FindVerifiedWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
  rest.MapGet("/workforce/organization-leads",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
