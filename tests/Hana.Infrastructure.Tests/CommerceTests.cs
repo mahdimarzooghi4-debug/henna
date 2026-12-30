@@ -659,6 +659,7 @@ public sealed class CommerceTests
    services.RemoveAll<HanaSellerDbContext>();services.AddScoped(_=>new HanaSellerDbContext(new DbContextOptionsBuilder<HanaSellerDbContext>().UseNpgsql(connection).Options));
    services.RemoveAll<HanaGeographyDbContext>();services.AddScoped(_=>new HanaGeographyDbContext(new DbContextOptionsBuilder<HanaGeographyDbContext>().UseNpgsql(connection).Options));
    services.RemoveAll<HanaCommerceDbContext>();services.AddScoped(_=>Context(connection));
+   services.RemoveAll<Hana.Infrastructure.Organization.OrganizationRecipientCryptography>();services.AddSingleton(new Hana.Infrastructure.Organization.OrganizationRecipientCryptography(Enumerable.Repeat((byte)39,32).ToArray()));
   });
   b.UseEnvironment("Development");b.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:IdentityDb"]=connection,["ConnectionStrings:CommerceDb"]=connection,["Commerce:InvoiceIssuer:LegalName"]="CI Hana legal issuer",["Organization:RecipientKeyBase64"]=Convert.ToBase64String(Enumerable.Repeat((byte)39,32).ToArray())}));
  });
@@ -1433,7 +1434,7 @@ public sealed class CommerceTests
  var enrollmentPath="/api/v1/organization/"+organizationId+"/enrollments";
  var enrollmentInput=new{memberGroup="SUPPORT_RECIPIENT",displayName="CI declared recipient",reference="0012345679",mobile="09129999123"};
  Assert.Equal(HttpStatusCode.NotFound,(await PostPath(customer,enrollmentPath+"/preview",enrollmentInput)).StatusCode);
- var previewResponse=await PostPath(other,enrollmentPath+"/preview",enrollmentInput);Assert.Equal(HttpStatusCode.OK,previewResponse.StatusCode);
+ var previewResponse=await PostPath(other,enrollmentPath+"/preview",enrollmentInput);Assert.True(previewResponse.StatusCode==HttpStatusCode.OK,await previewResponse.Content.ReadAsStringAsync());
  var preview=await previewResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.True(preview.GetProperty("valid").GetBoolean());
  var previewKey=preview.GetProperty("previewToken").GetString()!;
  var enrollmentCommit=new{enrollmentInput.memberGroup,enrollmentInput.displayName,enrollmentInput.reference,enrollmentInput.mobile,previewToken=previewKey};
