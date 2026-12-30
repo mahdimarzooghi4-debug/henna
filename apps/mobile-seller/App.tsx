@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AppState, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
+  AppState, BackHandler, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
   StyleSheet, StatusBar, Text, TextInput, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -64,6 +64,25 @@ const sellerPanelSections = [
   { label: "پشتیبانی", detail: "تیکت‌ها و پیگیری درخواست‌ها", tab: "support", capability: "orders" },
 ] as const;
 type SellerTab = "dashboard" | "orders" | "products" | "inventory" | "pricing" | "settlements" | "notifications" | "account" | "reports" | "business" | "activity" | "support";
+const sellerNavItems = [["account","tabAccount","حساب"],["notifications","tabNotifications","اعلان‌ها"],["products","tabProducts","کالاها"],["orders","tabOrders","سفارش‌ها"],["dashboard","tabHome","خانه"]] as const;
+/** Main and nested routes share a persistent, explicit bottom navigation. */
+function SellerBottomNav({tab,onNavigate}:{tab:SellerTab;onNavigate:(next:SellerTab)=>void}) {
+  return <View style={styles.figmaBottomNav} accessibilityRole="tablist">
+    {sellerNavItems.map(([key,icon,label])=>{
+      const selected=key==="account"?["account","reports","settlements","business","activity","support"].includes(tab):key==="products"?["products","inventory","pricing"].includes(tab):tab===key;
+      return <Pressable key={key} onPress={()=>onNavigate(key)} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected}} style={[styles.figmaNavItem,selected&&styles.figmaNavItemActive]}>
+        <FigmaIcon name={icon} size={23} color="#B5523B"/>
+        <Text numberOfLines={1} style={selected?styles.figmaNavLabelActive:styles.figmaNavLabel}>{label}</Text>
+      </Pressable>;
+    })}
+  </View>;
+}
+function navigateTrail(trail:SellerTab[],next:SellerTab):SellerTab[]{
+  if(next==="dashboard")return ["dashboard"];
+  if(trail[trail.length-1]===next)return trail;
+  return ["dashboard",...trail.slice(1).slice(-10),next];
+}
+function previousTrail(trail:SellerTab[]):SellerTab[]{return trail.length>1?trail.slice(0,-1):["dashboard"];}
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -76,8 +95,11 @@ export default function App() {
   const [otpStep, setOtpStep] = useState<"phone" | "code">("phone");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<SellerTab>("dashboard");
-  const [previewTab, setPreviewTab] = useState<SellerTab>("dashboard");
+  const [trail,setTrail]=useState<SellerTab[]>(["dashboard"]);
+  const [previewTrail,setPreviewTrail]=useState<SellerTab[]>(["dashboard"]);
+  const tab=trail[trail.length-1],previewTab=previewTrail[previewTrail.length-1];
+  const setTab=(next:SellerTab)=>setTrail(current=>navigateTrail(current,next));
+  const setPreviewTab=(next:SellerTab)=>setPreviewTrail(current=>navigateTrail(current,next));
   const [previewAction, setPreviewAction] = useState<string | null>(null);
   const [previewActionValue, setPreviewActionValue] = useState("");
   const [previewDiscountEnabled, setPreviewDiscountEnabled] = useState(false);
@@ -87,6 +109,22 @@ export default function App() {
   const [productSearch, setProductSearch] = useState("");
   const epoch = useRef(0);
   const pending = useRef(false);
+  const canGoBack=gate.kind==="ready"?trail.length>1:gate.kind==="preview"?(previewTrail.length>1||!!previewAction):false;
+  function goBack(){
+    setNotice("");
+    if(gate.kind==="preview"){
+      if(previewAction){setPreviewAction(null);return;}
+      setPreviewTrail(previousTrail);
+    }else if(gate.kind==="ready")setTrail(previousTrail);
+  }
+  useEffect(()=>{
+    if(Platform.OS!=="android"||!canGoBack)return;
+    const subscription=BackHandler.addEventListener("hardwareBackPress",()=>{
+      goBack();
+      return true;
+    });
+    return()=>subscription.remove();
+  },[gate.kind,canGoBack,previewAction,tab,previewTab]);
 
   async function refreshGate() {
     const current = ++epoch.current;
@@ -166,6 +204,7 @@ export default function App() {
         setCode("");
         setChallengeId(null);
         setOtpStep("phone");
+        setTab("dashboard");
         await refreshGate();
       } else setNotice(result.status === "invalid"
         ? "کد تأیید معتبر نیست."
@@ -182,6 +221,8 @@ export default function App() {
       if (Platform.OS !== "web")
         await SecureStore.setItemAsync(previewKey, "v1", secureOptions);
       ++epoch.current;
+      setPreviewTab("dashboard");
+      setPreviewAction(null);
       setGate({ kind: "preview" });
       setNotice("");
     } catch {
@@ -204,6 +245,8 @@ export default function App() {
         await SecureStore.deleteItemAsync(previewKey, secureOptions);
         setGate({ kind: "guest" });
         setTab("dashboard");
+        setPreviewTab("dashboard");
+        setPreviewAction(null);
         return;
       }
       const result = await auth.logout();
@@ -309,10 +352,8 @@ export default function App() {
       : previewAction?.startsWith("product:") ? `ویرایش کالا · ${selectedProduct?.title ?? ""}`
       : previewAction?.startsWith("stock:") ? `تغییر موجودی · ${selectedProduct?.title ?? ""}`
       : previewAction?.startsWith("price:") ? `ویرایش قیمت · ${selectedProduct?.title ?? ""}` : "";
-    const accountSelected = ["account", "reports", "business", "activity", "support"].includes(previewTab);
-    const navItems = [["account", "tabAccount", "حساب"], ["notifications", "tabNotifications", "اعلان‌ها"], ["products", "tabProducts", "کالاها"], ["orders", "tabOrders", "سفارش‌ها"], ["dashboard", "tabHome", "خانه"]] as const;
     return <>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <ScrollView key={previewTab+":"+(previewAction??"")} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.figmaScreen}>
           {previewAction ? <View style={styles.previewActionPage}>
             <Pressable style={styles.smallAction} onPress={() => setPreviewAction(null)}><Text style={styles.smallActionText}>‹  بازگشت</Text></Pressable>
@@ -353,7 +394,7 @@ export default function App() {
             </View>
           </View> : null}
           {!previewAction && previewTab === "dashboard" && <>
-            <View style={styles.metricGrid}>{[["سفارش‌های جدید", "۴ سفارش نمونه", "dashboardOrders", "#B94D35"], ["سفارش‌های در حال انجام", "۸ سفارش نمونه", "dashboardProgress", "#C98543"], ["موارد نیازمند رسیدگی", "۳ مورد نمونه", "dashboardAlert", "#B94D35"], ["کالاهای فعال", "۱۴۲ مورد نمونه", "dashboardProducts", "#204B43"]].map(([label, value, icon, color]) => <View key={label} style={styles.metricCard}><View style={styles.metricCaption}><View style={[styles.metricIcon, { backgroundColor: `${color}18` }]}><FigmaIcon name={icon as FigmaIconName} size={13} color={color} /></View><Text style={styles.metricLabel}>{label}</Text></View><Text style={[styles.metricValue, { color }]}>{value}</Text></View>)}</View>
+            <View style={styles.metricGrid}>{[["سفارش‌های جدید", "۴ سفارش نمونه", "dashboardOrders", "#B94D35"], ["سفارش‌های در حال انجام", "۸ سفارش نمونه", "dashboardProgress", "#C98543"], ["موارد نیازمند رسیدگی", "۳ مورد نمونه", "dashboardAlert", "#B94D35"], ["کالاهای فعال", "۱۴۲ مورد نمونه", "dashboardProducts", "#204B43"]].map(([label, value, icon, color]) => <View key={label} style={styles.metricCard}><View style={styles.metricCaption}><View style={[styles.metricIcon, { backgroundColor: `${color}18` }]}><FigmaIcon name={icon as FigmaIconName} size={18} color={color} /></View><Text style={[styles.metricValue, { color }]}>{value.split(" ")[0]}</Text></View><Text style={styles.metricLabel}>{label}</Text></View>)}</View>
             <View style={styles.quickPanel}><Text style={styles.sectionTitle}>دسترسی سریع عملیاتی</Text><View style={styles.quickGrid}><Pressable style={styles.quickTileAccent} onPress={() => openAction("add")}><View style={styles.quickTileContent}><FigmaIcon name="plus" size={14} color="#B5523B"/><Text style={styles.quickTileAccentText}>افزودن کالا</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("inventory")}><View style={styles.quickTileContent}><FigmaIcon name="quickInventory" size={14}/><Text style={styles.quickTileText}>مدیریت موجودی</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("pricing")}><View style={styles.quickTileContent}><FigmaIcon name="price" size={14}/><Text style={styles.quickTileText}>ویرایش قیمت‌ها</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("orders")}><View style={styles.quickTileContent}><FigmaIcon name="orderAction" size={14}/><Text style={styles.quickTileText}>مشاهده سفارش‌ها</Text></View></Pressable></View></View>
             <Text style={styles.sectionTitle}>هشدارهای موجودی / دسترس‌پذیری</Text>
             {[["روغن آفتابگردان خالص ۱.۵ لیتری (نمونه)", "اتمام موجودی", "#F7ECE9", "#B94D35"], ["پنیر سفید ایرانی ممتاز ۴۰۰ گرم (نمونه)", "رو به اتمام", "#FFF3D4", "#9B6A12"]].map(([name, status, bg, color]) => <Pressable key={name} onPress={() => nav("inventory")} style={styles.stockAlert}><Text style={[styles.stockStatus, { backgroundColor: bg, color }]}>{status}</Text><Text style={styles.stockName}>{name}</Text></Pressable>)}
@@ -385,7 +426,7 @@ export default function App() {
           {notice ? <Pressable onPress={() => setNotice("")} style={styles.noticeBox}><Text style={styles.noticeText}>{notice}  ×</Text></Pressable> : null}
         </View>
       </ScrollView>
-      <View style={styles.figmaBottomNav}>{navItems.map(([key, icon, label]) => { const selected = key === "account" ? accountSelected : previewTab === key; return <Pressable key={key} onPress={() => nav(key)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} style={styles.figmaNavItem}><FigmaIcon name={icon as FigmaIconName} size={20} color={selected ? "#B5523B" : "#706963"}/><Text style={selected ? styles.figmaNavLabelActive : styles.figmaNavLabel}>{label}</Text></Pressable>; })}<View style={styles.gesturePill}/></View>
+      <SellerBottomNav tab={previewTab} onNavigate={nav}/>
     </>;
   }
 
@@ -396,21 +437,15 @@ export default function App() {
         <View style={styles.header}>
           <Image source={logo} style={styles.logo} resizeMode="contain" />
           <View style={styles.brand}>
-          <Text style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
-            <Text style={styles.headerSubtitle}>{gate.kind === "preview" ? ({ dashboard: "کسب‌وکار نمونه", orders: "پیگیری و مدیریت سفارش‌های روزانه", products: "مدیریت کالاها و دسترس‌پذیری کسب‌وکار", inventory: "مدیریت موجودی کالاها", pricing: "مدیریت قیمت‌ها", settlements: "گزارش فروش و تسویهٔ فروشگاه", notifications: "پیام‌ها و رویدادهای فروشگاه", account: "اطلاعات حساب و ابزارهای مدیریت فروشندگی", reports: "عملکرد نمونه فروشگاه", business: "اطلاعات نمایشی کسب‌وکار", activity: "محدوده نمونه فروشگاه", support: "تیکت‌های نمونه" } as const)[previewTab] : seller?.storeName ?? "ورود امن فروشنده"}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
           </View>
-          {gate.kind === "preview" ? <View style={styles.profileAvatar}><Text style={styles.profileAvatarText}>م</Text></View> : null}
+          {canGoBack&&<Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="بازگشت" style={styles.headerBack}><SvgXml xml={'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B5523B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>'} width={21} height={21}/></Pressable>}
         </View>
         {gate.kind === "ready" ? <>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? <SellerProfileView client={commerce} actor={gate.accountId} section={tab} onBack={()=>setTab("account")} onSupport={gate.seller.capabilities.orders?()=>setTab("support"):undefined}/> : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>}
+          <ScrollView key={tab} style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+            {tab === "account" ? accountPage(false) : tab === "business" || tab === "activity" ? <SellerProfileView client={commerce} actor={gate.accountId} section={tab} onBack={goBack} onSupport={gate.seller.capabilities.orders?()=>setTab("support"):undefined}/> : <SellerLiveOperations key={gate.accountId+":"+tab} client={commerce} actor={gate.accountId} seller={gate.seller} section={tab} onDenied={()=>void refreshGate()} onNavigate={setTab}/>}
           </ScrollView>
-          <View style={styles.figmaBottomNav}>
-            {([["account","tabAccount","حساب"],["notifications","tabNotifications","اعلان‌ها"],["products","tabProducts","کالاها"],["orders","tabOrders","سفارش‌ها"],["dashboard","tabHome","خانه"]] as const).map(([key,icon,label])=>{
-              const selected=key==="account"?["account","reports","settlements","business","activity","support"].includes(tab):key==="products"?["products","inventory","pricing"].includes(tab):tab===key;
-              return <Pressable key={key} onPress={()=>setTab(key)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected}} style={styles.figmaNavItem}><FigmaIcon name={icon} size={20} color={selected?"#B5523B":"#706963"}/><Text style={selected?styles.figmaNavLabelActive:styles.figmaNavLabel}>{label}</Text></Pressable>;
-            })}
-          </View>
+          <SellerBottomNav tab={tab} onNavigate={setTab}/>
         </> : gate.kind === "preview" ? previewPage() : <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -484,7 +519,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, width: "100%", maxWidth: 390, maxHeight: 880, alignSelf: "center", backgroundColor: "#FAF8F5", borderLeftWidth: 1, borderRightWidth: 1, borderColor: "#EEE9E3" },
+  root: { flex: 1, width: "100%", alignSelf: "center", backgroundColor: "#FAF8F5", ...(Platform.OS==="web"?{maxWidth:390,maxHeight:880,borderLeftWidth:1,borderRightWidth:1,borderColor:"#EEE9E3"}:{}) },
   flex: { flex: 1 },
   header: {
     backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: "#EAE6E1",
@@ -492,6 +527,7 @@ const styles = StyleSheet.create({
     alignItems: "center", gap: 8,
   },
   logo: { width: 54, height: 43 },
+  headerBack: {minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center",borderRadius:10,backgroundColor:"#F8E9E3",paddingHorizontal:6},
   previewActionPage: { padding: 16, gap: 12 },
   previewActionInput: { minHeight: 44, borderWidth: 1, borderColor: "#EAE5DF", borderRadius: 10, backgroundColor: "#FFFFFF", paddingHorizontal: 12, marginTop: 10, ...rtl },
   discountToggle: { minHeight: 42, flexDirection: "row-reverse", alignItems: "center", gap: 9, marginTop: 8 },
@@ -501,7 +537,7 @@ const styles = StyleSheet.create({
   discountToggleText: { color: "#393632", fontFamily: "Vazirmatn_700Bold", fontSize: 11, ...rtl },
   discountSummary: { backgroundColor: "#EAF3EC", borderRadius: 9, padding: 10, marginTop: 8 },
   discountSummaryText: { color: "#1C3F3A", fontFamily: "Vazirmatn_700Bold", fontSize: 11, ...rtl },
-  brand: { flex: 1, alignItems: "flex-end" },
+  brand: { flex: 1, alignItems:"flex-end",justifyContent:"center",minWidth:0 },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 24 },
   body: { padding: 16, gap: 14 },
@@ -509,8 +545,7 @@ const styles = StyleSheet.create({
   heading: {
     fontFamily: "Vazirmatn_700Bold", fontSize: 16, color: "#1C3F3A", ...rtl,
   },
-  headerTitle: { fontFamily: "Vazirmatn_700Bold", fontSize: 14, color: "#1C3F3A", ...rtl },
-  headerSubtitle: { fontFamily: "Vazirmatn_400Regular", fontSize: 10, color: "#706963", ...rtl },
+  headerTitle: { fontFamily: "Vazirmatn_700Bold", fontSize: 16, color: "#1C3F3A", ...rtl },
   cardTitle: {
     fontFamily: "Vazirmatn_700Bold", fontSize: 17, color: "#2D2D2D", ...rtl,
   },
@@ -624,11 +659,11 @@ const styles = StyleSheet.create({
   profileAvatar: { width: 38, height: 38, borderRadius: 22, backgroundColor: "#F7ECE9", alignItems: "center", justifyContent: "center" },
   profileAvatarText: { color: "#B94D35", fontFamily: "Vazirmatn_700Bold", fontSize: 15 },
   metricGrid: { flexDirection: "row-reverse", flexWrap: "wrap", justifyContent: "space-between", gap: 10 },
-  metricCard: { width: "48%", minHeight: 98, backgroundColor: "#FFFFFF", borderRadius: 14, borderWidth: 1, borderColor: "#EAE5DF", padding: 11, justifyContent: "space-between", gap: 8 },
-  metricCaption: { flexDirection: "row-reverse", alignItems: "center", gap: 7 },
-  metricIcon: { width: 24, height: 24, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  metricLabel: { flex: 1, fontFamily: "Vazirmatn_400Regular", fontSize: 10, color: "#827970", ...rtl },
-  metricValue: { fontFamily: "Vazirmatn_700Bold", fontSize: 18, ...rtl },
+  metricCard: { width:"48%",minHeight:108,backgroundColor:"#FFFFFF",borderRadius:14,borderWidth:1,borderColor:"#EAE5DF",padding:12,justifyContent:"space-between",gap:6 },
+  metricCaption: { flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:8 },
+  metricIcon: { width:36,height:36,borderRadius:12,alignItems:"center",justifyContent:"center" },
+  metricLabel: { minHeight:36,fontFamily:"Vazirmatn_400Regular",fontSize:12,lineHeight:18,color:"#59514A",...rtl },
+  metricValue: { fontFamily:"Vazirmatn_700Bold",fontSize:25,lineHeight:34,textAlign:"left" },
   quickPanel: { backgroundColor: "#FFFFFF", borderRadius: 17, borderWidth: 1, borderColor: "#EAE5DF", padding: 14, gap: 12 },
   quickGrid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8, justifyContent: "space-between" },
   quickTile: { width: "48%", height: 44, borderRadius: 11, backgroundColor: "#F8F6F3", alignItems: "center", justifyContent: "center" },
@@ -639,13 +674,14 @@ const styles = StyleSheet.create({
   stockAlert: { minHeight: 50, backgroundColor: "#FFFFFF", borderColor: "#EAE5DF", borderWidth: 1, borderRadius: 12, padding: 10, flexDirection: "row-reverse", alignItems: "center", gap: 8 },
   stockStatus: { overflow: "hidden", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 5, fontFamily: "Vazirmatn_700Bold", fontSize: 9 },
   stockName: { flex: 1, color: "#393632", fontFamily: "Vazirmatn_400Regular", fontSize: 11, ...rtl },
-  figmaBottomNav: { backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#EAE5DF", flexDirection: "row", justifyContent: "space-around", paddingTop: 8, paddingBottom: 18, position: "relative" },
+  figmaBottomNav: { backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#EAE5DF", flexDirection: "row", justifyContent: "space-around", paddingHorizontal:6,paddingTop:6,paddingBottom:6,gap:3,flexShrink:0 },
   gesturePill: { position: "absolute", bottom: 3, alignSelf: "center", width: 108, height: 4, borderRadius: 4, backgroundColor: "#292929" },
-  figmaNavItem: { minWidth: 55, alignItems: "center", justifyContent: "center", gap: 2 },
+  figmaNavItem: { flex:1,minWidth:0,minHeight:58,borderRadius:12,alignItems:"center",justifyContent:"center",gap:3 },
+  figmaNavItemActive:{backgroundColor:"#F8E9E3"},
   figmaNavIcon: { color: "#827A72", fontSize: 19, lineHeight: 23 },
   figmaNavIconActive: { color: "#BC4E36", fontSize: 19, lineHeight: 23 },
-  figmaNavLabel: { color: "#817970", fontFamily: "Vazirmatn_400Regular", fontSize: 9 },
-  figmaNavLabelActive: { color: "#BC4E36", fontFamily: "Vazirmatn_700Bold", fontSize: 9 },
+  figmaNavLabel: { color: "#706963", fontFamily: "Vazirmatn_400Regular", fontSize: 11, textAlign:"center" },
+  figmaNavLabelActive: { color: "#B5523B", fontFamily: "Vazirmatn_700Bold", fontSize: 11, textAlign:"center" },
   searchBox: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EAE5DF", borderRadius: 11, height: 46, paddingHorizontal: 12, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
   searchHint: { color: "#827970", fontFamily: "Vazirmatn_400Regular", fontSize: 12, ...rtl },
   productSearchInput: { flex: 1, height: "100%", color: "#2D2D2D", fontFamily: "Vazirmatn_400Regular", fontSize: 12, textAlign: "right", writingDirection: "rtl" },

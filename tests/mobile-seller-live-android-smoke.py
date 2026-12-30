@@ -19,6 +19,22 @@ def capture(name):
     import subprocess
     (OUT/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=20))
 
+def assert_navigation():
+    root,_=hierarchy()
+    labels=["حساب","اعلان‌ها","کالاها","سفارش‌ها","خانه"]
+    positions=[]
+    dim=execute("adb","shell","wm","size")
+    width,height=map(int,re.findall(r"(\d+)x(\d+)",dim)[-1])
+    for label in labels:
+        candidates=[n for n in root.iter() if n.attrib.get("content-desc")==label and n.attrib.get("clickable")=="true"]
+        assert candidates, f"Persistent navigation missing {label}"
+        bounds=list(map(int,re.findall(r"\d+",candidates[-1].attrib["bounds"])))
+        assert len(bounds)==4 and bounds[3]-bounds[1]>=90, f"Navigation touch target too small: {label}"
+        assert bounds[3]>height*.91, f"Navigation is floating above bottom safe area: {label} {bounds}"
+        positions.append(bounds)
+    assert all(positions[i][0]<positions[i+1][0] for i in range(4)), "RTL navigation home must be rightmost"
+    assert max(p[1] for p in positions)-min(p[1] for p in positions)<=3,"Navigation items not vertically aligned"
+
 def native_input(label,value):
     root, _=hierarchy()
     nodes=[n for n in root.iter() if "EditText" in n.attrib.get("class","") and n.attrib.get("content-desc")==label]
@@ -62,7 +78,19 @@ def main():
     tap_text("تأیید و ورود")
     wait_screen("فروشگاه آزمایشی اندروید","سفارش‌های جدید")
     verify_state(otp=1)
+    assert_navigation()
     capture("dashboard")
+    tap_text("سفارش‌ها")
+    wait_screen("پنیر آزمایشی اندروید","بازگشت")
+    assert_navigation()
+    tap_text("بازگشت")
+    wait_screen("فروشگاه آزمایشی اندروید","سفارش‌های جدید")
+    assert_navigation()
+    tap_text("کالاها")
+    wait_screen("پنیر آزمایشی اندروید","بازگشت")
+    assert_navigation()
+    execute("adb","shell","input","keyevent","4")
+    wait_screen("فروشگاه آزمایشی اندروید","سفارش‌های جدید")
     wait_screen("توقف موقت سفارش‌های جدید")
     tap_text("توقف موقت سفارش‌های جدید")
     tap_text("تأیید")
@@ -74,6 +102,7 @@ def main():
     tap_text("شروع آماده‌سازی")
     wait_screen("در حال آماده‌سازی","اعلام آماده دریافت")
     verify_state(orders=1,orderVersion=2)
+    assert_navigation()
     capture("orders")
     tap_text("خانه")
     wait_screen("از سرگیری پذیرش سفارش‌ها")
@@ -96,6 +125,7 @@ def main():
     tap_text("ذخیره تغییرات")
     wait_screen("تغییر ثبت و تأیید شد.")
     verify_state(offer=1,stock=17,offerVersion=2)
+    assert_navigation()
     capture("inventory")
     execute("adb","shell","am","force-stop",pkg)
     execute("adb","shell","monkey","-p",pkg,"1",timeout=60)
