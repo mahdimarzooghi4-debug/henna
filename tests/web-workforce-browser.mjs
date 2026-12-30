@@ -122,7 +122,7 @@ try{
  await page.screenshot({path:"artifacts/henna-workforce/admin-users-mobile.png",fullPage:true});
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-users-desktop.png"});
  await page.getByRole("tab",{name:"کارکنان",exact:true}).click();await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("کارمند نمونه",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-staff-desktop.png"});
- await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.getByRole("button",{name:"ذخیره دسترسی‌ها"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-staff-edit-desktop.png"});
+ await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.getByRole("button",{name:"ذخیره دسترسی‌ها"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-staff-edit-desktop.png"});await page.getByRole("tab",{name:"کاربران",exact:true}).click();await page.getByRole("tab",{name:"کارکنان",exact:true}).click();await page.getByRole("button",{name:"ذخیره دسترسی‌ها"}).waitFor();
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-staff-mobile.png",fullPage:true});
  await page.setViewportSize({width:1440,height:1000});
  await page.goto(base+"/admin/orders");await page.getByRole("heading",{name:"عملیات سفارش‌ها"}).waitFor();
