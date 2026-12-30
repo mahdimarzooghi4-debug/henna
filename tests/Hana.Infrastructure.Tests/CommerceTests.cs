@@ -1688,7 +1688,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.NotFound,(await Post(customer,"SAVE_ORGANIZATION_PLAN",orgPlanDraft)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"SAVE_ORGANIZATION_PLAN",orgPlanDraft with{fundingOrigin="HANA"})).StatusCode);
  var planDraftResp=await Post(other,"SAVE_ORGANIZATION_PLAN",orgPlanDraft);Assert.True(planDraftResp.StatusCode==HttpStatusCode.OK,await planDraftResp.Content.ReadAsStringAsync());
- var proposal=await planDraftResp.Content.ReadFromJsonAsync<JsonElement>();var planRequestId=proposal.GetProperty("id").GetGuid();Assert.Equal("DRAFT",proposal.GetProperty("state").GetString());
+ var planProposal=await planDraftResp.Content.ReadFromJsonAsync<JsonElement>();var planRequestId=planProposal.GetProperty("id").GetGuid();Assert.Equal("DRAFT",planProposal.GetProperty("state").GetString());
  Assert.DoesNotContain(planRequestId.ToString(),await (await operatorClient.GetAsync("/api/v1/finance/organization-credit-requests")).Content.ReadAsStringAsync());
  var planSubmit=new{organizationId=commercialId,requestId=planRequestId,expectedVersion=1};
  Assert.Equal(HttpStatusCode.OK,(await Post(other,"SUBMIT_ORGANIZATION_PLAN",planSubmit)).StatusCode);
