@@ -81,7 +81,7 @@ try{
   if(path==="lead-status"){assert.equal(request.postDataJSON().leadId,LEAD);leadStatus=request.postDataJSON().status;leadVersion++;return route.fulfill(json({leadId:LEAD,status:leadStatus,version:leadVersion}));}
   throw Error("Unexpected workforce route "+path);
  });
- await page.route("**/api/admin/operations/**",route=>route.fulfill(json([])));
+ await page.route("**/api/admin/operations/**",route=>{const p=new URL(route.request().url()).pathname;if(p.endsWith("/summary"))return route.fulfill(json({orders:12,cancelled:2,collected:8,openIncidents:3,preparedSettlements:4,grossRial:12000000}));if(p.endsWith("/integrity"))return route.fulfill(json({healthy:true,checkedAtUtc:"2026-12-30T12:00:00Z",violationCount:0,truncated:false,violations:[],counts:{wallets:4,credits:3,programs:2,orders:12,incidents:3,settlements:4,withdrawals:1,evidence:0}}));return route.fulfill(json([]));});
  await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/workforce");
  await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();await page.getByText("شرکت نمونه",{exact:true}).waitFor();await assertResponsivePanel(page);
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/workforce-desktop.png",fullPage:true});
@@ -96,6 +96,28 @@ try{
  await page.getByRole("button",{name:"ثبت توافق"}).click();
  await page.getByText("توافق‌شده",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"ایجاد سازمان"}).count(),0);
+ // Unified admin shell: role-specific navigation and direct-URL gate.
+ await page.goto(base+"/admin/dashboard");
+ await page.getByRole("heading",{name:"داشبورد مدیریت حنا"}).waitFor();
+ const nav=page.getByRole("navigation",{name:"بخش‌های پنل مدیریت"});
+ await nav.getByRole("link",{name:"سازمان‌ها",exact:true}).waitFor();
+ assert.equal(await nav.getByRole("link",{name:"امور مالی",exact:true}).count(),0);
+ assert.equal(await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).count(),0);
+ await page.goto(base+"/admin/finance");await page.getByRole("heading",{name:"دسترسی به این بخش فعال نیست"}).waitFor();
+ admin=true;await page.goto(base+"/admin/dashboard");
+ await page.getByRole("heading",{name:"خلاصه عملکرد"}).waitFor();await page.getByText("۱٬۲۰۰٬۰۰۰ تومان",{exact:true}).waitFor();
+ assert.equal(await nav.getByRole("link").count(),10);
+ await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-desktop.png"});
+ await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-mobile.png"});
+ await page.getByRole("button",{name:"منوی مدیریت"}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-menu-mobile.png"});
+ await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).click();
+ await page.getByRole("heading",{name:"مدیریت کارکنان"}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"درخواست‌های همکاری"}).count(),0);
+ await page.screenshot({path:"artifacts/henna-workforce/admin-users-mobile.png"});
+ await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/admin-users-desktop.png"});
+ await page.goto(base+"/admin/orders");await page.getByRole("heading",{name:"عملیات سفارش‌ها"}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-orders-desktop.png"});
+ await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-orders-mobile.png"});
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
 }finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

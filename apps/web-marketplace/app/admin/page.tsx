@@ -1,5 +1,1 @@
-import { redirect } from "next/navigation";
-
-export default function AdminHomePage() {
-  redirect("/admin/workforce");
-}
+import {redirect} from "next/navigation";export default function AdminHomePage(){redirect("/admin/dashboard");}
