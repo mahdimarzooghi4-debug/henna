@@ -1,6 +1,7 @@
 import { assertResponsivePanel } from "./responsive-panel-test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3032";
@@ -46,11 +47,24 @@ try {
       ? {message:accessStatus === 401 ? "نشست شما معتبر نیست؛ دوباره وارد شوید." : "عضویت مدیر سازمان برای این حساب فعال نیست."}
       : {organizations,programs,unreadNotifications:0,openTickets:0})});
   });
-  await page.goto(base+"/organization");
-  await page.getByRole("link",{name:"فهرست طرح‌ها",exact:true}).click();
+  mkdirSync("artifacts/henna-organization",{recursive:true});
+  await page.goto(base+"/organization");await page.getByRole("heading",{name:"داشبورد سازمان‌های تحت مدیریت"}).waitFor();
+  const nav=page.getByRole("navigation",{name:"مسیرهای پنل سازمان",exact:true});
+  assert.equal(await nav.getByRole("link").count(),6);
+  assert.equal(await nav.getByRole("link",{name:"داشبورد",exact:true}).getAttribute("aria-current"),"page");
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:"artifacts/henna-organization/dashboard-mobile.png",fullPage:true});
+  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-organization/dashboard-desktop.png",fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await nav.getByRole("link",{name:"امور مالی",exact:true}).click();
+  await page.getByRole("heading",{name:"امور مالی سازمان",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"اعتبار ثبت‌شده و مانده تخصیص",exact:true}).waitFor();
+  await page.screenshot({path:"artifacts/henna-organization/finance-mobile.png",fullPage:true});
+  await nav.getByRole("link",{name:"طرح‌های اعتبار",exact:true}).click();
   await page.getByRole("heading",{name:"فهرست طرح‌های سازمانی"}).waitFor();
   await page.getByRole("link",{name:"طرح قدیمی",exact:true}).waitFor();
   await page.getByRole("link",{name:"طرح آینده",exact:true}).waitFor();
+  await page.screenshot({path:"artifacts/henna-organization/programs-mobile.png",fullPage:true});
   await assertResponsivePanel(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByLabel("تاریخ انقضا",{exact:true}).selectOption("not-expired");
@@ -61,6 +75,7 @@ try {
   await page.getByLabel("سازمان",{exact:true}).selectOption(OTHER);
   await page.getByRole("link",{name:"طرح آینده",exact:true}).click();
   await page.getByRole("heading",{name:"طرح آینده",exact:true}).waitFor();
+  await page.screenshot({path:"artifacts/henna-organization/program-detail-mobile.png",fullPage:true});
   await page.getByText("هنوز منقضی نشده",{exact:true}).waitFor();
   assert.equal(await page.getByRole("heading",{name:"طرح قدیمی",exact:true}).count(),0);
   await page.goto(base+"/organization/programs/"+FOREIGN);

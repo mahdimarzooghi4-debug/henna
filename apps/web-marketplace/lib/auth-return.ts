@@ -1,5 +1,6 @@
 type OrganizationReturnTo = "/organization" | "/organization/programs" |
   "/organization/status" | "/organization/roster" | "/organization/usage" | "/organization/reports" |
+  "/organization/finance" | "/organization/support" | "/organization/account" | "/organization/notifications" |
   `/organization/programs/${string}`;
 
 export type AuthReturnTo = "/seller/register" | "/seller" | "/cart" | "/checkout" |
@@ -14,6 +15,7 @@ export function safeAuthReturnTo(value: unknown): AuthReturnTo | null {
     case "/orders": case "/admin/workforce": case "/account": case "/account/addresses": case "/buyer/profile": case "/wallet":
     case "/organization": case "/organization/programs": case "/organization/status":
     case "/organization/usage": case "/organization/reports": case "/organization/roster":
+    case "/organization/finance": case "/organization/support": case "/organization/account": case "/organization/notifications":
       return value;
     default:
       return typeof value === "string" &&
