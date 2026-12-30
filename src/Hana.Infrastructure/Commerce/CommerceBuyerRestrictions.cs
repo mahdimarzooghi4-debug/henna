@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hana.Domain.Identity;
+using Hana.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hana.Infrastructure.Commerce;
