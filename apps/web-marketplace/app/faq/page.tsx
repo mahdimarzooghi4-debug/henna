@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PublicGuide, type GuideSection } from "../../components/public-guide";
+import {publishedContent} from "../../lib/server-public-content";
 
 export const metadata: Metadata = {
   title: "سؤالات متداول | حنا",
@@ -51,7 +52,10 @@ const sections: GuideSection[] = [
   },
 ];
 
-export default function FaqPage() {
+export default async function FaqPage() {
+  const live=await publishedContent("faq",3000);
+  if(live.status==="ok")return <PublicGuide eyebrow="مرکز راهنمای حنا" title={live.content.title} description="متن منتشرشده حنا" actions={[{label:"پشتیبانی حنا",href:"/support"},{label:"مشاهده کالاها",href:"/products"}]} sections={[{id:"published",title:"اطلاعات منتشرشده",paragraphs:live.content.text.split(/\r?\n/).filter(x=>x.trim())}]}/>;
+
   return <PublicGuide eyebrow="مرکز راهنمای حنا" title="سؤالات متداول"
     description="پاسخ روشن به پرسش‌های پرکاربرد درباره خرید، حساب کاربری، اعتبارها، همکاری فروشندگان و خدمات حمایتی. پرسش موردنظر را باز کنید و جزئیات را بخوانید."
     actions={[{label:"مشاهده کالاها",href:"/products"},{label:"پشتیبانی",href:"/support"}]}

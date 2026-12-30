@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PublicGuide, type GuideSection } from "../../components/public-guide";
+import {publishedContent} from "../../lib/server-public-content";
 
 export const metadata: Metadata = {
   title: "قوانین و مقررات | حنا",
@@ -52,7 +53,10 @@ const sections: GuideSection[] = [
     ], links:[{label:"سؤالات متداول",href:"/faq"},{label:"پشتیبانی حنا",href:"/support"}] },
 ];
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const live=await publishedContent("terms",3000);
+  if(live.status==="ok")return <PublicGuide eyebrow="راهنمای استفاده و الزامات" title={live.content.title} description="متن منتشرشده حنا" notice="اعتبار حقوقی و تاریخ اثر متن تابع تصویب و اعلام رسمی است." actions={[{label:"پشتیبانی حنا",href:"/support"},{label:"مشاهده کالاها",href:"/products"}]} sections={[{id:"published",title:"اطلاعات منتشرشده",paragraphs:live.content.text.split(/\r?\n/).filter(x=>x.trim())}]}/>;
+
   return <PublicGuide eyebrow="راهنمای استفاده و الزامات" title="قوانین و مقررات حنا"
     description="در این صفحه مرزهای استفاده از خدمات، سفارش، اعتبار، رسیدگی و حریم اطلاعات را شفاف توضیح می‌دهیم؛ و مشخص می‌کنیم کدام بخش‌ها هنوز نیازمند متن حقوقی مصوب‌اند."
     notice="وضعیت سند: راهنمای عمومی، نه قرارداد لازم‌الاجرا. متن نهایی شرایط استفاده و سیاست حریم خصوصی پیش از انتشار رسمی باید توسط مراجع مجاز تأیید شوند."

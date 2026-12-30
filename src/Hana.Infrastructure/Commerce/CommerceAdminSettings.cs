@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hana.Infrastructure.Identity;
+using Hana.Infrastructure.CreditLearning;
 using Microsoft.EntityFrameworkCore;
 namespace Hana.Infrastructure.Commerce;
 public sealed record InvoiceIssuerSettings(Guid Id,int Version,string LegalName,string? NationalId,string? RegistrationNumber,string? Address,string? EconomicCode,string? Phone,string? TaxInformation,string? StampPngBase64,DateTimeOffset UpdatedAtUtc);
@@ -63,7 +64,10 @@ public sealed partial class CommerceService
  // Journal rows describe committed operations only. Historical roles are
  // explicitly unknown where no role snapshot exists, never inferred from a
  // person's current permissions.
- public async Task<object> AdminAuditDirectoryAsync(Guid actor,int page,int days,string? search,string? role,string? action,CancellationToken ct){
+ private sealed record AuditSource(Guid Id,Guid Actor,DateTimeOffset At,string Action,string Role);
+ // Each source is read using its own configured database context, not a
+ // cross-database SQL join or an unbounded table dump.
+ public async Task<object> AdminAuditDirectoryAsync(Guid actor,int page,int days,string? search,string? role,string? action,CancellationToken ct,HanaAllocationLearningDbContext? learning=null){
   await Admin(actor,ct);if(page is <1 or >10000||days is not(1 or 7 or 30)||role is not(null or "ALL" or "ADMIN" or "SUPPORT" or "OPERATIONS" or "FINANCE" or "UNKNOWN"))throw new ArgumentException("Filters.");
   var term=AdminOrgSearch(search);var eventCode=action??"ALL";if(eventCode!="ALL"&&(eventCode.Length>80||eventCode.Any(c=>!(c is >= 'A' and <= 'Z' or '_'))))throw new ArgumentException("Action.");
   var now=clock.UtcNow;var local=TimeZoneInfo.ConvertTime(now,TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran")).Date;var start=TehranStart(local.AddDays(1-days));
@@ -78,18 +82,64 @@ public sealed partial class CommerceService
    if(matched.Count>10000)throw new CommerceConflict("AUDIT_FILTER_VOLUME");users=matched.Select(x=>x.OwnerId).Distinct().ToArray();
   }
   var r=role??"ALL";var noSearch=term.Length==0;
+  if(page>500)throw new CommerceConflict("AUDIT_NARROW_FILTER_REQUIRED");var take=checked(page*20);
   var rows=await db.Journal.FromSqlInterpolated($"""
    SELECT * FROM commerce.journal j WHERE j."CreatedAtUtc">={start} AND j."CreatedAtUtc"<={now}
     AND (j."Body"->>'actorRole' IN ('ADMIN','SUPPORT','OPERATIONS','FINANCE') OR j."Event" IN ('SAVE_CONTENT','PUBLISH_CONTENT','SAVE_INVOICE_ISSUER','SET_STAFF_PERMISSION','SET_WORKFORCE_ACCESS','SET_WORKFORCE_PROFILE_ACCESS','REQUEST_BUYER_RESTRICTION','DECIDE_BUYER_RESTRICTION','CREATE_SELLER_OVERSIGHT_CASE','DECIDE_SELLER_OVERSIGHT_CASE','RESTORE_SELLER_QUALITY_SALES','DECIDE_INCIDENT','VERIFY_UNAVAILABILITY','ASSESS_RETURN_SLA','REPLY_TICKET','REPLY_ORGANIZATION_TICKET','REVIEW_CATALOG_REQUEST','SET_FEE_POLICY','BUILD_SETTLEMENTS','CREATE_PROGRAM','ALLOCATE_CREDIT','ALLOCATE_ORGANIZATION_CREDIT','ALLOCATE_WELFARE_CREDIT','REVIEW_ORGANIZATION_PLAN','FUND_ORGANIZATION_PLAN','REVIEW_ORGANIZATION_ALLOCATION','UPDATE_ORGANIZATION_LEAD','CREATE_ORGANIZATION','GRANT_ORGANIZATION_MEMBER','REVOKE_ORGANIZATION_MEMBER'))
     AND ({noSearch} OR j."ActorId"=ANY({users}))
     AND ({r}='ALL' OR COALESCE(j."Body"->>'actorRole','UNKNOWN')={r})
     AND ({eventCode}='ALL' OR j."Event"={eventCode})
-   ORDER BY j."CreatedAtUtc" DESC,j."Id" LIMIT 20 OFFSET {(page-1)*20}
+   ORDER BY j."CreatedAtUtc" DESC,j."Id" LIMIT {take}
   """).AsNoTracking().ToListAsync(ct);
-  var items=new List<object>();foreach(var e in rows){var body=JsonSerializer.Deserialize<JsonElement>(e.Body);var captured=body.TryGetProperty("actorRole",out var roleValue)?roleValue.GetString():null;if(captured is not("ADMIN" or "SUPPORT" or "OPERATIONS" or "FINANCE"))captured="UNKNOWN";
-   var profile=await ReadWorkforceProfile(e.ActorId,ct);var name=profile is null?await StaffAccountName(e.ActorId,ct):profile.FirstName+" "+profile.LastName;
-   items.Add(new{eventId=e.Id,atUtc=e.CreatedAtUtc,actorName=name,role=captured,action=e.Event,result="RECORDED"});
+  var events=new List<AuditSource>();
+  foreach(var e in rows){var body=JsonSerializer.Deserialize<JsonElement>(e.Body);var captured=body.TryGetProperty("actorRole",out var roleValue)?roleValue.GetString():null;
+   if(captured is not("ADMIN" or "SUPPORT" or "OPERATIONS" or "FINANCE"))captured="UNKNOWN";
+   events.Add(new(e.Id,e.ActorId,e.CreatedAtUtc,e.Event,captured));
   }
-  await Admin(actor,ct);return new{items,page,pageSize=20};
+  // Legacy receipt stores have authoritative actor and time, but no immutable
+  // role snapshot. They are included as UNKNOWN; a current role is not history.
+  if(r is "ALL" or "UNKNOWN"){
+   bool Wants(string code)=>eventCode=="ALL"||eventCode==code;
+   if(Wants("REVIEW_SELLER_APPLICATION"))events.AddRange(await sellers.ApplicationReviews.AsNoTracking().Where(x=>x.CreatedAtUtc>=start&&x.CreatedAtUtc<=now&&(noSearch||users.Contains(x.ReviewerAccountId))).OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ReviewerAccountId,x.CreatedAtUtc,"REVIEW_SELLER_APPLICATION","UNKNOWN")).ToListAsync(ct));
+   if(Wants("ACTIVATE_SELLER"))events.AddRange(await sellers.SellerActivations.AsNoTracking().Where(x=>x.CreatedAtUtc>=start&&x.CreatedAtUtc<=now&&(noSearch||users.Contains(x.ActivatedByAccountId))).OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ActivatedByAccountId,x.CreatedAtUtc,"ACTIVATE_SELLER","UNKNOWN")).ToListAsync(ct));
+   // A quality decision and a suspension receipt describe distinct committed
+   // events (decision and actual sales effect), both are valuable evidence.
+   if(Wants("SUSPEND_SELLER")){
+    var candidates=await sellers.SellerSuspensions.AsNoTracking().Where(x=>x.CreatedAtUtc>=start&&x.CreatedAtUtc<=now&&(noSearch||users.Contains(x.SuspendedByAccountId))).OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.Id).Take(take).ToListAsync(ct);
+    foreach(var x in candidates)events.Add(new(x.Id,x.SuspendedByAccountId,x.CreatedAtUtc,"SUSPEND_SELLER","UNKNOWN"));
+   }
+   if(Wants("RESTORE_SELLER")){
+    var candidates=await sellers.SellerSuspensions.AsNoTracking().Where(x=>x.RestoredAtUtc>=start&&x.RestoredAtUtc<=now&&x.RestoredByAccountId!=null&&x.RestoreKey!=null&&(noSearch||users.Contains(x.RestoredByAccountId!.Value))).OrderByDescending(x=>x.RestoredAtUtc).ThenBy(x=>x.Id).Take(take).ToListAsync(ct);
+    foreach(var x in candidates)events.Add(new(x.RestoreKey!.Value,x.RestoredByAccountId!.Value,x.RestoredAtUtc!.Value,"RESTORE_SELLER","UNKNOWN"));
+   }
+   if(eventCode=="ALL"||eventCode is "SAVE_REFERENCE_CATEGORY" or "SAVE_REFERENCE_PRODUCT" or "SELECT_REFERENCE_PRODUCT_IMAGE"){
+    var receipts=await catalog.AdminReceipts.AsNoTracking().Where(x=>x.CreatedAtUtc>=start&&x.CreatedAtUtc<=now&&(noSearch||users.Contains(x.ActorId))&&(eventCode=="ALL"||x.Action==eventCode)).OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.CommandId).Take(take).ToListAsync(ct);
+    foreach(var x in receipts)events.Add(new(x.CommandId,x.ActorId,x.CreatedAtUtc,x.Action,"UNKNOWN"));
+   }
+   if(Wants("UPLOAD_CATALOG_MEDIA"))events.AddRange(await catalog.MediaAssets.AsNoTracking().Where(x=>x.UploadedAtUtc>=start&&x.UploadedAtUtc<=now&&(noSearch||users.Contains(x.UploadedByAccountId))).OrderByDescending(x=>x.UploadedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.UploadedByAccountId,x.UploadedAtUtc,"UPLOAD_CATALOG_MEDIA","UNKNOWN")).ToListAsync(ct));
+   if(Wants("REVIEW_CATALOG_MEDIA"))events.AddRange(await catalog.MediaReviews.AsNoTracking().Where(x=>x.ReviewedAtUtc>=start&&x.ReviewedAtUtc<=now&&(noSearch||users.Contains(x.ReviewedByAccountId))).OrderByDescending(x=>x.ReviewedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ReviewedByAccountId,x.ReviewedAtUtc,"REVIEW_CATALOG_MEDIA","UNKNOWN")).ToListAsync(ct));
+   if(learning is not null){
+    if(Wants("RECORD_RESEARCH_ASSESSMENT"))events.AddRange(await learning.Assessments.AsNoTracking().Where(x=>x.RecordedByAccountId!=null&&x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.RecordedByAccountId!.Value))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.RecordedByAccountId!.Value,x.RecordedAtUtc,"RECORD_RESEARCH_ASSESSMENT","UNKNOWN")).ToListAsync(ct));
+    if(Wants("RECORD_RESEARCH_OUTCOME"))events.AddRange(await learning.Outcomes.AsNoTracking().Where(x=>x.ReviewedByAccountId!=null&&x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.ReviewedByAccountId!.Value))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ReviewedByAccountId!.Value,x.RecordedAtUtc,"RECORD_RESEARCH_OUTCOME","UNKNOWN")).ToListAsync(ct));
+    if(Wants("REVIEW_NEED_LABEL"))events.AddRange(await learning.NeedLabels.AsNoTracking().Where(x=>x.ReviewedAtUtc>=start&&x.ReviewedAtUtc<=now&&(noSearch||users.Contains(x.ReviewerAccountId))).OrderByDescending(x=>x.ReviewedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ReviewerAccountId,x.ReviewedAtUtc,"REVIEW_NEED_LABEL","UNKNOWN")).ToListAsync(ct));
+    if(Wants("TRAIN_ALLOCATION_MODEL"))events.AddRange(await learning.TrainingRuns.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.RequestedByAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.RequestedByAccountId,x.RecordedAtUtc,"TRAIN_ALLOCATION_MODEL","UNKNOWN")).ToListAsync(ct));
+    if(Wants("REVIEW_ALLOCATION_PROPOSAL"))events.AddRange(await learning.Reviews.AsNoTracking().Where(x=>x.ReviewedAtUtc>=start&&x.ReviewedAtUtc<=now&&(noSearch||users.Contains(x.ReviewerAccountId))).OrderByDescending(x=>x.ReviewedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ReviewerAccountId,x.ReviewedAtUtc,"REVIEW_ALLOCATION_PROPOSAL","UNKNOWN")).ToListAsync(ct));
+    if(Wants("SUBMIT_ALLOCATION_PROPOSAL"))events.AddRange(await learning.Proposals.AsNoTracking().Where(x=>x.CreatedAtUtc>=start&&x.CreatedAtUtc<=now&&(noSearch||users.Contains(x.CreatedByAccountId))).OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.CreatedByAccountId,x.CreatedAtUtc,"SUBMIT_ALLOCATION_PROPOSAL","UNKNOWN")).ToListAsync(ct));
+    if(Wants("BENCHMARK_ALLOCATION")){
+     events.AddRange(await learning.ModelBenchmarks.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.EvaluatedByAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.EvaluatedByAccountId,x.RecordedAtUtc,"BENCHMARK_ALLOCATION","UNKNOWN")).ToListAsync(ct));
+     events.AddRange(await learning.ShadowModelBenchmarks.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.EvaluatedByAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.EvaluatedByAccountId,x.RecordedAtUtc,"BENCHMARK_ALLOCATION","UNKNOWN")).ToListAsync(ct));
+     events.AddRange(await learning.EbmModelBenchmarks.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.EvaluatedByAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.EvaluatedByAccountId,x.RecordedAtUtc,"BENCHMARK_ALLOCATION","UNKNOWN")).ToListAsync(ct));
+    }
+    if(Wants("REGISTER_EBM_MODEL"))events.AddRange(await learning.EbmArtifacts.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.RegisteredByAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.RegisteredByAccountId,x.RecordedAtUtc,"REGISTER_EBM_MODEL","UNKNOWN")).ToListAsync(ct));
+    if(Wants("RESEARCH_RETENTION"))events.AddRange(await learning.RetentionEvents.AsNoTracking().Where(x=>x.RecordedAtUtc>=start&&x.RecordedAtUtc<=now&&(noSearch||users.Contains(x.ActorAccountId))).OrderByDescending(x=>x.RecordedAtUtc).ThenBy(x=>x.Id).Take(take).Select(x=>new AuditSource(x.Id,x.ActorAccountId,x.RecordedAtUtc,"RESEARCH_RETENTION","UNKNOWN")).ToListAsync(ct));
+   }
+  }
+  // Stable global time + ID ordering over bounded source projections. A filter
+  // that cannot be served within the bounded window fails explicitly.
+  var items=new List<object>();foreach(var e in events.OrderByDescending(x=>x.At).ThenBy(x=>x.Id).ThenBy(x=>x.Action,StringComparer.Ordinal).Skip((page-1)*20).Take(20)){
+   var profile=await ReadWorkforceProfile(e.Actor,ct);var name=profile is null?await StaffAccountName(e.Actor,ct):profile.FirstName+" "+profile.LastName;
+   items.Add(new{eventId=e.Id,atUtc=e.At,actorName=name,role=e.Role,action=e.Action,result="RECORDED"});
+  }
+  await Admin(actor,ct);return new{items,page,pageSize=20,learningAuditAvailable=learning is not null};
  }
 }

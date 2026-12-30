@@ -399,7 +399,7 @@ try{
   return route.fulfill(json({},404));
  });
  await page.goto(base+"/admin/content");await page.getByRole("cell",{name:"درباره حنا",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-content-list-desktop.png",fullPage:true});
- await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.getByLabel("متن مطلب",{exact:true}).fill("متن جدید پیش‌نویس");await page.getByRole("button",{name:"پیش‌نمایش",exact:true}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-content-editor-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"ویرایش",exact:true}).click();await page.locator("#admin-content-text").fill("متن جدید پیش‌نویس");await page.getByRole("button",{name:"پیش‌نمایش",exact:true}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-content-editor-desktop.png",fullPage:true});
  assert.equal(await page.getByRole("button",{name:"انتشار مطلب",exact:true}).isDisabled(),true);
  await page.getByRole("button",{name:"ذخیره پیش‌نویس",exact:true}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();
  page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"انتشار مطلب",exact:true}).click();await page.getByText("نتیجه ثبت شد.",{exact:true}).waitFor();assert.equal(contentCommits,2);

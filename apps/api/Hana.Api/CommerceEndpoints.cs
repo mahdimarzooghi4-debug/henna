@@ -196,7 +196,7 @@ internal static class CommerceEndpoints
  rest.MapGet("/workforce/settings/issuer",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().AdminIssuerSettingsAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/settings/audit",(int? page,int? days,string? search,string? role,string? action,HttpContext http,IServiceProvider s,CancellationToken ct)=>
-  s.GetRequiredService<CommerceService>().AdminAuditDirectoryAsync((Guid)http.Items["CommerceActor"]!,page??1,days??1,search,role,action,ct));
+  s.GetRequiredService<CommerceService>().AdminAuditDirectoryAsync((Guid)http.Items["CommerceActor"]!,page??1,days??1,search,role,action,ct,s.GetService<Hana.Infrastructure.CreditLearning.HanaAllocationLearningDbContext>()));
  rest.MapGet("/workforce/content",(int? page,string? search,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().AdminContentDirectoryAsync((Guid)http.Items["CommerceActor"]!,page??1,search,state??"ALL",ct));
  rest.MapGet("/workforce/credit/programs",(int? page,string? origin,string? kind,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>

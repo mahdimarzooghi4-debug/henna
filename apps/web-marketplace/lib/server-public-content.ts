@@ -17,7 +17,7 @@ const plain=(value:unknown,max:number):value is string=>
   !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
 
 export async function publishedContent(
-  slug:string,
+  slug:string, timeoutMs=8000,
 ):Promise<PublishedContentResult>{
   if(!slugPattern.test(slug)||slug.length>100)return{status:"missing"};
   const target=hanaAuthApiUrl("/api/v1/content/"+slug);
@@ -26,15 +26,15 @@ export async function publishedContent(
     const response=await fetch(target,{
       method:"GET",cache:"no-store",redirect:"error",
       headers:{Accept:"application/json"},
-      signal:AbortSignal.timeout(8000),
+      signal:AbortSignal.timeout(timeoutMs),
     });
     if(response.status===404)return{status:"missing"};
     if(response.status!==200||
        !response.headers.get("content-type")?.includes("application/json")||
-       Number(response.headers.get("content-length")??"0")>20000)
+       Number(response.headers.get("content-length")??"0")>100000)
       return{status:"unavailable"};
     const raw=await response.text();
-    if(raw.length>20000)return{status:"unavailable"};
+    if(raw.length>100000)return{status:"unavailable"};
     const value=JSON.parse(raw) as unknown;
     if(!value||typeof value!=="object"||Array.isArray(value))
       return{status:"unavailable"};

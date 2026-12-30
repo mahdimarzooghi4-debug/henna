@@ -25,10 +25,28 @@ async function main(){
   server=createServer({key:readFileSync(key),cert:readFileSync(cert)},async(req,res)=>{
     let body="";for await(const chunk of req)body+=chunk;
     calls.push({url:req.url,method:req.method,key:req.headers["idempotency-key"],body});
+    if(req.url?.startsWith("/api/v1/content/")){
+      assert.equal(req.headers.cookie,undefined);assert.equal(req.headers.authorization,undefined);
+      res.setHeader("Content-Type","application/json");
+      const slug=req.url.split("/").at(-1);if(!["about","faq","terms","cooperation","ci-public"].includes(slug)){res.statusCode=404;return res.end("{}");}
+      return res.end(JSON.stringify({slug,title:"CI published "+slug,text:"CI public live content "+slug,published:true,version:2}));
+    }
     assert.equal(req.headers.cookie,undefined);
     assert.equal(req.headers.authorization,"Bearer "+token);
     res.setHeader("Content-Type","application/json");
     if(req.url==="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page=1"||req.url==="/api/v1/commerce/resources/SELLER_DAILY_PAYOUT?page=2"){const amounts={GrossRial:10000,RefundRial:1000,PenaltyRial:500,FixedFeeRial:500,NetRial:8000};const payout={...amounts,Id:ID,CycleId:PROGRAM,SellerId:ACCOUNT,SellerName:"فروشگاه آزمایشی",BusinessDate:"2026-12-29",CutoffUtc:"2026-12-29T20:30:00Z",PreparedAtUtc:"2026-12-29T20:35:00Z",State:"AWAITING_VERIFIED_BANK_DESTINATION",BankStatus:"AWAITING_VERIFIED_BANK_DESTINATION",BankConfirmedAtUtc:null,Lines:[{...amounts,SettlementId:HOUSEHOLD,OrderId:CATEGORY,FeeVersion:"v1",BankReference:"secret"}],DestinationReference:"secret"};const page=req.url.endsWith("2")?2:1;if(page===2)payout.NetRial=7000;return res.end(JSON.stringify({items:[payout],page,pageSize:20}));}
+    if(req.url?.startsWith("/api/v1/workforce/settings/issuer")){
+      assert.equal(req.headers["x-hana-expected-actor"],ACCOUNT);
+      return res.end(JSON.stringify({version:0,legalName:null,nationalId:null,registrationNumber:null,address:null,economicCode:null,phone:null,taxInformation:null,stampConfigured:false,updatedAtUtc:null,source:"UNCONFIGURED"}));
+    }
+    if(req.url?.startsWith("/api/v1/workforce/content?")){
+      assert.equal(req.headers["x-hana-expected-actor"],ACCOUNT);
+      return res.end(JSON.stringify({page:1,pageSize:20,items:[{contentId:ID,slug:"about",title:"CI content",text:"CI text",published:true,version:2,liveVersion:2}]}));
+    }
+    if(req.url?.startsWith("/api/v1/workforce/settings/audit?")){
+      assert.equal(req.headers["x-hana-expected-actor"],ACCOUNT);
+      return res.end(JSON.stringify({page:1,pageSize:20,learningAuditAvailable:true,items:[{eventId:ID,atUtc:"2026-12-30T12:00:00Z",actorName:"CI operator",role:"ADMIN",action:"SAVE_CONTENT",result:"RECORDED"}]}));
+    }
     if(req.url==="/api/v1/commerce/resources/SUMMARY")
       return res.end(JSON.stringify({orders:5,cancelled:1,collected:2,
         openIncidents:1,preparedSettlements:1,grossRial:9000}));
@@ -142,9 +160,19 @@ async function main(){
   }
 
   const cookie={Cookie:"__Host-hana_session="+token};
+  for(const slug of ["about","faq","terms","cooperation","ci-public"]){
+    const path=slug==="ci-public"?"/information/"+slug:"/"+slug;
+    const html=await (await fetch(base+path)).text();assert.match(html,new RegExp("CI public live content "+slug));
+  }
+  assert.equal((await fetch(base+"/api/admin/settings/issuer")).status,401);
   assert.equal((await fetch(base+"/api/admin/operations/summary")).status,401);
   assert.equal(calls.length,0);
 
+  const settingsHeaders={...cookie,"X-Hana-Expected-Actor":ACCOUNT};
+  for(const [p,field] of [["issuer","version"],["content","items"],["audit","items"]]){
+    const response=await fetch(base+"/api/admin/settings/"+p,{headers:settingsHeaders});assert.equal(response.status,200);assert.ok(field in await response.json());
+  }
+  assert.equal((await fetch(base+"/api/admin/settings/issuer",{headers:cookie})).status,400);
   const summary=await fetch(base+"/api/admin/operations/summary",{headers:cookie});
   assert.equal(summary.status,200);
   assert.deepEqual(await summary.json(),{

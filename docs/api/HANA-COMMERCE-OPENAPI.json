@@ -18842,7 +18842,7 @@
     },
     "/api/v1/workforce/settings/audit": {
       "get": {
-        "description": "ADMIN; committed staff action metadata only; historical role unknown unless recorded.",
+        "description": "ADMIN; committed staff action metadata from commerce, seller, catalog and configured learning stores; historical role unknown unless recorded.",
         "security": [
           {
             "session": []
@@ -18925,12 +18925,16 @@
                     },
                     "pageSize": {
                       "const": 20
+                    },
+                    "learningAuditAvailable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "items",
                     "page",
-                    "pageSize"
+                    "pageSize",
+                    "learningAuditAvailable"
                   ]
                 }
               }

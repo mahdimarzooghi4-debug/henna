@@ -2342,6 +2342,15 @@ public sealed class CommerceTests
  var historicalAudit=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,1,null,"UNKNOWN","SAVE_CONTENT",default));
  Assert.Contains(historicalAudit.GetProperty("items").EnumerateArray(),x=>x.GetProperty("eventId").GetGuid()==legacyAuditId&&x.GetProperty("role").GetString()=="UNKNOWN");
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.AdminAuditDirectoryAsync(buyer,1,1,null,null,null,default));
+ var catalogAuditRows=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,30,null,"UNKNOWN","SAVE_REFERENCE_PRODUCT",default));
+ Assert.NotEmpty(catalogAuditRows.GetProperty("items").EnumerateArray());
+ var sellerAuditRows=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,30,null,"UNKNOWN","ACTIVATE_SELLER",default));
+ Assert.NotEmpty(sellerAuditRows.GetProperty("items").EnumerateArray());
+ await using(var auditLearningDb=new HanaAllocationLearningDbContext(new DbContextOptionsBuilder<HanaAllocationLearningDbContext>().UseNpgsql(connection,pg=>pg.MigrationsHistoryTable("__EFMigrationsHistory","allocation_learning")).Options)){
+  var learningAuditRows=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,30,null,"UNKNOWN","RECORD_RESEARCH_ASSESSMENT",default,auditLearningDb));
+  Assert.True(learningAuditRows.GetProperty("learningAuditAvailable").GetBoolean());Assert.NotEmpty(learningAuditRows.GetProperty("items").EnumerateArray());
+ }
+
 
 
 

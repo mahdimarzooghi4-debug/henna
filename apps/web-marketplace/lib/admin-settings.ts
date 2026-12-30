@@ -3,6 +3,7 @@ export type ContentRow={contentId:string;slug:string;title:string;text:string;pu
 export type Issuer={version:number;legalName:string|null;nationalId:string|null;registrationNumber:string|null;address:string|null;economicCode:string|null;phone:string|null;taxInformation:string|null;stampConfigured:boolean;updatedAtUtc:string|null;source:"UNCONFIGURED"|"SERVER_CONFIG"|"ADMIN"};
 export type AuditRow={eventId:string;atUtc:string;actorName:string|null;role:"ADMIN"|"SUPPORT"|"OPERATIONS"|"FINANCE"|"UNKNOWN";action:string;result:"RECORDED"};
 export type Page<T>={page:number;pageSize:20;items:T[]};
+export type AuditPage=Page<AuditRow>&{learningAuditAvailable?:boolean};
 const integer=(x:unknown,min=0):x is number=>typeof x==="number"&&Number.isSafeInteger(x)&&x>=min;
 const text=(x:unknown,max:number):x is string=>typeof x==="string"&&x.trim().length>0&&x.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(x);
 const optional=(x:unknown,max:number)=>x===null||text(x,max);
@@ -24,3 +25,5 @@ export function settingsResult(action:string,input:unknown,result:unknown){const
  const c=parseContent({contentId:r.Id,slug:r.Slug,title:r.Title,text:r.Text,published:r.Published,version:r.Version,liveVersion:r.Published===true?r.Version:r.LiveVersion??null});
  return c&&c.version===Number(x.expectedVersion)+1&&(action==="SAVE_CONTENT"?c.slug===x.slug&&c.title===x.title&&c.text===x.text&&!c.published:c.contentId===x.contentId&&c.published===x.published)?c:null;
 }
+
+export function parseAuditPage(x:unknown,page:number):AuditPage|null{const d=parsePage(x,page,parseAudit),r=row(x);return d&&r&&(r.learningAuditAvailable===undefined||typeof r.learningAuditAvailable==="boolean")?{...d,...(typeof r.learningAuditAvailable==="boolean"?{learningAuditAvailable:r.learningAuditAvailable}:{})}:null;}
