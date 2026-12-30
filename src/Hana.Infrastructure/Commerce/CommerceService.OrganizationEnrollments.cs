@@ -158,14 +158,14 @@ public sealed partial class CommerceService
  }
  private async Task UpdateEnrollmentMembership(OrganizationEnrollment entry,OrganizationMembership membership,CancellationToken ct)
  {
-  await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{LinkedMembershipId=membership.Id,ReviewedAtUtc=clock.UtcNow,State="LINKED"},ct);
+  await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{LinkedMembershipId=membership.Id,ReviewedAtUtc=clock.UtcNow,State="LINKED"},ct);await NotifyOrganizationChange(entry.OrganizationId,entry.Id,"ENROLLMENT_LINKED",ct);
  }
  private async Task RevokeLinkedEnrollment(OrganizationMembership membership,CancellationToken ct)
  {
   var selector=JsonSerializer.Serialize(new{LinkedMembershipId=membership.Id,State="LINKED"});
   var rows=await db.Documents.Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==membership.OrganizationId&&EF.Functions.JsonContains(d.Body,selector)).Take(2).ToListAsync(ct);
   if(rows.Count>1)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");
-  if(rows.Count==1){var entry=JsonSerializer.Deserialize<OrganizationEnrollment>(rows[0].Body)??throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");if(entry.Id!=rows[0].Id||entry.OrganizationId!=membership.OrganizationId||entry.LinkedMembershipId!=membership.Id)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{State="REVOKED"},ct);}
+  if(rows.Count==1){var entry=JsonSerializer.Deserialize<OrganizationEnrollment>(rows[0].Body)??throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");if(entry.Id!=rows[0].Id||entry.OrganizationId!=membership.OrganizationId||entry.LinkedMembershipId!=membership.Id)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");await Put(entry.Id,entry.OrganizationId,EnrollmentKind,entry with{State="REVOKED"},ct);await NotifyOrganizationChange(entry.OrganizationId,entry.Id,"ENROLLMENT_REVOKED",ct);}
  }
  private async Task RequireEnrollmentReadAccess(Guid actor,Guid org,CancellationToken ct){
   if(await roles.HasRoleAsync(actor,HanaRoles.Admin,ct)){_ = await Get<CommerceOrganization>(org,"ORGANIZATION",ct);return;}

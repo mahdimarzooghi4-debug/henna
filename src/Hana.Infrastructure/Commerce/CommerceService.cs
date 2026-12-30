@@ -398,7 +398,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(programKind=="WELFARE"&&(organization is null||fundingOrigin!="ORGANIZATION"||allocationMode!="ORGANIZATION_DEFINED"))throw new CommerceConflict("WELFARE_ORGANIZATION_FUNDING_REQUIRED");
   if(fundingOrigin=="HANA"&&allocationMode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
   if(fundingOrigin=="ORGANIZATION"&&organization is null)throw new CommerceConflict("FUNDING_ORGANIZATION_REQUIRED");
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
+  var fundingReference=Text(x,"fundingReference");var fundingSelector=JsonSerializer.Serialize(new{FundingReference=fundingReference});if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="PROGRAM"&&EF.Functions.JsonContains(d.Body,fundingSelector),ct))throw new CommerceConflict("PROGRAM_FUNDING_ALREADY_RECORDED");
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),fundingReference,Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");

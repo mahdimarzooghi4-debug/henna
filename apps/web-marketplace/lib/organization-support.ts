@@ -5,7 +5,8 @@ const text=(x:unknown,max:number):x is string=>typeof x==="string"&&x.trim().len
 const num=(x:unknown,min=0,max=Number.MAX_SAFE_INTEGER):x is number=>typeof x==="number"&&Number.isSafeInteger(x)&&x>=min&&x<=max;
 const date=(x:unknown):x is string=>text(x,50)&&Number.isFinite(Date.parse(x));
 export type OrgTicket={id:string;organizationId:string;subject:string;state:"OPEN"|"ANSWERED"|"RESOLVED";messageCount:number;openedAtUtc:string;updatedAtUtc:string};
-export type OrgNotice={id:string;organizationId:string;ticketId:string;code:"TICKET_REPLY"|"TICKET_RESOLVED";createdAtUtc:string;read:boolean};
+export type OrgNoticeCode="TICKET_REPLY"|"TICKET_RESOLVED"|"PLAN_APPROVED"|"PLAN_REJECTED"|"PLAN_FUNDED"|"ALLOCATION_APPROVED"|"ALLOCATION_REJECTED"|"ENROLLMENT_LINKED"|"ENROLLMENT_REVOKED";
+export type OrgNotice={id:string;organizationId:string;ticketId:string|null;resourceId?:string|null;code:OrgNoticeCode;createdAtUtc:string;read:boolean};
 export type OrgThread={organizationId:string;ticket:OrgTicket;page:number;pageSize:20;items:{id:string;sequence:number;sender:"ORGANIZATION"|"SUPPORT";message:string;createdAtUtc:string}[]};
 export type OrgWorkspace={organizationId:string;page:number;pageSize:20;tickets:OrgTicket[];notices:OrgNotice[];openTickets:number;unreadNotifications:number};
 export function parseOrgTicket(raw:unknown,expectedOrg?:string,expectedTicket?:string):OrgTicket|null{
@@ -16,7 +17,7 @@ export function parseOrgWorkspace(raw:unknown,organizationId:string,page:number)
  const d=obj(raw);if(!d||d.organizationId!==organizationId||d.page!==page||d.pageSize!==20||!num(d.openTickets)||!num(d.unreadNotifications)||!Array.isArray(d.tickets)||d.tickets.length>20||!Array.isArray(d.notices)||d.notices.length>20)return null;
  const tickets:OrgTicket[]=[],notices:OrgNotice[]=[];const ids=new Set<string>();
  for(const t of d.tickets){const item=parseOrgTicket(t,organizationId);if(!item||ids.has(item.id))return null;ids.add(item.id);tickets.push(item);}
- for(const rawN of d.notices){const n=obj(rawN);if(!n||!orgId(n.id)||ids.has(n.id)||n.organizationId!==organizationId||!orgId(n.ticketId)||(n.code!=="TICKET_REPLY"&&n.code!=="TICKET_RESOLVED")||!date(n.createdAtUtc)||typeof n.read!=="boolean")return null;ids.add(n.id);notices.push({id:n.id,organizationId,ticketId:n.ticketId,code:n.code,createdAtUtc:n.createdAtUtc,read:n.read});}
+ for(const rawN of d.notices){const n=obj(rawN);if(!n||!orgId(n.id)||ids.has(n.id)||n.organizationId!==organizationId||!date(n.createdAtUtc)||typeof n.read!=="boolean")return null;const isTicket=n.code==="TICKET_REPLY"||n.code==="TICKET_RESOLVED";if(isTicket?(!orgId(n.ticketId)||n.resourceId!=null):(!["PLAN_APPROVED","PLAN_REJECTED","PLAN_FUNDED","ALLOCATION_APPROVED","ALLOCATION_REJECTED","ENROLLMENT_LINKED","ENROLLMENT_REVOKED"].includes(String(n.code))||n.ticketId!==null||!orgId(n.resourceId)))return null;ids.add(n.id);notices.push({id:n.id,organizationId,ticketId:isTicket?n.ticketId as string:null,...(!isTicket?{resourceId:n.resourceId as string}:{}),code:n.code as OrgNoticeCode,createdAtUtc:n.createdAtUtc,read:n.read});}
  return {organizationId,page,pageSize:20,tickets,notices,openTickets:d.openTickets,unreadNotifications:d.unreadNotifications};
 }
 export function parseOrgThread(raw:unknown,organizationId:string,ticketId:string,page:number):OrgThread|null{

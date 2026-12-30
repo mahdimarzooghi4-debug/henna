@@ -18603,6 +18603,20 @@
             "format": "int64",
             "minimum": 0
           },
+          "creditFundKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SUPPORT",
+                  "WELFARE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -18908,14 +18922,39 @@
             "format": "uuid"
           },
           "ticketId": {
-            "type": "string",
-            "format": "uuid"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resourceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "code": {
             "type": "string",
             "enum": [
               "TICKET_REPLY",
-              "TICKET_RESOLVED"
+              "TICKET_RESOLVED",
+              "PLAN_APPROVED",
+              "PLAN_REJECTED",
+              "PLAN_FUNDED",
+              "ALLOCATION_APPROVED",
+              "ALLOCATION_REJECTED",
+              "ENROLLMENT_LINKED",
+              "ENROLLMENT_REVOKED"
             ]
           },
           "createdAtUtc": {

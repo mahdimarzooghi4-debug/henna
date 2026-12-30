@@ -55,7 +55,7 @@ public sealed partial class CommerceService
   var approve=input.GetProperty("approve").GetBoolean();
   if(approve){var org=await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct);EnsureRequestedPolicy(org,p.ProgramKind,p.FundingOrigin,p.AllocationMode);if(p.ExpiresAtUtc is not DateTimeOffset expiry||expiry<=clock.UtcNow)throw new CommerceConflict("ORGANIZATION_PLAN_EXPIRED");}
   p=p with{State=approve?"APPROVED_PENDING_FUNDING":"REJECTED",ReviewNote=Text(input,"note",1000),Version=checked(p.Version+1),UpdatedAtUtc=clock.UtcNow};
-  await Put(p.Id,orgId,OrgPlanKind,p,ct);return OrgPlanPublic(p);
+  await Put(p.Id,orgId,OrgPlanKind,p,ct);await NotifyOrganizationChange(orgId,p.Id,approve?"PLAN_APPROVED":"PLAN_REJECTED",ct);return OrgPlanPublic(p);
  }
  private async Task<object> FundOrganizationPlan(Guid actor,JsonElement input,CancellationToken ct){
   await Permission(actor,"FINANCE",ct);ExactFields(input,"organizationId","requestId","expectedVersion","fundingReference");
@@ -68,7 +68,7 @@ public sealed partial class CommerceService
   var result=await CreateProgram(actor,JsonSerializer.SerializeToElement(new{name=p.Name,fundingReference=funding,fundedRial=p.RequestedRial,expiresAtUtc=expires,categoryIds=p.CategoryIds,organizationId=orgId,programKind=p.ProgramKind,fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode}),ct);
   if(result is not CreditProgram funded)throw new CommerceConflict("ORGANIZATION_PLAN_INCONSISTENT");
   p=p with{State="FUNDED_RECORDED",ProgramId=funded.Id,Version=checked(p.Version+1),UpdatedAtUtc=clock.UtcNow};
-  await Put(p.Id,orgId,OrgPlanKind,p,ct);return OrgPlanPublic(p);
+  await Put(p.Id,orgId,OrgPlanKind,p,ct);await NotifyOrganizationChange(orgId,p.Id,"PLAN_FUNDED",ct);return OrgPlanPublic(p);
  }
  private async Task<CreditProgram> ExactManualProgram(Guid org,Guid id,CancellationToken ct){
   var p=await Get<CreditProgram>(id,"PROGRAM",ct);
@@ -111,7 +111,7 @@ public sealed partial class CommerceService
    if(p.ProgramKind=="WELFARE")await AllocateWelfareCredit(actor,JsonSerializer.SerializeToElement(new{programId=p.Id,approvalReference=note,beneficiaries=employee}),ct);
    else await AllocateOrganizationDefined(actor,JsonSerializer.SerializeToElement(new{programId=p.Id,approvalReference=note,beneficiaries=supportive}),ct);
   }
-  a=a with{State=approve?"ALLOCATED":"REJECTED",ReviewNote=note,Version=checked(a.Version+1),UpdatedAtUtc=clock.UtcNow};await Put(a.Id,org,OrgAllocationKind,a,ct);return OrgAllocationPublic(a);
+  a=a with{State=approve?"ALLOCATED":"REJECTED",ReviewNote=note,Version=checked(a.Version+1),UpdatedAtUtc=clock.UtcNow};await Put(a.Id,org,OrgAllocationKind,a,ct);await NotifyOrganizationChange(org,a.Id,approve?"ALLOCATION_APPROVED":"ALLOCATION_REJECTED",ct);return OrgAllocationPublic(a);
  }
  private async Task<object> WithdrawOrganizationAllocation(Guid actor,JsonElement input,CancellationToken ct){
   ExactFields(input,"organizationId","requestId","expectedVersion");var org=Id(input,"organizationId");await RequireOrganizationRosterManager(actor,org,ct);var a=await ExactOrgAllocation(org,Id(input,"requestId"),ct);
@@ -121,9 +121,13 @@ public sealed partial class CommerceService
   if(page is <1 or >10000)throw new ArgumentException("Page.");
   await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
   if(organizationId is Guid managerOrg)await RequireOrganizationRosterManager(actor,managerOrg,ct);else await Permission(actor,"FINANCE",ct);
-  var query=db.Documents.AsNoTracking();if(organizationId is Guid scoped)query=query.Where(d=>d.OwnerId==scoped);else query=query.Where(d=>!EF.Functions.JsonContains(d.Body,"{\"State\":\"DRAFT\"}")&&!EF.Functions.JsonContains(d.Body,"{\"State\":\"WITHDRAWN\"}"));
-  var plans=await query.Where(d=>d.Kind==OrgPlanKind).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
-  var allocations=await query.Where(d=>d.Kind==OrgAllocationKind).OrderByDescending(d=>d.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  var offset=(page-1)*20;
+  async Task<List<CommerceDocument>> RequestRows(string kind)
+  {
+   if(organizationId is Guid scoped)return await db.Documents.FromSqlInterpolated($@"SELECT * FROM commerce.documents WHERE ""Kind""={kind} AND ""OwnerId""={scoped} ORDER BY ""Body""->>'UpdatedAtUtc' DESC,""Id"" DESC LIMIT 20 OFFSET {offset}").AsNoTracking().ToListAsync(ct);
+   return await db.Documents.FromSqlInterpolated($@"SELECT * FROM commerce.documents WHERE ""Kind""={kind} AND ""Body""->>'State' NOT IN ('DRAFT','WITHDRAWN') ORDER BY CASE WHEN ""Body""->>'State'='SUBMITTED' THEN 0 WHEN ""Body""->>'State'='APPROVED_PENDING_FUNDING' THEN 1 ELSE 2 END,""Body""->>'UpdatedAtUtc' DESC,""Id"" DESC LIMIT 20 OFFSET {offset}").AsNoTracking().ToListAsync(ct);
+  }
+  var plans=await RequestRows(OrgPlanKind);var allocations=await RequestRows(OrgAllocationKind);
   var planEntries=new List<object>();var allocationEntries=new List<object>();
   foreach(var row in plans){var p=JsonSerializer.Deserialize<OrganizationPlanRequest>(row.Body);if(p is null||p.Id!=row.Id||p.OrganizationId!=row.OwnerId)throw new CommerceConflict("ORGANIZATION_PLAN_INCONSISTENT");var org=await Get<CommerceOrganization>(p.OrganizationId,"ORGANIZATION",ct);planEntries.Add(new{organizationName=org.Name,request=OrgPlanPublic(p)});}
   foreach(var row in allocations){var a=JsonSerializer.Deserialize<OrganizationAllocationRequest>(row.Body);if(a is null||a.Id!=row.Id||a.OrganizationId!=row.OwnerId)throw new CommerceConflict("ORGANIZATION_ALLOCATION_INCONSISTENT");var org=await Get<CommerceOrganization>(a.OrganizationId,"ORGANIZATION",ct);var ids=a.Lines.Select(l=>l.MembershipId).ToArray();var memberRows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&ids.Contains(d.Id)).ToListAsync(ct);

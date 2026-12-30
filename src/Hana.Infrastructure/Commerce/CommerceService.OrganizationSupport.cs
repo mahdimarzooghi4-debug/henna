@@ -7,7 +7,7 @@ namespace Hana.Infrastructure.Commerce;
 
 public sealed record OrganizationTicket(Guid Id,Guid OrganizationId,string Subject,string State,int MessageCount,DateTimeOffset OpenedAtUtc,DateTimeOffset UpdatedAtUtc);
 public sealed record OrganizationTicketMessage(Guid Id,Guid OrganizationId,Guid TicketId,int Sequence,string Sender,string Message,DateTimeOffset CreatedAtUtc);
-public sealed record OrganizationNotice(Guid Id,Guid OrganizationId,Guid TicketId,string Code,DateTimeOffset CreatedAtUtc);
+public sealed record OrganizationNotice(Guid Id,Guid OrganizationId,Guid? TicketId,string Code,DateTimeOffset CreatedAtUtc,Guid? ResourceId=null);
 public sealed record OrganizationNoticeRead(Guid Id,Guid OrganizationId,Guid NoticeId,Guid AccountId,DateTimeOffset ReadAtUtc);
 public sealed partial class CommerceService
 {
@@ -61,6 +61,10 @@ public sealed partial class CommerceService
   }
   return OrgTicketPublic(t);
  }
+ private async Task NotifyOrganizationChange(Guid org,Guid resource,string code,CancellationToken ct){
+  if(code is not("PLAN_APPROVED" or "PLAN_REJECTED" or "PLAN_FUNDED" or "ALLOCATION_APPROVED" or "ALLOCATION_REJECTED" or "ENROLLMENT_LINKED" or "ENROLLMENT_REVOKED"))throw new ArgumentException("Organization notification.");
+  var notice=new OrganizationNotice(Guid.NewGuid(),org,null,code,clock.UtcNow,resource);await Put(notice.Id,org,OrgNoticeKind,notice,ct);
+ }
  private async Task<object> ReadOrganizationNotice(Guid actor,JsonElement input,CancellationToken ct){
   ExactFields(input,"organizationId","noticeId");var org=Id(input,"organizationId");await RequireOrganizationRosterManager(actor,org,ct);var id=Id(input,"noticeId");
   var row=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==OrgNoticeKind&&d.OwnerId==org&&d.Id==id,ct)??throw new CommerceMissing();
@@ -86,7 +90,7 @@ public sealed partial class CommerceService
   var noticeRows=await db.Documents.FromSqlInterpolated($@"SELECT * FROM commerce.documents WHERE ""Kind""='ORG_NOTIFICATION' AND ""OwnerId""={org} ORDER BY ""Body""->>'CreatedAtUtc' DESC,""Id"" DESC LIMIT 20 OFFSET {offset}").AsNoTracking().ToListAsync(ct);
   var readIds=noticeRows.Select(d=>OrgReadId(d.Id,actor)).ToArray();
   var readSet=(await db.Documents.AsNoTracking().Where(d=>d.Kind==OrgReadKind&&d.OwnerId==actor&&readIds.Contains(d.Id)).Select(d=>d.Id).ToListAsync(ct)).ToHashSet();
-  var notices=noticeRows.Select(d=>{var n=JsonSerializer.Deserialize<OrganizationNotice>(d.Body);if(n is null||n.Id!=d.Id||n.OrganizationId!=org||n.Code is not("TICKET_REPLY" or "TICKET_RESOLVED"))throw new CommerceConflict("ORGANIZATION_NOTICE_INCONSISTENT");return new{id=n.Id,organizationId=org,ticketId=n.TicketId,code=n.Code,createdAtUtc=n.CreatedAtUtc,read=readSet.Contains(OrgReadId(n.Id,actor))};}).ToArray();
+  var notices=noticeRows.Select(d=>{var n=JsonSerializer.Deserialize<OrganizationNotice>(d.Body);if(n is null||n.Id!=d.Id||n.OrganizationId!=org||((n.Code is "TICKET_REPLY" or "TICKET_RESOLVED")?(n.TicketId is null||n.ResourceId!=null):(n.Code is not("PLAN_APPROVED" or "PLAN_REJECTED" or "PLAN_FUNDED" or "ALLOCATION_APPROVED" or "ALLOCATION_REJECTED" or "ENROLLMENT_LINKED" or "ENROLLMENT_REVOKED")||n.TicketId!=null||n.ResourceId is null)))throw new CommerceConflict("ORGANIZATION_NOTICE_INCONSISTENT");return new{id=n.Id,organizationId=org,ticketId=n.TicketId,resourceId=n.ResourceId,code=n.Code,createdAtUtc=n.CreatedAtUtc,read=readSet.Contains(OrgReadId(n.Id,actor))};}).ToArray();
   var counts=await OrganizationSupportCounts(actor,[org],ct);
   await tx.CommitAsync(ct);await RequireOrganizationRosterManager(actor,org,ct);
   return new{organizationId=org,page,pageSize=20,tickets,notices,openTickets=counts.Open,unreadNotifications=counts.Unread};

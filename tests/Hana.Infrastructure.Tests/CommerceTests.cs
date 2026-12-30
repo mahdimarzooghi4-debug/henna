@@ -1620,7 +1620,7 @@ public sealed class CommerceTests
  // Organization support is separate from all personal buyer/seller tickets.
  var orgSupportPath="/api/v1/organization/"+organizationId+"/support";
  var orgOpen=new{organizationId,subject="CI organization support",message="Initial organization request"};
- var orgTicketKey=Guid.NewGuid();
+ var orgTicketKey=Guid.NewGuid();var unreadBeforeSupport=(await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32();
  Assert.Equal(HttpStatusCode.NotFound,(await Post(customer,"OPEN_ORGANIZATION_TICKET",orgOpen)).StatusCode);
  var orgTicketResp=await Post(other,"OPEN_ORGANIZATION_TICKET",orgOpen,orgTicketKey);
  Assert.Equal(HttpStatusCode.OK,orgTicketResp.StatusCode);
@@ -1635,13 +1635,13 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"REPLY_ORGANIZATION_TICKET",orgReply)).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REPLY_ORGANIZATION_TICKET",orgReply)).StatusCode);
  var workspaceOrg=await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>();
- Assert.Equal(1,workspaceOrg.GetProperty("unreadNotifications").GetInt32());
- var orgNoticeId=Assert.Single(workspaceOrg.GetProperty("notices").EnumerateArray()).GetProperty("id").GetGuid();
+ Assert.Equal(unreadBeforeSupport+1,workspaceOrg.GetProperty("unreadNotifications").GetInt32());
+ var orgNoticeId=Assert.Single(workspaceOrg.GetProperty("notices").EnumerateArray().Where(x=>x.GetProperty("code").GetString()=="TICKET_REPLY")).GetProperty("id").GetGuid();
  Assert.Equal(HttpStatusCode.NotFound,(await Post(storeClient,"READ_ORGANIZATION_NOTIFICATION",new{organizationId,noticeId=orgNoticeId})).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(other,"READ_ORGANIZATION_NOTIFICATION",new{organizationId,noticeId=orgNoticeId})).StatusCode);
- Assert.Equal(0,(await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32());
+ Assert.Equal(unreadBeforeSupport,(await (await other.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32());
  var secondManager=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="MANAGER"});Assert.Equal(HttpStatusCode.OK,secondManager.StatusCode);
- Assert.Equal(1,(await (await storeClient.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unreadNotifications").GetInt32());
+ var secondManagerNotices=await (await storeClient.GetAsync(orgSupportPath)).Content.ReadFromJsonAsync<JsonElement>();Assert.False(secondManagerNotices.GetProperty("notices").EnumerateArray().Single(n=>n.GetProperty("id").GetGuid()==orgNoticeId).GetProperty("read").GetBoolean());
  var secondManagerId=(await secondManager.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=secondManagerId})).StatusCode);
  var orgFollow=new{organizationId,ticketId=orgTicketId,expectedMessageCount=2,message="Further organization question"};
@@ -1676,6 +1676,7 @@ public sealed class CommerceTests
  var welfareQuote=await Command(welfareAccount,"CREATE_QUOTE",new{sellerId=seller,addressId=welfareAddress,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
  var welfareOrder=await Command(welfareAccount,"PLACE_ORDER",new{quoteId=welfareQuote.GetProperty("Id").GetGuid(),creditGrantId=welfareGrant,unavailableDisposition="KEEP"});
  var welfareOrderId=welfareOrder.GetProperty("Id").GetGuid();Assert.Equal("WELFARE",welfareOrder.GetProperty("CreditFundKind").GetString());Assert.Equal(20L,welfareOrder.GetProperty("CreditPaidRial").GetInt64());
+ var employeeInvoice=JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(welfareAccount,welfareOrderId,CancellationToken.None));Assert.Equal("WELFARE",employeeInvoice.GetProperty("creditFundKind").GetString());
  await Command(admin,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=welfareMember.GetProperty("Id").GetGuid()});
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ReadAsync(welfareAccount,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
  await Command(welfareAccount,"CANCEL_ORDER",new{orderId=welfareOrderId,expectedVersion=1,confirmCancellation=true,cashRefundRial=0,creditRefundRial=20});
@@ -1704,6 +1705,7 @@ public sealed class CommerceTests
  var fundedPlan=await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding);Assert.True(fundedPlan.StatusCode==HttpStatusCode.OK,await fundedPlan.Content.ReadAsStringAsync());
  var fundedPlanJson=await fundedPlan.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("FUNDED_RECORDED",fundedPlanJson.GetProperty("state").GetString());var fundedProgramId=fundedPlanJson.GetProperty("programId").GetGuid();
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"FUND_ORGANIZATION_PLAN",planFunding)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="Duplicate funding CI",fundingReference=planFunding.fundingReference,fundedRial=8000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category},organizationId=commercialId,programKind="WELFARE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED"})).StatusCode);
  var candidatePath="/api/v1/organization/"+commercialId+"/allocation-candidates?programId="+fundedProgramId;
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(candidatePath)).StatusCode);
  var candidatesResp=await other.GetAsync(candidatePath);Assert.True(candidatesResp.StatusCode==HttpStatusCode.OK,await candidatesResp.Content.ReadAsStringAsync());
@@ -1720,6 +1722,7 @@ public sealed class CommerceTests
  var finalFunded=JsonSerializer.Deserialize<CreditProgram>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==fundedProgramId)).Body)!;Assert.Equal(5500L,finalFunded.UnallocatedRial);
  var requestList=await other.GetAsync("/api/v1/organization/"+commercialId+"/credit-requests");Assert.Equal(HttpStatusCode.OK,requestList.StatusCode);
  var requestBody=await requestList.Content.ReadFromJsonAsync<JsonElement>();Assert.Single(requestBody.GetProperty("allocations").EnumerateArray());Assert.DoesNotContain(welfareAccount.ToString(),requestBody.GetRawText());
+ var planNoticeResponse=await other.GetAsync("/api/v1/organization/"+commercialId+"/support");Assert.Equal(HttpStatusCode.OK,planNoticeResponse.StatusCode);var planNotices=(await planNoticeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("notices").EnumerateArray().ToArray();Assert.Contains(planNotices,n=>n.GetProperty("code").GetString()=="PLAN_FUNDED"&&n.GetProperty("resourceId").GetGuid()==planRequestId);Assert.Contains(planNotices,n=>n.GetProperty("code").GetString()=="ALLOCATION_APPROVED"&&n.GetProperty("resourceId").GetGuid()==allocationRequestId);
 
 
 

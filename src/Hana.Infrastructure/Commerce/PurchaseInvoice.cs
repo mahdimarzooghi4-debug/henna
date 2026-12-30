@@ -20,7 +20,7 @@ public sealed record PurchaseInvoiceLine(Guid ProductId,string ProductName,int Q
 public sealed record PurchaseInvoice(Guid Id,Guid OrderId,Guid BuyerId,Guid SellerId,
  long Number,DateTimeOffset IssuedAtUtc,string BuyerName,string SellerName,
  string PurchaseType,BuyerCompany? Company,List<PurchaseInvoiceLine> Items,
- long TotalRial,long CashPaidRial,long CreditPaidRial,PurchaseInvoiceIssuer? Issuer=null,PurchaseInvoiceSeller? Seller=null,string? BuyerAddress=null);
+ long TotalRial,long CashPaidRial,long CreditPaidRial,PurchaseInvoiceIssuer? Issuer=null,PurchaseInvoiceSeller? Seller=null,string? BuyerAddress=null,string? CreditFundKind=null);
 
 public sealed partial class CommerceService
 {
@@ -72,7 +72,7 @@ public sealed partial class CommerceService
   await Put(sequenceId,Guid.Empty,"PURCHASE_INVOICE_SEQUENCE",new PurchaseInvoiceSequence(sequenceId,number),ct);
   // Preserve the actual sequence resource identifier in its payload, too.
   var invoice=new PurchaseInvoice(Guid.NewGuid(),order.Id,order.BuyerId,order.SellerId,number,order.CreatedAtUtc,
-    buyer.Name,sellerName.Trim(),order.PurchaseType,company,lines,order.TotalRial,order.CashPaidRial,order.CreditPaidRial,issuer,sellerParty,order.Address.Text);
+    buyer.Name,sellerName.Trim(),order.PurchaseType,company,lines,order.TotalRial,order.CashPaidRial,order.CreditPaidRial,issuer,sellerParty,order.Address.Text,order.CreditFundKind);
   await Put(invoice.Id,order.BuyerId,PurchaseInvoiceKind,invoice,ct);
  }
  public Task<object> PurchaseInvoiceAsync(Guid actor,Guid orderId,CancellationToken ct)
@@ -95,7 +95,7 @@ public sealed partial class CommerceService
   var invoice=JsonSerializer.Deserialize<PurchaseInvoice>(row.Body)??throw new CommerceMissing();
   if(invoice.Id!=row.Id||invoice.BuyerId!=order.BuyerId||invoice.OrderId!=orderId||
     invoice.SellerId!=order.SellerId||invoice.PurchaseType!=order.PurchaseType||invoice.TotalRial!=order.TotalRial||
-    invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||
+    invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||CreditLedgerAccounts.Kind(invoice.CreditFundKind)!=CreditLedgerAccounts.Kind(order.CreditFundKind)||
     (invoice.PurchaseType=="LEGAL")!=(invoice.Company!=null)||(invoice.Company!=null&&invoice.Company.AccountId!=order.BuyerId))
    throw new CommerceMissing();
   if(invoice.Issuer is null||string.IsNullOrWhiteSpace(invoice.Issuer.LegalName)||invoice.Seller is null||string.IsNullOrWhiteSpace(invoice.BuyerAddress))throw new CommerceConflict("INVOICE_ISSUER_UNCONFIGURED");
@@ -109,7 +109,7 @@ public sealed partial class CommerceService
     address=invoice.Seller.Address,postalCode=invoice.Seller.PostalCode,businessPhone=invoice.Seller.BusinessPhone},
    buyerAddress=invoice.BuyerAddress,
    company=CompanyPublic(invoice.Company),items=invoice.Items.Select(i=>new{productName=i.ProductName,quantity=i.Quantity,unitPriceRial=i.UnitPriceRial}),
-   totalRial=invoice.TotalRial,cashPaidRial=invoice.CashPaidRial,creditPaidRial=invoice.CreditPaidRial,
+   totalRial=invoice.TotalRial,cashPaidRial=invoice.CashPaidRial,creditPaidRial=invoice.CreditPaidRial,creditFundKind=invoice.CreditFundKind,
    state=order.State=="CANCELLED"?"CANCELLED":order.RefundState!="NONE"?"REFUND_REVIEW_REQUIRED":"ISSUED",
    taxRegistrationState="NOT_RECORDED"};
  }

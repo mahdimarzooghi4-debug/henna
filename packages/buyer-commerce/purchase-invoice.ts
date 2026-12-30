@@ -4,7 +4,7 @@ export type PurchaseInvoiceSeller={applicantType:"NATURAL"|"LEGAL";name:string;s
 export type PurchaseInvoiceRead={
  orderId:string;invoiceId:string;number:number;issuedAtUtc:string;buyerName:string;sellerName:string;purchaseType:"PERSONAL"|"LEGAL";
  issuer:{legalName:string;stampPngBase64:string|null};seller:PurchaseInvoiceSeller;buyerAddress:string;company:BuyerCompanyProfile|null;items:{productName:string;quantity:number;unitPriceRial:number}[];
- totalRial:number;cashPaidRial:number;creditPaidRial:number;state:"ISSUED"|"CANCELLED"|"REFUND_REVIEW_REQUIRED";taxRegistrationState:"NOT_RECORDED";
+ totalRial:number;cashPaidRial:number;creditPaidRial:number;creditFundKind?:"WELFARE";state:"ISSUED"|"CANCELLED"|"REFUND_REVIEW_REQUIRED";taxRegistrationState:"NOT_RECORDED";
 };
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const uuid=(x:unknown):x is string=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -14,7 +14,7 @@ export function parsePurchaseInvoice(x:unknown,expectedOrder:string):PurchaseInv
  if(!obj(x)||!uuid(x.orderId)||!uuid(expectedOrder)||x.orderId.toLowerCase()!==expectedOrder.toLowerCase()||!uuid(x.invoiceId)||
    !positive(x.number)||typeof x.issuedAtUtc!=="string"||!Number.isFinite(Date.parse(x.issuedAtUtc))||
    !words(x.buyerName,120)||!words(x.sellerName,500)||!(x.purchaseType==="LEGAL"||x.purchaseType==="PERSONAL")||
-   !positive(x.totalRial)||!positive(x.cashPaidRial,0)||!positive(x.creditPaidRial,0)||
+   !positive(x.totalRial)||!positive(x.cashPaidRial,0)||!positive(x.creditPaidRial,0)||(x.creditFundKind!=null&&x.creditFundKind!=="SUPPORT"&&x.creditFundKind!=="WELFARE")||
    x.cashPaidRial+x.creditPaidRial!==x.totalRial||
    !(x.state==="ISSUED"||x.state==="CANCELLED"||x.state==="REFUND_REVIEW_REQUIRED")||x.taxRegistrationState!=="NOT_RECORDED"||
    !Array.isArray(x.items)||!x.items.length||x.items.length>500)return null;
@@ -46,7 +46,7 @@ export function parsePurchaseInvoice(x:unknown,expectedOrder:string):PurchaseInv
  }
  if(sum!==x.totalRial)return null;
  return{orderId:x.orderId,invoiceId:x.invoiceId,number:x.number,issuedAtUtc:x.issuedAtUtc,buyerName:x.buyerName,sellerName:x.sellerName,
- purchaseType:x.purchaseType,issuer,seller,buyerAddress:x.buyerAddress,company,items,totalRial:x.totalRial,cashPaidRial:x.cashPaidRial,creditPaidRial:x.creditPaidRial,state:x.state,taxRegistrationState:x.taxRegistrationState};
+ purchaseType:x.purchaseType,issuer,seller,buyerAddress:x.buyerAddress,company,items,totalRial:x.totalRial,cashPaidRial:x.cashPaidRial,creditPaidRial:x.creditPaidRial,...(x.creditFundKind==="WELFARE"?{creditFundKind:"WELFARE" as const}:{}),state:x.state,taxRegistrationState:x.taxRegistrationState};
 }
 export const invoiceStates={ISSUED:"صادر شده",CANCELLED:"لغو شده",REFUND_REVIEW_REQUIRED:"بازپرداخت ثبت شده؛ نیازمند بررسی اصلاح فاکتور"} as const;
 export const invoiceTaxStatus="ثبت در سامانه مؤدیان خارج از حنا انجام می‌شود؛ وضعیت ثبت در حنا تأیید نشده است.";
@@ -75,7 +75,7 @@ export function purchaseInvoiceHtml(i:PurchaseInvoiceRead):string {
  <div class="status">وضعیت فعلی: ${html(invoiceStates[i.state])}</div>
  <table><thead><tr><th style="width:7%">ردیف</th><th style="width:36%">شرح کالا</th><th style="width:10%">تعداد</th><th style="width:21%">قیمت واحد</th><th style="width:26%">مبلغ</th></tr></thead><tbody>
  ${i.items.map((row,n)=>`<tr><td>${invoiceNumber(n+1)}</td><td>${html(row.productName)}</td><td>${invoiceNumber(row.quantity)}</td><td>${invoiceMoney(row.unitPriceRial)}</td><td>${invoiceMoney(row.unitPriceRial*row.quantity)}</td></tr>`).join("")}</tbody></table>
- <section class="totals"><p>جمع مبلغ زمان صدور: <strong>${invoiceMoney(i.totalRial)}</strong></p><p>پرداخت از کیف پول: ${invoiceMoney(i.cashPaidRial)}</p><p>پرداخت از اعتبار حمایتی: ${invoiceMoney(i.creditPaidRial)}</p></section>
+ <section class="totals"><p>جمع مبلغ زمان صدور: <strong>${invoiceMoney(i.totalRial)}</strong></p><p>پرداخت از کیف پول: ${invoiceMoney(i.cashPaidRial)}</p><p>پرداخت از ${i.creditFundKind==="WELFARE"?"اعتبار رفاهی":"اعتبار حمایتی"}: ${invoiceMoney(i.creditPaidRial)}</p></section>
  <section class="stamp-area"><div class="stamp-box"><strong>مهر شرکت</strong>${i.issuer.stampPngBase64?`<img alt="مهر شرکت" src="data:image/png;base64,${html(i.issuer.stampPngBase64)}">`:""}</div></section>
  <footer>${html(invoiceTaxStatus)}${i.state!=="ISSUED"?" مبالغ فوق مربوط به زمان صدور اولیه‌اند؛ وضعیت اصلاح یا لغو باید جداگانه بررسی شود.":""}</footer></html>`;
 }
