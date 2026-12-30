@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {View,Text,Pressable,StyleSheet} from "react-native";
-import {sellerFinancialView,settlementFinancialView,dailyPayoutView,type DailyPayout,type FinancialField} from "../../../packages/seller-commerce/finance.ts";
+import {sellerFinancialView,settlementFinancialView,dailyPayoutView,sellerPersianDate,type DailyPayout,type FinancialField} from "../../../packages/seller-commerce/finance.ts";
 import type {StaffReport,StaffSettlement} from "../../web-marketplace/lib/staff-commerce.ts";
 import type {SellerCommerceClient} from "./seller-commerce.ts";
 import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
@@ -17,7 +17,7 @@ export function SellerFinancialSettlementCard({item,client,actor}:{item:StaffSet
   if(!view)return <View style={styles.card}><Text accessibilityRole="alert" style={styles.warn}>جمع مبالغ این تسویه تأیید نشد.</Text></View>;
   return <View style={styles.card}><Text style={styles.title}>تسویه فاکتور {item.orderId.slice(0,8)}</Text>
     <Text style={view.negative?styles.warn:styles.status}>{view.status}</Text>
-    <Text style={styles.note}>{new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tehran"}).format(new Date(item.createdAtUtc))}</Text>
+    <Text style={styles.note}>{sellerPersianDate(item.createdAtUtc,true)}</Text>
     {fields(view.fields)}
     <Text style={styles.note}>{view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":view.notice}</Text>
     <SellerInvoiceButton client={client} actor={actor} orderId={item.orderId}/>

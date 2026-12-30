@@ -118,7 +118,7 @@ def main():
         if "تسویه‌حساب‌ها" in screen:break
         execute("adb","shell","input","swipe","500","1450","500","500","300")
     tap_text("تسویه‌حساب‌ها")
-    wait_screen("تسویه تجمیعی روزانه","در انتظار اتصال و تأیید بانکی")
+    wait_screen("تسویه تجمیعی روزانه","در انتظار اتصال و تأیید بانکی","۷ دی ۱۴۰۵")
     verify_state(payouts=1)
     assert_navigation()
     capture("daily-payout")
@@ -132,6 +132,11 @@ def main():
         if "فاکتور 60000000" in screen:break
         execute("adb","shell","input","swipe","500","1450","500","500","300")
     wait_screen("فاکتور 60000000")
+    for _ in range(5):
+        _,screen=hierarchy()
+        if "دریافت PDF فاکتور" in screen:break
+        execute("adb","shell","input","swipe","500","1450","500","500","300")
+    wait_screen("دریافت PDF فاکتور")
     capture("daily-payout-detail")
     tap_text("سفارش‌ها")
     wait_screen("دریافت PDF فاکتور")

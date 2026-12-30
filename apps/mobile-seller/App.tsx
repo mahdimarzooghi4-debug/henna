@@ -1,3 +1,4 @@
+import {sellerPersianDate} from "../../packages/seller-commerce/finance.ts";
 import { useEffect, useRef, useState } from "react";
 import {
   AppState, BackHandler, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
@@ -271,7 +272,7 @@ export default function App() {
           <Text style={styles.muted}>کد پیگیری: {seller.trackingCode}</Text>
           <Text style={styles.muted}>نوع فعالیت: {seller.offeringType === "GOOD" ? "فروش کالا" : seller.offeringType === "SERVICE" ? "ارائه خدمات" : "کالا و خدمات"}</Text>
           <Text style={styles.muted}>وضعیت فروشندگی: فعال</Text>
-          <Text style={styles.muted}>زمان فعال‌سازی: {new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(new Date(seller.activatedAtUtc))}</Text>
+          <Text style={styles.muted}>زمان فعال‌سازی: {sellerPersianDate(seller.activatedAtUtc)}</Text>
         </> : <Text style={styles.hint}>این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند.</Text>}
       </View>
 
