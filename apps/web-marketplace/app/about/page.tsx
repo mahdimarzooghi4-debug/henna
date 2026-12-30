@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PublicGuide, type GuideSection } from "../../components/public-guide";
 import {publishedContent} from "../../lib/server-public-content";
+export const dynamic="force-dynamic";
 
 export const metadata: Metadata = {
   title: "درباره حنا | بازارگاه خرید محلی",
