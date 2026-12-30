@@ -56,7 +56,7 @@ const actions=new Set([
   "CREATE_ORGANIZATION","CLASSIFY_ORGANIZATION","GRANT_ORGANIZATION_MEMBER",
   "REVOKE_ORGANIZATION_MEMBER","SET_FEE_POLICY",
   "BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA",
-  "CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","LINK_HOUSEHOLD",
+  "CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","LINK_HOUSEHOLD",
 ]);
 
 function validate(action:string,raw:unknown):Record<string,unknown>|null{
@@ -73,10 +73,11 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
         evidenceReference:evidence}:null;
   }
   if(action==="CREATE_PROGRAM"){
-    if(x.programKind!==undefined&&x.programKind!=="SUPPORTIVE")return null;
+    if(x.programKind!==undefined&&x.programKind!=="SUPPORTIVE"&&x.programKind!=="WELFARE")return null;
     const name=cleanText(x.name,120),funding=cleanText(x.fundingReference,1000);
     const categories=Array.isArray(x.categoryIds)?x.categoryIds:null;
     const organization=x.organizationId;
+    if(x.programKind==="WELFARE"&&(x.fundingOrigin!=="ORGANIZATION"||x.allocationMode!=="ORGANIZATION_DEFINED"||!adminOperationId(organization)))return null;
     if(!(x.fundingOrigin==="HANA"||x.fundingOrigin==="ORGANIZATION")||!(x.allocationMode==="HANA_MODEL"||x.allocationMode==="ORGANIZATION_DEFINED")||(x.fundingOrigin==="HANA"&&x.allocationMode!=="HANA_MODEL")||(x.fundingOrigin==="ORGANIZATION"&&!adminOperationId(organization)))return null;
     if(!name||!funding||!Number.isSafeInteger(x.fundedRial)||
        Number(x.fundedRial)<1||typeof x.expiresAtUtc!=="string"||
@@ -87,7 +88,11 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
        !(organization===null||adminOperationId(organization))) return null;
     return {name,fundingReference:funding,fundedRial:x.fundedRial,
       expiresAtUtc:x.expiresAtUtc,categoryIds:categories,
-      organizationId:organization,fundingOrigin:x.fundingOrigin,allocationMode:x.allocationMode};
+      organizationId:organization,fundingOrigin:x.fundingOrigin,allocationMode:x.allocationMode,...(x.programKind==="WELFARE"?{programKind:"WELFARE"}:{})};
+  }
+  if(action==="ALLOCATE_WELFARE_CREDIT"){
+    const approvalReference=cleanText(x.approvalReference,1000);if(!adminOperationId(x.programId)||!approvalReference||!Array.isArray(x.beneficiaries)||x.beneficiaries.length<1||x.beneficiaries.length>500)return null;
+    const beneficiaries=[];for(const raw of x.beneficiaries){if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;const item=raw as Record<string,unknown>;if(Object.keys(item).length!==2||!adminOperationId(item.accountId)||!Number.isSafeInteger(item.amountRial)||Number(item.amountRial)<1)return null;beneficiaries.push({accountId:item.accountId,amountRial:item.amountRial});}return {programId:x.programId,approvalReference,beneficiaries};
   }
   if(action==="ALLOCATE_ORGANIZATION_CREDIT"){
     const approvalReference=cleanText(x.approvalReference,1000);

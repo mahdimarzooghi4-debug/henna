@@ -121,6 +121,8 @@ export default function AdminOperationsPage(){
   const [programExpires,setProgramExpires]=useState("");
   const [programCategories,setProgramCategories]=useState("");
   const [programOrganization,setProgramOrganization]=useState("");
+  const [programKind,setProgramKind]=useState<"SUPPORTIVE"|"WELFARE">("SUPPORTIVE");
+  const [manualKind,setManualKind]=useState<"SUPPORTIVE"|"WELFARE">("SUPPORTIVE");
   const [fundingOrigin,setFundingOrigin]=useState<"HANA"|"ORGANIZATION">("HANA");
   const [allocationMode,setAllocationMode]=useState<"HANA_MODEL"|"ORGANIZATION_DEFINED">("HANA_MODEL");
   const [manualApproval,setManualApproval]=useState("");
@@ -380,7 +382,7 @@ export default function AdminOperationsPage(){
     if(!Number.isFinite(date.getTime())){setNotice("زمان انقضا معتبر نیست.");return;}
     void command("CREATE_PROGRAM",{name:programName,
       fundingReference:programFunding,fundedRial:amount,
-      expiresAtUtc:date.toISOString(),categoryIds,organizationId,fundingOrigin,allocationMode:fundingOrigin==="HANA"?"HANA_MODEL":allocationMode},
+      expiresAtUtc:date.toISOString(),categoryIds,organizationId,fundingOrigin,allocationMode:fundingOrigin==="HANA"?"HANA_MODEL":allocationMode,...(programKind==="WELFARE"?{programKind}:{})},
       "برنامه اعتبار ثبت شد؛ تأمین مالی بیرونی از این عملیات استنتاج نمی‌شود.");
   };
   const allocateCredit=(event:FormEvent)=>{
@@ -612,8 +614,9 @@ export default function AdminOperationsPage(){
               value={programCategories} onChange={e=>setProgramCategories(e.target.value)}/>
             <input className="field__input" placeholder="UUID سازمان (اختیاری)"
               value={programOrganization} onChange={e=>setProgramOrganization(e.target.value)}/>
-            <label>منبع اعتبار<select className="field__input" value={fundingOrigin} onChange={e=>{setFundingOrigin(e.target.value as "HANA"|"ORGANIZATION");setAllocationMode("HANA_MODEL");}}><option value="HANA">اعتبار خود حنا</option><option value="ORGANIZATION">اعتبار سازمان</option></select></label>
-            <label>روش تخصیص<select className="field__input" value={fundingOrigin==="HANA"?"HANA_MODEL":allocationMode} disabled={fundingOrigin==="HANA"} onChange={e=>setAllocationMode(e.target.value as "HANA_MODEL"|"ORGANIZATION_DEFINED")}><option value="HANA_MODEL">مدل تخصیص حنا</option>{fundingOrigin==="ORGANIZATION"&&<option value="ORGANIZATION_DEFINED">مبالغ تعیین‌شده توسط سازمان</option>}</select></label>
+            <label>نوع برنامه<select className="field__input" value={programKind} onChange={e=>{const k=e.target.value as "SUPPORTIVE"|"WELFARE";setProgramKind(k);if(k==="WELFARE"){setFundingOrigin("ORGANIZATION");setAllocationMode("ORGANIZATION_DEFINED");}}}><option value="SUPPORTIVE">حمایتی</option><option value="WELFARE">رفاهی کارکنان</option></select></label>
+            <label>منبع اعتبار<select className="field__input" disabled={programKind==="WELFARE"} value={fundingOrigin} onChange={e=>{setFundingOrigin(e.target.value as "HANA"|"ORGANIZATION");setAllocationMode("HANA_MODEL");}}><option value="HANA">اعتبار خود حنا</option><option value="ORGANIZATION">اعتبار سازمان</option></select></label>
+            <label>روش تخصیص<select className="field__input" value={fundingOrigin==="HANA"?"HANA_MODEL":allocationMode} disabled={fundingOrigin==="HANA"||programKind==="WELFARE"} onChange={e=>setAllocationMode(e.target.value as "HANA_MODEL"|"ORGANIZATION_DEFINED")}><option value="HANA_MODEL">مدل تخصیص حنا</option>{fundingOrigin==="ORGANIZATION"&&<option value="ORGANIZATION_DEFINED">مبالغ تعیین‌شده توسط سازمان</option>}</select></label>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ایجاد برنامه اعتبار</button>
           </form>
           <form onSubmit={allocateCredit} className="admin-ops__form">
@@ -628,8 +631,8 @@ export default function AdminOperationsPage(){
               onChange={e=>setAllocationBeneficiaries(e.target.value)}/>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>اجرای تخصیص</button>
           </form>
-          <form className="admin-ops__form" onSubmit={e=>{e.preventDefault();let beneficiaries:unknown;try{beneficiaries=JSON.parse(manualRows);}catch{setNotice("فهرست مبالغ معتبر نیست.");return;}if(!adminOperationId(allocationProgram)||!manualApproval.trim()){setNotice("برنامه و مرجع تأیید ضروری است.");return;}void command("ALLOCATE_ORGANIZATION_CREDIT",{programId:allocationProgram,approvalReference:manualApproval,beneficiaries},"مبالغ مصوب سازمان تخصیص داده شد.");}}>
-            <h3>تخصیص اعتبار سازمانی با مبالغ مصوب</h3><input className="field__input" placeholder="شناسه برنامه سازمانی" value={allocationProgram} onChange={e=>setAllocationProgram(e.target.value)}/>
+          <form className="admin-ops__form" onSubmit={e=>{e.preventDefault();let beneficiaries:unknown;try{beneficiaries=JSON.parse(manualRows);}catch{setNotice("فهرست مبالغ معتبر نیست.");return;}if(!adminOperationId(allocationProgram)||!manualApproval.trim()){setNotice("برنامه و مرجع تأیید ضروری است.");return;}void command(manualKind==="WELFARE"?"ALLOCATE_WELFARE_CREDIT":"ALLOCATE_ORGANIZATION_CREDIT",{programId:allocationProgram,approvalReference:manualApproval,beneficiaries},"مبالغ مصوب سازمان تخصیص داده شد.");}}>
+            <h3>تخصیص اعتبار سازمانی با مبالغ مصوب</h3><label>نوع اعتبار<select className="field__input" value={manualKind} onChange={e=>setManualKind(e.target.value as "SUPPORTIVE"|"WELFARE")}><option value="SUPPORTIVE">حمایتی</option><option value="WELFARE">رفاهی کارکنان</option></select></label><input className="field__input" placeholder="شناسه برنامه سازمانی" value={allocationProgram} onChange={e=>setAllocationProgram(e.target.value)}/>
             <input className="field__input" placeholder="مرجع تأیید مالی" value={manualApproval} onChange={e=>setManualApproval(e.target.value)}/>
             <textarea className="field__input admin-ops__textarea" aria-label="فهرست مبالغ مصوب سازمان" value={manualRows} onChange={e=>setManualRows(e.target.value)} placeholder={'[{"accountId":"UUID","householdKey":"UUID","amountRial":1000}]'}/>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>تأیید و ثبت مبالغ سازمان</button>

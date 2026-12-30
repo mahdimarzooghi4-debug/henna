@@ -39,6 +39,8 @@ public static class BuyerImpactReporting
    if(spent==0)continue;
    if(order.CreditGrantId is not Guid grantId||!grants.TryGetValue(grantId,out var g)||g.AccountId!=order.BuyerId)
     throw new CommerceConflict("REPORT_LEDGER_INCONSISTENT");
+   if(CreditLedgerAccounts.Kind(g.FundKind)!=CreditLedgerAccounts.Kind(order.CreditFundKind))throw new CommerceConflict("REPORT_LEDGER_INCONSISTENT");
+   if(g.FundKind=="WELFARE")continue; // employee benefits are not social support
    supported=checked(supported+1);credit=checked(credit+spent);
    if(g.HouseholdKey is Guid household&&household!=Guid.Empty)households.Add(household);
   }

@@ -129,7 +129,7 @@ public static class CouponConsumptionLedger
         if(money.Any(j=>j.ActorId!=o.BuyerId||j.CommandId!=placement.CommandId)||
            money.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||
            !Posted("BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
-           !Posted("HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
+           !Posted(CreditLedgerAccounts.Grant(o.CreditGrantId,o.CreditFundKind),CreditLedgerAccounts.Order(o.Id,o.CreditFundKind),o.CreditPaidRial,CreditLedgerAccounts.Kind(o.CreditFundKind)))
             throw new CommerceConflict("COUPON_PLACEMENT_UNVERIFIED");
         var usedCoupon=new ConsumedCoupon(approved.CouponInstanceId,approved.Id,approved.IssuerId,
             approved.BuyerId,approved.SellerId,approved.QuoteId,o.Id,approved.DiscountRial,now);
@@ -185,7 +185,7 @@ public static class CouponConsumptionLedger
         var refund=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==orderId&&j.Event=="MONEY_TRANSFER"&&j.ActorId==sellerId&&j.CommandId==commandId).ToListAsync(ct);
         if(refund.Count!=(order.CashPaidRial>0?1:0)+(order.CreditPaidRial>0?1:0)||
            !HasExactTransfer(refund,"ORDER_CASH:"+order.Id,"BUYER_CASH:"+order.BuyerId,order.CashPaidRial,"CASH")||
-           !HasExactTransfer(refund,"ORDER_CREDIT:"+order.Id,"HOUSEHOLD_CREDIT:"+order.CreditGrantId,order.CreditPaidRial,"SUPPORT"))
+           !HasExactTransfer(refund,CreditLedgerAccounts.Order(order.Id,order.CreditFundKind),CreditLedgerAccounts.Grant(order.CreditGrantId,order.CreditFundKind),order.CreditPaidRial,CreditLedgerAccounts.Kind(order.CreditFundKind)))
             throw new CommerceConflict("COUPON_RESTORATION_UNVERIFIED");
         var previousFilter=JsonSerializer.Serialize(new{OriginalCouponInstanceId=consumed.CouponInstanceId});
         var existing=await db.Documents.AsNoTracking().Where(d=>d.Kind==RestorationKind&&EF.Functions.JsonContains(d.Body,previousFilter)).Take(2).ToListAsync(ct);

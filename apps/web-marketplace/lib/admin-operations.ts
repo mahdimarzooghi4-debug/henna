@@ -124,6 +124,7 @@ export type AdminProgram = {
   organizationId: string | null;
   fundingOrigin?: "HANA"|"ORGANIZATION";
   allocationMode?: "HANA_MODEL"|"ORGANIZATION_DEFINED";
+  programKind?:"WELFARE";
 };
 export type AdminCredit = {
   id: string;
@@ -134,6 +135,7 @@ export type AdminCredit = {
   expiresAtUtc: string;
   categoryIds: string[];
   householdKey: string | null;
+  fundKind?:"WELFARE";
 };
 export type AdminHousehold = {
   id: string;
@@ -286,10 +288,12 @@ const parseProgram = (value: unknown): AdminProgram | null => {
   return x && adminOperationId(x.Id) && text(x.Name,120) &&
     int(x.FundedRial,1) && int(x.UnallocatedRial) && x.UnallocatedRial<=x.FundedRial &&
     utc(x.ExpiresAtUtc) && categoryIds && categoryIds.length>0 &&
-    (organizationId===null || adminOperationId(organizationId))
+    (organizationId===null || adminOperationId(organizationId))&&
+    (x.ProgramKind==null||x.ProgramKind==="SUPPORTIVE"||x.ProgramKind==="WELFARE")&&
+    (x.ProgramKind!=="WELFARE"||adminOperationId(organizationId)&&x.FundingOrigin==="ORGANIZATION"&&x.AllocationMode==="ORGANIZATION_DEFINED")
     ? {id:x.Id,name:x.Name,fundedRial:x.FundedRial,
       unallocatedRial:x.UnallocatedRial,expiresAtUtc:x.ExpiresAtUtc,
-      categoryIds,organizationId:organizationId as string|null,...(x.FundingOrigin==="HANA"||x.FundingOrigin==="ORGANIZATION"?{fundingOrigin:x.FundingOrigin}:{}),...(x.AllocationMode==="HANA_MODEL"||x.AllocationMode==="ORGANIZATION_DEFINED"?{allocationMode:x.AllocationMode}:{})}:null;
+      categoryIds,organizationId:organizationId as string|null,...(x.ProgramKind==="WELFARE"?{programKind:"WELFARE" as const}:{}),...(x.FundingOrigin==="HANA"||x.FundingOrigin==="ORGANIZATION"?{fundingOrigin:x.FundingOrigin}:{}),...(x.AllocationMode==="HANA_MODEL"||x.AllocationMode==="ORGANIZATION_DEFINED"?{allocationMode:x.AllocationMode}:{})}:null;
 };
 const parseCredit = (value: unknown): AdminCredit | null => {
   const x=row(value), categoryIds=ids(x?.CategoryIds,100);
@@ -298,11 +302,11 @@ const parseCredit = (value: unknown): AdminCredit | null => {
     adminOperationId(x.ProgramId) && int(x.GrantedRial,1) &&
     int(x.AvailableRial) && x.AvailableRial<=x.GrantedRial &&
     utc(x.ExpiresAtUtc) && categoryIds &&
-    (householdKey===null || adminOperationId(householdKey))
+    (householdKey===null || adminOperationId(householdKey))&&(x.FundKind==null||x.FundKind==="SUPPORT"||x.FundKind==="WELFARE"&&householdKey===null)
     ? {id:x.Id,accountId:x.AccountId,programId:x.ProgramId,
       grantedRial:x.GrantedRial,availableRial:x.AvailableRial,
       expiresAtUtc:x.ExpiresAtUtc,categoryIds,
-      householdKey:householdKey as string|null}:null;
+      householdKey:householdKey as string|null,...(x.FundKind==="WELFARE"?{fundKind:"WELFARE" as const}:{})}:null;
 };
 const parseHousehold = (value: unknown): AdminHousehold | null => {
   const x=row(value);
@@ -371,13 +375,13 @@ function clientToBackendShape(
     case "programs": return {
       Id:x.id,Name:x.name,FundedRial:x.fundedRial,
       UnallocatedRial:x.unallocatedRial,ExpiresAtUtc:x.expiresAtUtc,
-      CategoryIds:x.categoryIds,OrganizationId:x.organizationId,FundingOrigin:x.fundingOrigin,AllocationMode:x.allocationMode,
+      CategoryIds:x.categoryIds,OrganizationId:x.organizationId,FundingOrigin:x.fundingOrigin,AllocationMode:x.allocationMode,ProgramKind:x.programKind,
     };
     case "credits": return {
       Id:x.id,AccountId:x.accountId,ProgramId:x.programId,
       GrantedRial:x.grantedRial,AvailableRial:x.availableRial,
       ExpiresAtUtc:x.expiresAtUtc,CategoryIds:x.categoryIds,
-      HouseholdKey:x.householdKey,
+      HouseholdKey:x.householdKey,FundKind:x.fundKind,
     };
     case "households": return {
       Id:x.id,AccountId:x.accountId,HouseholdKey:x.householdKey,
@@ -428,6 +432,10 @@ export function parseAdminCommandResponse(
   if(action==="SET_STAFF_PERMISSION") return parsePermission(value);
   if(action==="CREATE_PROGRAM") return parseProgram(value);
   if(action==="LINK_HOUSEHOLD") return parseHousehold(value);
+  if(action==="ALLOCATE_WELFARE_CREDIT"){
+    const x=row(value);if(!x||!Array.isArray(x.grants)||x.grants.length>500||!int(x.unallocatedRial)||x.allocationMode!=="ORGANIZATION_DEFINED"||x.programKind!=="WELFARE"||!text(x.approvalReference,1000))return null;
+    const grants:AdminCredit[]=[];for(const raw of x.grants){const grant=parseCredit(raw);if(!grant||grant.fundKind!=="WELFARE")return null;grants.push(grant);}return {grants,unallocatedRial:x.unallocatedRial,allocationMode:x.allocationMode,programKind:"WELFARE"};
+  }
   if(action==="ALLOCATE_ORGANIZATION_CREDIT"){
     const x=row(value);if(!x||!Array.isArray(x.grants)||x.grants.length>500||!int(x.unallocatedRial)||x.allocationMode!=="ORGANIZATION_DEFINED"||!text(x.approvalReference,1000))return null;
     const grants:AdminCredit[]=[];for(const raw of x.grants){const grant=parseCredit(raw);if(!grant)return null;grants.push(grant);}

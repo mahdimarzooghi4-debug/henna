@@ -31,7 +31,7 @@ public static class SupporterCreditPurchaseProjection
         ArgumentNullException.ThrowIfNull(grants);
         ArgumentNullException.ThrowIfNull(orders);
         if (grants.Any(g => g.Id == Guid.Empty || g.AccountId == Guid.Empty ||
-                g.ProgramId == Guid.Empty || g.GrantedRial < 0 ||
+                g.ProgramId == Guid.Empty || g.FundKind=="WELFARE" || g.GrantedRial < 0 ||
                 g.AvailableRial < 0 || g.AvailableRial > g.GrantedRial) ||
             grants.Select(g => g.Id).Distinct().Count() != grants.Count)
             throw new ArgumentException("Invalid or duplicate credit grants.", nameof(grants));

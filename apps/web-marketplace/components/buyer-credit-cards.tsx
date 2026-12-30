@@ -83,8 +83,8 @@ export function BuyerCreditCards({preview=false}:{preview?:boolean}) {
         const status = expired ? "منقضی" : credit.availableRial === 0 ? "مصرف‌شده" : "قابل استفاده";
         return <article key={credit.id} className={styles.creditCard} data-testid="buyer-credit-card">
           <div className={styles.creditCardHead}>
-            <div><h2>{credit.title ?? "اعتبار حمایتی"}</h2>
-              <span className={styles.creditCardCode}>{preview ? credit.source : `شناسه برنامه: ${credit.programId.slice(0,8)}`}</span>
+            <div><h2>{credit.title ?? (credit.fundKind==="WELFARE"?"اعتبار رفاهی":"اعتبار حمایتی")}</h2>
+              <span className={styles.creditCardCode}>{preview ? credit.source : `شناسه برنامه: ${credit.programId.slice(0,8).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`}</span>
               {preview && <span className={styles.creditPreviewBadge}>نمونه ـ غیرقابل استفاده</span>}
             </div>
             <span className={expired ? styles.creditStatusExpired : styles.creditStatus}>{status}</span>

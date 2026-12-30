@@ -31,7 +31,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
-  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
+  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
@@ -65,7 +65,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
-   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),
+   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),"ALLOCATE_WELFARE_CREDIT"=>await AllocateWelfareCredit(actor,input,ct),
    "REPORT_INCIDENT"=>await ReportIncident(actor,input,ct), "DECIDE_INCIDENT"=>await DecideIncident(actor,input,ct),
    "RETURN_CONTACT"=>await ReturnContact(actor,input,ct), "RETURN_VISIT"=>await ReturnVisit(actor,input,ct),
    "CONFIRM_RETURN"=>await ConfirmReturn(actor,input,ct), "VERIFY_UNAVAILABILITY"=>await VerifyUnavailable(actor,input,ct),
@@ -391,14 +391,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await Permission(actor,"FINANCE",ct);var expiry=Utc(x,"expiresAtUtc");if(expiry<=clock.UtcNow)throw new ArgumentException("Expiry.");var categories=x.GetProperty("categoryIds").EnumerateArray().Select(p=>p.GetGuid()).Distinct().ToList();if(categories.Count is <1 or >100)throw new ArgumentException("Categories.");
   if(await catalog.Categories.CountAsync(c=>categories.Contains(c.Id)&&c.State==PublicationStates.Published,ct)!=categories.Count)throw new ArgumentException("Categories.");
   var programKind=OptionalText(x,"programKind")??"SUPPORTIVE";if(programKind is not("SUPPORTIVE" or "WELFARE"))throw new ArgumentException("Program kind.");
-  // Welfare is a distinct funding and ledger contract; never route it into SUPPORT.
-  if(programKind=="WELFARE")throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
-  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
+  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType is not("SUPPORTIVE" or "COMMERCIAL"))throw new CommerceConflict("ORGANIZATION_TYPE_REQUIRED");if(programKind=="SUPPORTIVE"&&record.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
   var fundingOrigin=Text(x,"fundingOrigin");var allocationMode=Text(x,"allocationMode");
   if(fundingOrigin is not("HANA" or "ORGANIZATION")||allocationMode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Allocation policy.");
+  if(programKind=="WELFARE"&&(organization is null||fundingOrigin!="ORGANIZATION"||allocationMode!="ORGANIZATION_DEFINED"))throw new CommerceConflict("WELFARE_ORGANIZATION_FUNDING_REQUIRED");
   if(fundingOrigin=="HANA"&&allocationMode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
   if(fundingOrigin=="ORGANIZATION"&&organization is null)throw new CommerceConflict("FUNDING_ORGANIZATION_REQUIRED");
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,"PROGRAM_AVAILABLE:"+p.Id,p.FundedRial,"SUPPORT");return p;
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
@@ -485,7 +484,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){
    grant=await Get<CreditGrant>(creditId.GetGuid(),"CREDIT",ct);if(grant.AccountId!=actor)throw new CommerceForbidden();
    if(q.PurchaseType!="PERSONAL"||grant.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
-   await RequireSupportCreditIdentity(actor,grant,ct);
+   await RequireBuyerCreditEligibility(actor,grant,ct);
    var eligible=actual.Where(i=>grant.CategoryIds.Contains(i.Offer.CategoryId)).Sum(i=>checked(i.Item.UnitPriceRial*i.Item.Quantity));
    if(eligible==0)throw new CommerceConflict("CREDIT_NOT_ELIGIBLE");
    var maximum=Math.Min(grant.AvailableRial,eligible);
@@ -501,16 +500,22 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
   var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
-  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null);
-  Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,"HOUSEHOLD_CREDIT:"+grant?.Id,"ORDER_CREDIT:"+order.Id,credit,"SUPPORT");
+  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null);
+  Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,CreditLedgerAccounts.Grant(grant?.Id,order.CreditFundKind),CreditLedgerAccounts.Order(order.Id,order.CreditFundKind),credit,CreditLedgerAccounts.Kind(order.CreditFundKind));
   await Put(order.Id,actor,"ORDER",order,ct);await IssuePurchaseInvoice(order,buyerName,company,store,issuer,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
   var cart=await Owned<Cart>(actor,"CART",ct);if(cart!=null){foreach(var item in q.Items){var current=cart.Items.Find(i=>i.ProductId==item.ProductId);if(current!=null){cart.Items.Remove(current);if(current.Quantity>item.Quantity)cart.Items.Add(current with{Quantity=current.Quantity-item.Quantity});}}if(disposition=="REMOVE")cart.Items.RemoveAll(i=>q.Unavailable.Any(u=>u.ProductId==i.ProductId));await Put(cart.Id,actor,"CART",cart with{Version=checked(cart.Version+1)},ct);}return order;
  }
  private static void Version(Order o,JsonElement x) {if(o.Version!=Count(x,"expectedVersion",1,int.MaxValue))throw new CommerceConflict("ORDER_VERSION_CHANGED");}
  private async Task Refund(Order o,long cash,long credit,CancellationToken ct) {
-  Transfer(o.Id,"ORDER_CASH:"+o.Id,"BUYER_CASH:"+o.BuyerId,cash,"CASH");Transfer(o.Id,"ORDER_CREDIT:"+o.Id,"HOUSEHOLD_CREDIT:"+o.CreditGrantId,credit,"SUPPORT");
-  var wallet=await Wallet(o.BuyerId,ct);await SetWallet(o.BuyerId,checked(wallet.Wallet.BalanceRial+cash),ct);
-  if(credit>0&&o.CreditGrantId is Guid grantId){var g=await Get<CreditGrant>(grantId,"CREDIT",ct);await Put(g.Id,o.BuyerId,"CREDIT",g with{AvailableRial=checked(g.AvailableRial+credit)},ct);}
+  var fund=CreditLedgerAccounts.Kind(o.CreditFundKind);
+  if(credit>0){
+   if(o.CreditGrantId is not Guid grantId)throw new CommerceConflict("REFUND_FUNDING_UNVERIFIED");
+   var g=await Get<CreditGrant>(grantId,"CREDIT",ct);
+   if(g.AccountId!=o.BuyerId||CreditLedgerAccounts.Kind(g.FundKind)!=fund||checked(g.AvailableRial+credit)>g.GrantedRial)throw new CommerceConflict("REFUND_FUNDING_UNVERIFIED");
+   await Put(g.Id,o.BuyerId,"CREDIT",g with{AvailableRial=checked(g.AvailableRial+credit)},ct);
+   Transfer(o.Id,CreditLedgerAccounts.Order(o.Id,fund),CreditLedgerAccounts.Grant(o.CreditGrantId,fund),credit,fund);
+  }
+  Transfer(o.Id,"ORDER_CASH:"+o.Id,"BUYER_CASH:"+o.BuyerId,cash,"CASH");var wallet=await Wallet(o.BuyerId,ct);await SetWallet(o.BuyerId,checked(wallet.Wallet.BalanceRial+cash),ct);
  }
  private async Task<object> Cancel(Guid actor,JsonElement x,CancellationToken ct) {
   var o=await Get<Order>(Id(x,"orderId"),"ORDER",ct);if(o.BuyerId!=actor)throw new CommerceForbidden();Version(o,x);
@@ -538,7 +543,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var posted=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==o.Id&&j.Event=="MONEY_TRANSFER").ToListAsync(ct);
   if(posted.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||posted.Any(j=>j.ActorId!=o.BuyerId)||
      !CouponConsumptionLedger.HasExactTransfer(posted,"BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
-     !CouponConsumptionLedger.HasExactTransfer(posted,"HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
+     !CouponConsumptionLedger.HasExactTransfer(posted,CreditLedgerAccounts.Grant(o.CreditGrantId,o.CreditFundKind),CreditLedgerAccounts.Order(o.Id,o.CreditFundKind),o.CreditPaidRial,CreditLedgerAccounts.Kind(o.CreditFundKind)))
    throw new CommerceConflict("CANCELLATION_FUNDING_UNVERIFIED");
   await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);
   foreach(var item in o.Items){
@@ -765,7 +770,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   }
   if(transfers.Count!=(o.CashPaidRial>0?1:0)+(o.CreditPaidRial>0?1:0)||
      !HasExact("BUYER_CASH:"+o.BuyerId,"ORDER_CASH:"+o.Id,o.CashPaidRial,"CASH")||
-     !HasExact("HOUSEHOLD_CREDIT:"+o.CreditGrantId,"ORDER_CREDIT:"+o.Id,o.CreditPaidRial,"SUPPORT"))
+     !HasExact(CreditLedgerAccounts.Grant(o.CreditGrantId,o.CreditFundKind),CreditLedgerAccounts.Order(o.Id,o.CreditFundKind),o.CreditPaidRial,CreditLedgerAccounts.Kind(o.CreditFundKind)))
    throw new CommerceConflict("NONDELIVERY_FUNDING_UNVERIFIED");
   await Refund(o,o.CashPaidRial,o.CreditPaidRial,ct);
   o=o with{DeliveryResolution="NONDELIVERY_CONFIRMED",RefundState="REFUNDED",Version=checked(o.Version+1)};
@@ -1027,6 +1032,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     Bad("CREDIT_BALANCE_INVALID","CREDIT",credit.Id);
    if(!programsById.TryGetValue(credit.ProgramId,out var program))
     Bad("CREDIT_PROGRAM_MISSING","CREDIT",credit.Id);
+   else if((credit.FundKind=="WELFARE")!=(program.ProgramKind=="WELFARE")||credit.FundKind is not(null or "SUPPORT" or "WELFARE")||credit.FundKind=="WELFARE"&&credit.HouseholdKey!=null)
+    Bad("CREDIT_FUND_KIND_INVALID","CREDIT",credit.Id);
    else if(credit.CategoryIds.Except(program.CategoryIds).Any())
     Bad("CREDIT_CATEGORY_OUTSIDE_PROGRAM","CREDIT",credit.Id);
    if(credit.HouseholdKey is Guid householdKey &&
@@ -1186,7 +1193,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(kind=="CREDIT"&&(view=="BUYER"||!admin)) {
    var creditRows=await query.Where(d=>d.OwnerId==actor).ToListAsync(ct);
    var verifiedIds=new List<Guid>();
-   foreach(var creditRow in creditRows) {var grant=JsonSerializer.Deserialize<CreditGrant>(creditRow.Body)!;if(await IsSupportCreditVerified(actor,grant,ct))verifiedIds.Add(creditRow.Id);}
+   foreach(var creditRow in creditRows) {var grant=JsonSerializer.Deserialize<CreditGrant>(creditRow.Body)!;if(await IsBuyerCreditEligible(actor,grant,ct))verifiedIds.Add(creditRow.Id);}
    query=query.Where(d=>verifiedIds.Contains(d.Id));
   }
   if(view=="SELLER") {await Seller(actor,ct);query=kind is "ORDER" or "INCIDENT"?query.Where(d=>EF.Functions.JsonContains(d.Body,JsonSerializer.Serialize(new{SellerId=actor}))):query.Where(d=>d.OwnerId==actor);}

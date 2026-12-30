@@ -1420,7 +1420,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,beneficiaryResponse.StatusCode);
  Assert.Equal("SUPPORT_RECIPIENT",(await beneficiaryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("MemberGroup").GetString());
  Assert.Equal(HttpStatusCode.BadRequest,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="BENEFICIARY"})).StatusCode);
- Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="CI welfare",fundingReference="no-welfare-funding",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="WELFARE"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="CI welfare",fundingReference="no-hana-welfare-funding",fundingOrigin="HANA",allocationMode="ORGANIZATION_DEFINED",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="WELFARE"})).StatusCode);
  var rosterPath="/api/v1/organization/"+organizationId+"/roster";
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(rosterPath)).StatusCode);
  var managerRoster=await other.GetAsync(rosterPath);Assert.Equal(HttpStatusCode.OK,managerRoster.StatusCode);
@@ -1644,6 +1644,36 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"FOLLOWUP_ORGANIZATION_TICKET",orgFollow with{expectedMessageCount=4})).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await storeClient.GetAsync(orgSupportPath+"/"+orgTicketId+"/messages")).StatusCode);
  Assert.DoesNotContain(orgTicketId.ToString(),await (await other.GetAsync("/api/v1/me/tickets")).Content.ReadAsStringAsync(),StringComparison.OrdinalIgnoreCase);
+ // Welfare is organization-funded, separately posted, and available to a
+ // verified employee with no national-ID/household aid proof.
+ var welfareAccount=Guid.NewGuid();var welfareAddress=Guid.NewGuid();
+ identity.Accounts.Add(new(){Id=welfareAccount,NormalizedPhone="09129999889",PhoneVerifiedAtUtc=clock.UtcNow,CreatedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ var welfareMember=await Command(admin,"GRANT_ORGANIZATION_MEMBER",new{organizationId=commercialId,accountId=welfareAccount,role="BENEFICIARY",memberGroup="EMPLOYEE"});
+ var welfareProgram=await Command(admin,"CREATE_PROGRAM",new{name="رفاه کارکنان آزمون",fundingReference="CI employer approved funding",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId=commercialId,programKind="WELFARE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED"});
+ var welfareProgramId=welfareProgram.GetProperty("Id").GetGuid();var welfareInput=new{programId=welfareProgramId,approvalReference="CI employer approved employee amounts",beneficiaries=new[]{new{accountId=welfareAccount,amountRial=1000}}};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(stranger,"ALLOCATE_WELFARE_CREDIT",welfareInput));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(admin,"ALLOCATE_WELFARE_CREDIT",welfareInput with{beneficiaries=new[]{new{accountId=buyer,amountRial=1000}}}));
+ var welfareAllocation=await Command(admin,"ALLOCATE_WELFARE_CREDIT",welfareInput);var welfareGrant=welfareAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
+ Assert.Equal("WELFARE",welfareAllocation.GetProperty("grants")[0].GetProperty("FundKind").GetString());
+ Assert.Equal(JsonValueKind.Null,welfareAllocation.GetProperty("grants")[0].GetProperty("HouseholdKey").ValueKind);
+ Assert.Equal("VERIFICATION_REQUIRED",JsonSerializer.SerializeToElement(await service.BuyerProfileAsync(welfareAccount,CancellationToken.None)).GetProperty("supportiveCreditIdentity").GetString());
+ Assert.Single(JsonSerializer.SerializeToElement(await service.ReadAsync(welfareAccount,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
+ await Command(welfareAccount,"SAVE_BUYER_NAME",new{name="CI employee",expectedVersion=0});
+ await Command(welfareAccount,"SAVE_ADDRESS",new{addressId=welfareAddress,cityId=city,text="CI employee address",latitude=35m,longitude=51m});
+ var welfareOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+ await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=20,stock=4,expectedVersion=welfareOffer.Version});
+ await Command(welfareAccount,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var welfareQuote=await Command(welfareAccount,"CREATE_QUOTE",new{sellerId=seller,addressId=welfareAddress,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var welfareOrder=await Command(welfareAccount,"PLACE_ORDER",new{quoteId=welfareQuote.GetProperty("Id").GetGuid(),creditGrantId=welfareGrant,unavailableDisposition="KEEP"});
+ var welfareOrderId=welfareOrder.GetProperty("Id").GetGuid();Assert.Equal("WELFARE",welfareOrder.GetProperty("CreditFundKind").GetString());Assert.Equal(20L,welfareOrder.GetProperty("CreditPaidRial").GetInt64());
+ await Command(admin,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=welfareMember.GetProperty("Id").GetGuid()});
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.ReadAsync(welfareAccount,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
+ await Command(welfareAccount,"CANCEL_ORDER",new{orderId=welfareOrderId,expectedVersion=1,confirmCancellation=true,cashRefundRial=0,creditRefundRial=20});
+ Assert.Equal(1000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==welfareGrant)).Body)!.AvailableRial);
+ var welfareLedger=await db.Journal.AsNoTracking().Where(j=>j.ResourceId==welfareOrderId&&j.Event=="MONEY_TRANSFER").ToListAsync();
+ Assert.Equal(2,welfareLedger.Count);Assert.All(welfareLedger,j=>Assert.Equal("WELFARE",JsonSerializer.Deserialize<JsonElement>(j.Body).GetProperty("fundKind").GetString()));
+ Assert.DoesNotContain(welfareLedger,j=>j.Body.Contains("HOUSEHOLD_CREDIT:")||j.Body.Contains("BUYER_CASH:"));
+
 
 
 

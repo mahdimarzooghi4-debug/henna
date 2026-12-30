@@ -45,6 +45,7 @@ export const adminRetryActions = [
   "CREATE_PROGRAM",
   "ALLOCATE_CREDIT",
   "ALLOCATE_ORGANIZATION_CREDIT",
+  "ALLOCATE_WELFARE_CREDIT",
   "BUILD_SETTLEMENTS",
   "ASSESS_WITHDRAWAL_SLA",
 ] as const;
@@ -67,6 +68,7 @@ export function adminRetrySuccessMessage(action: string) {
       "برنامه اعتبار ثبت شد؛ تأمین مالی بیرونی از این عملیات استنتاج نمی‌شود.",
     ALLOCATE_CREDIT: "تخصیص اعتبار با فرمول سرور ثبت شد.",
     ALLOCATE_ORGANIZATION_CREDIT: "مبالغ مصوب سازمان تخصیص داده شد.",
+    ALLOCATE_WELFARE_CREDIT:"اعتبار رفاهی مصوب تخصیص داده شد.",
     BUILD_SETTLEMENTS:
       "تسویه‌های واجد شرایط فقط آماده شدند؛ انتقال بانکی انجام نشده است.",
     ASSESS_WITHDRAWAL_SLA:
@@ -128,10 +130,10 @@ function validActionBody(action: string, body: unknown) {
       text(value.evidenceReference);
 
   if (action === "CREATE_PROGRAM")
-    return exactKeys(value, [
+    return (exactKeys(value, [
       "name", "fundingReference", "fundedRial", "expiresAtUtc",
       "categoryIds", "organizationId","fundingOrigin","allocationMode",
-    ]) &&
+    ])|| (exactKeys(value,["name","fundingReference","fundedRial","expiresAtUtc","categoryIds","organizationId","fundingOrigin","allocationMode","programKind"])&&value.programKind==="WELFARE"&&value.fundingOrigin==="ORGANIZATION"&&value.allocationMode==="ORGANIZATION_DEFINED")) &&
       text(value.name) && text(value.fundingReference) &&
       safeInt(value.fundedRial) &&
       typeof value.expiresAtUtc === "string" &&
@@ -140,6 +142,7 @@ function validActionBody(action: string, body: unknown) {
       (value.organizationId === null || adminOperationId(value.organizationId))&&
       ((value.fundingOrigin==="HANA"&&value.allocationMode==="HANA_MODEL")||(value.fundingOrigin==="ORGANIZATION"&&adminOperationId(value.organizationId)&&["HANA_MODEL","ORGANIZATION_DEFINED"].includes(String(value.allocationMode))));
 
+  if(action==="ALLOCATE_WELFARE_CREDIT")return exactKeys(value,["programId","approvalReference","beneficiaries"])&&adminOperationId(value.programId)&&text(value.approvalReference)&&Array.isArray(value.beneficiaries)&&value.beneficiaries.length>0&&value.beneficiaries.length<=500&&value.beneficiaries.every(raw=>{const b=row(raw);return !!b&&exactKeys(b,["accountId","amountRial"])&&adminOperationId(b.accountId)&&safeInt(b.amountRial)&&Number(b.amountRial)>0;});
   if(action==="ALLOCATE_ORGANIZATION_CREDIT")return exactKeys(value,["programId","approvalReference","beneficiaries"])&&adminOperationId(value.programId)&&text(value.approvalReference)&&Array.isArray(value.beneficiaries)&&value.beneficiaries.length>0&&value.beneficiaries.length<=500&&value.beneficiaries.every(raw=>{const b=row(raw);return !!b&&exactKeys(b,["accountId","householdKey","amountRial"])&&adminOperationId(b.accountId)&&adminOperationId(b.householdKey)&&safeInt(b.amountRial)&&Number(b.amountRial)>0;});
 
   if (action === "ALLOCATE_CREDIT")

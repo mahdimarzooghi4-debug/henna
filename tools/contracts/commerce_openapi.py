@@ -33,6 +33,9 @@ for name,parameters in records:
             t,n=part.strip().split(' ',1);n=n.split('=')[0].strip()
             fields[n[0].lower()+n[1:] if camel else n]=cstype(t,camel)
         S[('Public' if camel else '')+name]=obj(fields)
+for name,field in (('CreditGrant','FundKind'),('PublicCreditGrant','fundKind'),('Order','CreditFundKind'),('PublicOrder','creditFundKind')):
+    S[name]['properties'][field]={'anyOf':[enum('SUPPORT','WELFARE'),{'type':'null'}]}
+    S[name]['required'].remove(field)
 for name in ('Quote','PublicQuote'):
     S[name]['required'].remove('SellerAvailabilityVersion' if name=='Quote' else 'sellerAvailabilityVersion')
 # Legacy unverified wallet holds predate the optional verified-destination snapshot.
@@ -116,6 +119,7 @@ command('CREATE_PROGRAM',{'name':text(120),'fundingReference':text(),'fundedRial
 scores=obj({k:integer(0,3) for k in ('health','hardship','age','size','care','education')})
 beneficiary=obj({'accountId':uuid,'householdKey':uuid,'geographicFactor':{'type':'number','exclusiveMinimum':0},'scores':scores})
 command('ALLOCATE_CREDIT',{'programId':uuid,'poolRial':integer(1),'beneficiaries':arr(beneficiary,minItems=1,maxItems=500)},obj({'grants':arr(ref('CreditGrant')),'unallocatedRial':integer(),'formulaVersion':text()}),permission='FINANCE or ADMIN; HENA_MODEL or legacy model-only')
+command('ALLOCATE_WELFARE_CREDIT',{'programId':uuid,'approvalReference':text(1000),'beneficiaries':arr(obj({'accountId':uuid,'amountRial':integer(1)}),minItems=1,maxItems=500)},obj({'grants':arr(ref('CreditGrant')),'unallocatedRial':integer(),'allocationMode':enum('ORGANIZATION_DEFINED'),'programKind':enum('WELFARE'),'approvalReference':text(1000)}),permission='FINANCE or ADMIN; organization-funded employee welfare only, verified membership, no support model or cash withdrawal')
 command('ALLOCATE_ORGANIZATION_CREDIT',{'programId':uuid,'approvalReference':text(1000),'beneficiaries':arr(obj({'accountId':uuid,'householdKey':uuid,'amountRial':integer(1)}),minItems=1,maxItems=500)},obj({'grants':arr(ref('CreditGrant')),'unallocatedRial':integer(),'allocationMode':enum('ORGANIZATION_DEFINED'),'approvalReference':text(1000)}),permission='FINANCE or ADMIN; exact approved organization-funded supportive program, own recipients only; never HANA funds')
 command('LINK_HOUSEHOLD',{'accountId':uuid,'householdKey':uuid,'evidenceReference':text()},ref('CommerceHouseholdLink'),permission='FINANCE or ADMIN')
 command('REPORT_INCIDENT',{'orderId':uuid,'orderItemId':uuid,'type':enum('DAMAGED_ITEM','MISSING_ITEM'),'quantity':integer(1,999),'evidenceId':uuid},ref('Incident'))

@@ -6,6 +6,7 @@ export type BuyerCredit = {
   availableRial: number;
   expiresAtUtc: string;
   categoryIds: string[];
+  fundKind?:"WELFARE";
 };
 export type BuyerCreditsPage = { items: BuyerCredit[]; page: number; pageSize: 20 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,6 +33,8 @@ export function parseBuyerCreditsPage(input: unknown, expectedPage: number): Buy
     const pascal=keys.map(k=>k[0].toUpperCase()+k.slice(1));
     const lower=keys.every(k=>Object.hasOwn(entry,k)),upper=pascal.every(k=>Object.hasOwn(entry,k));
     if(lower===upper||lower&&pascal.some(k=>Object.hasOwn(entry,k))||upper&&keys.some(k=>Object.hasOwn(entry,k)))return null;
+    if(lower&&Object.hasOwn(entry,"FundKind")||upper&&Object.hasOwn(entry,"fundKind"))return null;
+    const kind=lower?entry.fundKind:entry.FundKind;if(kind!=null&&kind!=="SUPPORT"&&kind!=="WELFARE")return null;
     const raw:Record<string,unknown>=lower?entry:Object.fromEntries(keys.map((k,i)=>[k,entry[pascal[i]]]));
     if (!obj(raw) || !isId(raw.id) || !isId(raw.programId) ||
         !rial(raw.grantedRial) || raw.grantedRial <= 0 ||
@@ -45,7 +48,7 @@ export function parseBuyerCreditsPage(input: unknown, expectedPage: number): Buy
     items.push({
       id: raw.id, programId: raw.programId,
       grantedRial: raw.grantedRial, availableRial: raw.availableRial,
-      expiresAtUtc: raw.expiresAtUtc, categoryIds: raw.categoryIds,
+      expiresAtUtc: raw.expiresAtUtc, categoryIds: raw.categoryIds,...(kind==="WELFARE"?{fundKind:"WELFARE" as const}:{}),
     });
   }
   return { items, page: expectedPage, pageSize: 20 };
