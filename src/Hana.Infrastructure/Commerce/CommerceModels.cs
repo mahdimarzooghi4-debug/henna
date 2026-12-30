@@ -18,7 +18,7 @@ public sealed record Order(Guid Id,Guid BuyerId,Guid SellerId,string PurchaseTyp
     DateTimeOffset? ReceivedAtUtc,DateTimeOffset? HandoffAtUtc,string? CancelledBy=null,string? CancellationReason=null,string? DeliveryResolution=null);
 public sealed record CashWallet(Guid AccountId,long BalanceRial);
 public sealed record CreditGrant(Guid Id,Guid AccountId,Guid ProgramId,long GrantedRial,long AvailableRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? HouseholdKey=null);
-public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null,string? ProgramKind=null);
+public sealed record CreditProgram(Guid Id,string Name,string FundingReference,long FundedRial,long UnallocatedRial,DateTimeOffset ExpiresAtUtc,List<Guid> CategoryIds,Guid? OrganizationId=null,string? ProgramKind=null,string? FundingOrigin=null,string? AllocationMode=null);
 public sealed record Incident(Guid Id,Guid OrderId,Guid OrderItemId,Guid BuyerId,Guid SellerId,string Type,int Quantity,string EvidenceReference,
     string State,DateTimeOffset ReportedAtUtc,DateTimeOffset? ApprovedAtUtc,DateTimeOffset? ReturnDueAtUtc,
     DateTimeOffset? FirstContactAtUtc,DateTimeOffset? DoorVisitAtUtc,DateTimeOffset? CollectedAtUtc,bool PenaltyApplied,long RefundRial);

@@ -122,6 +122,8 @@ export type AdminProgram = {
   expiresAtUtc: string;
   categoryIds: string[];
   organizationId: string | null;
+  fundingOrigin?: "HANA"|"ORGANIZATION";
+  allocationMode?: "HANA_MODEL"|"ORGANIZATION_DEFINED";
 };
 export type AdminCredit = {
   id: string;
@@ -287,7 +289,7 @@ const parseProgram = (value: unknown): AdminProgram | null => {
     (organizationId===null || adminOperationId(organizationId))
     ? {id:x.Id,name:x.Name,fundedRial:x.FundedRial,
       unallocatedRial:x.UnallocatedRial,expiresAtUtc:x.ExpiresAtUtc,
-      categoryIds,organizationId:organizationId as string|null}:null;
+      categoryIds,organizationId:organizationId as string|null,...(x.FundingOrigin==="HANA"||x.FundingOrigin==="ORGANIZATION"?{fundingOrigin:x.FundingOrigin}:{}),...(x.AllocationMode==="HANA_MODEL"||x.AllocationMode==="ORGANIZATION_DEFINED"?{allocationMode:x.AllocationMode}:{})}:null;
 };
 const parseCredit = (value: unknown): AdminCredit | null => {
   const x=row(value), categoryIds=ids(x?.CategoryIds,100);
@@ -369,7 +371,7 @@ function clientToBackendShape(
     case "programs": return {
       Id:x.id,Name:x.name,FundedRial:x.fundedRial,
       UnallocatedRial:x.unallocatedRial,ExpiresAtUtc:x.expiresAtUtc,
-      CategoryIds:x.categoryIds,OrganizationId:x.organizationId,
+      CategoryIds:x.categoryIds,OrganizationId:x.organizationId,FundingOrigin:x.fundingOrigin,AllocationMode:x.allocationMode,
     };
     case "credits": return {
       Id:x.id,AccountId:x.accountId,ProgramId:x.programId,
@@ -426,6 +428,11 @@ export function parseAdminCommandResponse(
   if(action==="SET_STAFF_PERMISSION") return parsePermission(value);
   if(action==="CREATE_PROGRAM") return parseProgram(value);
   if(action==="LINK_HOUSEHOLD") return parseHousehold(value);
+  if(action==="ALLOCATE_ORGANIZATION_CREDIT"){
+    const x=row(value);if(!x||!Array.isArray(x.grants)||x.grants.length>500||!int(x.unallocatedRial)||x.allocationMode!=="ORGANIZATION_DEFINED"||!text(x.approvalReference,1000))return null;
+    const grants:AdminCredit[]=[];for(const raw of x.grants){const grant=parseCredit(raw);if(!grant)return null;grants.push(grant);}
+    return {grants,unallocatedRial:x.unallocatedRial,allocationMode:x.allocationMode};
+  }
   if(action==="ALLOCATE_CREDIT"){
     const x=row(value);
     if(!x || !Array.isArray(x.grants) || x.grants.length>500 ||

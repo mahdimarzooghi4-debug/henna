@@ -111,6 +111,7 @@ async function main(){
       assert.equal(input.fundedRial,10000);
       assert.deepEqual(input.categoryIds,[CATEGORY]);
       assert.equal(input.organizationId,null);
+      assert.equal(input.fundingOrigin,"HANA");assert.equal(input.allocationMode,"HANA_MODEL");
       assert.ok(Number.isFinite(Date.parse(input.expiresAtUtc)));
       programs=[{id:PROGRAM,name:"برنامه مرورگر",fundedRial:10000,
         unallocatedRial:10000,expiresAtUtc:input.expiresAtUtc,

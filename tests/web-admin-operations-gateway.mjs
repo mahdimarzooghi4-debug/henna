@@ -98,7 +98,7 @@ async function main(){
       assert.deepEqual(JSON.parse(body),{
         name:"CI program",fundingReference:"source-ci",fundedRial:10000,
         expiresAtUtc:"2026-12-05T05:00:00.000Z",
-        categoryIds:[CATEGORY],organizationId:null,
+        categoryIds:[CATEGORY],organizationId:null,fundingOrigin:"HANA",allocationMode:"HANA_MODEL",
       });
       return res.end(JSON.stringify({
         Id:PROGRAM,Name:"CI program",FundingReference:"private-funding",
@@ -222,7 +222,7 @@ async function main(){
   const created=await command("CREATE_PROGRAM",{
     name:"CI program",fundingReference:"source-ci",fundedRial:10000,
     expiresAtUtc:"2026-12-05T05:00:00.000Z",
-    categoryIds:[CATEGORY],organizationId:null,ignored:"secret",
+    categoryIds:[CATEGORY],organizationId:null,fundingOrigin:"HANA",allocationMode:"HANA_MODEL",ignored:"secret",
   });
   assert.equal(created.status,200);
   assert.equal((await created.json()).id,PROGRAM);

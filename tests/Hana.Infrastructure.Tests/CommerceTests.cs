@@ -404,7 +404,7 @@ public sealed class CommerceTests
  Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==publishedKey&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var households=new Dictionary<Guid,Guid>{{buyer,Guid.NewGuid()},{stranger,Guid.NewGuid()}};
  foreach(var pair in households)await Command(admin,"LINK_HOUSEHOLD",new{accountId=pair.Key,householdKey=pair.Value,evidenceReference="CI verified household mapping"});
- var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
+ var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  var allocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
  Assert.Equal(AllocationWeightProfile.Baseline.Version,allocation.GetProperty("formulaVersion").GetString());
  Assert.Equal(JsonValueKind.Null,allocation.GetProperty("runtimeProposalId").ValueKind);
@@ -416,7 +416,7 @@ public sealed class CommerceTests
  var promotedService=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,
   new FixedRuntimeProfileProvider(promotedProposalId,promotedProfile));
  Task<JsonElement> PromotedCommand(Guid actor,string action,object input,Guid? key=null)=>promotedService.ExecuteAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input));
- var promotedProgram=await PromotedCommand(admin,"CREATE_PROGRAM",new{name="CI promoted runtime",fundingReference="approved-promoted-ci",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
+ var promotedProgram=await PromotedCommand(admin,"CREATE_PROGRAM",new{name="CI promoted runtime",fundingReference="approved-promoted-ci",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  // The approved source pool formula continues to apply promoted household
  // weights and unchanged, non-identical geographic factors independently.
  const decimal buyerGeography=.8m, otherGeography=1.2m;
@@ -1119,7 +1119,7 @@ public sealed class CommerceTests
  Assert.Equal(10000L,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
  var currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=1,expectedVersion=currentOffer.Version})).StatusCode);
- var p2=await Post(operatorClient,"CREATE_PROGRAM",new{name="Race CI",fundingReference="race-approved",fundedRial=4000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category}});Assert.Equal(HttpStatusCode.OK,p2.StatusCode);
+ var p2=await Post(operatorClient,"CREATE_PROGRAM",new{name="Race CI",fundingReference="race-approved",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=4000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category}});Assert.Equal(HttpStatusCode.OK,p2.StatusCode);
  var program2=(await p2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  var allocationResponse=await Post(operatorClient,"ALLOCATE_CREDIT",new{programId=program2,poolRial=4000,beneficiaries=new[]{buyer,stranger}.Select(a=>new{accountId=a,householdKey=households[a],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}})});
  Assert.Equal(HttpStatusCode.OK,allocationResponse.StatusCode);var grants=(await allocationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("grants").EnumerateArray().ToDictionary(g=>g.GetProperty("AccountId").GetGuid(),g=>g.GetProperty("Id").GetGuid());
@@ -1293,7 +1293,7 @@ public sealed class CommerceTests
  Assert.Single(fulfillmentEvents,n=>n.Code=="CONFIRM_PICKUP"&&n.AccountId==seller);
  Assert.Equal(4,fulfillmentEvents.Length); // one original placement, two seller states and one confirmation
 
- var tinyProgram=await Command(admin,"CREATE_PROGRAM",new{name="Rounding CI",fundingReference="rounding-approved",fundedRial=1,expiresAtUtc=clock.UtcNow.AddDays(1),categoryIds=new[]{category}});
+ var tinyProgram=await Command(admin,"CREATE_PROGRAM",new{name="Rounding CI",fundingReference="rounding-approved",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=1,expiresAtUtc=clock.UtcNow.AddDays(1),categoryIds=new[]{category}});
  var tinyAllocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=tinyProgram.GetProperty("Id").GetGuid(),poolRial=1,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=0,hardship=0,age=0,size=0,care=0,education=0}}}});var tinyCredit=tinyAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
  currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1,stock=3,expectedVersion=currentOffer.Version});await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=3});
@@ -1419,7 +1419,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,beneficiaryResponse.StatusCode);
  Assert.Equal("SUPPORT_RECIPIENT",(await beneficiaryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("MemberGroup").GetString());
  Assert.Equal(HttpStatusCode.BadRequest,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=seller,role="BENEFICIARY"})).StatusCode);
- Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="CI welfare",fundingReference="no-welfare-funding",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="WELFARE"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",new{name="CI welfare",fundingReference="no-welfare-funding",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="WELFARE"})).StatusCode);
  var rosterPath="/api/v1/organization/"+organizationId+"/roster";
  Assert.Equal(HttpStatusCode.NotFound,(await customer.GetAsync(rosterPath)).StatusCode);
  var managerRoster=await other.GetAsync(rosterPath);Assert.Equal(HttpStatusCode.OK,managerRoster.StatusCode);
@@ -1428,7 +1428,7 @@ public sealed class CommerceTests
  Assert.Equal(2,rosterBody.GetProperty("items").GetArrayLength());
  Assert.All(rosterBody.GetProperty("items").EnumerateArray(),m=>Assert.Equal(5,m.EnumerateObject().Count()));
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync("/api/v1/organization/"+Guid.NewGuid()+"/roster")).StatusCode);
- var orgProgram=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI organization program",fundingReference="private-funding-ref",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId});
+ var orgProgram=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI organization program",fundingReference="private-funding-ref",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=5000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId});
  Assert.Equal(HttpStatusCode.OK,orgProgram.StatusCode);
  var organizationDashboard=await other.GetAsync("/api/v1/organization/dashboard");
  Assert.Equal(HttpStatusCode.OK,organizationDashboard.StatusCode);
@@ -1446,7 +1446,7 @@ public sealed class CommerceTests
  var foreignOrganizationId=(await foreignOrganizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=seller,role="MANAGER"})).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"})).StatusCode);
- var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
+ var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundingOrigin="ORGANIZATION",allocationMode="HANA_MODEL",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
  Assert.Equal(HttpStatusCode.OK,foreignProgramResponse.StatusCode);
  var foreignProgramId=(await foreignProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  Assert.Equal(HttpStatusCode.Forbidden,(await operatorClient.GetAsync("/api/v1/organization/dashboard")).StatusCode);
@@ -1484,6 +1484,37 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"REVOKE_ORGANIZATION_MEMBER",new{membershipId=additionalMembershipId})).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/organization/dashboard")).StatusCode);
  Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(rosterPath)).StatusCode);
+ // One supportive organization has BOTH a staff member and an aid recipient.
+ // A commercial organization cannot sponsor support credit. Funding origin
+ // is independent of organization type and cannot be bypassed by selecting
+ // organization-defined allocation for Hena funds.
+ Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=stranger,role="BENEFICIARY",memberGroup="EMPLOYEE"})).StatusCode);
+ var bothGroups=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP").ToListAsync()).Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!).Where(m=>m.OrganizationId==organizationId&&m.Role=="BENEFICIARY").ToList();
+ Assert.Contains(bothGroups,m=>m.MemberGroup=="EMPLOYEE"&&m.AccountId==stranger);
+ Assert.Contains(bothGroups,m=>m.MemberGroup=="SUPPORT_RECIPIENT"&&m.AccountId==buyer);
+ var manualProposal=new{name="اختصاص سازمان",fundingReference="organization-approved-manual-ci",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="SUPPORTIVE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED"};
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{fundingOrigin="HANA"})).StatusCode);
+ var commercialResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI commercial",registrationReference="commercial-ci",cooperationType="COMMERCIAL"});
+ Assert.Equal(HttpStatusCode.OK,commercialResponse.StatusCode);
+ var commercialId=(await commercialResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=commercialId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{organizationId=commercialId})).StatusCode);
+ var manualProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",manualProposal);
+ Assert.Equal(HttpStatusCode.OK,manualProgramResponse.StatusCode);
+ var manualProgramId=(await manualProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var hanaProgramId=(await orgProgram.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var approvedManual=new{programId=manualProgramId,approvalReference="verified organizational amounts CI",beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],amountRial=1200}}};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual with{programId=hanaProgramId})).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual with{beneficiaries=new[]{new{accountId=stranger,householdKey=households[stranger],amountRial=1200}}})).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"ALLOCATE_CREDIT",new{programId=manualProgramId,poolRial=1200,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}})).StatusCode);
+ var manualAllocated=await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual);
+ Assert.Equal(HttpStatusCode.OK,manualAllocated.StatusCode);
+ var manualResult=await manualAllocated.Content.ReadFromJsonAsync<JsonElement>();
+ Assert.Equal("ORGANIZATION_DEFINED",manualResult.GetProperty("allocationMode").GetString());
+ Assert.Equal(1200L,manualResult.GetProperty("grants")[0].GetProperty("GrantedRial").GetInt64());
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual)).StatusCode);
+
 
  // Legal quote is bound to the exact company revision; the stored invoice request
  // is private, not issued by a fiscal provider, and retains the original snapshot.

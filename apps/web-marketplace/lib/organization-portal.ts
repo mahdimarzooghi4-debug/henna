@@ -39,6 +39,8 @@ export type OrganizationProgramItem = {
   organizationId: string;
   name: string;
   programKind?: "SUPPORTIVE"|"WELFARE";
+  fundingOrigin?: "HANA"|"ORGANIZATION";
+  allocationMode?: "HANA_MODEL"|"ORGANIZATION_DEFINED";
   fundedRial: number;
   unallocatedRial: number;
   expiresAtUtc: string;
@@ -101,6 +103,9 @@ export function parseOrganizationDashboard(
         !utc(item.expiresAtUtc) || !integer(item.categoryCount, 1, 100))
       return null;
     if(item.programKind!==undefined&&item.programKind!=="SUPPORTIVE"&&item.programKind!=="WELFARE")return null;
+    if(item.fundingOrigin!=null&&item.fundingOrigin!=="HANA"&&item.fundingOrigin!=="ORGANIZATION")return null;
+    if(item.allocationMode!=null&&item.allocationMode!=="HANA_MODEL"&&item.allocationMode!=="ORGANIZATION_DEFINED")return null;
+    if(item.allocationMode==="ORGANIZATION_DEFINED"&&item.fundingOrigin!=="ORGANIZATION")return null;
     const programId = item.id.toLowerCase();
     if (programIds.has(programId)) return null;
     programIds.add(programId);
@@ -113,6 +118,8 @@ export function parseOrganizationDashboard(
       organizationId: item.organizationId.toLowerCase(),
       name: item.name.trim(),
       ...(item.programKind==="SUPPORTIVE"||item.programKind==="WELFARE"?{programKind:item.programKind}:{}),
+      ...(item.fundingOrigin==="HANA"||item.fundingOrigin==="ORGANIZATION"?{fundingOrigin:item.fundingOrigin}:{}),
+      ...(item.allocationMode==="HANA_MODEL"||item.allocationMode==="ORGANIZATION_DEFINED"?{allocationMode:item.allocationMode}:{}),
       fundedRial: item.fundedRial,
       unallocatedRial: item.unallocatedRial,
       expiresAtUtc: item.expiresAtUtc,

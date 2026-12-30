@@ -118,6 +118,10 @@ export default function AdminOperationsPage(){
   const [programExpires,setProgramExpires]=useState("");
   const [programCategories,setProgramCategories]=useState("");
   const [programOrganization,setProgramOrganization]=useState("");
+  const [fundingOrigin,setFundingOrigin]=useState<"HANA"|"ORGANIZATION">("HANA");
+  const [allocationMode,setAllocationMode]=useState<"HANA_MODEL"|"ORGANIZATION_DEFINED">("HANA_MODEL");
+  const [manualApproval,setManualApproval]=useState("");
+  const [manualRows,setManualRows]=useState("");
   const [allocationProgram,setAllocationProgram]=useState("");
   const [allocationPool,setAllocationPool]=useState("");
   const [allocationBeneficiaries,setAllocationBeneficiaries]=useState("");
@@ -372,7 +376,7 @@ export default function AdminOperationsPage(){
     if(!Number.isFinite(date.getTime())){setNotice("زمان انقضا معتبر نیست.");return;}
     void command("CREATE_PROGRAM",{name:programName,
       fundingReference:programFunding,fundedRial:amount,
-      expiresAtUtc:date.toISOString(),categoryIds,organizationId},
+      expiresAtUtc:date.toISOString(),categoryIds,organizationId,fundingOrigin,allocationMode:fundingOrigin==="HANA"?"HANA_MODEL":allocationMode},
       "برنامه اعتبار ثبت شد؛ تأمین مالی بیرونی از این عملیات استنتاج نمی‌شود.");
   };
   const allocateCredit=(event:FormEvent)=>{
@@ -603,6 +607,8 @@ export default function AdminOperationsPage(){
               value={programCategories} onChange={e=>setProgramCategories(e.target.value)}/>
             <input className="field__input" placeholder="UUID سازمان (اختیاری)"
               value={programOrganization} onChange={e=>setProgramOrganization(e.target.value)}/>
+            <label>منبع اعتبار<select className="field__input" value={fundingOrigin} onChange={e=>{setFundingOrigin(e.target.value as "HANA"|"ORGANIZATION");setAllocationMode("HANA_MODEL");}}><option value="HANA">اعتبار خود حنا</option><option value="ORGANIZATION">اعتبار سازمان</option></select></label>
+            <label>روش تخصیص<select className="field__input" value={fundingOrigin==="HANA"?"HANA_MODEL":allocationMode} disabled={fundingOrigin==="HANA"} onChange={e=>setAllocationMode(e.target.value as "HANA_MODEL"|"ORGANIZATION_DEFINED")}><option value="HANA_MODEL">مدل تخصیص حنا</option>{fundingOrigin==="ORGANIZATION"&&<option value="ORGANIZATION_DEFINED">مبالغ تعیین‌شده توسط سازمان</option>}</select></label>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ایجاد برنامه اعتبار</button>
           </form>
           <form onSubmit={allocateCredit} className="admin-ops__form">
@@ -617,9 +623,15 @@ export default function AdminOperationsPage(){
               onChange={e=>setAllocationBeneficiaries(e.target.value)}/>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>اجرای تخصیص</button>
           </form>
+          <form className="admin-ops__form" onSubmit={e=>{e.preventDefault();let beneficiaries:unknown;try{beneficiaries=JSON.parse(manualRows);}catch{setNotice("فهرست مبالغ معتبر نیست.");return;}if(!adminOperationId(allocationProgram)||!manualApproval.trim()){setNotice("برنامه و مرجع تأیید ضروری است.");return;}void command("ALLOCATE_ORGANIZATION_CREDIT",{programId:allocationProgram,approvalReference:manualApproval,beneficiaries},"مبالغ مصوب سازمان تخصیص داده شد.");}}>
+            <h3>تخصیص اعتبار سازمانی با مبالغ مصوب</h3><input className="field__input" placeholder="شناسه برنامه سازمانی" value={allocationProgram} onChange={e=>setAllocationProgram(e.target.value)}/>
+            <input className="field__input" placeholder="مرجع تأیید مالی" value={manualApproval} onChange={e=>setManualApproval(e.target.value)}/>
+            <textarea className="field__input admin-ops__textarea" aria-label="فهرست مبالغ مصوب سازمان" value={manualRows} onChange={e=>setManualRows(e.target.value)} placeholder={'[{"accountId":"UUID","householdKey":"UUID","amountRial":1000}]'}/>
+            <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>تأیید و ثبت مبالغ سازمان</button>
+          </form>
           <h3>برنامه‌ها</h3>
           <Resource state={programs} empty="برنامه‌ای ثبت نشده است.">
-            {item=><p key={item.id}><b>{item.name}</b> — {adminRial(item.fundedRial)} — مانده {adminRial(item.unallocatedRial)} — انقضا {adminTime(item.expiresAtUtc)}</p>}
+            {item=><p key={item.id}><b>{item.name}</b> — {adminRial(item.fundedRial)} · {item.fundingOrigin==="HANA"?"اعتبار حنا":item.fundingOrigin==="ORGANIZATION"?"اعتبار سازمان":"منبع قدیمی"} · {item.allocationMode==="ORGANIZATION_DEFINED"?"تخصیص سازمان":"مدل حنا"} — مانده {adminRial(item.unallocatedRial)} — انقضا {adminTime(item.expiresAtUtc)}</p>}
           </Resource>
           <h3>اعتبارها</h3>
           <Resource state={credits} empty="اعتباری تخصیص نیافته است.">

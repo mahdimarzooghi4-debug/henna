@@ -135,7 +135,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
               <dl className="seller-commerce__facts">
                 <div><dt>انقضا</dt><dd>{organizationDate(selection.program.expiresAtUtc)}</dd></div>
                 <div><dt>وضعیت تاریخ انقضا</dt><dd>{organizationProgramExpiryLabel(organizationProgramExpiry(selection.program, state.fetchedAt))}</dd></div>
-                <div><dt>اعتبار ثبت‌شده</dt><dd>{organizationRial(selection.program.fundedRial)}</dd></div>
+                <div><dt>منبع اعتبار</dt><dd>{selection.program.fundingOrigin==="HANA"?"حنا":selection.program.fundingOrigin==="ORGANIZATION"?"سازمان":"تعیین‌نشده (سابقه قدیمی)"}</dd></div><div><dt>روش تخصیص</dt><dd>{selection.program.allocationMode==="ORGANIZATION_DEFINED"?"مبالغ مصوب سازمان":selection.program.allocationMode==="HANA_MODEL"?"مدل حنا":"مدل قبلی حنا"}</dd></div><div><dt>اعتبار ثبت‌شده</dt><dd>{organizationRial(selection.program.fundedRial)}</dd></div>
                 <div><dt>باقی‌مانده تخصیص</dt><dd>{organizationRial(selection.program.unallocatedRial)}</dd></div>
                 <div><dt>دستهٔ مجاز</dt><dd>{new Intl.NumberFormat("fa-IR").format(selection.program.categoryCount)}</dd></div>
               </dl>

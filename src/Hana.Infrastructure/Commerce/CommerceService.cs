@@ -31,7 +31,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
   var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
-  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
+  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD"};
   if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
   else if(support.Contains(action))await Permission(actor,"SUPPORT",ct);
@@ -64,7 +64,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
-   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct),
+   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),
    "REPORT_INCIDENT"=>await ReportIncident(actor,input,ct), "DECIDE_INCIDENT"=>await DecideIncident(actor,input,ct),
    "RETURN_CONTACT"=>await ReturnContact(actor,input,ct), "RETURN_VISIT"=>await ReturnVisit(actor,input,ct),
    "CONFIRM_RETURN"=>await ConfirmReturn(actor,input,ct), "VERIFY_UNAVAILABILITY"=>await VerifyUnavailable(actor,input,ct),
@@ -392,12 +392,17 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // Welfare is a distinct funding and ledger contract; never route it into SUPPORT.
   if(programKind=="WELFARE")throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
   Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind);await Put(p.Id,actor,"PROGRAM",p,ct);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,"PROGRAM_AVAILABLE:"+p.Id,p.FundedRial,"SUPPORT");return p;
+  var fundingOrigin=Text(x,"fundingOrigin");var allocationMode=Text(x,"allocationMode");
+  if(fundingOrigin is not("HANA" or "ORGANIZATION")||allocationMode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Allocation policy.");
+  if(fundingOrigin=="HANA"&&allocationMode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
+  if(fundingOrigin=="ORGANIZATION"&&organization is null)throw new CommerceConflict("FUNDING_ORGANIZATION_REQUIRED");
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),Text(x,"fundingReference"),Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,"PROGRAM_AVAILABLE:"+p.Id,p.FundedRial,"SUPPORT");return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
   if(program.ProgramKind is not(null or "SUPPORTIVE"))throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
   if(program.OrganizationId is Guid scopedOrg&&(await Get<CommerceOrganization>(scopedOrg,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(program.AllocationMode is not(null or "HANA_MODEL")||program.FundingOrigin is not(null or "HANA" or "ORGANIZATION"))throw new CommerceConflict("ALLOCATION_MODE_MISMATCH");
   var runtime=await allocationRuntimeProfile.CurrentAsync(ct);var profile=runtime.Profile;
   var beneficiaries=x.GetProperty("beneficiaries").EnumerateArray().ToArray();if(beneficiaries.Length is <1 or >500)throw new ArgumentException("Beneficiaries.");var pool=Money(x,"poolRial");if(pool>program.UnallocatedRial)throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");
   var links=await All<CommerceHouseholdLink>("HOUSEHOLD",ct);
@@ -408,6 +413,44 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   foreach(var w in weights){var amount=checked((long)decimal.Floor(pool*w.Weight/sum));assigned=checked(assigned+amount);var grant=new CreditGrant(Guid.NewGuid(),w.Account,program.Id,amount,amount,program.ExpiresAtUtc,program.CategoryIds,w.Household);await Put(grant.Id,w.Account,"CREDIT",grant,ct);Transfer(grant.Id,"PROGRAM_AVAILABLE:"+program.Id,"HOUSEHOLD_CREDIT:"+grant.Id,amount,"SUPPORT");grants.Add(grant);}
   var owner=(await db.Documents.SingleAsync(d=>d.Id==program.Id,ct)).OwnerId;await Put(program.Id,owner,"PROGRAM",program with{UnallocatedRial=program.UnallocatedRial-assigned},ct);
   return new{grants,unallocatedRial=pool-assigned,formulaVersion=profile.Version,runtimeProposalId=runtime.ProposalId,runtimeProfileSequence=runtime.Sequence};
+ }
+ private async Task<object> AllocateOrganizationDefined(Guid actor,JsonElement x,CancellationToken ct) {
+  await Permission(actor,"FINANCE",ct);
+  var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);
+  if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
+  // Only an explicitly approved organization-funded supportive program may
+  // use the organization's chosen amounts. Unknown historic records and
+  // Hena-funded credits can never enter this route.
+  if(program.ProgramKind!="SUPPORTIVE"||program.FundingOrigin!="ORGANIZATION"||
+     program.AllocationMode!="ORGANIZATION_DEFINED"||program.OrganizationId is not Guid organizationId)
+   throw new CommerceConflict("ORGANIZATION_DEFINED_ALLOCATION_NOT_AUTHORIZED");
+  if((await Get<CommerceOrganization>(organizationId,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")
+   throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  var approvalReference=Text(x,"approvalReference",1000);
+  var rows=x.GetProperty("beneficiaries").EnumerateArray().ToArray();
+  if(rows.Length is <1 or >500)throw new ArgumentException("Beneficiaries.");
+  var memberships=(await All<OrganizationMembership>("MEMBERSHIP",ct)).Where(m=>m.OrganizationId==organizationId&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT").Select(m=>m.AccountId).ToHashSet();
+  var links=await All<CommerceHouseholdLink>("HOUSEHOLD",ct);
+  var existing=await All<CreditGrant>("CREDIT",ct);
+  var accounts=new HashSet<Guid>();var households=new HashSet<Guid>();
+  var amounts=new List<(Guid Account,Guid Household,long Amount)>();long assigned=0;
+  foreach(var row in rows) {
+   var account=Id(row,"accountId");var household=Id(row,"householdKey");var amount=Money(row,"amountRial");
+   if(!memberships.Contains(account))throw new CommerceForbidden();
+   if(!accounts.Add(account)||!households.Add(household))throw new ArgumentException("Duplicate beneficiary.");
+   if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");
+   if(existing.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");
+   if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();
+   assigned=checked(assigned+amount);if(assigned>program.UnallocatedRial)throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");amounts.Add((account,household,amount));
+  }
+  var grants=new List<CreditGrant>();
+  foreach(var item in amounts) {
+   var grant=new CreditGrant(Guid.NewGuid(),item.Account,program.Id,item.Amount,item.Amount,program.ExpiresAtUtc,program.CategoryIds,item.Household);
+   await Put(grant.Id,item.Account,"CREDIT",grant,ct);Transfer(grant.Id,"PROGRAM_AVAILABLE:"+program.Id,"HOUSEHOLD_CREDIT:"+grant.Id,item.Amount,"SUPPORT");grants.Add(grant);
+  }
+  var owner=(await db.Documents.SingleAsync(d=>d.Id==program.Id,ct)).OwnerId;
+  await Put(program.Id,owner,"PROGRAM",program with{UnallocatedRial=program.UnallocatedRial-assigned},ct);
+  return new{grants,unallocatedRial=program.UnallocatedRial-assigned,allocationMode="ORGANIZATION_DEFINED",approvalReference};
  }
  private async Task<(CommerceDocument? Document,CashWallet Wallet)> Wallet(Guid actor,CancellationToken ct) {var d=await db.Documents.SingleOrDefaultAsync(d=>d.Kind=="WALLET"&&d.OwnerId==actor,ct);return(d,d==null?new(actor,0):JsonSerializer.Deserialize<CashWallet>(d.Body)!);}
  private async Task SetWallet(Guid actor,long balance,CancellationToken ct) {if(balance<0)throw new CommerceConflict("WALLET_FUNDS_INSUFFICIENT");var w=await Wallet(actor,ct);await Put(w.Document?.Id??Guid.NewGuid(),actor,"WALLET",new CashWallet(actor,balance),ct);}
@@ -839,7 +882,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     programCount=programs.Count(p=>p.OrganizationId==o.Id)
    }),
    programs=programs.Select(p=>new {
-    id=p.Id,organizationId=p.OrganizationId!.Value,name=p.Name,programKind=p.ProgramKind??"SUPPORTIVE",
+    id=p.Id,organizationId=p.OrganizationId!.Value,name=p.Name,programKind=p.ProgramKind??"SUPPORTIVE",fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode,
     fundedRial=p.FundedRial,unallocatedRial=p.UnallocatedRial,
     expiresAtUtc=p.ExpiresAtUtc,categoryCount=p.CategoryIds.Count
    }),

@@ -1315,7 +1315,7 @@
     },
     "/api/v1/commerce/commands/ALLOCATE_CREDIT": {
       "post": {
-        "description": "FINANCE or ADMIN; persisted idempotency, all monetary values in IRR.",
+        "description": "FINANCE or ADMIN; HENA_MODEL or legacy model-only; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -1394,6 +1394,100 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ALLOCATE_CREDITInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/ALLOCATE_ORGANIZATION_CREDIT": {
+      "post": {
+        "description": "FINANCE or ADMIN; exact approved organization-funded supportive program, own recipients only; never HANA funds; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CreditGrant"
+                      }
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "allocationMode": {
+                      "type": "string",
+                      "enum": [
+                        "ORGANIZATION_DEFINED"
+                      ]
+                    },
+                    "approvalReference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "grants",
+                    "unallocatedRial",
+                    "allocationMode",
+                    "approvalReference"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ALLOCATE_ORGANIZATION_CREDITInput"
               }
             }
           }
@@ -12015,6 +12109,26 @@
                 "type": "null"
               }
             ]
+          },
+          "FundingOrigin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AllocationMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12026,7 +12140,9 @@
           "ExpiresAtUtc",
           "CategoryIds",
           "OrganizationId",
-          "ProgramKind"
+          "ProgramKind",
+          "FundingOrigin",
+          "AllocationMode"
         ]
       },
       "PublicCreditProgram": {
@@ -12082,6 +12198,26 @@
                 "type": "null"
               }
             ]
+          },
+          "fundingOrigin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocationMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12093,7 +12229,9 @@
           "expiresAtUtc",
           "categoryIds",
           "organizationId",
-          "programKind"
+          "programKind",
+          "fundingOrigin",
+          "allocationMode"
         ]
       },
       "Incident": {
@@ -14839,6 +14977,20 @@
               "SUPPORTIVE",
               "WELFARE"
             ]
+          },
+          "fundingOrigin": {
+            "type": "string",
+            "enum": [
+              "HANA",
+              "ORGANIZATION"
+            ]
+          },
+          "allocationMode": {
+            "type": "string",
+            "enum": [
+              "HANA_MODEL",
+              "ORGANIZATION_DEFINED"
+            ]
           }
         },
         "required": [
@@ -14846,7 +14998,9 @@
           "fundingReference",
           "fundedRial",
           "expiresAtUtc",
-          "categoryIds"
+          "categoryIds",
+          "fundingOrigin",
+          "allocationMode"
         ]
       },
       "ALLOCATE_CREDITInput": {
@@ -14942,6 +15096,53 @@
         "required": [
           "programId",
           "poolRial",
+          "beneficiaries"
+        ]
+      },
+      "ALLOCATE_ORGANIZATION_CREDITInput": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "beneficiaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "accountId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "householdKey": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "amountRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "accountId",
+                "householdKey",
+                "amountRial"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "programId",
+          "approvalReference",
           "beneficiaries"
         ]
       },
@@ -17066,6 +17267,34 @@
                     "WELFARE"
                   ]
                 },
+                "fundingOrigin": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "HANA",
+                        "ORGANIZATION"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "allocationMode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "HANA_MODEL",
+                        "ORGANIZATION_DEFINED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "fundedRial": {
                   "type": "integer",
                   "format": "int64",
@@ -17093,6 +17322,8 @@
                 "organizationId",
                 "name",
                 "programKind",
+                "fundingOrigin",
+                "allocationMode",
                 "fundedRial",
                 "unallocatedRial",
                 "expiresAtUtc",
