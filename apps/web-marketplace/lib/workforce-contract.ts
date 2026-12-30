@@ -7,7 +7,7 @@ export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COM
 export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null};
 export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean};
 export type Staff={accountId:string,permissions:Permission[],administrator:boolean};
-export type StaffListItem=Staff&{mobileMasked:string,verified:boolean,memberGroup?:"EMPLOYEE"|"SUPPORT_RECIPIENT"|null};
+export type StaffListItem=Staff&{mobileMasked:string,verified:boolean};
 export type OpsOrder={orderId:string,sellerId:string,orderState:string,fulfillmentMode:string};
 export const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 export const digits=(s:string)=>s.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d.charCodeAt(0)>=0x6f0?0x6f0:0x660)));
@@ -48,7 +48,7 @@ export type OpsStore={sellerId:string,name:string,active:boolean};
 export function parseOpsStore(input:unknown):OpsStore|null{
  const r=row(input);return r&&uuid(r.sellerId)&&typeof r.name==="string"&&r.name.length<=500&&typeof r.active==="boolean"?{sellerId:r.sellerId,name:r.name,active:r.active}:null;
 }
-export type RosterItem={membershipId:string,role:"MANAGER"|"BENEFICIARY",mobileMasked:string,verified:boolean};
+export type RosterItem={membershipId:string,role:"MANAGER"|"BENEFICIARY",mobileMasked:string,verified:boolean,memberGroup?:"EMPLOYEE"|"SUPPORT_RECIPIENT"|null};
 export function parseRoster(input:unknown,organizationId:string,page:number):RosterItem[]|null{
  const r=row(input);if(!r||r.organizationId!==organizationId||r.page!==page||r.pageSize!==20||!Array.isArray(r.items)||r.items.length>20)return null;
  const result:RosterItem[]=[];
