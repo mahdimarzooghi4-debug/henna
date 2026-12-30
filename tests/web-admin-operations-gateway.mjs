@@ -164,9 +164,11 @@ async function main(){
     const path=slug==="ci-public"?"/information/"+slug:"/"+slug;
     const html=await (await fetch(base+path)).text();assert.match(html,new RegExp("CI public live content "+slug));
   }
+  assert.deepEqual(calls.map(call=>[call.method,call.url]),["about","faq","terms","cooperation","ci-public"].map(slug=>["GET","/api/v1/content/"+slug]));
+  const beforeUnauthorized=calls.length;
   assert.equal((await fetch(base+"/api/admin/settings/issuer")).status,401);
   assert.equal((await fetch(base+"/api/admin/operations/summary")).status,401);
-  assert.equal(calls.length,0);
+  assert.equal(calls.length,beforeUnauthorized);
 
   const settingsHeaders={...cookie,"X-Hana-Expected-Actor":ACCOUNT};
   for(const [p,field] of [["issuer","version"],["content","items"],["audit","items"]]){
