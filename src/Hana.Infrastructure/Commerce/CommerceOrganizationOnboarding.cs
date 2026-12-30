@@ -100,6 +100,29 @@ public sealed partial class CommerceService
  public async Task<object> OrganizationOnboardingDetailAsync(Guid actor,Guid id,bool reviewer,CancellationToken ct)
   =>OnboardingView(await ReadOrganizationOnboarding(actor,id,reviewer,ct),reviewer);
 
+
+ private async Task<object> CreateManualOrganizationOnboarding(Guid actor,JsonElement input,CancellationToken ct)
+ {
+  await Admin(actor,ct);_ = OnboardingCrypto;ExactFields(input,"organizationName","cooperationType","coveredPeople","representativeName","representativeMobile","agreementReference");
+  var name=LeadText(input,"organizationName",200);var type=LeadText(input,"cooperationType",16);
+  if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");
+  if(!Hana.Domain.Identity.IranianMobileNumber.TryParse(LeadText(input,"representativeMobile",32),out var phone)||phone is null)throw new ArgumentException("Representative mobile.");
+  var representative=LeadText(input,"representativeName",120);var reference=LeadText(input,"agreementReference",1000);
+  var covered=Count(input,"coveredPeople",1,1000000);
+  var existing=JsonSerializer.Serialize(new{OrganizationName=name,RepresentativeMobile=phone.Value});
+  if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind==LeadKind&&EF.Functions.JsonContains(d.Body,existing)&&!EF.Functions.JsonContains(d.Body,"{\"Status\":\"REJECTED\"}"),ct))
+   throw new CommerceConflict("ORGANIZATION_LEAD_ALREADY_EXISTS");
+  var organizationNameSelector=JsonSerializer.Serialize(new{Name=name});
+  if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="ORGANIZATION"&&EF.Functions.JsonContains(d.Body,organizationNameSelector),ct))
+   throw new CommerceConflict("ORGANIZATION_ALREADY_EXISTS");
+  var now=clock.UtcNow;
+  var lead=new OrganizationLead(Guid.NewGuid(),name,type,covered,representative,phone.Value,"AGREED",1,now,now,AgreementReference:reference,FollowUpNote:reference,History:[new OrganizationLeadReview("AGREED",reference,now)]);
+  await Put(lead.Id,Guid.Empty,LeadKind,lead,ct);
+  // Write within the same serialized transaction so the exact lead can be read
+  // by the common preliminary workflow. Any later failure rolls everything back.
+  await db.SaveChangesAsync(ct);
+  return await OpenOrganizationOnboarding(actor,JsonSerializer.SerializeToElement(new{leadId=lead.Id,expectedVersion=1}),ct);
+ }
  private async Task<object> OpenOrganizationOnboarding(Guid actor,JsonElement input,CancellationToken ct)
  {
   await Admin(actor,ct);_ = OnboardingCrypto;ExactFields(input,"leadId","expectedVersion");
@@ -243,7 +266,7 @@ public sealed partial class CommerceService
  // Checks execute before receipt replay and after acquiring the global transaction lock.
  private async Task AuthorizeOnboardingCommand(Guid actor,string action,JsonElement input,CancellationToken ct)
  {
-  if(action is "OPEN_ORGANIZATION_ONBOARDING" or "DECIDE_ORGANIZATION_ONBOARDING" or "REPLY_ORGANIZATION_ONBOARDING"){
+  if(action is "CREATE_MANUAL_ORGANIZATION_ONBOARDING" or "OPEN_ORGANIZATION_ONBOARDING" or "DECIDE_ORGANIZATION_ONBOARDING" or "REPLY_ORGANIZATION_ONBOARDING"){
    await Admin(actor,ct);return;
   }
   if(action is "SAVE_ORGANIZATION_ONBOARDING_DETAILS" or "UPLOAD_ORGANIZATION_ONBOARDING_FILE" or "SUBMIT_ORGANIZATION_ONBOARDING" or "SEND_ORGANIZATION_ONBOARDING_MESSAGE")

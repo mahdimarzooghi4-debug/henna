@@ -66,6 +66,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
+   "CREATE_MANUAL_ORGANIZATION_ONBOARDING"=>await CreateManualOrganizationOnboarding(actor,input,ct),
    "OPEN_ORGANIZATION_ONBOARDING"=>await OpenOrganizationOnboarding(actor,input,ct),
    "SAVE_ORGANIZATION_ONBOARDING_DETAILS"=>await SaveOrganizationOnboardingDetails(actor,input,ct),
    "UPLOAD_ORGANIZATION_ONBOARDING_FILE"=>await UploadOrganizationOnboardingFile(actor,input,ct),
@@ -118,7 +119,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -806,7 +807,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // No stock restoration: goods were handed to a courier and physical return is unverified.
  }
  private async Task<object> CreateOrganization(Guid actor,JsonElement x,CancellationToken ct) {
-  await Admin(actor,ct);var type=Text(x,"cooperationType");if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");var organization=new CommerceOrganization(Guid.NewGuid(),Text(x,"name",200),Text(x,"registrationReference"),type);await Put(organization.Id,actor,"ORGANIZATION",organization,ct);return organization;
+  await Admin(actor,ct);
+  // All new organizations, including administrator-entered requests, now
+  // require preliminary approval, representative documents and final review.
+  throw new CommerceConflict("ORGANIZATION_ONBOARDING_REQUIRED");
  }
  private async Task<object> ClassifyOrganization(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var current=await Get<CommerceOrganization>(Id(x,"organizationId"),"ORGANIZATION",ct);var type=Text(x,"cooperationType");

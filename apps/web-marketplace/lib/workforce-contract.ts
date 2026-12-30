@@ -4,7 +4,7 @@ export const permissionLabels:Record<Permission,string>={SUPPORT:"پشتیبان
 export type LeadStatus="NEW"|"FOLLOW_UP"|"AGREED"|"REJECTED";
 export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"در حال پیگیری",AGREED:"توافق‌شده",REJECTED:"ردشده"};
 export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
-export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null,onboardingId:string|null,onboardingState:"DRAFT"|"SUBMITTED"|"CORRECTION"|"APPROVED"|"REJECTED"|null};
+export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null,onboardingId:string|null,onboardingState:"DRAFT"|"SUBMITTED"|"CORRECTION"|"APPROVED"|"REJECTED"|null;agreementReference?:string|null;followUpNote?:string|null;history?:{status:LeadStatus;note:string|null;atUtc:string}[]};
 export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean,displayName?:string|null,jobTitle?:string|null,operationsManager?:boolean};
 export type WorkforceProfile={firstName:string,lastName:string,jobTitle:string,operationsManager:boolean,version:number};
 export type Staff={accountId:string,permissions:Permission[],administrator:boolean,name?:string|null,profile?:WorkforceProfile|null};
@@ -30,7 +30,10 @@ export function parseLead(input:unknown):Lead|null{
  if(!lead||!uuid(r.id)||!Object.hasOwn(leadLabels,String(r.status))||typeof r.version!=="number"||!Number.isSafeInteger(r.version)||r.version<1||!date(r.createdAtUtc)||!date(r.updatedAtUtc)||!(r.organizationId===null||uuid(r.organizationId)))return null;
  const onboardingId=r.onboardingId??null,onboardingState=r.onboardingState??null;
  if(!(onboardingId===null||uuid(onboardingId))||!(onboardingState===null||["DRAFT","SUBMITTED","CORRECTION","APPROVED","REJECTED"].includes(String(onboardingState)))||(onboardingId===null)!==(onboardingState===null))return null;
- return {...lead,id:r.id,status:r.status as LeadStatus,version:r.version,createdAtUtc:r.createdAtUtc,updatedAtUtc:r.updatedAtUtc,organizationId:r.organizationId,onboardingId,onboardingState:onboardingState as Lead["onboardingState"]};
+ const note=(v:unknown)=>v===undefined||v===null||typeof v==="string"&&v.trim()&&v.length<=1000&&!/[\u0000-\u001f\u007f]/.test(v);
+ if(!note(r.agreementReference)||!note(r.followUpNote))return null;
+ const history:NonNullable<Lead["history"]>=[];if(r.history!==undefined){if(!Array.isArray(r.history)||r.history.length>3)return null;for(const item of r.history){const h=row(item);if(!h||!Object.hasOwn(leadLabels,String(h.status))||!(h.note===null||note(h.note)&&typeof h.note==="string")||!date(h.atUtc))return null;history.push({status:h.status as LeadStatus,note:h.note as string|null,atUtc:h.atUtc});}}
+ return {...lead,id:r.id,status:r.status as LeadStatus,version:r.version,createdAtUtc:r.createdAtUtc,updatedAtUtc:r.updatedAtUtc,organizationId:r.organizationId,onboardingId,onboardingState:onboardingState as Lead["onboardingState"],...(r.agreementReference!==undefined?{agreementReference:r.agreementReference as string|null}:{}),...(r.followUpNote!==undefined?{followUpNote:r.followUpNote as string|null}:{}),...(r.history!==undefined?{history}:{})};
 }
 export function parseCapabilities(input:unknown):Capabilities|null{
  const r=row(input);if(!r||!uuid(r.accountId)||typeof r.admin!=="boolean"||typeof r.support!=="boolean"||typeof r.operations!=="boolean"||typeof r.finance!=="boolean")return null;

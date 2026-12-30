@@ -145,6 +145,29 @@ try{
  const ONBOARD="70000000-0000-4000-8000-000000000050",FILE_A="70000000-0000-4000-8000-000000000051",FILE_B="70000000-0000-4000-8000-000000000052",FILE_C="70000000-0000-4000-8000-000000000053";
  const now="2026-12-30T12:00:00Z";let fileCounter=0;
  let caseData={onboardingId:ONBOARD,leadId:LEAD,organizationName:"سازمان نیکوکاری نمونه",cooperationType:"SUPPORTIVE",representativeName:"علی رضایی",representativeMobileMasked:"091••••6789",state:"DRAFT",version:1,createdAtUtc:now,updatedAtUtc:now,nationalIdentifier:null,nationalIdentifierRegistered:false,contactDetails:"نشانی سازمان",additionalRequired:false,reviewNote:null,organizationId:null,messages:[],documents:["REGISTRATION","REPRESENTATIVE","ADDITIONAL"].map(kind=>({kind,fileId:null,state:"MISSING",uploadedAtUtc:null,note:null}))};
+
+ const LEAD2="70000000-0000-4000-8000-000000000055",ORG1="70000000-0000-4000-8000-000000000056",ORG2="70000000-0000-4000-8000-000000000057",PENDING_ENROLL="70000000-0000-4000-8000-000000000058",MEMBER="70000000-0000-4000-8000-000000000059",NEW_MEMBER="70000000-0000-4000-8000-000000000060",MANUAL_CASE="70000000-0000-4000-8000-000000000061";
+ let lead2={id:LEAD2,organizationName:"شرکت نمونه درخواست",cooperationType:"COMMERCIAL",coveredPeople:150,representativeName:"سارا احمدی",representativeMobile:"09123456789",status:"NEW",version:1,createdAtUtc:now,updatedAtUtc:now,organizationId:null,onboardingId:null,onboardingState:null,followUpNote:null,agreementReference:null,history:[]};
+ let directoryMembers=[{recordId:MEMBER,membershipId:MEMBER,enrollmentId:null,accountId:LEAD,name:"محمد حسینی",mobileMasked:"091••••1234",group:"MANAGER",state:"ACTIVE",verified:true},{recordId:PENDING_ENROLL,membershipId:null,enrollmentId:PENDING_ENROLL,accountId:null,name:"کارمند نمونه سازمان",mobileMasked:"091••••5678",group:"EMPLOYEE",state:"PENDING",verified:false}];
+ const directoryFixtures=[{organizationId:ORG1,name:"سازمان نیکوکاری فعال",cooperationType:"SUPPORTIVE",managerCount:1,managers:[{name:"محمد حسینی",verified:true,mobileMasked:"091••••1234"}],employeeCount:120,supportRecipientCount:500,pendingCount:1},{organizationId:ORG2,name:"شرکت بهار",cooperationType:"COMMERCIAL",managerCount:0,managers:[],employeeCount:250,supportRecipientCount:0,pendingCount:0}];
+ await page.route("**/api/admin/organization-directory/**",async route=>{
+  const req=route.request(),url=new URL(req.url()),parts=url.pathname.split("/"),kind=parts[4],id=parts[5];
+  if(req.method()==="GET"){
+   const search=url.searchParams.get("search")||"";
+   if(kind==="leads")return route.fulfill(json(paged([lead2].filter(x=>!search||x.organizationName.includes(search)||x.representativeName.includes(search)))));
+   if(!admin)return route.fulfill(json({},403));
+   if(kind==="list"){const type=url.searchParams.get("type")||"ALL";return route.fulfill(json({...paged(directoryFixtures.filter(x=>(!search||x.name.includes(search))&&(type==="ALL"||x.cooperationType===type))),summary:{supportive:1,commercial:1,unmanaged:1}}));}
+   if(kind==="members"){assert.equal(id,ORG1);const group=url.searchParams.get("group")||"ALL",state=url.searchParams.get("state")||"ALL";return route.fulfill(json({organizationId:id,...paged(directoryMembers.filter(x=>(group==="ALL"||x.group===group)&&(state==="ALL"||x.state===state)&&(!search||x.name.includes(search))))}));}
+   if(kind==="programs"){assert.equal(id,ORG1);return route.fulfill(json({organizationId:id,...paged([{programId:NEW_MEMBER,name:"طرح حمایت سازمان",programKind:"SUPPORTIVE",fundingOrigin:"HANA",allocationMode:"HANA_MODEL",fundedRial:1000000000,unallocatedRial:800000000,expiresAtUtc:"2027-03-20T12:00:00Z"}])}));}
+   return route.fulfill(json({},404));
+  }
+  assert.equal(req.headers()["x-hana-expected-actor"],ACCOUNT);assert.ok(req.headers()["idempotency-key"]);const input=req.postDataJSON();
+  if(kind==="lead-status"){assert.equal(input.leadId,LEAD2);assert.equal(input.expectedVersion,lead2.version);lead2={...lead2,status:input.status,version:lead2.version+1,followUpNote:input.note,history:[...lead2.history,{status:input.status,note:input.note,atUtc:now}]};return route.fulfill(json({leadId:LEAD2,status:lead2.status,version:lead2.version}));}
+  if(kind==="manual"){assert.ok(admin);assert.equal(input.organizationName,"شرکت تازه");assert.equal(input.representativeMobile,"09123456789");return route.fulfill(json({onboardingId:MANUAL_CASE,state:"DRAFT",version:1,organizationId:null}));}
+  if(kind==="grant"){assert.equal(input.organizationId,ORG1);assert.equal(input.accountId,STAFF);assert.equal(input.enrollmentId,PENDING_ENROLL);assert.equal(input.memberGroup,"EMPLOYEE");directoryMembers=directoryMembers.map(m=>m.enrollmentId===PENDING_ENROLL?{...m,recordId:NEW_MEMBER,membershipId:NEW_MEMBER,enrollmentId:null,accountId:STAFF,state:"ACTIVE",verified:true}:m);return route.fulfill(json({membershipId:NEW_MEMBER}));}
+  if(kind==="revoke"){assert.equal(input.membershipId,NEW_MEMBER);directoryMembers=directoryMembers.map(m=>m.membershipId===NEW_MEMBER?{...m,state:"REVOKED"}:m);return route.fulfill(json({membershipId:NEW_MEMBER}));}
+  throw Error("Unexpected organization directory route "+kind);
+ });
  await page.route("**/api/organization/onboarding/**",async route=>{
   const req=route.request(),parts=new URL(req.url()).pathname.split("/"),reviewer=parts[4]==="reviewer",part=parts[5],actor=reviewer?ACCOUNT:STAFF;
   if(req.method()==="GET"){
@@ -187,6 +210,35 @@ try{
  await page.goto(base+"/admin/organizations?onboarding="+ONBOARD+"#onboarding-queue");await page.getByRole("heading",{name:"تصمیم بررسی نهایی",exact:true}).waitFor();
  assert.equal(caseData.state,"SUBMITTED");await page.getByLabel("نتیجه بررسی معرفی‌نامه نماینده",{exact:true}).selectOption("APPROVE");await page.getByLabel("توضیحات و دلیل تصمیم").fill("مدارک کامل و تأیید شد");await page.getByRole("button",{name:"تأیید نهایی",exact:true}).click();await page.getByText("دسترسی پنل سازمان فعال شده است.",{exact:true}).waitFor();
  await page.goto(base+"/organization/onboarding");await page.getByRole("link",{name:"ورود به پنل سازمان"}).waitFor();
+ // The normal admin route has the four approved tabs, not the stacked
+ // technical identifier/JSON operations screen. Exercise scoped list actions.
+ await page.goto(base+"/admin/organizations");await page.getByRole("heading",{name:"درخواست‌های همکاری",exact:true}).waitFor();
+ assert.equal(await page.getByRole("tab").count(),4);
+ assert.equal(await page.getByPlaceholder("UUID سازمان").count(),0);
+ await page.getByText("شرکت نمونه درخواست",{exact:true}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-requests-desktop.png"});
+ await page.getByRole("button",{name:"شروع پیگیری",exact:true}).click();
+ await page.getByLabel("توضیحات و نتیجه پیگیری").fill("پیگیری اولیه انجام شد");
+ await page.getByRole("button",{name:"شروع پیگیری",exact:true}).click();await page.getByRole("button",{name:"ثبت توافق",exact:true}).waitFor();
+ await page.getByLabel("توضیحات و نتیجه پیگیری").fill("توافق همکاری تأیید شد");
+ await page.getByRole("button",{name:"ثبت توافق",exact:true}).click();await page.getByRole("button",{name:"تأیید اولیه و تکمیل مدارک توسط سازمان",exact:true}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-request-detail-desktop.png"});
+ await page.getByRole("tab",{name:"سازمان‌ها",exact:true}).click();
+ await page.getByRole("heading",{name:"سازمان‌های حنا",exact:true}).waitFor();await page.getByText("سازمان نیکوکاری فعال",{exact:true}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-directory-desktop.png"});
+ await page.getByRole("button",{name:"تعریف سازمان جدید",exact:true}).click();await page.getByLabel("نام سازمان *",{exact:true}).fill("شرکت تازه");await page.getByLabel("نام و نام خانوادگی نماینده *").fill("سارا احمدی");await page.getByLabel("موبایل احراز‌شده نماینده *").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی نماینده",exact:true}).click();await page.getByText("حساب احراز‌شده نماینده",{exact:false}).waitFor();await page.getByLabel("تعداد افراد",{exact:true}).fill("۲۵۰");await page.getByLabel("مرجع توافق اولیه *").fill("توافق نمونه");
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-register-desktop.png"});await page.getByRole("button",{name:"ثبت اولیه سازمان",exact:true}).click();await page.getByText("تأیید اولیه ثبت شد.",{exact:false}).waitFor();
+ await page.getByRole("row").filter({hasText:"سازمان نیکوکاری فعال"}).getByRole("button",{name:"مشاهده افراد"}).click();
+ await page.getByRole("heading",{name:"مدیران و افراد سازمان",exact:true}).waitFor();await page.getByText("کارمند نمونه سازمان",{exact:true}).waitFor();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-members-desktop.png"});await page.getByRole("button",{name:"بررسی هویت",exact:true}).click();await page.getByLabel("شماره موبایل حساب احراز‌شده").fill("۰۹۱۲۳۴۵۶۷۸۹");
+ await page.locator("form").filter({has:page.getByLabel("شماره موبایل حساب احراز‌شده")}).getByRole("button",{name:"جست‌وجو",exact:true}).click();await page.getByLabel("مرجع بررسی هویت و عضویت").fill("مرجع معتبر نمونه");
+ await page.screenshot({path:"artifacts/henna-workforce/admin-organization-membership-review-desktop.png"});await page.getByRole("button",{name:"ثبت عضویت تأیید‌شده",exact:true}).click();
+ await page.getByRole("row").filter({hasText:"کارمند نمونه سازمان"}).getByRole("button",{name:"لغو عضویت",exact:true}).click();await page.getByRole("alertdialog",{name:"تأیید لغو عضویت"}).getByRole("button",{name:"تأیید لغو عضویت",exact:true}).click();
+ await page.getByRole("row").filter({hasText:"کارمند نمونه سازمان"}).getByText("لغوشده",{exact:true}).waitFor();
+ await page.getByRole("tab",{name:"طرح‌های سازمانی",exact:true}).click();await page.getByText("طرح حمایت سازمان",{exact:true}).waitFor();await page.getByText("۱۰۰٬۰۰۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-organization-programs-desktop.png"});
+ await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-organization-programs-mobile.png",fullPage:true});
+ admin=false;await page.goto(base+"/admin/organizations");await page.getByRole("heading",{name:"درخواست‌های همکاری",exact:true}).waitFor();assert.equal(await page.getByRole("tab").count(),1);admin=true;
+
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
 }finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

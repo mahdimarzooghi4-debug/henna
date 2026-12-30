@@ -1021,11 +1021,12 @@ public sealed class CommerceTests
  var supportLeadPage=await other.GetAsync("/api/v1/workforce/organization-leads");Assert.Equal(HttpStatusCode.OK,supportLeadPage.StatusCode);
  Assert.Contains((await supportLeadPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray(),l=>l.GetProperty("id").GetGuid()==leadKey);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",new{leadId=leadKey,expectedVersion=1,registrationReference="CI agreement"})).StatusCode);
- var statusKey=Guid.NewGuid();var followup=new{leadId=leadKey,expectedVersion=1,status="FOLLOW_UP"};
+ var statusKey=Guid.NewGuid();var followup=new{leadId=leadKey,expectedVersion=1,status="FOLLOW_UP",note="CI follow-up note"};
  Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup,statusKey)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"UPDATE_ORGANIZATION_LEAD",followup)).StatusCode);
- Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",new{leadId=leadKey,expectedVersion=2,status="AGREED"})).StatusCode);
+ Assert.Equal(HttpStatusCode.OK,(await Post(other,"UPDATE_ORGANIZATION_LEAD",new{leadId=leadKey,expectedVersion=2,status="AGREED",note="CI agreement note"})).StatusCode);
+ var leadHistoryResponse=await other.GetAsync("/api/v1/workforce/organization-leads?search=CI%20commercial%20lead&type=COMMERCIAL&status=AGREED");Assert.Equal(HttpStatusCode.OK,leadHistoryResponse.StatusCode);var agreedLead=Assert.Single((await leadHistoryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());Assert.Equal(2,agreedLead.GetProperty("history").GetArrayLength());Assert.Equal("CI agreement note",agreedLead.GetProperty("agreementReference").GetString());
  var orgFromLead=new{leadId=leadKey,expectedVersion=3,registrationReference="CI agreement"};
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead)).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead)).StatusCode);
@@ -1092,6 +1093,34 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,(await representativeClient.GetAsync("/api/v1/organization/dashboard")).StatusCode);
  var representativeIdentity=await (await representativeClient.GetAsync("/api/v1/organization/identity")).Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("CI verified representative",representativeIdentity.GetProperty("displayName").GetString());Assert.Equal("مدیر سازمان",representativeIdentity.GetProperty("jobTitle").GetString());
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION_FROM_LEAD",orgFromLead)).StatusCode);
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI bypass",registrationReference="unaudited direct create",cooperationType="COMMERCIAL"})).StatusCode);
+ var manualOnboardInput=new{organizationName="CI manual draft",cooperationType="SUPPORTIVE",coveredPeople=200,representativeName="CI verified representative",representativeMobile=mobile,agreementReference="CI manual initial review"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"CREATE_MANUAL_ORGANIZATION_ONBOARDING",manualOnboardInput)).StatusCode);
+ var manualStartKey=Guid.NewGuid();var manualStart=await OnboardingWrite(operatorClient,"CREATE_MANUAL_ORGANIZATION_ONBOARDING",manualOnboardInput,manualStartKey);
+ Assert.Equal("DRAFT",manualStart.GetProperty("state").GetString());Assert.Equal(JsonValueKind.Null,manualStart.GetProperty("organizationId").ValueKind);
+ var manualCaseId=manualStart.GetProperty("onboardingId").GetGuid();
+ Assert.Equal(manualCaseId,(await OnboardingWrite(operatorClient,"CREATE_MANUAL_ORGANIZATION_ONBOARDING",manualOnboardInput,manualStartKey)).GetProperty("onboardingId").GetGuid());
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_MANUAL_ORGANIZATION_ONBOARDING",manualOnboardInput)).StatusCode);
+ var manualCaseRead=await (await representativeClient.GetAsync("/api/v1/organization/onboarding/"+manualCaseId)).Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("CI manual draft",manualCaseRead.GetProperty("organizationName").GetString());
+ Assert.False(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="ORGANIZATION"&&EF.Functions.JsonContains(d.Body,"{\"Name\":\"CI manual draft\"}")));
+ Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==representativeId).ToListAsync());
+ var adminOrgPath="/api/v1/workforce/organization-directory?search=CI%20registered&type=COMMERCIAL&managerState=MANAGED";
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(adminOrgPath)).StatusCode);
+ var directoryResponse=await operatorClient.GetAsync(adminOrgPath);Assert.Equal(HttpStatusCode.OK,directoryResponse.StatusCode);
+ var directoryOrg=Assert.Single((await directoryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ Assert.Equal(orgFromLeadId,directoryOrg.GetProperty("organizationId").GetGuid());Assert.Equal(1,directoryOrg.GetProperty("managerCount").GetInt32());
+ Assert.Equal("CI verified representative",directoryOrg.GetProperty("managers")[0].GetProperty("name").GetString());
+ Assert.DoesNotContain(mobile,directoryOrg.GetRawText());
+ var orgMemberPath="/api/v1/workforce/organization-members/"+orgFromLeadId+"?group=MANAGER&state=ACTIVE&search="+mobile;
+ Assert.Equal(HttpStatusCode.Forbidden,(await representativeClient.GetAsync(orgMemberPath)).StatusCode);
+ var orgMembersResponse=await operatorClient.GetAsync(orgMemberPath);Assert.Equal(HttpStatusCode.OK,orgMembersResponse.StatusCode);
+ var directoryManager=Assert.Single((await orgMembersResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ Assert.Equal(representativeId,directoryManager.GetProperty("accountId").GetGuid());Assert.True(directoryManager.GetProperty("verified").GetBoolean());Assert.DoesNotContain(mobile,directoryManager.GetRawText());
+ var orgProgramsResponse=await operatorClient.GetAsync("/api/v1/workforce/organization-programs/"+orgFromLeadId);Assert.Equal(HttpStatusCode.OK,orgProgramsResponse.StatusCode);
+ Assert.Empty((await orgProgramsResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ var manualLeadPage=await other.GetAsync("/api/v1/workforce/organization-leads?search=CI%20manual%20draft&type=SUPPORTIVE&status=AGREED");Assert.Equal(HttpStatusCode.OK,manualLeadPage.StatusCode);
+ var manualLeadRow=Assert.Single((await manualLeadPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+ Assert.Equal(manualCaseId,manualLeadRow.GetProperty("onboardingId").GetGuid());Assert.Equal("DRAFT",manualLeadRow.GetProperty("onboardingState").GetString());
  var onboardingAudit=await db.Journal.AsNoTracking().Where(j=>j.Event.Contains("ORGANIZATION_ONBOARDING")).Select(j=>j.Body).ToListAsync();
  Assert.All(onboardingAudit,b=>{Assert.DoesNotContain(orgPdfBase64,b);Assert.DoesNotContain("10000123456",b);});
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"SET_WORKFORCE_ACCESS",new{accountId=stranger,expectedPermissions=new[]{"SUPPORT"},permissions=new[]{"FINANCE"}})).StatusCode);
@@ -1535,9 +1564,12 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/seller/report")).StatusCode);
 
  // Organization portal is scoped to explicit MANAGER membership and omits sensitive source/member identities.
- var organizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI organization",registrationReference="private-registration-ref",cooperationType="SUPPORTIVE"});
- Assert.Equal(HttpStatusCode.OK,organizationResponse.StatusCode);
- var organizationId=(await organizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ // The remaining cross-tenant/credit tests start from explicitly historical,
+ // already approved organization records. New creation is exercised above.
+ async Task<Guid> HistoricalOrganization(string name,string reference,string type){
+  var id=Guid.NewGuid();db.Documents.Add(new CommerceDocument{Id=id,OwnerId=admin,Kind="ORGANIZATION",Revision=1,Body=JsonSerializer.Serialize(new CommerceOrganization(id,name,reference,type))});await db.SaveChangesAsync();return id;
+ }
+ var organizationId=await HistoricalOrganization("CI organization","private-registration-ref","SUPPORTIVE");
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/organization/dashboard")).StatusCode);
  var managerResponse=await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=stranger,role="MANAGER"});
  Assert.Equal(HttpStatusCode.OK,managerResponse.StatusCode);
@@ -1604,9 +1636,7 @@ public sealed class CommerceTests
  Assert.DoesNotContain("private-funding-ref",organizationJson);
  Assert.DoesNotContain(buyer.ToString(),organizationJson,StringComparison.OrdinalIgnoreCase);
  // A separate organization, manager and program are never exposed via the first tenant.
- var foreignOrganizationResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI foreign organization",registrationReference="foreign-private-registration",cooperationType="SUPPORTIVE"});
- Assert.Equal(HttpStatusCode.OK,foreignOrganizationResponse.StatusCode);
- var foreignOrganizationId=(await foreignOrganizationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var foreignOrganizationId=await HistoricalOrganization("CI foreign organization","foreign-private-registration","SUPPORTIVE");
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=seller,role="MANAGER"})).StatusCode);
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=foreignOrganizationId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"})).StatusCode);
  var foreignProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",new{name="CI foreign program",fundingReference="foreign-private-funding",fundingOrigin="ORGANIZATION",allocationMode="HANA_MODEL",fundedRial=7000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(40),categoryIds=new[]{category},organizationId=foreignOrganizationId});
@@ -1657,9 +1687,7 @@ public sealed class CommerceTests
  Assert.Contains(bothGroups,m=>m.MemberGroup=="SUPPORT_RECIPIENT"&&m.AccountId==buyer);
  var manualProposal=new{name="اختصاص سازمان",fundingReference="organization-approved-manual-ci",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(30),categoryIds=new[]{category},organizationId,programKind="SUPPORTIVE",fundingOrigin="ORGANIZATION",allocationMode="ORGANIZATION_DEFINED"};
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{fundingOrigin="HANA"})).StatusCode);
- var commercialResponse=await Post(operatorClient,"CREATE_ORGANIZATION",new{name="CI commercial",registrationReference="commercial-ci",cooperationType="COMMERCIAL"});
- Assert.Equal(HttpStatusCode.OK,commercialResponse.StatusCode);
- var commercialId=(await commercialResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var commercialId=await HistoricalOrganization("CI commercial","commercial-ci","COMMERCIAL");
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId=commercialId,accountId=buyer,role="BENEFICIARY",memberGroup="SUPPORT_RECIPIENT"})).StatusCode);
  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{organizationId=commercialId})).StatusCode);
  var manualProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",manualProposal);

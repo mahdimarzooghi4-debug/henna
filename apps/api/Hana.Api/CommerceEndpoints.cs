@@ -133,8 +133,14 @@ internal static class CommerceEndpoints
   s.GetRequiredService<CommerceService>().OperationsOrdersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,true));
  rest.MapPost("/workforce/find-account",(JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().FindVerifiedWorkforceAccountAsync((Guid)http.Items["CommerceActor"]!,input,ct));
- rest.MapGet("/workforce/organization-leads",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
-  s.GetRequiredService<CommerceService>().OrganizationLeadsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/workforce/organization-directory",(int? page,string? search,string? type,string? managerState,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OrganizationAdminDirectoryAsync((Guid)http.Items["CommerceActor"]!,page??1,search,type??"ALL",managerState??"ALL",ct));
+ rest.MapGet("/workforce/organization-members/{id:guid}",(Guid id,int? page,string? group,string? state,string? search,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OrganizationAdminMembersAsync((Guid)http.Items["CommerceActor"]!,id,page??1,group??"ALL",state??"ALL",search,ct));
+ rest.MapGet("/workforce/organization-programs/{id:guid}",(Guid id,int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().OrganizationAdminProgramsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapGet("/workforce/organization-leads",(int? page,string? search,string? type,string? status,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().OrganizationLeadsAsync((Guid)http.Items["CommerceActor"]!,page??1,ct,search,type??"ALL",status??"ALL"));
  rest.MapGet("/organization/identity",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().OrganizationManagerIdentityAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/organization/onboarding",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>

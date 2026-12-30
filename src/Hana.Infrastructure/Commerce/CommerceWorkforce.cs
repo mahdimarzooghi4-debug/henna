@@ -7,9 +7,10 @@ namespace Hana.Infrastructure.Commerce;
 
 // Kept in the same commerce database and advisory-lock boundary as existing
 // grants/commands. No new identity, payment, SMS or external-provider write.
+public sealed record OrganizationLeadReview(string Status,string? Note,DateTimeOffset AtUtc);
 public sealed record OrganizationLead(Guid Id,string OrganizationName,string CooperationType,int CoveredPeople,
  string RepresentativeName,string RepresentativeMobile,string Status,int Version,DateTimeOffset CreatedAtUtc,
- DateTimeOffset UpdatedAtUtc,Guid? OrganizationId=null);
+ DateTimeOffset UpdatedAtUtc,Guid? OrganizationId=null,string? AgreementReference=null,string? FollowUpNote=null,OrganizationLeadReview[]? History=null);
 public sealed partial class CommerceService
 {
  private static readonly string[] WorkforcePermissions=["FINANCE","OPERATIONS","SUPPORT"];
@@ -292,26 +293,31 @@ public sealed partial class CommerceService
   await Put(updated.Id,account,WorkforceProfileKind,updated,ct);
   return new{accountId=account,permissions=next,profileVersion=updated.Version};
  }
- public async Task<object> OrganizationLeadsAsync(Guid actor,int page,CancellationToken ct)
+ public async Task<object> OrganizationLeadsAsync(Guid actor,int page,CancellationToken ct,string? search=null,string type="ALL",string status="ALL")
  {
   await Permission(actor,"SUPPORT",ct);
-  if(page is <1 or >10000)throw new ArgumentException("Page.");
+  if(page is <1 or >10000||type is not("ALL" or "SUPPORTIVE" or "COMMERCIAL")||!(status=="ALL"||LeadStatuses.Contains(status)))throw new ArgumentException("Filters.");
+  var term=AdminOrgSearch(search);var pattern="%"+term+"%";
   var rows=await db.Documents.FromSqlInterpolated($"""
    SELECT * FROM commerce.documents WHERE "Kind"={LeadKind} AND "OwnerId"={Guid.Empty}
+    AND ({term}='' OR "Body"->>'OrganizationName' ILIKE {pattern} OR "Body"->>'RepresentativeName' ILIKE {pattern})
+    AND ({type}='ALL' OR "Body"->>'CooperationType'={type}) AND ({status}='ALL' OR "Body"->>'Status'={status})
    ORDER BY ("Body"->>'CreatedAtUtc')::timestamptz DESC, "Id"
    LIMIT 20 OFFSET {(page-1)*20}
    """).AsNoTracking().ToListAsync(ct);
   var items=new List<object>();
   foreach(var row in rows){
    var lead=JsonSerializer.Deserialize<OrganizationLead>(row.Body)!;
+   if(lead is null||lead.Id!=row.Id||lead.Version!=row.Revision)throw new CommerceConflict("ORGANIZATION_LEAD_INCONSISTENT");
    var onboarding=await FindOnboardingByLead(lead.Id,ct);
-   items.Add(new{lead.Id,lead.OrganizationName,lead.CooperationType,lead.CoveredPeople,lead.RepresentativeName,lead.RepresentativeMobile,lead.Status,lead.Version,lead.CreatedAtUtc,lead.UpdatedAtUtc,lead.OrganizationId,onboardingId=onboarding?.Id,onboardingState=onboarding?.State});
+   items.Add(new{lead.Id,lead.OrganizationName,lead.CooperationType,lead.CoveredPeople,lead.RepresentativeName,lead.RepresentativeMobile,lead.Status,lead.Version,lead.CreatedAtUtc,lead.UpdatedAtUtc,lead.OrganizationId,lead.AgreementReference,lead.FollowUpNote,history=(lead.History??[]).Select(h=>new{h.Status,h.Note,h.AtUtc}),onboardingId=onboarding?.Id,onboardingState=onboarding?.State});
   }
+  await Permission(actor,"SUPPORT",ct);
   return new{items,page,pageSize=20};
  }
  private async Task<object> UpdateOrganizationLead(Guid actor,JsonElement input,CancellationToken ct)
  {
-  await Permission(actor,"SUPPORT",ct);ExactFields(input,"leadId","expectedVersion","status");
+  await Permission(actor,"SUPPORT",ct);if(input.TryGetProperty("note",out _))ExactFields(input,"leadId","expectedVersion","status","note");else ExactFields(input,"leadId","expectedVersion","status");
   var id=Id(input,"leadId");var lead=await Get<OrganizationLead>(id,LeadKind,ct);
   var status=LeadText(input,"status",16);
   if(!LeadStatuses.Contains(status))throw new ArgumentException("Status.");
@@ -320,7 +326,8 @@ public sealed partial class CommerceService
   if(!(lead.Status=="NEW"&&(status is "FOLLOW_UP" or "REJECTED") ||
        lead.Status=="FOLLOW_UP"&&(status is "AGREED" or "REJECTED")))
    throw new CommerceConflict("LEAD_TRANSITION_INVALID");
-  var updated=lead with{Status=status,Version=checked(lead.Version+1),UpdatedAtUtc=clock.UtcNow};
+  var note=input.TryGetProperty("note",out _)?LeadText(input,"note",1000):lead.FollowUpNote;
+  var updated=lead with{Status=status,FollowUpNote=note,AgreementReference=status=="AGREED"?note??lead.AgreementReference:lead.AgreementReference,History=[..(lead.History??[]),new OrganizationLeadReview(status,note,clock.UtcNow)],Version=checked(lead.Version+1),UpdatedAtUtc=clock.UtcNow};
   await Put(id,Guid.Empty,LeadKind,updated,ct);
   // Standard command journal is the audited status history; avoid storing
   // representative contact details in command receipts or duplicated audit.

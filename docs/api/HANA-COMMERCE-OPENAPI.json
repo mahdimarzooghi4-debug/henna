@@ -4157,7 +4157,7 @@
     },
     "/api/v1/commerce/commands/CREATE_ORGANIZATION": {
       "post": {
-        "description": "ADMIN; persisted idempotency, all monetary values in IRR.",
+        "description": "Deprecated direct creation: all new requests conflict; only exact historical receipt replay allowed; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -4829,7 +4829,7 @@
     },
     "/api/v1/commerce/commands/UPDATE_ORGANIZATION_LEAD": {
       "post": {
-        "description": "SUPPORT or ADMIN; recorded allowed state transition; persisted idempotency, all monetary values in IRR.",
+        "description": "SUPPORT or ADMIN; allowed state transition and scoped review note history; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -4996,6 +4996,109 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CREATE_ORGANIZATION_FROM_LEADInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/CREATE_MANUAL_ORGANIZATION_ONBOARDING": {
+      "post": {
+        "description": "ADMIN; create an agreed lead and exact verified representative restricted case atomically; no active organization or membership until final approval; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "onboardingId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT",
+                        "SUBMITTED",
+                        "CORRECTION",
+                        "APPROVED",
+                        "REJECTED"
+                      ]
+                    },
+                    "version": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "organizationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "onboardingId",
+                    "state",
+                    "version",
+                    "organizationId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CREATE_MANUAL_ORGANIZATION_ONBOARDINGInput"
               }
             }
           }
@@ -13586,6 +13689,40 @@
               "minimum": 1,
               "maximum": 10000
             }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "SUPPORTIVE",
+                "COMMERCIAL"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "NEW",
+                "FOLLOW_UP",
+                "AGREED",
+                "REJECTED"
+              ]
+            }
           }
         ],
         "responses": {
@@ -14267,6 +14404,355 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/organization-directory": {
+      "get": {
+        "description": "ADMIN only; actual registered organizations, bounded masked manager summary, active memberships and organization-wide counts.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "SUPPORTIVE",
+                "COMMERCIAL",
+                "UNCLASSIFIED"
+              ]
+            }
+          },
+          {
+            "name": "managerState",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "MANAGED",
+                "UNMANAGED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationDirectoryItem"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "supportive": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "commercial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "unmanaged": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "supportive",
+                        "commercial",
+                        "unmanaged"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "summary"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/organization-members/{id}": {
+      "get": {
+        "description": "ADMIN only; exact organization, pending declarations distinct from active/revoked member records; masked identifiers, exact mobile or name search.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "MANAGER",
+                "EMPLOYEE",
+                "SUPPORT_RECIPIENT"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "ACTIVE",
+                "PENDING",
+                "REVOKED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationAdminMember"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "organizationId",
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/workforce/organization-programs/{id}": {
+      "get": {
+        "description": "ADMIN only; exact organization and real program attributes, no allocation or funding writes.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organizationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationAdminProgram"
+                      }
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "organizationId",
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
           }
         }
       }
@@ -21912,6 +22398,11 @@
               "AGREED",
               "REJECTED"
             ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -21943,6 +22434,52 @@
           "leadId",
           "expectedVersion",
           "registrationReference"
+        ]
+      },
+      "CREATE_MANUAL_ORGANIZATION_ONBOARDINGInput": {
+        "type": "object",
+        "properties": {
+          "organizationName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "cooperationType": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "COMMERCIAL"
+            ]
+          },
+          "coveredPeople": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "representativeName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "representativeMobile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "agreementReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "organizationName",
+          "cooperationType",
+          "coveredPeople",
+          "representativeName",
+          "representativeMobile",
+          "agreementReference"
         ]
       },
       "OPEN_ORGANIZATION_ONBOARDINGInput": {
@@ -23653,6 +24190,70 @@
                 "type": "null"
               }
             ]
+          },
+          "agreementReference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "followUpNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "FOLLOW_UP",
+                    "AGREED",
+                    "REJECTED"
+                  ]
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "atUtc": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "UTC timestamp with zero offset."
+                }
+              },
+              "required": [
+                "status",
+                "note",
+                "atUtc"
+              ]
+            },
+            "maxItems": 3
           }
         },
         "required": [
@@ -23668,7 +24269,10 @@
           "updatedAtUtc",
           "organizationId",
           "onboardingId",
-          "onboardingState"
+          "onboardingState",
+          "agreementReference",
+          "followUpNote",
+          "history"
         ]
       },
       "WorkforceProfile": {
@@ -24737,6 +25341,276 @@
           "additionalRequired",
           "reviewNote",
           "messages"
+        ]
+      },
+      "OrganizationDirectoryItem": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "cooperationType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SUPPORTIVE",
+                  "COMMERCIAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "managerCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "managers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "verified": {
+                  "type": "boolean"
+                },
+                "mobileMasked": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 11
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "verified",
+                "mobileMasked"
+              ]
+            },
+            "maxItems": 5
+          },
+          "employeeCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "supportRecipientCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pendingCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "organizationId",
+          "name",
+          "cooperationType",
+          "managerCount",
+          "managers",
+          "employeeCount",
+          "supportRecipientCount",
+          "pendingCount"
+        ]
+      },
+      "OrganizationAdminMember": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enrollmentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accountId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mobileMasked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 11
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "EMPLOYEE",
+              "SUPPORT_RECIPIENT",
+              "UNCLASSIFIED"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PENDING",
+              "REVOKED"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recordId",
+          "membershipId",
+          "enrollmentId",
+          "accountId",
+          "name",
+          "mobileMasked",
+          "group",
+          "state",
+          "verified"
+        ]
+      },
+      "OrganizationAdminProgram": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "programKind": {
+            "type": "string",
+            "enum": [
+              "SUPPORTIVE",
+              "WELFARE"
+            ]
+          },
+          "fundingOrigin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "HANA",
+                  "ORGANIZATION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocationMode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "HANA_MODEL",
+                  "ORGANIZATION_DEFINED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fundedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unallocatedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "programId",
+          "name",
+          "programKind",
+          "fundingOrigin",
+          "allocationMode",
+          "fundedRial",
+          "unallocatedRial",
+          "expiresAtUtc"
         ]
       },
       "WorkforceStore": {
