@@ -265,6 +265,8 @@ S['WorkforceOrder']=obj({'orderId':uuid,'sellerId':uuid,'orderState':text(48),'f
 public_intake=operation('post',obj({'accepted':{'const':True}}),'Anonymous contact request; no OTP, account or membership; persistent rate limits; exact retries accepted, no status disclosure.',ref('LeadIntake'),public=True)
 public_intake['responses']['202']=public_intake['responses'].pop('200')
 paths['/api/v1/cooperation-requests']={'post':public_intake}
+S['AdminDashboard']=obj({**{k:integer() for k in ('users','activeSellers','activeOrganizations','orders','cancelled','collected','openIncidents','preparedSettlements','grossRial')},'supportConsumedRial':{'anyOf':[integer(),{'type':'null'}]},'fixedFeeRial':{'anyOf':[integer(),{'type':'null'}]},'receivedRevenueRial':{'type':'null'},'checkedAtUtc':utc})
+paths['/api/v1/workforce/dashboard']={'get':operation('get',ref('AdminDashboard'),'ADMIN only; persisted counters, reconciled internal support credit and prepared fee; bank revenue is not verified.')}
 paths['/api/v1/workforce/capabilities']={'get':operation('get',obj({'accountId':uuid,'admin':boolean,'support':boolean,'operations':boolean,'finance':boolean}),'Current scoped workforce capability flags; no customer identity details.')}
 paths['/api/v1/workforce/staff']={'get':operation('get',envelope('WorkforceStaffList'),'ADMIN only; masked staff accounts, active grants.',parameters=[page])}
 lookup=operation('post',ref('WorkforceStaff'),'ADMIN only; exact verified mobile lookup; no public account search.',obj({'mobile':text(11)}))

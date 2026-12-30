@@ -111,6 +111,8 @@ internal static class CommerceEndpoints
  rest.MapGet("/me/profile",(HttpContext http,IServiceProvider s,CancellationToken ct)=>s.GetRequiredService<CommerceService>().BuyerProfileAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/me/company-invoices",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>s.GetRequiredService<CommerceService>().BuyerInvoicesAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  // Workforce reads are scoped separately from generic admin resources.
+ rest.MapGet("/workforce/dashboard",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminDashboardAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/capabilities",(HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().WorkforceCapabilitiesAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/staff",(int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>

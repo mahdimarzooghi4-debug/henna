@@ -70,6 +70,7 @@ try{
  await page.route("**/api/admin/workforce/**",async route=>{
   const request=route.request(),path=new URL(request.url()).pathname.split("/").at(-1);
   if(path==="capabilities")return route.fulfill(json({accountId:ACCOUNT,admin,support:true,operations:admin,finance:admin}));
+  if(path==="dashboard")return route.fulfill(admin?json({users:180,activeSellers:8,activeOrganizations:3,orders:12,cancelled:2,collected:8,openIncidents:3,preparedSettlements:4,grossRial:12000000,supportConsumedRial:4300000,fixedFeeRial:400000,receivedRevenueRial:null,checkedAtUtc:"2026-12-30T12:00:00Z"}):json({},403));
   if(path==="staff")return route.fulfill(json(paged([{accountId:STAFF,administrator:false,verified:true,mobileMasked:"091••••6789",permissions:active}])));
   if(path==="organization-leads")return route.fulfill(json(paged([{id:LEAD,organizationName:"شرکت نمونه",cooperationType:"COMMERCIAL",coveredPeople:50,representativeName:"نماینده نمونه",representativeMobile:"09123456789",status:leadStatus,version:leadVersion,createdAtUtc:"2026-12-28T12:00:00Z",updatedAtUtc:"2026-12-28T12:00:00Z",organizationId:null}])));
   if(path==="accounts"||path==="find-customer"){if(!admin)return route.fulfill(json({},403));const a={accountId:STAFF,name:"کاربر نمونه",mobileMasked:"091••••6789",verified:true,createdAtUtc:"2026-12-29T12:00:00Z",administrator:false,seller:false,corporate:false,organizationManager:false,organizationMember:false,permissions:active};return route.fulfill(json(path==="accounts"?paged([a]):a));}
@@ -107,7 +108,7 @@ try{
  assert.equal(await nav.getByRole("link",{name:"کاربران و کارکنان",exact:true}).count(),0);
  await page.goto(base+"/admin/finance");await page.getByRole("heading",{name:"دسترسی به این بخش فعال نیست"}).waitFor();
  admin=true;await page.goto(base+"/admin/dashboard");
- await page.getByRole("heading",{name:"خلاصه عملکرد"}).waitFor();await page.getByText("۱٬۲۰۰٬۰۰۰ تومان",{exact:true}).waitFor();
+ await page.getByRole("heading",{name:"خلاصه عملکرد"}).waitFor();await page.getByText("۱٬۲۰۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("۴۳۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("۴۰٬۰۰۰ تومان",{exact:true}).waitFor();await page.getByText("تأیید بانکی ندارد",{exact:true}).waitFor();
  assert.equal(await nav.getByRole("link").count(),10);
  await page.setViewportSize({width:1440,height:1000});const sidebar=page.locator("aside").filter({has:nav});const menuBox=await sidebar.boundingBox();const logoutBox=await sidebar.getByRole("button",{name:"خروج",exact:true}).boundingBox();assert.ok(menuBox&&logoutBox&&Math.abs(menuBox.x+menuBox.width/2-logoutBox.x-logoutBox.width/2)<3,"Logout should be horizontally centered");await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-desktop.png"});
  await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/admin-dashboard-mobile.png"});

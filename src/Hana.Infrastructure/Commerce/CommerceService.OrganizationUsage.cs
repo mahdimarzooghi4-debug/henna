@@ -8,9 +8,9 @@ public sealed record OrganizationUsageMonth(int year,int month,long fundedRial,l
 public sealed record OrganizationProgramUsage(long allocatedRial,long availableRial,long consumedRial,long chargedRial,long refundedRial,int grantCount,int orderCount,List<OrganizationUsageMonth> months);
 public sealed partial class CommerceService
 {
- private async Task<OrganizationProgramUsage?> ReadOrganizationProgramUsage(CreditProgram p,CancellationToken ct)
+ private async Task<OrganizationProgramUsage?> ReadOrganizationProgramUsage(CreditProgram p,CancellationToken ct,bool allowUnscoped=false)
  {
-  if(p.OrganizationId is null||p.ProgramKind is not(null or "SUPPORTIVE" or "WELFARE")||p.FundedRial<=0)return null;
+  if((p.OrganizationId is null&&!allowUnscoped)||p.ProgramKind is not(null or "SUPPORTIVE" or "WELFARE")||p.FundedRial<=0)return null;
   var fund=CreditLedgerAccounts.ProgramKind(p);
   var months=new Dictionary<(int Year,int Month),OrganizationUsageMonth>();var persian=new System.Globalization.PersianCalendar();var zone=TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
   void AddMonth(DateTimeOffset utc,long funded=0,long allocated=0,long chargedAmount=0,long refundedAmount=0){var local=TimeZoneInfo.ConvertTime(utc,zone).DateTime;var key=(persian.GetYear(local),persian.GetMonth(local));var m=months.GetValueOrDefault(key)??new(key.Item1,key.Item2,0,0,0,0);months[key]=m with{fundedRial=checked(m.fundedRial+funded),allocatedRial=checked(m.allocatedRial+allocated),chargedRial=checked(m.chargedRial+chargedAmount),refundedRial=checked(m.refundedRial+refundedAmount)};}

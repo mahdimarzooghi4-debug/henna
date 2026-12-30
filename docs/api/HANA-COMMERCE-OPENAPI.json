@@ -10976,6 +10976,50 @@
         }
       }
     },
+    "/api/v1/workforce/dashboard": {
+      "get": {
+        "description": "ADMIN only; persisted counters, reconciled internal support credit and prepared fee; bank revenue is not verified.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/workforce/capabilities": {
       "get": {
         "description": "Current scoped workforce capability flags; no customer identity details.",
@@ -20293,6 +20337,103 @@
           "sellerId",
           "orderState",
           "fulfillmentMode"
+        ]
+      },
+      "AdminDashboard": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "activeSellers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "activeOrganizations": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "collected": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "openIncidents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "preparedSettlements": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "grossRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "supportConsumedRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fixedFeeRial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receivedRevenueRial": {
+            "type": "null"
+          },
+          "checkedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "users",
+          "activeSellers",
+          "activeOrganizations",
+          "orders",
+          "cancelled",
+          "collected",
+          "openIncidents",
+          "preparedSettlements",
+          "grossRial",
+          "supportConsumedRial",
+          "fixedFeeRial",
+          "receivedRevenueRial",
+          "checkedAtUtc"
         ]
       },
       "WorkforceCustomer": {

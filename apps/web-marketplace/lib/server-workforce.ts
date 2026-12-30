@@ -1,4 +1,5 @@
 import { NextRequest,NextResponse } from "next/server";
+import {parseAdminDashboard} from "./admin-dashboard";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "./server-auth";
 import {exact,leadLabels,mobile,parseCapabilities,parseLead,parseLeadInput,parseOpsOrder,parseOpsStore,parseStaff,parseStaffListItem,parseWorkforceCustomer,row,uuid,validPermissionList} from "./workforce-contract";
 const fail=(status:number)=>NextResponse.json({message:({
@@ -43,7 +44,8 @@ export async function forwardWorkforce(request:NextRequest,path:string[],method:
  const kind=path[0];
  let upstream="",body:string|undefined,key:string|undefined,expectedActor:string|undefined,requestBody:Record<string,unknown>|null=null,p=1,parse:(r:unknown)=>unknown=()=>null;
  if(method==="GET"){
-  if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
+  if(kind==="dashboard"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/dashboard";parse=parseAdminDashboard;}
+  else if(kind==="capabilities"&&request.nextUrl.searchParams.size===0){upstream="/api/v1/workforce/capabilities";parse=parseCapabilities;}
   else if(["staff","organization-leads","orders","stores","accounts","shipments"].includes(kind)){
    const n=page(request);if(n===null)return fail(400);p=n;
    upstream="/api/v1/workforce/"+kind+"?page="+p;

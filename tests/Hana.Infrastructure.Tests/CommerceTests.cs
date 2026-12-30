@@ -1041,6 +1041,11 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,(await other.GetAsync(supportShippingPath)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/accounts")).StatusCode);
  Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/api/v1/workforce/accounts")).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync("/api/v1/workforce/dashboard")).StatusCode);
+ var dashResponse=await operatorClient.GetAsync("/api/v1/workforce/dashboard");Assert.Equal(HttpStatusCode.OK,dashResponse.StatusCode);
+ var dash=await dashResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal(await identity.Accounts.AsNoTracking().CountAsync(),dash.GetProperty("users").GetInt32());Assert.Equal(JsonValueKind.Null,dash.GetProperty("receivedRevenueRial").ValueKind);
+ Assert.True(dash.GetProperty("activeSellers").GetInt32()>0);Assert.True(dash.GetProperty("orders").GetInt32()>0);
+ Assert.True(dash.GetProperty("supportConsumedRial").ValueKind is JsonValueKind.Null or JsonValueKind.Number);
  var adminAccountPage=await operatorClient.GetAsync("/api/v1/workforce/accounts?page=1");Assert.Equal(HttpStatusCode.OK,adminAccountPage.StatusCode);
  var adminAccountItems=(await adminAccountPage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();Assert.InRange(adminAccountItems.Length,1,20);
  Assert.All(adminAccountItems,a=>{Assert.Contains("••••",a.GetProperty("mobileMasked").GetString()!);Assert.False(a.TryGetProperty("normalizedPhone",out _));Assert.False(a.TryGetProperty("nationalId",out _));});
