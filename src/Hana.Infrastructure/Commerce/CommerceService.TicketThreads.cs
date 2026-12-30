@@ -56,7 +56,7 @@ public sealed partial class CommerceService
   if(ticket.OrderId is Guid orderId)await BuyerOrderShippingAsync(actor,orderId,ct);
   if(input.EnumerateObject().Any(p=>p.Name is not("ticketId" or "message")))throw new ArgumentException("Unexpected follow-up input.");
   ticket=await AppendTicketMessage(ticket,"BUYER",Text(input,"message",2000),ct);
-  ticket=ticket with{State="OPEN"};
+  ticket=ticket with{State="OPEN",CatalogReviewState=ticket.CatalogReviewState=="CORRECTION"?"PENDING":ticket.CatalogReviewState};
   await Put(ticket.Id,ticket.AccountId,"TICKET",ticket,ct);
   return ticket;
  }

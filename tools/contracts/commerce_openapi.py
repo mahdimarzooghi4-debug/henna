@@ -36,6 +36,11 @@ for name,parameters in records:
 for name,field in (('CreditGrant','FundKind'),('PublicCreditGrant','fundKind'),('Order','CreditFundKind'),('PublicOrder','creditFundKind')):
     S[name]['properties'][field]={'anyOf':[enum('SUPPORT','WELFARE'),{'type':'null'}]}
     S[name]['required'].remove(field)
+for name in ('QuoteItem','PublicQuoteItem'):
+    S[name]['required'].remove('CatalogRevision' if name=='QuoteItem' else 'catalogRevision')
+for name in ('SupportTicket','PublicSupportTicket'):
+    for field in ('CatalogRequestedName','CatalogRequestedDetails','CatalogCategoryId','CatalogReviewState','CatalogReviewNote','CatalogResolvedProductId','CatalogReviewedAtUtc'):
+        S[name]['required'].remove(field if name=='SupportTicket' else field[0].lower()+field[1:])
 for name in ('Quote','PublicQuote'):
     S[name]['required'].remove('SellerAvailabilityVersion' if name=='Quote' else 'sellerAvailabilityVersion')
 # Legacy unverified wallet holds predate the optional verified-destination snapshot.
@@ -160,7 +165,8 @@ S['REQUEST_WITHDRAWALInput']['additionalProperties']=False
 command('CANCEL_WITHDRAWAL',{'withdrawalId':uuid},ref('Withdrawal'))
 command('ASSESS_WITHDRAWAL_SLA',{},obj({'escalated':integer()}),permission='FINANCE or ADMIN')
 command('PUBLISH_MONTHLY_REPORT',{'year':integer(1300,1500),'month':integer(1,12)},ref('MonthlyImpactReport'),permission='FINANCE or ADMIN; closed Persian month, derived actual records')
-command('SELLER_CATALOG_REQUEST',{'productId':{'anyOf':[uuid,{'type':'null'}]},'name':text(120),'details':text(500),'photoBase64':{'type':'string','maxLength':55000,'contentEncoding':'base64'}},ref('SupportTicket'),permission='Active goods seller; private photo and ticket for catalog review; never publishes')
+command('SELLER_CATALOG_REQUEST',{'productId':{'anyOf':[uuid,{'type':'null'}]},'name':text(120),'details':text(500),'photoBase64':{'type':'string','maxLength':55000,'contentEncoding':'base64'},'categoryId':{'anyOf':[uuid,{'type':'null'}]}},ref('SupportTicket'),('categoryId',),permission='Active goods seller; private photo and ticket for catalog review; never publishes')
+command('REVIEW_CATALOG_REQUEST',{'requestId':uuid,'expectedVersion':version,'decision':enum('LINK_EXISTING','CORRECTION','REJECT'),'productId':{'anyOf':[uuid,{'type':'null'}]},'note':text(1000)},obj({'requestId':uuid,'version':version,'state':enum('APPROVED','CORRECTION','REJECTED'),'linkedProductId':{'anyOf':[uuid,{'type':'null'}]}}),permission='ADMIN or explicit OPERATIONS manager; review exact seller request, no price or stock amendment')
 command('OPEN_ORGANIZATION_TICKET',{'organizationId':uuid,'subject':text(120),'message':text(2000)},ref('OrganizationSupportTicket'),permission='Exact verified organization manager')
 command('FOLLOWUP_ORGANIZATION_TICKET',{'organizationId':uuid,'ticketId':uuid,'expectedMessageCount':integer(1,10000),'message':text(2000)},ref('OrganizationSupportTicket'),permission='Exact verified organization manager; unresolved thread')
 command('REPLY_ORGANIZATION_TICKET',{'organizationId':uuid,'ticketId':uuid,'expectedMessageCount':integer(1,10000),'message':text(2000),'resolve':boolean},ref('OrganizationSupportTicket'),permission='SUPPORT or ADMIN; organization-scoped notice, no SMS')
@@ -378,6 +384,30 @@ S['OrganizationDashboard']=obj({
  'unreadNotifications':integer(),'openTickets':integer()
 })
 paths['/api/v1/commerce/resources/{kind}']={'get':operation('get',{'anyOf':[envelope(n) for n in resource_models.values()]+[ref('OperationalSummary'),ref('AuditPage'),ref('CommerceIntegrity'),envelope('SellerSettlementCycle')]},'Kind-specific scoped aggregates; AUDIT, SUMMARY and INTEGRITY require ADMIN; SETTLEMENT_CYCLE requires FINANCE or ADMIN and is a preparation/audit record, not bank transfer. INTEGRITY checks internal persisted invariants only and is not external bank/logistics reconciliation.',parameters=[{'name':'kind','in':'path','required':True,'schema':enum(*resource_models,'AUDIT','SUMMARY','INTEGRITY','SETTLEMENT_CYCLE')},{'name':'id','in':'query','schema':uuid},page])}
+# Reference catalog reads and explicitly manager-gated metadata mutations.
+catalog_state=enum('DRAFT','PUBLISHED','DISABLED')
+catalog_request_state=enum('PENDING','CORRECTION','APPROVED','REJECTED','CLOSED_UNCLASSIFIED')
+nullable=lambda schema:{'anyOf':[schema,{'type':'null'}]}
+S['CatalogAdminCategory']=obj({'categoryId':uuid,'name':text(120),'parentId':nullable(uuid),'parentName':nullable(text(120)),'sortOrder':integer(0,10000),'state':catalog_state,'revision':version})
+S['CatalogAdminProduct']=obj({'productId':uuid,'name':text(200),'brand':nullable(text(120)),'barcode':nullable(text(64)),'packLabel':nullable(text(80)),'unitName':nullable(text(40)),'quantityScale':nullable(integer(0)),'description':nullable({'type':'string','maxLength':2000}),'kind':enum('GOOD','SERVICE'),'state':catalog_state,'revision':version,'categoryId':uuid,'categoryName':text(120),'primaryMediaAssetId':nullable(uuid)})
+S['CatalogAdminMedia']=obj({'assetId':uuid,'reviewStatus':enum('PENDING_REVIEW','APPROVED','REJECTED'),'revision':version,'contentType':enum('image/png','image/jpeg','image/webp'),'lengthBytes':integer(1),'isPrimary':boolean})
+S['CatalogAdminRequest']=obj({'requestId':uuid,'version':version,'sellerName':nullable(text(500)),'requestedName':nullable(text(120)),'details':{'type':'string','maxLength':3000},'categoryId':nullable(uuid),'categoryName':nullable(text(120)),'state':catalog_request_state,'requestedAtUtc':utc,'linkedProductId':nullable(uuid),'originalProductId':nullable(uuid),'reviewNote':nullable(text(2000)),'reviewedAtUtc':nullable(utc),'messages':arr(obj({'sequence':integer(1),'sender':enum('BUYER','SUPPORT'),'message':text(3000),'createdAtUtc':nullable(utc)}),maxItems=10)})
+catalog_filters=[page,{'name':'search','in':'query','schema':{'type':'string','maxLength':200}},{'name':'state','in':'query','schema':enum('ALL','DRAFT','PUBLISHED','DISABLED')}]
+catalog_id={'name':'id','in':'path','required':True,'schema':uuid}
+catalog_access='OPERATIONS or ADMIN; reference data only.'
+paths['/api/v1/workforce/catalog/products']={'get':operation('get',envelope('CatalogAdminProduct'),catalog_access,parameters=catalog_filters+[{'name':'categoryId','in':'query','schema':uuid}])}
+paths['/api/v1/workforce/catalog/categories']={'get':operation('get',envelope('CatalogAdminCategory'),catalog_access,parameters=catalog_filters)}
+paths['/api/v1/workforce/catalog/products/{id}/media']={'get':operation('get',obj({**envelope('CatalogAdminMedia')['properties'],'productId':uuid}),catalog_access,parameters=[catalog_id,page])}
+paths['/api/v1/workforce/catalog/requests']={'get':operation('get',envelope('CatalogAdminRequest'),catalog_access,parameters=[page,{'name':'state','in':'query','schema':enum('ALL','PENDING','CORRECTION','APPROVED','REJECTED','CLOSED_UNCLASSIFIED')}])}
+ev=operation('get',{},'ADMIN or explicit OPERATIONS manager; exact private JPEG evidence only.',parameters=[catalog_id])
+ev['responses']['200']['content']={'image/jpeg':{'schema':{'type':'string','format':'binary'}}}
+paths['/api/v1/workforce/catalog/requests/{id}/evidence']={'get':ev}
+catalog_commands={
+ 'SAVE_REFERENCE_CATEGORY':(obj({'categoryId':nullable(uuid),'expectedRevision':integer(0),'name':text(120),'parentId':nullable(uuid),'sortOrder':integer(0,10000),'state':catalog_state}),ref('CatalogAdminCategory')),
+ 'SAVE_REFERENCE_PRODUCT':(obj({'productId':nullable(uuid),'expectedRevision':integer(0),'categoryId':uuid,'name':text(200),'brand':text(120),'barcode':nullable(text(64)),'packLabel':nullable(text(80)),'unitName':nullable(text(40)),'description':nullable(text(2000)),'kind':enum('GOOD','SERVICE'),'state':catalog_state}),ref('CatalogAdminProduct')),
+ 'SELECT_REFERENCE_PRODUCT_IMAGE':(obj({'productId':uuid,'expectedRevision':version,'expectedPrimaryAssetId':nullable(uuid),'assetId':uuid}),ref('CatalogAdminProduct'))}
+for action,(fields,response) in catalog_commands.items():
+    paths['/api/v1/workforce/catalog/commands/'+action]={'post':operation('post',response,'ADMIN or explicit OPERATIONS manager; reference metadata only; exact revision and idempotency; no payment or stock mutation.',fields)}
 spec={'openapi':'3.1.0','info':{'title':'Henna internal pilot commerce API','version':'2026-10-04','description':'Backend contract only; SMS, PSP and external delivery dispatch are not configured. Seller Mono packaging profiles are metadata only and do not create delivery requests. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints.'},'paths':paths,'components':{'securitySchemes':{'session':{'type':'http','scheme':'bearer','description':'Current server-backed opaque session; not a user-provided account ID.'}},'schemas':S}}
 output=json.dumps(spec,ensure_ascii=False,indent=2)+'\n'
 target=ROOT/'docs/api/HANA-COMMERCE-OPENAPI.json'

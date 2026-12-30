@@ -49,7 +49,7 @@ public sealed partial class CommerceService
         var term = search?.Trim();
         if (!string.IsNullOrWhiteSpace(term)) {
             var pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            query = query.Where(p => EF.Functions.ILike(p.Name, pattern, "\\"));
+            query = query.Where(p => EF.Functions.ILike(p.Name, pattern, "\\") || p.Brand != null && EF.Functions.ILike(p.Brand, pattern, "\\") || p.Barcode != null && EF.Functions.ILike(p.Barcode, pattern, "\\"));
         }
         var visibleAssets = LocalCatalogDb.MediaAssets.AsNoTracking().Where(a =>
             a.ReviewStatus == CatalogMediaReviewStates.Approved &&

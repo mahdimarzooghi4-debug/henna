@@ -103,6 +103,7 @@ public static partial class CatalogImportService
         {
             // Serialized catalog operator imports across API replicas.
             // No public writer exists; this is defense against concurrent CLI jobs.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48710261004)", cancellationToken);
             await db.Database.ExecuteSqlRawAsync(
                 "LOCK TABLE catalog.categories, catalog.products IN SHARE ROW EXCLUSIVE MODE",
                 cancellationToken);
@@ -127,17 +128,31 @@ public static partial class CatalogImportService
             categories = categories.OrderBy(x => x.Id)
                 .Select(x => new
                 {
-                    x.Id, x.Name, x.Slug, x.State, x.CreatedAtUtc
+                    x.Id, x.Name, x.Slug, x.State, x.CreatedAtUtc,x.ParentId,x.SortOrder,x.Revision
                 }).ToArray(),
             products = products.OrderBy(x => x.Id)
                 .Select(x => new
                 {
                     x.Id, x.CategoryId, x.Name, x.Kind,
                     x.Description, x.State, x.CreatedAtUtc,
-                    x.UnitName, x.QuantityScale
+                    x.UnitName, x.QuantityScale,x.Brand,x.Barcode,x.PackLabel,x.Revision
                 }).ToArray()
         });
 
+        // A reference explicitly disabled by a Hena operator must not be
+        // silently reactivated by a legacy import. Hierarchical publication
+        // changes are reviewed through the catalog administrator.
+        foreach(var item in inputCategories){
+            if(categoriesById.TryGetValue(item.Id,out var prior)&&prior.State!=item.State){
+                if(prior.State==PublicationStates.Disabled||prior.ParentId!=null||
+                   await db.Categories.AsNoTracking().AnyAsync(c=>c.ParentId==prior.Id,cancellationToken))
+                    throw new InvalidDataException("Category publication requires reviewed catalog action");
+            }
+        }
+        foreach(var item in inputProducts){
+            if(productsById.TryGetValue(item.Id,out var prior)&&prior.State==PublicationStates.Disabled&&prior.State!=item.State)
+                throw new InvalidDataException("Disabled product requires reviewed catalog action");
+        }
         // Reject the entire batch BEFORE mutating a tracked entity.
         foreach (var item in inputCategories)
         {

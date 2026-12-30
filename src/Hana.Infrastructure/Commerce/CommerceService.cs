@@ -34,6 +34,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   await AuthorizeOnboardingCommand(actor,action,input,ct);
+  if(action=="REVIEW_CATALOG_REQUEST")await RequireReferenceCatalogEditor(actor,ct);
   if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
   else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -49,6 +50,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(48710261004)",ct);
   // Re-read permissions after waiting for another transaction, including cached command replay.
   await AuthorizeOnboardingCommand(actor,action,input,ct);
+  if(action=="REVIEW_CATALOG_REQUEST")await RequireReferenceCatalogEditor(actor,ct);
   if(action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")await RequireRestrictionSupport(actor,ct);
   else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES")await RequireRestrictionManager(actor,ct);
   else if(finance.Contains(action))await Permission(actor,"FINANCE",ct);
@@ -66,6 +68,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
+   "REVIEW_CATALOG_REQUEST"=>await ReviewCatalogRequest(actor,input,ct),
    "CREATE_MANUAL_ORGANIZATION_ONBOARDING"=>await CreateManualOrganizationOnboarding(actor,input,ct),
    "OPEN_ORGANIZATION_ONBOARDING"=>await OpenOrganizationOnboarding(actor,input,ct),
    "SAVE_ORGANIZATION_ONBOARDING_DETAILS"=>await SaveOrganizationOnboardingDetails(actor,input,ct),
@@ -119,7 +122,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var json=JsonSerializer.Serialize(result);
   db.Receipts.Add(new(){ActorId=actor,CommandId=command,Fingerprint=fingerprint,ResultJson=json,CreatedAtUtc=clock.UtcNow});
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -388,7 +391,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    var seller=store.AccountId;var available=new List<QuoteItem>();var missing=new List<CartItem>();
    foreach(var item in cart.Items) {
     var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);
-    if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version));
+    if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version,products[item.ProductId].Revision));
    }
    var substitutes=Suggest(seller,cart,missing,offers,groups,products);
    if(available.Count>0||substitutes.Count>0)result.Add((missing.Count,store.Pickup==true,seller,new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
@@ -408,8 +411,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var company=purchase=="LEGAL"?await RequireBuyerCompany(actor,ct):null;
   var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller&&o.Published).ToList();var items=new List<QuoteItem>();var missing=new List<CartItem>();
   var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
-  var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>p.CategoryId,ct);
-  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version));}
+  var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>new{p.CategoryId,p.Revision},ct);
+  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category.CategoryId==o.CategoryId);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version,categories[item.ProductId].Revision));}
   if(items.Count==0)throw new CommerceConflict("NO_AVAILABLE_ITEMS");var total=items.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)));
   var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false,address,cart.Version,company?.Version,availability.Version);await Put(q.Id,actor,"QUOTE",q,ct);return q;
  }
@@ -500,6 +503,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    var offer=await Get<Offer>(item.OfferId,"OFFER",ct);if(!offer.Published||offer.SellerId!=q.SellerId||offer.ProductId!=item.ProductId||offer.Version!=item.OfferVersion||offer.PriceRial!=item.UnitPriceRial||offer.Stock<item.Quantity)throw new CommerceConflict("QUOTE_CHANGED");
    var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==item.ProductId&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
    if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct)||product.CategoryId!=offer.CategoryId)throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
+   if(item.CatalogRevision!=product.Revision)throw new CommerceConflict("QUOTE_CHANGED");
    productNames[item.ProductId]=product.Name;actual.Add((item,offer));
   }
   // External sources are provider-gated; the caller cannot certify funds or a discount.
@@ -728,13 +732,15 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  // New identities and seller-submitted photos remain private support review requests.
  private async Task<object> SellerCatalogRequest(Guid actor,JsonElement x,CancellationToken ct){
-  if(x.EnumerateObject().Count()!=4||x.EnumerateObject().Any(p=>p.Name is not("productId" or "name" or "details" or "photoBase64")))throw new ArgumentException("Catalog request input.");
+  if(x.EnumerateObject().Count() is <4 or >5||x.EnumerateObject().Any(p=>p.Name is not("productId" or "name" or "details" or "photoBase64" or "categoryId")))throw new ArgumentException("Catalog request input.");
   var name=Text(x,"name",120);var details=Text(x,"details",500);
   if(name.Any(char.IsControl)||details.Any(char.IsControl))throw new ArgumentException("Catalog request text.");
   Guid? productId=x.GetProperty("productId").ValueKind==JsonValueKind.Null?null:Id(x,"productId");
+  Guid? suggestedCategory=x.TryGetProperty("categoryId",out var rawCategory)&&rawCategory.ValueKind!=JsonValueKind.Null?Id(x,"categoryId"):null;
+  if(suggestedCategory is Guid requested&&!await catalog.Categories.AnyAsync(c=>c.Id==requested&&c.State==PublicationStates.Published,ct))throw new CommerceMissing();
   if(productId is Guid pid){
    var p=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==pid&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published,ct)??throw new CommerceMissing();
-   name=p.Name;
+   name=p.Name;if(suggestedCategory.HasValue&&suggestedCategory!=p.CategoryId)throw new ArgumentException("Catalog category.");suggestedCategory=p.CategoryId;
   }
   var bytes=Convert.FromBase64String(Text(x,"photoBase64",55000));
   if(bytes.Length is <12 or >40000)throw new ArgumentException("Catalog photo size.");
@@ -742,7 +748,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var evidence=new CommerceEvidence(Guid.NewGuid(),actor,"image/jpeg",Convert.ToBase64String(bytes),Convert.ToHexString(SHA256.HashData(bytes)),clock.UtcNow);
   await Put(evidence.Id,actor,"EVIDENCE",evidence,ct);
   var subject=productId==null?"درخواست افزودن کالا":"درخواست بررسی تصویر کالا";
-  var ticket=new SupportTicket(Guid.NewGuid(),actor,subject,$"نام کالا: {name} | توضیحات: {details}"+(productId==null?"":" | شناسه کالا: "+productId),"OPEN",clock.UtcNow,null,CatalogEvidenceId:evidence.Id,CatalogProductId:productId);
+  var ticket=new SupportTicket(Guid.NewGuid(),actor,subject,$"نام کالا: {name} | توضیحات: {details}"+(productId==null?"":" | شناسه کالا: "+productId),"OPEN",clock.UtcNow,null,CatalogEvidenceId:evidence.Id,CatalogProductId:productId,CatalogRequestedName:name,CatalogRequestedDetails:details,CatalogCategoryId:suggestedCategory,CatalogReviewState:"PENDING");
   await Put(ticket.Id,actor,"TICKET",ticket,ct);return ticket;
  }
  private async Task<object> OpenTicket(Guid actor,JsonElement x,CancellationToken ct) {Guid? orderId=null;if(x.TryGetProperty("orderId",out var orderValue)&&orderValue.ValueKind!=JsonValueKind.Null){orderId=Id(x,"orderId");await BuyerOrderShippingAsync(actor,orderId.Value,ct);}
@@ -757,6 +763,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(t.OrderId is Guid linkedOrder)await BuyerOrderShippingAsync(t.AccountId,linkedOrder,ct);
   var reply=Text(x,"reply",2000);var confirmed=OptionalBoolean(x,"outcomeConfirmed")==true;
   if(TicketResolved(t))throw new CommerceConflict("TICKET_OUTCOME_ALREADY_RECORDED");
+  if(t.CatalogEvidenceId!=null&&confirmed)throw new CommerceConflict("CATALOG_REQUEST_REVIEW_REQUIRED");
   var nondelivery=OptionalBoolean(x,"confirmNondelivery")==true;
   if(nondelivery) {
    if(!confirmed||t.OrderId is not Guid orderId)throw new CommerceConflict("NONDELIVERY_REVIEW_REQUIRED");

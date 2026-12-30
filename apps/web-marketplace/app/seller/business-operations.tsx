@@ -167,6 +167,7 @@ function notificationLabel(code: string) {
     CONFIRM_PICKUP: "تأیید دریافت سفارش",
     DECIDE_INCIDENT: "تصمیم پشتیبانی درباره گزارش",
     REPLY_TICKET: "پاسخ پشتیبانی",
+    SELLER_CATALOG_REQUEST_REVIEWED: "نتیجه بررسی درخواست کالا",
     SELLER_QUALITY_SALES_STOPPED:"فروش جدید به دلیل بررسی کیفیت متوقف شد",SELLER_QUALITY_SALES_RESTORED:"توقف کیفیت رفع شد",SELLER_QUALITY_REPLACEMENT_REQUIRED:"نیاز به جمع‌آوری و تحویل جایگزین سالم",
   WITHDRAWAL_SLA_BREACHED: "پیگیری برداشت",
   };

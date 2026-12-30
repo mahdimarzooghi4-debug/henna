@@ -250,6 +250,41 @@ try{
  await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-organization-programs-mobile.png",fullPage:true});
  admin=false;await page.goto(base+"/admin/organizations");await page.getByRole("heading",{name:"درخواست‌های همکاری",exact:true}).waitFor();assert.equal(await page.getByRole("tab").count(),1);admin=true;
 
+
+ // Approved reference catalog, hierarchy and seller request screens.
+ await page.setViewportSize({width:1440,height:1000});
+ const CAT="70000000-0000-4000-8000-000000000120",P="70000000-0000-4000-8000-000000000121",REQ="70000000-0000-4000-8000-000000000122";
+ let productRef={productId:P,name:"شیر کم‌چرب یک لیتری",brand:"برند نمونه",barcode:"123456789",packLabel:"۱ لیتر",unitName:"بسته",quantityScale:0,description:null,kind:"GOOD",state:"PUBLISHED",revision:1,categoryId:CAT,categoryName:"لبنیات",primaryMediaAssetId:null};
+ let catRef={categoryId:CAT,name:"لبنیات",parentId:null,parentName:null,sortOrder:1,state:"PUBLISHED",revision:1};
+ let catalogRequest={requestId:REQ,version:1,sellerName:"فروشگاه بهار",requestedName:"شیر نمونه",details:"کالای جدید فروشنده",categoryId:CAT,categoryName:"لبنیات",state:"PENDING",requestedAtUtc:now,linkedProductId:null,originalProductId:null,reviewNote:null,reviewedAtUtc:null,messages:[]};
+ await page.route("**/api/admin/catalog/**",async route=>{
+  const r=route.request(),u=new URL(r.url()),parts=u.pathname.split("/"),kind=parts[4],action=parts[5];
+  if(r.method()==="GET"){
+   if(kind==="products"&&parts.length===7)return route.fulfill(json(paged([])));
+   if(kind==="products")return route.fulfill(json(paged([productRef])));
+   if(kind==="categories")return route.fulfill(json(paged([catRef])));
+   if(kind==="requests")return route.fulfill(json(paged([catalogRequest])));
+   return route.fulfill(json({},404));
+  }
+  assert.equal(r.headers()["x-hana-expected-actor"],ACCOUNT);assert.ok(r.headers()["idempotency-key"]);const x=r.postDataJSON();
+  if(action==="SAVE_REFERENCE_PRODUCT"){assert.equal(x.productId,P);assert.equal(x.expectedRevision,productRef.revision);assert.equal(x.name,"شیر کم‌چرب خانواده");productRef={...productRef,...x,revision:productRef.revision+1};delete productRef.expectedRevision;return route.fulfill(json(productRef));}
+  if(action==="SAVE_REFERENCE_CATEGORY"){assert.equal(x.categoryId,CAT);assert.equal(x.expectedRevision,catRef.revision);assert.equal(x.sortOrder,2);catRef={...catRef,...x,revision:catRef.revision+1};delete catRef.expectedRevision;return route.fulfill(json(catRef));}
+  if(action==="REVIEW_CATALOG_REQUEST"){assert.equal(x.requestId,REQ);assert.equal(x.expectedVersion,catalogRequest.version);assert.equal(x.productId,P);assert.equal(x.decision,"LINK_EXISTING");catalogRequest={...catalogRequest,version:catalogRequest.version+1,state:"APPROVED",linkedProductId:P,reviewNote:x.note};return route.fulfill(json({requestId:REQ,version:catalogRequest.version,state:"APPROVED",linkedProductId:P}));}
+  throw Error("Unexpected catalog action "+action);
+ });
+ await page.goto(base+"/admin/orders/catalog");await page.getByRole("heading",{name:"کتابخانه کالا",exact:true}).waitFor();await page.getByText(productRef.name,{exact:true}).waitFor();
+ assert.equal(await page.getByRole("navigation",{name:"بخش‌های کالا و سفارش‌ها"}).getByRole("link").count(),5);
+ await page.screenshot({path:"artifacts/henna-workforce/admin-product-library-desktop.png"});
+ await page.getByRole("row").filter({hasText:productRef.name}).getByRole("button",{name:"ویرایش",exact:true}).click();
+ await page.getByRole("heading",{name:"مشخصات کالای مرجع",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-product-edit-desktop.png",fullPage:true});
+ await page.getByLabel("نام کالا *",{exact:true}).fill("شیر کم‌چرب خانواده");await page.getByRole("button",{name:"ذخیره مشخصات",exact:true}).click();await page.getByText("مشخصات کالا ذخیره شد.",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"بازگشت به فهرست ←",exact:true}).click();await page.getByText("شیر کم‌چرب خانواده",{exact:true}).waitFor();
+ await page.getByRole("link",{name:"دسته‌بندی‌ها",exact:true}).click();await page.getByText("لبنیات",{exact:true}).waitFor();await page.getByRole("row").filter({hasText:"لبنیات"}).getByRole("button",{name:"ویرایش",exact:true}).click();
+ await page.screenshot({path:"artifacts/henna-workforce/admin-category-edit-desktop.png",fullPage:true});await page.getByLabel("ترتیب نمایش",{exact:true}).fill("۲");await page.getByRole("button",{name:"ذخیره دسته",exact:true}).click();await page.getByRole("row").filter({hasText:"لبنیات"}).getByText("۲",{exact:true}).waitFor();
+ await page.getByRole("link",{name:"درخواست کالای جدید",exact:true}).click();await page.getByText("شیر نمونه",{exact:true}).waitFor();await page.getByRole("button",{name:"بررسی درخواست",exact:true}).click();
+ await page.getByRole("heading",{name:"بررسی درخواست فروشگاه بهار",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-catalog-request-desktop.png",fullPage:true});
+ await page.getByRole("button",{name:"انتخاب کنید ▾",exact:true}).click();await page.getByRole("button",{name:/شیر کم‌چرب خانواده/}).click();await page.getByLabel("دلیل / توضیحات نتیجه").fill("تطبیق با کالای مرجع تأیید شد");await page.getByRole("button",{name:"پیوند به کالای موجود",exact:true}).click();await page.getByText("تأییدشده",{exact:true}).waitFor();
+ await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-catalog-request-mobile.png",fullPage:true});
  assert.deepEqual(errors,[]);
  console.log("Chromium cooperation form and scoped workforce controls OK; screenshots retained (synthetic data).");
 }finally{if(browser)await browser.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

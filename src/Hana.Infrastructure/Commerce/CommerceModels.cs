@@ -7,7 +7,7 @@ public sealed record CartItem(Guid ProductId,int Quantity);
 public sealed record Cart(Guid Id,Guid BuyerId,List<CartItem> Items,int Version=0);
 public sealed record BuyerAddress(Guid Id,Guid BuyerId,Guid CityId,string Text,decimal Latitude,decimal Longitude,
     string? Label=null,bool IsDefault=false,int Version=0);
-public sealed record QuoteItem(Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,int OfferVersion);
+public sealed record QuoteItem(Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,int OfferVersion,int CatalogRevision=0);
 public sealed record Quote(Guid Id,Guid BuyerId,Guid SellerId,Guid AddressId,string PurchaseType,
     string FulfillmentMode,List<QuoteItem> Items,List<CartItem> Unavailable,long ItemsTotalRial,
     DateTimeOffset ExpiresAtUtc,bool Used,BuyerAddress? AddressSnapshot=null,int? CartVersion=null,int? CompanyVersion=null,int SellerAvailabilityVersion=0);
@@ -27,7 +27,7 @@ public sealed record FeePolicy(Guid Id,string Version,long FixedInvoiceFeeRial,s
 // Legacy unverified holds stay cancellable. New requests store the trusted opaque
 // evidence identifier and a masked destination snapshot, never the full IBAN.
 public sealed record Withdrawal(Guid Id,Guid BuyerId,long AmountRial,string IbanVerificationRequestReference,string State,DateTimeOffset RequestedAtUtc,DateTimeOffset DueAtUtc,bool SlaEscalated=false,Guid? VerifiedDestinationId=null,string? IbanLastFour=null,DateTimeOffset? OwnershipVerifiedAtUtc=null);
-public sealed record SupportTicket(Guid Id,Guid AccountId,string Subject,string Message,string State,DateTimeOffset CreatedAtUtc,string? Reply,Guid? OrderId=null,DateTimeOffset? OutcomeSmsQueuedAtUtc=null,string? Resolution=null,int ThreadMessageCount=0,Guid? CatalogEvidenceId=null,Guid? CatalogProductId=null);
+public sealed record SupportTicket(Guid Id,Guid AccountId,string Subject,string Message,string State,DateTimeOffset CreatedAtUtc,string? Reply,Guid? OrderId=null,DateTimeOffset? OutcomeSmsQueuedAtUtc=null,string? Resolution=null,int ThreadMessageCount=0,Guid? CatalogEvidenceId=null,Guid? CatalogProductId=null,string? CatalogRequestedName=null,string? CatalogRequestedDetails=null,Guid? CatalogCategoryId=null,string? CatalogReviewState=null,string? CatalogReviewNote=null,Guid? CatalogResolvedProductId=null,DateTimeOffset? CatalogReviewedAtUtc=null);
 public sealed record SupportTicketMessage(Guid Id,Guid TicketId,int Sequence,string Sender,string Message,DateTimeOffset? CreatedAtUtc);
 public sealed class CommerceConflict(string code) : Exception(code);
 public sealed class CommerceForbidden : Exception;

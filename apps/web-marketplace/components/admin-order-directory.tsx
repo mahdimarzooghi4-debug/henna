@@ -11,8 +11,11 @@ import styles from "./admin-order-directory.module.css";
 const num=(v:number)=>new Intl.NumberFormat("fa-IR").format(v);
 export const orderMoney=(v:number)=>num(Math.floor(v/10))+" تومان"+(v%10?" و "+num(v%10)+" ریال":"");
 export const orderRef=(v:string)=>persianDigits(v);
-export function OrdersHeader({logistics=false,detail=false}:{logistics?:boolean;detail?:boolean}){
- return <><header className={shell.card+" "+tabs.header}><div><h1>کالا و سفارش‌ها</h1><p>{detail?logistics?"جزئیات ارسال از مونو":"جزئیات کامل سفارش و تاریخچه وضعیت":logistics?"پیگیری سفارش‌های ارسالی و وضعیت مونو":"مرور و پیگیری سفارش‌ها"}</p></div>{detail&&<Link href={logistics?"/admin/orders/logistics":"/admin/orders"}>بازگشت به فهرست ←</Link>}</header><nav className={styles.tabs} aria-label="بخش‌های کالا و سفارش‌ها"><Link aria-current={!logistics?"page":undefined} href="/admin/orders">سفارش‌ها</Link><Link aria-current={logistics?"page":undefined} href="/admin/orders/logistics">لجستیک و ارسال</Link></nav></>;
+export type OrderTab="orders"|"logistics"|"products"|"categories"|"requests";
+const orderTabs:{key:OrderTab,label:string,href:string}[]=[{key:"orders",label:"سفارش‌ها",href:"/admin/orders"},{key:"logistics",label:"لجستیک و ارسال",href:"/admin/orders/logistics"},{key:"products",label:"کتابخانه کالا",href:"/admin/orders/catalog"},{key:"categories",label:"دسته‌بندی‌ها",href:"/admin/orders/categories"},{key:"requests",label:"درخواست کالای جدید",href:"/admin/orders/catalog-requests"}];
+export function OrdersHeader({logistics=false,detail=false,tab,subtitle}:{logistics?:boolean;detail?:boolean;tab?:OrderTab;subtitle?:string}){
+ const active=tab??(logistics?"logistics":"orders");
+ return <><header className={shell.card+" "+tabs.header}><div><h1>کالا و سفارش‌ها</h1><p>{subtitle??(detail?logistics?"جزئیات ارسال از مونو":"جزئیات کامل سفارش و تاریخچه وضعیت":logistics?"پیگیری سفارش‌های ارسالی و وضعیت مونو":"مرور و پیگیری سفارش‌ها")}</p></div>{detail&&<Link href={logistics?"/admin/orders/logistics":"/admin/orders"}>بازگشت به فهرست ←</Link>}</header><nav className={styles.tabs} aria-label="بخش‌های کالا و سفارش‌ها">{orderTabs.map(t=><Link key={t.key} aria-current={active===t.key?"page":undefined} href={t.href}>{t.label}</Link>)}</nav></>;
 }
 export const orderBadge=(value:AdminOrderRow["orderState"])=><span className={styles.badge+" "+(value==="CANCELLED"?styles.stop:value==="COLLECTED"||value==="READY_FOR_PICKUP"?styles.ok:styles.wait)}>{adminOrderLabels[value]}</span>;
 export function AdminOrderDirectory({logistics=false}:{logistics?:boolean}){

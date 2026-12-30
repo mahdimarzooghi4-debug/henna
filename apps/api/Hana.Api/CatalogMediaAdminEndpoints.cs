@@ -1,4 +1,5 @@
 using Hana.Infrastructure.Catalog;
+using Hana.Infrastructure.Commerce;
 using Hana.Infrastructure.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +62,7 @@ internal static class CatalogMediaAdminEndpoints
             if (!await db.MediaAssets.AsNoTracking().AnyAsync(x => x.Id == assetId, ct))
                 return Results.NotFound();
             using var client = storage.CreateClient();
-            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage);
+            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage,admission.Sessions,admission.CatalogEditor);
             var result = await service.PreviewAsync(admission.Token, assetId, revision, limits, ct);
             return ImageResponse(context, result.Bytes, result.Image.Integrity.ContentType);
         }
@@ -198,7 +199,7 @@ internal static class CatalogMediaAdminEndpoints
             catch (IOException) when (!ct.IsCancellationRequested) { return Results.BadRequest(); }
 
             using var client = storage.CreateClient();
-            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage);
+            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage,admission.Sessions,admission.CatalogEditor);
             using var input = new MemoryStream(bytes, writable: false);
             var receipt = await service.UploadAsync(admission.Token, productId, key,
                 input, bytes.Length, limits, ct);
@@ -275,7 +276,7 @@ internal static class CatalogMediaAdminEndpoints
             if (!await db.MediaAssets.AsNoTracking().AnyAsync(x => x.Id == assetId, ct))
                 return Results.NotFound();
             using var client = storage.CreateClient();
-            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage);
+            var service = new CatalogMediaAdminService(db, admission.Roles!, client, storage,admission.Sessions,admission.CatalogEditor);
             var result = await service.ReviewAsync(admission.Token, assetId, key,
                 input.Revision, input.Decision, input.Reason, ct);
             var asset = await db.MediaAssets.AsNoTracking().SingleAsync(x => x.Id == assetId, ct);
@@ -292,7 +293,7 @@ internal static class CatalogMediaAdminEndpoints
 
     private sealed record ReviewInput(int Revision, string Decision, string? Reason);
 
-    private sealed record Admission(string? Token, RoleAuthorizationService? Roles, IResult? Error);
+    private sealed record Admission(string? Token, RoleAuthorizationService? Roles, IResult? Error,AuthSessionService? Sessions=null,Func<Guid,CancellationToken,Task<bool>>? CatalogEditor=null);
 
     private static async Task<Admission> AdmitAsync(HttpContext context, bool hasDatabase,
         CancellationToken ct)
@@ -313,10 +314,20 @@ internal static class CatalogMediaAdminEndpoints
         var sessions = services.GetRequiredService<AuthSessionService>();
         var id = await sessions.ResolveAccountAsync(token, ct);
         if (id is null || id == Guid.Empty) return new(null, null, Results.Unauthorized());
+        var expectedActor=context.Request.Headers["X-Hana-Expected-Actor"];
+        if(expectedActor.Count>0&&(expectedActor.Count!=1||!Guid.TryParse(expectedActor[0],out var expected)||expected!=id.Value))
+            return new(null,null,Results.StatusCode(403));
         var roles = services.GetRequiredService<RoleAuthorizationService>();
-        if (!await roles.HasRoleAsync(id.Value, HanaRoles.Admin, ct))
-            return new(null, null, Results.StatusCode(403));
-        return new(token, roles, null);
+        var admin=await roles.HasRoleAsync(id.Value,HanaRoles.Admin,ct);
+        // Only the explicitly appointed operations manager may additionally
+        // review or upload reference media. No general support/operations grant.
+        Func<Guid,CancellationToken,Task<bool>>? editor=null;
+        if(!admin){
+            var commerce=services.GetService<CommerceService>();
+            if(commerce is null||!await commerce.MayManageReferenceCatalogAsync(id.Value,ct))return new(null,null,Results.StatusCode(403));
+            editor=commerce.MayManageReferenceCatalogAsync;
+        }
+        return new(token,roles,null,sessions,editor);
     }
 
     private static CatalogMediaStorageOptions? LoadStorage(HttpContext context,

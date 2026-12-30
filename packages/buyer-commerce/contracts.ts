@@ -16,7 +16,7 @@ export type CartItem = { productId: string; quantity: number };
 export type BuyerCart = { id: string | null; version: number; items: CartItem[] };
 export type BuyerOffer = { id: string; sellerId: string; productId: string; priceRial: number; stock: number; version: number; storeName: string };
 export type BuyerServiceListing = { id: string; sellerId: string; productId: string; priceRial: number; availabilityNote: string; version: number; storeName: string };
-export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number };
+export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number; catalogRevision?: number };
 export type SubstituteProposal={originalProductId:string;candidate:QuoteItem;productName:string;unitName:string;packLabel:string};
 export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; substitutes:SubstituteProposal[]; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
 /** Complete baskets always precede partial offers. A partial price is only comparable to a basket with identical coverage. */
@@ -46,7 +46,8 @@ export function buyerComparisonLabel(c:BuyerComparison,index:number,mode:BuyerCo
 export function buyerQuoteChanged(previous:{items:readonly QuoteItem[];unavailable:readonly CartItem[]},next:BuyerQuote) {
  const items=(values:readonly QuoteItem[])=>values.map(i=>`${i.productId}:${i.quantity}:${i.unitPriceRial}`).sort().join("|");
  const missing=(values:readonly CartItem[])=>values.map(i=>`${i.productId}:${i.quantity}`).sort().join("|");
- return items(previous.items)!==items(next.items)||missing(previous.unavailable)!==missing(next.unavailable);
+ const revisionChanged=previous.items.some(i=>{const v=next.items.find(n=>n.productId===i.productId);return !!v&&!!i.catalogRevision&&!!v.catalogRevision&&i.catalogRevision!==v.catalogRevision;});
+ return revisionChanged||items(previous.items)!==items(next.items)||missing(previous.unavailable)!==missing(next.unavailable);
 }
 /** Bind the decoded response to the selected store and purchase type before resolving a pending quote request. */
 export function checkoutQuoteMatchesRequest(value:unknown,request:{sellerId?:unknown;purchaseType?:unknown;fulfillmentMode?:unknown}){
@@ -166,7 +167,7 @@ const withdrawal=(x:unknown):BuyerWithdrawal=>{
   return{id:id(r.Id),amountRial:number(r.AmountRial,1),state:r.State as BuyerWithdrawal["state"],requestedAtUtc,dueAtUtc,slaEscalated:r.SlaEscalated,verifiedDestinationId,ibanLastFour};
 };
 const item = (x: unknown): CartItem => { const r = row(x); return { productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999) }; };
-const quoteItem = (x: unknown): QuoteItem => { const r = row(x); return { offerId: id(r.OfferId), productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999), unitPriceRial: number(r.UnitPriceRial, 1), offerVersion: number(r.OfferVersion, 1) }; };
+const quoteItem = (x: unknown): QuoteItem => { const r = row(x); return { offerId: id(r.OfferId), productId: id(r.ProductId), quantity: number(r.Quantity, 1, 999), unitPriceRial: number(r.UnitPriceRial, 1), offerVersion: number(r.OfferVersion, 1), ...(r.CatalogRevision!==undefined?{catalogRevision:number(r.CatalogRevision,0)}:{}) }; };
 const cart = (x: unknown): BuyerCart => { const r = row(x); return { id: id(r.Id), version: number(r.Version), items: list(r.Items, item, 100) }; };
 const intMaxVersion=2147483647;
 const address = (x: unknown): BuyerAddress => {

@@ -718,6 +718,30 @@ public sealed class CommerceTests
   var invalid=await PostPath(storeClient,catalogPath,new{productId=product,name="CI product",details="Invalid image",photoBase64="AAAAAAAABBBBBBBBBBBB"});
   Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
   Assert.DoesNotContain(photoBase64,(await db.Journal.AsNoTracking().SingleAsync(j=>j.ActorId==seller&&j.CommandId==catalogKey)).Body);
+  // Catalog review preserves the original seller support thread, requires a
+  // current manager and an exact published reference, not a generic outcome.
+  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/workforce/catalog/requests")).StatusCode);
+  Assert.Equal(HttpStatusCode.OK,(await operatorClient.GetAsync("/api/v1/workforce/catalog/requests/"+proposalId+"/evidence")).StatusCode);
+  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync("/api/v1/workforce/catalog/requests/"+proposalId+"/evidence")).StatusCode);
+  var pendingRequests=await (await operatorClient.GetAsync("/api/v1/workforce/catalog/requests?state=PENDING")).Content.ReadFromJsonAsync<JsonElement>();
+  var listed=Assert.Single(pendingRequests.GetProperty("items").EnumerateArray().Where(x=>x.GetProperty("requestId").GetGuid()==proposalId));
+  var reviewVersion=listed.GetProperty("version").GetInt32();
+  Assert.Equal("CI product",listed.GetProperty("requestedName").GetString());
+  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REPLY_TICKET",new{ticketId=proposalId,reply="Generic close",outcomeConfirmed=true})).StatusCode);
+  Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"REVIEW_CATALOG_REQUEST",new{requestId=proposalId,expectedVersion=reviewVersion,decision="CORRECTION",productId=(Guid?)null,note="CI correction"})).StatusCode);
+  var correction=await Post(operatorClient,"REVIEW_CATALOG_REQUEST",new{requestId=proposalId,expectedVersion=reviewVersion,decision="CORRECTION",productId=(Guid?)null,note="CI correction"});
+  Assert.Equal(HttpStatusCode.OK,correction.StatusCode);
+  Assert.Equal("CORRECTION",(await correction.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+  Assert.Equal(HttpStatusCode.OK,(await Post(storeClient,"FOLLOWUP_TICKET",new{ticketId=proposalId,message="CI corrected details"})).StatusCode);
+  var currentRequest=await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="TICKET"&&d.Id==proposalId);
+  Assert.Equal("PENDING",JsonSerializer.Deserialize<SupportTicket>(currentRequest.Body)!.CatalogReviewState);
+  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REVIEW_CATALOG_REQUEST",new{requestId=proposalId,expectedVersion=currentRequest.Revision,decision="LINK_EXISTING",productId=serviceProduct,note="Wrong product"})).StatusCode);
+  var linked=await Post(operatorClient,"REVIEW_CATALOG_REQUEST",new{requestId=proposalId,expectedVersion=currentRequest.Revision,decision="LINK_EXISTING",productId=product,note="Verified existing reference"});
+  Assert.Equal(HttpStatusCode.OK,linked.StatusCode);
+  Assert.Equal("APPROVED",(await linked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+  Assert.Equal(HttpStatusCode.Conflict,(await Post(operatorClient,"REVIEW_CATALOG_REQUEST",new{requestId=proposalId,expectedVersion=currentRequest.Revision,decision="REJECT",productId=(Guid?)null,note="Stale"})).StatusCode);
+  Assert.Equal(catalogProductCount,await catalog.Products.CountAsync());
+
  }
 
  // Suspension changes SELLER RBAC atomically, keeps activation/history, and
@@ -2134,6 +2158,52 @@ public sealed class CommerceTests
  var refundedQuality=JsonSerializer.Deserialize<Incident>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==secondQualityId)).Body)!;Assert.Equal(1000L,refundedQuality.RefundRial);Assert.False(refundedQuality.PenaltyApplied);
  await Command(stranger,"RESTORE_SELLER_QUALITY_SALES",new{sellerId=seller,expectedHoldVersion=2,reason="CI documented resolved quality"});
  Assert.Equal("CLEAR",(await service.SellerAvailabilityAsync(seller)).QualityHoldState);
+
+ // Actual reference catalog columns, revision, hierarchy and idempotency in PostgreSQL.
+ Task<JsonElement> CatalogCommand(Guid actor,string action,object input,Guid? key=null)=>service.ExecuteReferenceCatalogAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input),default);
+ var catInput=new{categoryId=(Guid?)null,expectedRevision=0,name="CI reference parent",parentId=(Guid?)null,sortOrder=2,state="PUBLISHED"};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>CatalogCommand(buyer,"SAVE_REFERENCE_CATEGORY",catInput));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>CatalogCommand(qualitySupport,"SAVE_REFERENCE_CATEGORY",catInput));
+ var catKey=Guid.NewGuid();var parent=await CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput,catKey);
+ Assert.True(JsonElement.DeepEquals(parent,await CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput,catKey)));
+ Assert.Equal(1,parent.GetProperty("revision").GetInt32());var parentId=parent.GetProperty("categoryId").GetGuid();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput));
+ var child=await CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput with{name="CI reference child",parentId=parentId,sortOrder=1});
+ var childId=child.GetProperty("categoryId").GetGuid();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput with{categoryId=parentId,expectedRevision=1,parentId=childId}));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_CATEGORY",catInput with{categoryId=parentId,expectedRevision=1,state="DISABLED"}));
+ var productInput=new{productId=(Guid?)null,expectedRevision=0,categoryId=childId,name="CI reference tea",brand="CI brand",barcode="123456789",packLabel="100 g",unitName="pack",description="CI reference",kind="GOOD",state="PUBLISHED"};
+ var reference=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput);var referenceId=reference.GetProperty("productId").GetGuid();
+ Assert.Equal(1,reference.GetProperty("revision").GetInt32());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{name="CI duplicate barcode"}));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{barcode="987654321"}));
+ var listRef=JsonSerializer.SerializeToElement(await service.AdminCatalogProductsAsync(stranger,1,"CI brand",childId,"PUBLISHED",default));
+ Assert.Single(listRef.GetProperty("items").EnumerateArray());
+ var changed=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=1,name="CI revised tea"});
+ Assert.Equal(2,changed.GetProperty("revision").GetInt32());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=1,name="stale"}));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>CatalogCommand(stranger,"SELECT_REFERENCE_PRODUCT_IMAGE",new{productId=referenceId,expectedRevision=2,expectedPrimaryAssetId=(Guid?)null,assetId=Guid.NewGuid()}));
+ var disabled=await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",productInput with{productId=referenceId,expectedRevision=2,name="CI revised tea",state="DISABLED"});Assert.Equal("DISABLED",disabled.GetProperty("state").GetString());
+ Assert.Equal(3,disabled.GetProperty("revision").GetInt32());
+ Assert.Equal(0,(await catalog.Products.AsNoTracking().CountAsync(p=>p.Id==referenceId&&p.State==PublicationStates.Published)));
+ Assert.Empty(await db.Documents.AsNoTracking().Where(x=>x.Kind=="OFFER"&&EF.Functions.JsonContains(x.Body,JsonSerializer.Serialize(new{ProductId=referenceId}))).ToListAsync());
+ Assert.Equal(5,await catalog.AdminReceipts.AsNoTracking().CountAsync(r=>r.ActorId==stranger&&(r.ResourceId==parentId||r.ResourceId==childId||r.ResourceId==referenceId)));
+ var plainOps=Guid.NewGuid();identity.Accounts.Add(new(){Id=plainOps,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ await Command(admin,"SET_STAFF_PERMISSION",new{accountId=plainOps,permission="OPERATIONS",active=true});
+ await service.AdminCatalogProductsAsync(plainOps,1,"CI",null,"ALL",default);
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>CatalogCommand(plainOps,"SAVE_REFERENCE_CATEGORY",catInput));
+ // A reference edit after a pre-invoice forces a new quote even when seller
+ // price and available stock have not changed. No order or offer is rewritten.
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+ var revisionQuote=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+ var persistedReference=await catalog.Products.AsNoTracking().SingleAsync(p=>p.Id==product);
+ var offerSnapshot=(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body;
+ var referenceEdit=new{productId=(Guid?)product,expectedRevision=persistedReference.Revision,categoryId=persistedReference.CategoryId,name=persistedReference.Name,brand="CI revised brand",barcode=(string?)null,packLabel=persistedReference.PackLabel,unitName=persistedReference.UnitName??"pack",description=persistedReference.Description,kind=persistedReference.Kind,state=persistedReference.State};
+ await CatalogCommand(stranger,"SAVE_REFERENCE_PRODUCT",referenceEdit);
+ var changedQuote=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=revisionQuote.GetProperty("Id").GetGuid(),creditGrantId=qualityCreditId,unavailableDisposition="KEEP",confirmUnavailable=true}));
+ Assert.Equal("QUOTE_CHANGED",changedQuote.Message);
+ Assert.Equal(offerSnapshot,(await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body);
+
 
 
  }

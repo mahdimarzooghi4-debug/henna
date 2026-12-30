@@ -162,6 +162,23 @@ internal static class CommerceEndpoints
   var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
  });
+ rest.MapGet("/workforce/catalog/requests",(int? page,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminCatalogRequestsAsync((Guid)http.Items["CommerceActor"]!,page??1,state??"ALL",ct));
+ rest.MapGet("/workforce/catalog/requests/{id:guid}/evidence",async(Guid id,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  var e=await s.GetRequiredService<CommerceService>().AdminCatalogRequestEvidenceAsync((Guid)http.Items["CommerceActor"]!,id,ct);
+  http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";
+  return Results.File(Convert.FromBase64String(e.ContentBase64),e.ContentType,fileDownloadName:"catalog-request.jpg");
+ });
+ rest.MapGet("/workforce/catalog/products",(int? page,string? search,Guid? categoryId,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminCatalogProductsAsync((Guid)http.Items["CommerceActor"]!,page??1,search,categoryId,state??"ALL",ct));
+ rest.MapGet("/workforce/catalog/categories",(int? page,string? search,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminCatalogCategoriesAsync((Guid)http.Items["CommerceActor"]!,page??1,search,state??"ALL",ct));
+ rest.MapGet("/workforce/catalog/products/{id:guid}/media",(Guid id,int? page,HttpContext http,IServiceProvider s,CancellationToken ct)=>
+  s.GetRequiredService<CommerceService>().AdminCatalogMediaAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
+ rest.MapPost("/workforce/catalog/commands/{action}",async(string action,JsonElement input,HttpContext http,IServiceProvider s,CancellationToken ct)=>{
+  if(!Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(),out var key)||key==Guid.Empty)return Results.BadRequest();
+  return Results.Ok(await s.GetRequiredService<CommerceService>().ExecuteReferenceCatalogAsync((Guid)http.Items["CommerceActor"]!,key,action,input,ct));
+ });
  rest.MapGet("/workforce/order-directory",(int? page,string? search,string? sellerSearch,string? state,string? mode,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
   svc.GetRequiredService<CommerceService>().OperationsOrderListAsync((Guid)http.Items["CommerceActor"]!,page??1,search,sellerSearch,state??"ALL",mode??"ALL",ct));
  rest.MapGet("/workforce/order-directory/{id:guid}",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
