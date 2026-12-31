@@ -166,6 +166,7 @@ internal static class CommerceEndpoints
   var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
  });
+ rest.MapGet("/finance/sponsored-bnpl",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceSponsoredBnplAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/finance/overview",(int? days,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOverviewAsync((Guid)http.Items["CommerceActor"]!,days??1,ct));
  rest.MapGet("/finance/payout-directory",(int? page,string? sellerSearch,string? businessDate,string? state,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinancePayoutsAsync((Guid)http.Items["CommerceActor"]!,page??1,sellerSearch,businessDate,state??"ALL",ct));
  rest.MapGet("/finance/unbatched-review",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceUnbatchedReviewAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
