@@ -417,25 +417,37 @@ async function main() {
   // A single failed public image must recover once; a failed alternate slide
   // must never replace the current visible slide with a blank image.
   const networkPage = await context.newPage();
-  let attempts = 0;
+  let initialAttempts = 0;
+  let retryAttempts = 0;
   let speculativeRoutes = 0;
   networkPage.on("request", request => {
     const headers = request.headers();
     if (headers["next-router-prefetch"] || headers["purpose"] === "prefetch") speculativeRoutes++;
   });
-  await networkPage.route("**/landing/optimized/category-bread-*.webp*", route => {
-    attempts++;
-    return attempts === 1 ? route.abort("failed") : route.continue();
+  await networkPage.route(/\/landing\/optimized\/category-bread-[a-f0-9]+\.webp(?:\?.*)?$/, route => {
+    if (new URL(route.request().url()).searchParams.get("retry") === "1") {
+      retryAttempts++;
+      return route.continue();
+    }
+    initialAttempts++;
+    return route.abort("failed");
   });
   await networkPage.route("**/landing/optimized/hero-slide-2-*.webp*", route => route.abort("failed"));
   await networkPage.goto(base + "/");
   const bread = networkPage.locator('img[src*="category-bread-"]');
   await bread.scrollIntoViewIfNeeded();
-  await networkPage.waitForFunction(() => {
-    const image = document.querySelector('img[src*="category-bread-"]');
-    return image?.complete && image.naturalWidth > 0 && image.src.includes("retry=1");
-  });
-  assert.equal(attempts, 2, "retry a failed same-origin image only once");
+  try {
+    await networkPage.waitForFunction(() => {
+      const image = document.querySelector('img[src*="category-bread-"]');
+      return image?.complete && image.naturalWidth > 0 && image.src.includes("retry=1");
+    });
+  } catch (error) {
+    console.error("LANDING_IMAGE_RECOVERY", {initialAttempts, retryAttempts,
+      image: await bread.evaluate(image => ({src:image.src,currentSrc:image.currentSrc,complete:image.complete,width:image.naturalWidth}))});
+    throw error;
+  }
+  assert.ok(initialAttempts >= 1, "fault injection must actually fail the original request");
+  assert.equal(retryAttempts, 1, "retry a failed same-origin image only once");
   const first = networkPage.getByRole("button", {name:"رفتن به اسلاید 1"});
   await first.click();
   await networkPage.waitForFunction(() => document.querySelector('img[alt*="اسلاید اول"]')?.naturalWidth > 0);
