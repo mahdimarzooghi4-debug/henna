@@ -46,6 +46,7 @@ async function main(){
  for(const width of [320,390,760,1440]){
   await page.setViewportSize({width,height:900});
   await page.goto(base+"/");
+  assert.equal(await page.title(),"حنا","approved homepage browser title");
   // Recover the owner-approved homepage-only navigation assertions from legacy #203.
   // Destinations reflect the current collection contract, not obsolete landing anchors.
   const navigation=page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true});
