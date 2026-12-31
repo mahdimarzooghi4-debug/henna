@@ -43,6 +43,9 @@ internal static class OrganizationRecipientImportParser
     internal static async Task<OrganizationRecipientImportParseResult> ParseAsync(
         IFormFile file,
         CancellationToken cancellationToken)
+    => await ParseCoreAsync(file,cancellationToken,MapTabularRows);
+
+    private static async Task<OrganizationRecipientImportParseResult> ParseCoreAsync(IFormFile file,CancellationToken cancellationToken,Func<IReadOnlyList<TabularRow>,OrganizationRecipientImportParseResult> mapper)
     {
         if (file.Length is <= 0 or > MaxFileBytes)
             return FileError(
@@ -66,8 +69,8 @@ internal static class OrganizationRecipientImportParser
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
         return extension switch
         {
-            ".csv" => ParseCsv(bytes),
-            ".xlsx" => ParseXlsx(bytes),
+            ".csv" => ParseCsv(bytes,mapper),
+            ".xlsx" => ParseXlsx(bytes,mapper),
             _ => FileError(
                 "FILE_TYPE",
                 "فقط فایل CSV یا XLSX پذیرفته می‌شود.")
@@ -75,7 +78,7 @@ internal static class OrganizationRecipientImportParser
     }
 
     private static OrganizationRecipientImportParseResult ParseCsv(
-        byte[] bytes)
+        byte[] bytes,Func<IReadOnlyList<TabularRow>,OrganizationRecipientImportParseResult> mapper)
     {
         string text;
         try
@@ -96,7 +99,7 @@ internal static class OrganizationRecipientImportParser
         if (parsed.Error is not null)
             return FileError("CSV_FORMAT", parsed.Error);
 
-        return MapTabularRows(
+        return mapper(
             parsed.Records!
                 .Select((record, index) => new TabularRow(
                     index + 1,
@@ -221,7 +224,7 @@ internal static class OrganizationRecipientImportParser
     }
 
     private static OrganizationRecipientImportParseResult ParseXlsx(
-        byte[] bytes)
+        byte[] bytes,Func<IReadOnlyList<TabularRow>,OrganizationRecipientImportParseResult> mapper)
     {
         try
         {
@@ -381,7 +384,7 @@ internal static class OrganizationRecipientImportParser
                 }
             }
 
-            return MapTabularRows(rows);
+            return mapper(rows);
         }
         catch (InvalidDataException)
         {
@@ -664,6 +667,32 @@ internal static class OrganizationRecipientImportParser
         return errors.Count == 0
             ? new(rows, errors)
             : new(Array.Empty<OrganizationRecipientImportRow>(), errors);
+    }
+
+
+    // Reuse the same bounded, formula-free XLSX/CSV parser for monthly needs.
+    internal static async Task<(System.Text.Json.JsonElement[] Rows,IReadOnlyList<OrganizationRecipientImportError> Errors)> ParseMonthlyAsync(IFormFile file,CancellationToken ct)
+    {
+        var mapped=new List<System.Text.Json.JsonElement>();
+        var result=await ParseCoreAsync(file,ct,input=>{
+          var rows=input.Where(r=>r.Cells.Any(c=>!string.IsNullOrWhiteSpace(c.Value))).ToArray();
+          if(rows.Length<2||rows.Length>101||rows.Any(r=>r.Cells.Any(c=>c.HasFormula)))return FileError("MONTHLY_ROWS","قالب ماهانه باید ۱ تا ۱۰۰ ردیف بدون فرمول داشته باشد.");
+          string[] required=["membershipId","provinceId","cityId","health","hardship","age","size","care","education","evidenceReference","expectedVersion","displayName","healthDetail","hardshipDetail","ageDetail","sizeDetail","careDetail","educationDetail"];
+          var headers=rows[0].Cells.Select(c=>c.Value.Trim().TrimStart('\uFEFF')).ToArray();
+          if(!headers.SequenceEqual(required,StringComparer.Ordinal))return FileError("MONTHLY_COLUMNS","ستون‌ها باید مطابق قالب ماهانه باشند.");
+          var errors=new List<OrganizationRecipientImportError>();var members=new HashSet<Guid>();
+          foreach(var row in rows.Skip(1)){
+            string Cell(int i)=>i<row.Cells.Count?row.Cells[i].Value.Trim():"";
+            bool Score(int i,out int n)=>int.TryParse(Cell(i),NumberStyles.None,CultureInfo.InvariantCulture,out n)&&n>=0&&n<=3;
+            var cityOk=Guid.TryParse(Cell(2),out var city);
+            if(row.Cells.Count>required.Length||!Guid.TryParse(Cell(0),out var member)||member==Guid.Empty||!members.Add(member)||!Guid.TryParse(Cell(1),out var province)||province==Guid.Empty||(Cell(2)!=""&&(!cityOk||city==Guid.Empty))||!Score(3,out var h)||!Score(4,out var hard)||!Score(5,out var age)||!Score(6,out var size)||!Score(7,out var care)||!Score(8,out var education)||Cell(9).Length is <1 or >240||!int.TryParse(Cell(10),NumberStyles.None,CultureInfo.InvariantCulture,out var version)||version<0||Enumerable.Range(12,6).Any(i=>Cell(i).Length is <1 or >240)){
+              errors.Add(new(row.RowNumber,"file","MONTHLY_ROW_INVALID","شناسه، امتیازها یا سند این ردیف معتبر نیست."));continue;
+            }
+            mapped.Add(System.Text.Json.JsonSerializer.SerializeToElement(new{membershipId=member,provinceId=province,cityId=cityOk?(Guid?)city:null,scores=new{health=h,hardship=hard,age,size,care,education},evidenceReference=Cell(9),expectedVersion=version,indicators=new{health=Cell(12),hardship=Cell(13),age=Cell(14),size=Cell(15),care=Cell(16),education=Cell(17)}}));
+          }
+          return new(Array.Empty<OrganizationRecipientImportRow>(),errors);
+        });
+        return(result.Errors.Count==0?mapped.ToArray():Array.Empty<System.Text.Json.JsonElement>(),result.Errors);
     }
 
     private static string? CanonicalHeader(string raw)

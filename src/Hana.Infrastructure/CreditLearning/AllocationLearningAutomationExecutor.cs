@@ -22,7 +22,7 @@ public sealed class AllocationLearningAutomationExecutor(
     AllocationTrainingWorkflow training)
 {
     public async Task<AllocationLearningAutomationExecution> ExecuteReadyAsync(
-        CancellationToken ct = default)
+        CancellationToken ct = default,bool xgboostOnly=false)
     {
         if (!policy.IsConfigured)
             return new(
@@ -51,7 +51,7 @@ public sealed class AllocationLearningAutomationExecutor(
         foreach (var cohort in ready)
         {
             ct.ThrowIfCancellationRequested();
-            var requestId = cohort.RequestId!.Value;
+            var requestId = xgboostOnly?AllocationLearningAutomationIdentity.XgboostRequestId(cohort.RequestId!.Value):cohort.RequestId!.Value;
             var run = await training.TrainAsync(
                 policy.AutomationAccountId!.Value,
                 cohort.LabelIds,
@@ -61,7 +61,7 @@ public sealed class AllocationLearningAutomationExecutor(
                 // different training fingerprint.
                 cohort.LatestReviewedAtUtc,
                 requestId,
-                ct);
+                ct,xgboostOnly);
             results.Add(new(
                 requestId,
                 run.Id,

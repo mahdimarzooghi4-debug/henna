@@ -46,6 +46,7 @@ try {
   await page.route(/\/api\/admin\/allocation-proposals(?:\/|\?|$)/, async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     assert.equal(request.headers().authorization, undefined);
+    if(path.endsWith("/research/training-mode"))return route.fulfill(json({mode:"MANUAL",version:0,scheduledReady:false,engine:"XGBOOST",active:false}));
     if (path.includes("/research/runs")) {
       const run = { id, status: "PROPOSED", datasetVersion: "ui-dataset", modelVersion: "ui-model", proposalId: id, recordedAtUtc: "2026-10-04T00:00:00Z" };
       if (path.endsWith(id)) return route.fulfill(json({ ...run, active: false, cutoffUtc: "2026-10-03T00:00:00Z", poolRial:1000, sourceInstructionReference:"ui-source",rubricVersion:"ui-rubric",trainingCount:30,validationCount:10,learningMetrics:{BaselineValidationMse:.01,CandidateValidationMse:.001} }));
@@ -140,10 +141,8 @@ try {
           key: request.headers()["idempotency-key"],
           body: request.postData(),
         };
-        assert.deepEqual(request.postDataJSON(), {
-          labelIds: trainingLabelIds,
-          poolRial: 1000,
-        });
+        const submitted=request.postDataJSON();assert.equal(new Date(submitted.cutoffUtc).toISOString(),submitted.cutoffUtc);
+        assert.deepEqual(submitted, {labelIds:trainingLabelIds,poolRial:1000,cutoffUtc:submitted.cutoffUtc});
         assert.match(current.key,
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
         if (trainingAttempts === 1) {
@@ -238,6 +237,7 @@ try {
   assert.equal(await page.getByLabel("خانوار از پرونده سازمانی").isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.goto(base + "/admin/allocation-training");
+  await page.getByRole("heading",{name:"مدل یادگیری حنا: XGBoost"}).waitFor();
   await page.getByLabel("نسخه معیار ارزیابی").fill("reviewed-rubric-v1");
   const assessmentSelect = page.getByLabel("ارزیابی خانوار");
   await assessmentSelect.selectOption(firstPartyId);

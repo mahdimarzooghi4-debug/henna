@@ -33,6 +33,7 @@ internal static class AllocationLearningProposalEndpoints
                     .HasRoleAsync(account.Value, HanaRoles.Admin, http.RequestAborted))
                     return Results.StatusCode(403);
                 http.Items["AllocationReviewerAccount"] = account.Value;
+                if(HttpMethods.IsPost(http.Request.Method)&&(http.Request.Path.Value?.EndsWith("/research/ebm-artifacts",StringComparison.Ordinal)==true||http.Request.Path.Value?.EndsWith("/research/ebm-benchmarks",StringComparison.Ordinal)==true))return Results.Conflict(new{error="MODEL_FAMILY_RETIRED"});
                 return await next(context);
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" }) { return Results.Conflict(); }
@@ -476,6 +477,11 @@ internal static class AllocationLearningProposalEndpoints
             return Results.Ok(new { items, page = p, active = false });
         });
 
+        routes.MapGet("/research/training-mode",async(IServiceProvider services,CancellationToken ct)=>{
+            var mode=await services.GetRequiredService<Hana.Infrastructure.Commerce.CommerceService>().AllocationTrainingModeAsync(ct);
+            var policy=services.GetRequiredService<AllocationLearningAutomationPolicy>();
+            return Results.Ok(new{mode=mode.Mode,version=mode.Version,scheduledReady=policy.IsWorkerConfigured,engine="XGBOOST",active=false});
+        });
         routes.MapGet("/research/automation/readiness", async (
             IServiceProvider services, CancellationToken ct) =>
         {
@@ -770,7 +776,7 @@ internal static class AllocationLearningProposalEndpoints
             }
             var run = await services.GetRequiredService<AllocationTrainingWorkflow>().TrainAsync(
                 (Guid)http.Items["AllocationReviewerAccount"]!, input.LabelIds, input.PoolRial,
-                input.CutoffUtc, requestId, ct);
+                input.CutoffUtc, requestId, ct,xgboostOnly:true);
             return Results.Ok(new { run.Id, run.Status, run.ProposalId, run.RecordedAtUtc, active = false });
         });
 

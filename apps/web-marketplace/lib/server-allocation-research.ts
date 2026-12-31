@@ -35,8 +35,9 @@ export async function forwardResearch(request: NextRequest, operation: "assessme
         if (!Array.isArray(input.labelIds) || input.labelIds.length < 40 || input.labelIds.length > 500 ||
           !input.labelIds.every(proposalId) || new Set(input.labelIds).size !== input.labelIds.length ||
           !Number.isSafeInteger(input.poolRial) || input.poolRial <= 0) return fail("حداقل ۴۰ امتیاز و مبلغ معتبر لازم است.", 400);
-        // Cutoff is issued on the server; client cannot request future labels.
-        body = JSON.stringify({ labelIds: input.labelIds, poolRial: input.poolRial, cutoffUtc: new Date().toISOString() });
+        // The original intent pins its cutoff; a retry cannot acquire a later cohort.
+        if(typeof input.cutoffUtc!=="string"||!input.cutoffUtc.endsWith("Z")||!Number.isFinite(Date.parse(input.cutoffUtc))||Date.parse(input.cutoffUtc)>Date.now())return fail("زمان اجرای آموزش معتبر نیست.",400);
+        body = JSON.stringify({ labelIds: input.labelIds, poolRial: input.poolRial, cutoffUtc: input.cutoffUtc });
       }
     } catch { return fail("درخواست معتبر نیست.", 400); }
   } else if (id) {

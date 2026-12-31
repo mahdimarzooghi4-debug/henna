@@ -75,9 +75,11 @@ public sealed partial class CommerceService
   foreach(var row in rows){
    var m=await CreditMember(row.Id,ct);
    var research=m.Household is null?null:await MemberResearch(learning,m.Member.Id,m.Household.HouseholdKey,ct);
+   bool monthlyReady=false;
+   if(program is not null&&m.Household is not null){try{var evidence=await RequireMonthlyMember(m.Member.AccountId,m.Household.HouseholdKey,program.OrganizationId,ct);monthlyReady=evidence.Evidence.MembershipId==m.Member.Id;}catch(CommerceConflict){}}
    bool prior=program is not null&&m.Household is not null&&await AlreadyAllocatedForPreview(program.Id,m.Member.AccountId,m.Household.HouseholdKey,ct);
    items.Add(new{membershipId=m.Member.Id,householdKey=m.Household?.HouseholdKey,householdReference=SupportReference(m.Household?.HouseholdKey??m.Member.Id),organizationName=m.Organization.Name,
-    state=prior?"ALREADY_ALLOCATED":m.Household is null?"IDENTITY_INCOMPLETE":research is null?"EVIDENCE_INCOMPLETE":"DOCUMENTED_RESEARCH",assessmentId=research?.Id,assessedAtUtc=research?.AssessedAtUtc});
+    state=prior?"ALREADY_ALLOCATED":m.Household is null?"IDENTITY_INCOMPLETE":research is null?"EVIDENCE_INCOMPLETE":"DOCUMENTED_RESEARCH",assessmentId=research?.Id,assessedAtUtc=research?.AssessedAtUtc,monthlyReady=monthlyReady&&!prior});
   }
   await Admin(actor,ct);return new{items,page,pageSize=20};
  }
