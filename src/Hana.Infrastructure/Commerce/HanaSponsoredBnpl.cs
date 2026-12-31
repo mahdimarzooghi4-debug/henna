@@ -21,7 +21,8 @@ public sealed record SponsoredBnplRefund(string EvidenceReference,string Provide
 public sealed record SponsoredBnplRelease(string EvidenceReference,long AmountRial,DateTimeOffset ReleasedAtUtc);
 public sealed record SponsoredBnplEvent(Guid ReservationId,int Sequence,string Kind,JsonElement Body);
 public sealed record SponsoredBnplState(long MaximumRial,long UnusedRial,long ConsumedRial,long DueRial,long PaidRial,long ReleasedRial,
- long OverdueRial,int Version,bool Closed);
+ long OverdueRial,int Version,bool Closed,IReadOnlyList<SponsoredBnplScheduleRow> Schedule);
+public sealed record SponsoredBnplScheduleRow(DateTimeOffset DueAtUtc,long PrincipalRial,long PaidRial,long RemainingRial);
 
 public static class HanaSponsoredBnpl
 {
@@ -47,6 +48,7 @@ public static class HanaSponsoredBnpl
    if(e.Kind=="PURCHASE"){
     var p=Parse<SponsoredBnplPurchase>(e.Body);
     Need(!closed&&p.OrderId!=Guid.Empty&&p.AccountId==r.AccountId&&!p.BeneficiaryPrincipalLiability&&Ref(p.CheckoutAuthorizationReference)&&Ref(p.EvidenceReference)&&proofs.Add(p.EvidenceReference)&&Ref(p.ProviderPurchaseReference)&&purchases.Add(p.ProviderPurchaseReference)&&Utc(p.PurchasedAtUtc)&&p.PurchasedAtUtc>=r.ReservedAtUtc&&p.PurchasedAtUtc<=now&&p.PurchasedAtUtc<r.ExpiresAtUtc&&p.PrincipalRial>0&&p.Installments.Count is >=1 and <=60&&p.Installments.Sum(x=>x.PrincipalRial)==p.PrincipalRial&&checked(Consumed()+released+p.PrincipalRial)<=r.MaximumRial);
+    Need(lines.Count+p.Installments.Count<=120);
     foreach(var item in p.Installments){Need(Ref(item.Reference)&&item.PrincipalRial>0&&Utc(item.DueAtUtc)&&item.DueAtUtc>=p.PurchasedAtUtc&&lines.TryAdd((p.ProviderPurchaseReference,item.Reference),new Line(item,p.PurchasedAtUtc)));}
    }else if(e.Kind=="PAYMENT"){
     var p=Parse<SponsoredBnplPayment>(e.Body);
@@ -70,7 +72,7 @@ public static class HanaSponsoredBnpl
   }
   var consumed=Consumed();var paid=Paid();var unused=checked(r.MaximumRial-consumed-released);
   Need(unused>=0&&paid>=0&&paid<=consumed);
-  return new(r.MaximumRial,unused,consumed,consumed-paid,paid,released,lines.Values.Where(x=>x.Due<=now).Sum(x=>x.Principal-x.Paid),version,closed);
+  return new(r.MaximumRial,unused,consumed,consumed-paid,paid,released,lines.Values.Where(x=>x.Due<=now).Sum(x=>x.Principal-x.Paid),version,closed,lines.OrderBy(x=>x.Value.Due).ThenBy(x=>x.Key.Purchase,StringComparer.Ordinal).ThenBy(x=>x.Key.Installment,StringComparer.Ordinal).Select(x=>new SponsoredBnplScheduleRow(x.Value.Due,x.Value.Principal,x.Value.Paid,x.Value.Principal-x.Value.Paid)).ToArray());
  }
 }
 
@@ -183,8 +185,8 @@ public sealed partial class CommerceService
   var (records,events)=await SponsoredBnplRecords(ct);var now=clock.UtcNow;
   var rows=records.OrderByDescending(x=>x.ReservedAtUtc).ThenBy(x=>x.Id).Skip((page-1)*20).Take(20).Select(r=>{
    var v=HanaSponsoredBnpl.Project(r,events.Where(e=>e.ReservationId==r.Id),now);
-   return new{reservationId=r.Id,reference=FinanceReference(r.Id),householdReference=FinanceReference(r.HouseholdKey),providerName=r.ProviderName,r.ReservedAtUtc,r.ExpiresAtUtc,maximumRial=v.MaximumRial,unusedRial=v.UnusedRial,consumedRial=v.ConsumedRial,dueRial=v.DueRial,paidRial=v.PaidRial,releasedRial=v.ReleasedRial,overdueRial=v.OverdueRial,state=v.Closed?"OFFER_CLOSED":v.ConsumedRial>0?"PURCHASE_CONFIRMED":"RESERVED_ONLY"};
+   return new{reservationId=r.Id,reference=FinanceReference(r.Id),householdReference=FinanceReference(r.HouseholdKey),providerName=r.ProviderName,r.ReservedAtUtc,r.ExpiresAtUtc,maximumRial=v.MaximumRial,unusedRial=v.UnusedRial,consumedRial=v.ConsumedRial,dueRial=v.DueRial,paidRial=v.PaidRial,releasedRial=v.ReleasedRial,overdueRial=v.OverdueRial,state=v.Closed?"OFFER_CLOSED":v.ConsumedRial>0?"PURCHASE_CONFIRMED":"RESERVED_ONLY",installments=v.Schedule.Select(x=>new{x.DueAtUtc,x.PrincipalRial,x.PaidRial,x.RemainingRial}).Select(x=>new{dueAtUtc=x.DueAtUtc,principalRial=x.PrincipalRial,paidRial=x.PaidRial,remainingRial=x.RemainingRial}).ToArray()};
   }).ToArray();
-  return new{page,pageSize=20,providerAvailable=false,items=rows};
+  await Permission(actor,"FINANCE",ct);return new{page,pageSize=20,providerAvailable=false,items=rows};
  }
 }

@@ -32763,6 +32763,12 @@
               "RESERVED_ONLY"
             ],
             "type": "string"
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplScheduleRow"
+            }
           }
         },
         "required": [
@@ -32779,7 +32785,8 @@
           "paidRial",
           "releasedRial",
           "overdueRial",
-          "state"
+          "state",
+          "installments"
         ]
       },
       "SponsoredBnplPage": {
@@ -32808,6 +32815,37 @@
           "pageSize",
           "providerAvailable",
           "items"
+        ]
+      },
+      "SponsoredBnplScheduleRow": {
+        "type": "object",
+        "properties": {
+          "dueAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "principalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "remainingRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "dueAtUtc",
+          "principalRial",
+          "paidRial",
+          "remainingRial"
         ]
       }
     }
