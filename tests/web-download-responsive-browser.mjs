@@ -47,6 +47,16 @@ async function main(){
   await page.setViewportSize({width,height:900});
   await page.goto(base+"/");
   assert.equal(await page.title(),"حنا","approved homepage browser title");
+  const tabIcon=page.locator('link[rel="icon"]');
+  assert.equal(await tabIcon.count(),1,"one tab icon");
+  assert.equal(await tabIcon.getAttribute("type"),"image/png");
+  assert.match(await tabIcon.getAttribute("href"),/^\/icon\.png(?:\?|$)/);
+  if(width===320){
+   const iconResponse=await page.request.get(base+await tabIcon.getAttribute("href"));
+   assert.equal(iconResponse.status(),200);
+   assert.match(iconResponse.headers()["content-type"],/^image\/png/);
+   assert.equal((await iconResponse.body()).subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  }
   // Recover the owner-approved homepage-only navigation assertions from legacy #203.
   // Destinations reflect the current collection contract, not obsolete landing anchors.
   const navigation=page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true});
