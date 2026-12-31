@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "./landing-link";
 import {useEffect,useState} from "react";
 import {usePathname} from "next/navigation";
 import {isConfirmedWebSession} from "../lib/web-session-visibility";
