@@ -19059,6 +19059,105 @@
           }
         }
       }
+    },
+    "/api/v1/finance/sponsored-bnpl": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Hena charity sponsored BNPL reservations and verified obligations; no live provider.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SponsoredBnplPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/sponsored-bnpl-contracts": {
+      "get": {
+        "description": "ADMIN; scoped verified contract readiness without agreement references or secrets.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SponsoredBnplContracts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -32632,6 +32731,211 @@
           "role",
           "action",
           "result"
+        ]
+      },
+      "SponsoredBnplRow": {
+        "type": "object",
+        "properties": {
+          "reservationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "householdReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "reservedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "maximumRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unusedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "consumedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "dueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "releasedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "overdueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "enum": [
+              "OFFER_CLOSED",
+              "PURCHASE_CONFIRMED",
+              "RESERVED_ONLY"
+            ],
+            "type": "string"
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplScheduleRow"
+            }
+          }
+        },
+        "required": [
+          "reservationId",
+          "reference",
+          "householdReference",
+          "providerName",
+          "reservedAtUtc",
+          "expiresAtUtc",
+          "maximumRial",
+          "unusedRial",
+          "consumedRial",
+          "dueRial",
+          "paidRial",
+          "releasedRial",
+          "overdueRial",
+          "state",
+          "installments"
+        ]
+      },
+      "SponsoredBnplPage": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "providerAvailable": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplRow"
+            }
+          }
+        },
+        "required": [
+          "page",
+          "pageSize",
+          "providerAvailable",
+          "items"
+        ]
+      },
+      "SponsoredBnplScheduleRow": {
+        "type": "object",
+        "properties": {
+          "dueAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "principalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "remainingRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "dueAtUtc",
+          "principalRial",
+          "paidRial",
+          "remainingRial"
+        ]
+      },
+      "SponsoredBnplContractRow": {
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contractId",
+          "providerName",
+          "version",
+          "available"
+        ]
+      },
+      "SponsoredBnplContracts": {
+        "type": "object",
+        "properties": {
+          "providerAvailable": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplContractRow"
+            }
+          }
+        },
+        "required": [
+          "providerAvailable",
+          "items"
         ]
       }
     }

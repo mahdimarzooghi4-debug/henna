@@ -300,6 +300,7 @@ try{
  await page.route("**/api/admin/finance/**",async route=>{
   const req=route.request(),u=new URL(req.url()),parts=u.pathname.split("/"),kind=parts[4],id=parts[5],sub=parts[6];
   if(req.method()==="GET"){
+   if(kind==="sponsored-bnpl")return route.fulfill(json({page:1,pageSize:20,providerAvailable:false,items:[{reservationId:FW,reference:"70000000",householdReference:"70000001",providerName:"تأمین‌کننده نمونه",reservedAtUtc:now,expiresAtUtc:"2027-01-30T12:00:00Z",maximumRial:40000000,unusedRial:10000000,consumedRial:30000000,dueRial:25000000,paidRial:5000000,releasedRial:0,overdueRial:5000000,state:"PURCHASE_CONFIRMED",installments:[{dueAtUtc:now,principalRial:10000000,paidRial:5000000,remainingRial:5000000},{dueAtUtc:"2027-01-30T12:00:00Z",principalRial:20000000,paidRial:0,remainingRial:20000000}]}]}));
    if(kind==="overview")return route.fulfill(json({...ffixture,days:Number(u.searchParams.get("days"))}));
    if(kind==="payouts")return route.fulfill(json(id?{batch:fpayout,...paged([fline])}:paged([fpayout])));
    if(kind==="unbatched-review")return route.fulfill(json(paged([])));
@@ -322,6 +323,7 @@ try{
  await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/finance");
  await page.getByRole("heading",{name:"خلاصه مالی",exact:true}).waitFor();await page.getByText("۱۲٬۵۰۰٬۰۰۰ تومان",{exact:true}).waitFor();assert.equal(await page.getByRole("navigation",{name:"بخش‌های امور مالی"}).getByRole("link").count(),5);
  await page.getByRole("heading",{name:"سهم نیکوکاری از کارمزد فاکتور (۵۰٪)"}).waitFor();await page.getByText("مانده قابل تخصیص",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-overview-desktop.png",fullPage:true});
+ await page.getByRole("link",{name:"حمایت اقساطی",exact:true}).click();await page.getByRole("row").filter({hasText:"تأمین‌کننده نمونه"}).waitFor();await page.getByText("نمایش اقساط",{exact:true}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-sponsored-bnpl-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"تسویه فروشندگان",exact:true}).click();await page.getByRole("row").filter({hasText:"فروشگاه بهار"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-payouts-desktop.png",fullPage:true});
  await page.getByRole("row").filter({hasText:"فروشگاه بهار"}).getByRole("button",{name:"جزئیات",exact:true}).click();await page.getByRole("heading",{name:"ریز فاکتورهای تسویه (تومان)"}).waitFor();await page.getByRole("link",{name:"مشاهده",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-payout-detail-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"برداشت و بازپرداخت",exact:true}).click();await page.getByRole("row").filter({hasText:"سارا احمدی"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-cases-desktop.png"});
