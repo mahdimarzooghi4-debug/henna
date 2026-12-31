@@ -73,7 +73,7 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
 
     public async Task<AllocationTrainingRunRecord> TrainAsync(Guid requester,
         IReadOnlyList<Guid> labelIds, long poolRial, DateTimeOffset cutoffUtc,
-        Guid? requestId = null, CancellationToken ct = default)
+        Guid? requestId = null, CancellationToken ct = default, bool xgboostOnly = false)
     {
         await RequireAdmin(requester, ct);
         ArgumentNullException.ThrowIfNull(labelIds);
@@ -105,7 +105,7 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
             if (existing is not null)
             {
                 if (!SameTrainingRequest(
-                        existing, requester, ids, poolRial, cutoffUtc))
+                        existing, requester, ids, poolRial, cutoffUtc,xgboostOnly))
                     throw new AllocationTrainingIdempotencyConflictException();
                 await requestTransaction.CommitAsync(ct);
                 return existing;
@@ -154,9 +154,9 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
 
         // The run freezes actual labels/features, including their review identities and IDs.
         var run = new AllocationTrainingRunRecord { Id = requestId ?? Guid.NewGuid(), RequestedByAccountId = requester,
-            DatasetVersion = rows[0].DatasetVersion, ModelVersion = ExperimentalAllocationWeightLearner.ModelVersion,
+            DatasetVersion = rows[0].DatasetVersion, ModelVersion = xgboostOnly?shadow.ModelVersion:ExperimentalAllocationWeightLearner.ModelVersion,
             InputsJson = JsonSerializer.Serialize(new { engine = "HENNA_OWNED_LOCAL",
-                networkModelApi = false, dataOrigin = "HENNA_FIRST_PARTY",
+                networkModelApi = false, dataOrigin = "HENNA_FIRST_PARTY", xgboostOnly,
                 labelIds = ids, snapshotIds, examples, baseline,
                 baselineRuntimeProposalId = lineages[0].RuntimeProposalId,
                 baselineRuntimeProfileSequence = lineages[0].RuntimeProfileSequence,
@@ -169,6 +169,15 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
             ShadowParametersJson = shadow.ParametersJson,
             ShadowMetricsJson = JsonSerializer.Serialize(shadow.Metrics),
             CutoffUtc = cutoffUtc, RecordedAtUtc = clock.UtcNow };
+        // New operational path trains only XGBoost. A raw need-score model
+        // is not an authorized mapping to the allocation formula's coefficients.
+        // Persist the reviewed-data artifact but do not manufacture a proposal.
+        if(xgboostOnly){
+            run.Status="XGBOOST_CANDIDATE";
+            db.TrainingRuns.Add(run);await db.SaveChangesAsync(ct);
+            if(requestTransaction is not null)await requestTransaction.CommitAsync(ct);
+            return run;
+        }
         LearnedAllocationWeights learned;
         try { learned = ExperimentalAllocationWeightLearner.Train(examples, baseline, cutoffUtc, ct); }
         catch (InvalidOperationException)
@@ -218,7 +227,7 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
         Guid requester,
         IReadOnlyList<Guid> sortedLabelIds,
         long poolRial,
-        DateTimeOffset cutoffUtc)
+        DateTimeOffset cutoffUtc,bool xgboostOnly)
     {
         if (existing.RequestedByAccountId != requester ||
             existing.CutoffUtc != cutoffUtc)
@@ -227,6 +236,7 @@ public sealed class AllocationTrainingWorkflow(HanaAllocationLearningDbContext d
         {
             using var inputs = JsonDocument.Parse(existing.InputsJson);
             var root = inputs.RootElement;
+            if((root.TryGetProperty("xgboostOnly",out var selectedMode)&&selectedMode.ValueKind==JsonValueKind.True)!=xgboostOnly)return false;
             if (!root.TryGetProperty("poolRial", out var storedPool) ||
                 storedPool.GetInt64() != poolRial ||
                 !root.TryGetProperty("labelIds", out var storedLabels) ||

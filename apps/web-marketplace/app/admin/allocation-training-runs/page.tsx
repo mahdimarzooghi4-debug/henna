@@ -5,7 +5,7 @@ import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import { parseTrainingRuns, parseTrainingRunDetail, type TrainingRun, type TrainingRunDetail } from "../../../lib/allocation-training-runs";
 import styles from "../allocation-proposals/page.module.css";
-const status = (value: string) => value === "PROPOSED" ? "پیشنهاد ثبت‌شده" : "بدون بهبود کافی";
+const status = (value: string) => value === "PROPOSED" ? "پیشنهاد ثبت‌شده" : value==="XGBOOST_CANDIDATE"?"نامزد XGBoost":"بدون بهبود کافی";
 async function read(response: Response) {
   const json = await response.json();
   if (!response.ok) throw new Error(json.message ?? "دریافت سابقه ممکن نشد.");

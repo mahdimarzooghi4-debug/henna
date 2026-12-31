@@ -215,7 +215,7 @@ public sealed class HanaAllocationLearningDbContext(DbContextOptions<HanaAllocat
             e.ToTable("training_runs", t =>
             {
                 t.HasCheckConstraint("ck_training_run",
-                    "(\"Status\" = 'PROPOSED' AND \"ProposalId\" IS NOT NULL AND \"MetricsJson\" IS NOT NULL) OR (\"Status\" = 'NO_IMPROVEMENT' AND \"ProposalId\" IS NULL)");
+                    "(\"Status\" = 'PROPOSED' AND \"ProposalId\" IS NOT NULL AND \"MetricsJson\" IS NOT NULL) OR (\"Status\" = 'NO_IMPROVEMENT' AND \"ProposalId\" IS NULL) OR (\"Status\" = 'XGBOOST_CANDIDATE' AND \"ProposalId\" IS NULL AND \"ShadowArtifactBytes\" IS NOT NULL)");
                 t.HasCheckConstraint("ck_training_run_shadow_artifact",
                     "((\"ShadowModelVersion\" IS NULL AND \"ShadowArtifactFormat\" IS NULL AND \"ShadowArtifactSha256\" IS NULL AND \"ShadowArtifactBytes\" IS NULL AND \"ShadowParametersJson\" IS NULL AND \"ShadowMetricsJson\" IS NULL) OR (\"ShadowModelVersion\" IS NOT NULL AND \"ShadowArtifactFormat\" IS NOT NULL AND \"ShadowArtifactSha256\" IS NOT NULL AND length(\"ShadowArtifactSha256\") = 64 AND \"ShadowArtifactBytes\" IS NOT NULL AND octet_length(\"ShadowArtifactBytes\") > 0 AND \"ShadowParametersJson\" IS NOT NULL AND \"ShadowMetricsJson\" IS NOT NULL))");
             });

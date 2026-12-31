@@ -30,9 +30,11 @@ internal sealed class AllocationLearningAutomationWorker(
             try
             {
                 using var scope = scopes.CreateScope();
+                var mode=await scope.ServiceProvider.GetRequiredService<Hana.Infrastructure.Commerce.CommerceService>().AllocationTrainingModeAsync(stoppingToken);
+                if(mode.Mode!="AUTOMATIC")continue;
                 var executor = scope.ServiceProvider
                     .GetRequiredService<AllocationLearningAutomationExecutor>();
-                var result = await executor.ExecuteReadyAsync(stoppingToken);
+                var result = await executor.ExecuteReadyAsync(stoppingToken,xgboostOnly:true);
 
                 if (result.Runs.Count > 0)
                     logger.LogInformation(

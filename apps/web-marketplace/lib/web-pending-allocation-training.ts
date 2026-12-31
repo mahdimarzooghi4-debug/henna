@@ -34,7 +34,7 @@ export function allocationTrainingDetails(
   let parsed: unknown;
   try { parsed = JSON.parse(intent.body); } catch { return null; }
   const value = row(parsed);
-  if (!value || !exactKeys(value, ["labelIds", "poolRial"]) ||
+  if (!value || !exactKeys(value, ["labelIds", "poolRial", "cutoffUtc"]) ||
       !Array.isArray(value.labelIds) ||
       value.labelIds.length < 40 || value.labelIds.length > 500 ||
       !value.labelIds.every(proposalId) ||
@@ -42,6 +42,7 @@ export function allocationTrainingDetails(
       typeof value.poolRial !== "number" ||
       !Number.isSafeInteger(value.poolRial) ||
       value.poolRial <= 0 ||
+      typeof value.cutoffUtc!=="string" || !Number.isFinite(Date.parse(value.cutoffUtc)) || !value.cutoffUtc.endsWith("Z") ||
       JSON.stringify(value) !== intent.body)
     return null;
   return {
@@ -92,7 +93,7 @@ export function createAllocationTrainingIntent(
 ): AllocationTrainingIntent {
   const intent = Object.freeze({
     key: crypto.randomUUID(),
-    body: JSON.stringify({ labelIds, poolRial }),
+    body: JSON.stringify({ labelIds, poolRial, cutoffUtc:new Date().toISOString() }),
   });
   if (!allocationTrainingDetails(intent))
     throw Error("Allocation training input is invalid.");

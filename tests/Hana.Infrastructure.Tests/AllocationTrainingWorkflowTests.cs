@@ -269,6 +269,9 @@ public sealed class AllocationTrainingWorkflowTests
         Assert.Contains(actorRuns, x => x.Id == runKey && x.Status == "PROPOSED");
         Assert.Contains(actorRuns, x => x.Id == concurrentKey && x.Status == "PROPOSED");
         Assert.Contains(actorRuns, x => x.Id == rejected.Id && x.Status == "NO_IMPROVEMENT");
+        var xgboostOnly=await workflow.TrainAsync(actor,baselineLabels,4800,clock.UtcNow,requestId:Guid.NewGuid(),xgboostOnly:true);
+        Assert.Equal("XGBOOST_CANDIDATE",xgboostOnly.Status);
+        Assert.Null(xgboostOnly.ProposalId);Assert.NotEmpty(xgboostOnly.ShadowArtifactBytes!);Assert.Equal(xgboostOnly.ShadowModelVersion,xgboostOnly.ModelVersion);
 
         // Human-attributed/manual HTTP capture is useful for audit/research but is not
         // allowed to train the Henna-owned learner. Training data must be first-party.

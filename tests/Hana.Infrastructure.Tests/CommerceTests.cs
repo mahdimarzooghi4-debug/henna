@@ -434,7 +434,7 @@ public sealed class CommerceTests
  }
  Task AttestUniform(int score=1)=>AttestFixture(proofOrg.Id,admin,_=>(province,(Guid?)city,new HouseholdNeedScores(score,score,score,score,score,score)));
  var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
- Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}))).Message);
+ Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}}))).Message);
  await AttestUniform();
  var allocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
  Assert.Equal(AllocationWeightProfile.Baseline.Version,allocation.GetProperty("formulaVersion").GetString());

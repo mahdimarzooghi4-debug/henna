@@ -1,0 +1,11 @@
+# ADR-065 — Monthly supportive evidence and single XGBoost learning track
+
+Owner decisions, 2026-12-31. Draft engineering implementation; no operational activation.
+
+- A supportive organization confirms the complete current Persian-month roster and documented six 0–3 needs scores, separately from employee welfare. Canonical province/city references map to the approved versioned MPI dataset; the client cannot declare a geographic coefficient.
+- Manual and bounded XLSX/CSV imports create drafts only. A changed linked membership, evidence revision, household proof or geography invalidates the snapshot digest. Only the exact organization's verified manager may explicitly attest; silence is never confirmation.
+- New supportive grants require current evidence and authorization. The preview and commit bind the exact funding program, balance, recipient list, monthly attestation, formula lineage and amounts. Normal organization-defined funding retains its approved amount flow but cannot bypass current supportive evidence.
+- Existing grants and financial history are never recalculated. The operative baseline remains the approved formula; first-party journal records include server-proven inputs.
+- XGBoost is the sole new training family. Existing experimental coefficient model and EBM records remain immutable historical evidence; the new training workflow creates an XGBoost candidate artifact without inventing a coefficient proposal or activating any model.
+- Admin chooses manual or automatic training; default manual. Scheduled mode requires a configured worker/account/cadence and qualified reviewed cohort. Automatic runs are candidate-only, deterministic and idempotent. Versioned artifacts and independent evaluation remain governed; raw need predictions must never silently replace coefficients. A reviewed numeric rubric and evidence-backed mapping to coefficient proposals, including geographical coefficient changes, still require product/data governance. No automatic promotion, allocation, payment or wallet mutation by the learner.
+- HANA support spending requires genuinely received eligible invoice-fee funding; the 50/50 fee split and future BNPL support are separate financial evidence controls. No genuine money or provider connection has been activated in this draft.
