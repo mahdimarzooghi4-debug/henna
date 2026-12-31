@@ -5,6 +5,7 @@ No OCR/screenshot guesses, test seed, SMS token or production HTTP endpoint.
 This test deliberately omits EXPO_PUBLIC_HANA_API_BASE_URL: the already
 approved 503/unavailable UI must remain truthful without an API server.
 """
+import base64
 import glob
 import os
 import re
@@ -133,37 +134,74 @@ def wait_screen(*phrases, timeout=110):
     )
 
 
-def tap_accessible(label):
-    # Tap a real installed-app control by its visible/accessibility label.
-    execute("adb", "shell", "uiautomator", "dump", "/sdcard/hana-window.xml",
-            timeout=45)
-    raw = execute("adb", "exec-out", "cat", "/sdcard/hana-window.xml",
-                  timeout=20)
-    root = ET.fromstring(raw)
-    candidates = []
-    for node in root.iter():
-        value = (node.attrib.get("content-desc", "") + " " +
-                 node.attrib.get("text", "")).strip()
-        if label not in value:
-            continue
-        match = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
-        if not match:
-            continue
-        left, top, right, bottom = map(int, match.groups())
-        clickable = node.attrib.get("clickable") == "true"
-        exact = label in (node.attrib.get("content-desc", ""),
-                          node.attrib.get("text", ""))
-        candidates.append((exact, clickable, (right-left)*(bottom-top),
-                           (left+right)//2, (top+bottom)//2))
-    if not candidates:
-        raise AssertionError(f"Android UI control not found: {label!r}")
-    # Prefer an exact accessibility node, even when its visible Text child is
-    # not marked clickable. Its center is inside the parent Pressable, while
-    # an inexact clickable ancestor can span most of the ScrollView.
-    exact, clickable, _, x, y = max(candidates)
-    print(f"Tap target {label!r}: exact={exact}, clickable={clickable}, point=({x},{y})", flush=True)
-    execute("adb", "shell", "input", "tap", str(x), str(y))
-    time.sleep(1)
+def tap_label(label, timeout=30):
+    """Wait for the real app control after a known system ANR is dismissed."""
+    end = time.monotonic() + timeout
+    last = "<no UI hierarchy yet>"
+    while time.monotonic() < end:
+        dismiss_known_emulator_anr()
+        try:
+            execute("adb", "shell", "uiautomator", "dump",
+                    "/sdcard/hana-window.xml", timeout=20)
+            raw = execute("adb", "exec-out", "cat",
+                          "/sdcard/hana-window.xml", timeout=20)
+            root = ET.fromstring(raw)
+            last = "\n".join(
+                value for item in root.iter()
+                for key in ("text", "content-desc")
+                if (value := item.attrib.get(key))
+            )
+            node = next(
+                (item for item in root.iter()
+                 if item.attrib.get("content-desc") == label),
+                None,
+            )
+            if node is not None:
+                coords = list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
+                if len(coords) == 4:
+                    x1, y1, x2, y2 = coords
+                    execute("adb", "shell", "input", "tap",
+                            str((x1 + x2) // 2), str((y1 + y2) // 2))
+                    return
+        except (subprocess.TimeoutExpired, ET.ParseError, AssertionError):
+            pass
+        time.sleep(2)
+    raise AssertionError(
+        f"Native control {label!r} did not become visible after system ANR recovery. "
+        f"Last accessibility hierarchy:\n{last[-5000:]}"
+    )
+
+def assert_disabled_control(label):
+    """Check Android's actual enabled state and ensure tapping cannot navigate."""
+    execute("adb", "shell", "uiautomator", "dump",
+            "/sdcard/hana-window.xml", timeout=20)
+    root = ET.fromstring(execute("adb", "exec-out", "cat",
+                                "/sdcard/hana-window.xml", timeout=20))
+    nodes = [node for node in root.iter()
+             if node.attrib.get("content-desc") == label]
+    assert len(nodes) == 1, f"Expected exactly one control: {label}"
+    assert nodes[0].attrib.get("enabled") == "false", (
+        f"Unavailable cart must disable checkout: {nodes[0].attrib}"
+    )
+    tap_label(label)
+    last = wait_screen("سبد مرجع خرید", "پاسخ سرور تأیید نشد")
+    assert "مقایسهٔ پیشنهادها" not in last, "Unavailable cart entered checkout"
+    print("PASS: unavailable cart blocks checkout on installed Android", flush=True)
+
+
+def tap_until_screen(label, *phrases, attempts=3):
+    """Retry only a lost emulator tap; the destination UI remains strict."""
+    last_error = None
+    for _ in range(attempts):
+        try:
+            tap_label(label)
+            return wait_screen(*phrases, timeout=25)
+        except (AssertionError, StopIteration) as exc:
+            last_error = exc
+            dismiss_known_emulator_anr()
+    raise AssertionError(
+        f"Native navigation via {label!r} did not reach {phrases!r}"
+    ) from last_error
 
 
 def open_uri(uri, package):
@@ -183,17 +221,60 @@ def open_uri(uri, package):
     )
 
 
+def configure_aosp_keyboard_contacts_denial():
+    """Pre-deny optional contacts for the CI emulator's system keyboard only.
 
-def save_preview(name="henna-android-preview.png"):
-    result = subprocess.run(
-        ["adb", "exec-out", "screencap", "-p"],
-        capture_output=True, timeout=30,
-    )
-    if result.returncode != 0 or result.stdout[:4] != bytes([137, 80, 78, 71]):
-        return False
-    (ROOT / name).write_bytes(result.stdout)
-    print("Captured actual installed Android app preview: " + name, flush=True)
-    return True
+    The permission prompt can appear after the first input tap or even
+    after adb input text. Set the same denial before launching Henna so
+    the asynchronous system dialog cannot intercept the real UI test.
+    Never change any permission belonging to the app under test.
+    """
+    keyboard = execute("adb", "shell", "settings", "get", "secure",
+                       "default_input_method").strip().split("/", 1)[0]
+    if keyboard != "com.android.inputmethod.latin":
+        return
+    permission = "android.permission.READ_CONTACTS"
+    execute("adb", "shell", "pm", "revoke", "--user", "0",
+            keyboard, permission)
+    execute("adb", "shell", "pm", "set-permission-flags", "--user", "0",
+            keyboard, permission, "user-set", "user-fixed")
+    print("Pre-denied optional AOSP keyboard contacts access in CI.",
+          flush=True)
+
+
+def deny_aosp_keyboard_contacts_prompt():
+    """Handle only the fresh AOSP keyboard's optional contacts prompt.
+
+    Deny it before entering the phone number, then restore the actual
+    phone input. No application permission or UI assertion is bypassed.
+    """
+    deadline = time.monotonic() + 12
+    title = "Allow Android Keyboard (AOSP) to access your contacts?"
+    while time.monotonic() < deadline:
+        execute("adb", "shell", "uiautomator", "dump",
+                "/sdcard/hana-keyboard-window.xml", timeout=20)
+        raw = execute("adb", "exec-out", "cat",
+                      "/sdcard/hana-keyboard-window.xml", timeout=20)
+        root = ET.fromstring(raw)
+        if any(node.attrib.get("text") == title for node in root.iter()):
+            deny = next(
+                (node for node in root.iter()
+                 if node.attrib.get("resource-id", "").endswith(
+                     ":id/permission_deny_button")
+                 and node.attrib.get("text") in ("DON’T ALLOW", "DON'T ALLOW")),
+                None,
+            )
+            assert deny is not None, "AOSP keyboard contacts denial not found"
+            coords = list(map(int, re.findall(r"\d+", deny.attrib["bounds"])))
+            assert len(coords) == 4, "Invalid keyboard permission button bounds"
+            x1, y1, x2, y2 = coords
+            execute("adb", "shell", "input", "tap",
+                    str((x1 + x2) // 2), str((y1 + y2) // 2))
+            print("Denied optional AOSP keyboard contacts access.", flush=True)
+            wait_screen("شماره موبایل خود را وارد کنید")
+            tap_label("شماره موبایل")
+            return
+        time.sleep(1)
 
 
 def main():
@@ -208,147 +289,95 @@ def main():
     package = match.group(1)
     print(f"Installed APK package={package}, sha=CI native build", flush=True)
     execute("adb", "install", "-r", str(APK), timeout=150)
+    configure_aosp_keyboard_contacts_denial()
+
+    # A normal icon launch of the CI preview must expose a no-SMS primary
+    # action; it is a local preview session, not an authenticated buyer.
+    execute("adb", "shell", "monkey", "-p", package, "1", timeout=60)
+    ui = wait_screen("به بازار اجتماعی حنا خوش آمدید", "ورود")
+    assert "ورود یا ثبت‌نام" not in ui and "تلاش مجدد" not in ui and "خروج" not in ui
+    tap_until_screen("ورود", "شماره موبایل خود را وارد کنید")
+    tap_label("شماره موبایل")
+    deny_aosp_keyboard_contacts_prompt()
+    execute("adb", "shell", "input", "text", "09123456789")
+    tap_until_screen("دریافت کد تأیید", "کد تأیید را وارد کنید")
+    tap_label("کد شش رقمی تأیید")
+    execute("adb", "shell", "input", "text", "123456")
+    tap_label("ورود")
+    wait_screen("کالاها را در حنا مرور کنید")
+    # Native preview remains on the catalog without re-entering a code.
+    execute("adb", "shell", "am", "force-stop", package)
+    execute("adb", "shell", "monkey", "-p", package, "1", timeout=60)
+    wait_screen("کالاها را در حنا مرور کنید")
 
     # Actual Android app launch from a COLD-start external detail URI.
     execute("adb", "shell", "am", "force-stop", package)
     open_uri(DETAIL, package)
-    ui = wait_screen("جزئیات کالا", "دریافت جزئیات تأیید نشد")
+    ui = wait_screen("جزئیات کالا یا خدمت", "دریافت جزئیات تأیید نشد")
     assert "نشست شما فعال است" not in ui
 
     # Both native and app back behaviors return to public browse with the
     # genuine URI search, even when offline and no products are published.
     execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("کالاها", TERM)
-    save_preview()
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
 
     # A WARM app-link event must replace browse UI with the new detail
     # screen; no app restart, package state or Expo Go test double.
     open_uri("hana://browse?search=" + BROWSE.split("search=", 1)[1], package)
-    wait_screen("کالاها", TERM)
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
     open_uri("hana://products/" + BUYER_ID, package)
-    wait_screen("جزئیات کالا", "دریافت جزئیات تأیید نشد")
+    wait_screen("جزئیات کالا یا خدمت", "دریافت جزئیات تأیید نشد")
 
     # Unapproved auth/admin routes must not steal the current buyer screen.
     open_uri("hana://auth", package)
-    ui = wait_screen("جزئیات کالا")
+    ui = wait_screen("جزئیات کالا یا خدمت")
     assert "ورود به حنا" not in ui
 
     # COLD-start browse URI should restore a real input, not just a
     # parsed-but-unused string in Node-only tests.
     execute("adb", "shell", "am", "force-stop", package)
     open_uri(BROWSE, package)
-    wait_screen("کالاها", TERM)
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    tap_until_screen("سبد خرید", "سبد مرجع خرید", "پاسخ سرور تأیید نشد")
+    print("HANA_NATIVE_CART_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
+    # This build deliberately has no API, so there is no verified nonempty cart.
+    # The production UI must block checkout; a successful checkout tap here
+    # would be a regression, not evidence of real purchasing.
+    assert_disabled_control("مقایسه فروشگاه‌ها و ادامه خرید")
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    tap_until_screen("سفارش‌های من", "سفارش‌های من", "پاسخ سرور تأیید نشد")
+    print("HANA_NATIVE_ORDERS_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    tap_until_screen("حساب", "حساب کاربری")
+    tap_until_screen("گزارش‌ها و مرجوعی‌های من", "گزارش‌ها و مرجوعی‌های من", "پاسخ سرور تأیید نشد")
+    print("HANA_NATIVE_INCIDENTS_SCREENSHOT="+base64.b64encode(subprocess.check_output(["adb","exec-out","screencap","-p"])).decode(),flush=True)
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    tap_until_screen("حساب", "حساب کاربری")
+    # Address management now verifies the buyer account before reading
+    # or mutating saved addresses. A no-SMS preview has no real bearer.
+    ui = tap_until_screen("آدرس‌های من", "آدرس‌های من",
+                          "دریافت نشانی‌ها تأیید نشد.", "ورود به حنا")
+    assert "ثبت نشانی جدید" not in ui and "هنوز نشانی ثبت نکرده‌اید." not in ui, (
+        "Unverified preview must not expose address mutations or claim an empty account"
+    )
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("حساب کاربری")
+    tap_until_screen("اعتبارهای من", "اعتبارهای من", "اطلاعات فعلاً در دسترس نیست.")
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("حساب کاربری")
+    execute("adb", "shell", "input", "keyevent", "4")
+    wait_screen("کالاها را در حنا مرور کنید", TERM)
+    print("PASS: installed Android native OS URI dispatch, cold/warm detail,"
+          " Back to saved browse, invalid URI isolation and cold browse")
 
-    # Capture the Figma catalog with its seeded, reviewable sample products.
-    open_uri("hana://browse", package)
-    wait_screen("کالاها")
-    save_preview("henna-android-products-preview.png")
-    tap_accessible("برنج طارم ایرانی درجه یک")
-    wait_screen("جزئیات محصول", "برنج طارم ایرانی درجه یک")
-    save_preview("henna-android-detail-preview.png")
-    tap_accessible("بازگشت")
-    wait_screen("کالاها")
-
-    # Add a real catalog-card item and capture the resulting in-app basket.
-    # The configured APK exposes buyer routes through VIEW links; the app's
-    # initial home state is not a launcher intent on this build.
-    tap_accessible("افزودن")
-    wait_screen("به سبد اضافه شد")
-    tap_accessible("سبد خرید")
-    wait_screen("سبد خرید", "تومان")
-    save_preview("henna-android-cart-preview.png")
-    tap_accessible("مقایسه فروشگاه‌ها")
-    wait_screen("مقایسه فروشگاه‌ها", "فروشگاه نمونه ۳", "۲۶۰")
-    save_preview("henna-android-seller-comparison-preview.png")
-    tap_accessible("انتخاب فروشگاه نمونه ۱")
-    wait_screen("بررسی سبد", "فروشگاه نمونه ۱", "ادامه ثبت سفارش")
-    save_preview("henna-android-basket-review-preview.png")
-    tap_accessible("ادامه ثبت سفارش")
-    wait_screen("ثبت سفارش", "روش پرداخت")
-    save_preview("henna-android-checkout-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "450", "500")
-    time.sleep(1)
-    tap_accessible("ثبت نهایی و پرداخت سفارش")
-    wait_screen("سفارش واقعی ثبت یا پرداخت نمی‌شود", "نمایش پیش‌نمایش")
-    tap_accessible("نمایش پیش‌نمایش")
-    wait_screen("سفارش نمونه با موفقیت ثبت شد.", "خلاصه سفارش")
-    save_preview("henna-android-order-success-preview.png")
-    tap_accessible("پیگیری سفارش")
-    wait_screen("پیگیری سفارش", "سفارش فعال محله", "خلاصه اقلام")
-    save_preview("henna-android-order-tracking-preview.png")
-    tap_accessible("سفارش‌ها")
-    wait_screen("سفارش‌های من", "در حال ارسال با پیک", "مشاهده جزئیات")
-    save_preview("henna-android-orders-preview.png")
-    tap_accessible("حساب")
-    wait_screen("حساب کاربری", "کاربر نمونه", "اطلاعات حساب")
-    save_preview("henna-android-account-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "650", "500")
-    wait_screen("اطلاعات شرکت ثبت شده است", "ویرایش اطلاعات")
-    save_preview("henna-android-account-legal-preview.png")
-    tap_accessible("خروج از حساب کاربری")
-    wait_screen("ورود یا ثبت‌نام", "به بازار اجتماعی حنا خوش آمدید", "ورود با شماره موبایل")
-    save_preview("henna-android-auth-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "650", "500")
-    wait_screen("تأیید شماره موبایل", "تأیید و ورود به حنا")
-    save_preview("henna-android-auth-code-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "اطلاعات حساب")
-    tap_accessible("اطلاعات حساب")
-    wait_screen("تکمیل اطلاعات حساب", "مشخصات شخص حقیقی", "ثبت و ذخیره اطلاعات")
-    save_preview("henna-android-complete-profile-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "آدرس‌های من")
-    tap_accessible("آدرس‌های من")
-    wait_screen("آدرس‌های من", "لیست آدرس‌های ثبت‌شده", "خانه (تهران)")
-    save_preview("henna-android-addresses-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "450", "500")
-    wait_screen("موقعیت روی نقشه", "ثبت آدرس و مشخصات")
-    save_preview("henna-android-addresses-form-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "اعتبارهای من")
-    tap_accessible("اعتبارهای من")
-    wait_screen("اعتبارها و طرح‌ها", "کالابرگ عمومی حنا", "اعتبار حمایتی اجتماعی", "تسهیلات رفاهی کارکنان")
-    save_preview("henna-android-credits-plans-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "650", "500")
-    wait_screen("سایر طرح‌ها", "درخواست طرح یا ثبت معرفی‌نامه")
-    save_preview("henna-android-credits-empty-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "مشارکت‌های اجتماعی")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "900", "500")
-    tap_accessible("مشارکت‌های اجتماعی")
-    wait_screen("مشارکت اجتماعی", "مشاهده طرح‌های اجتماعی فعال", "پیگیری مشارکت‌های من", "ورود به تالار همیاری حنا")
-    save_preview("henna-android-social-participation-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "پشتیبانی")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "900", "500")
-    tap_accessible("پشتیبانی")
-    wait_screen("پشتیبانی حنا", "سوالات متداول", "T-8921", "ثبت درخواست جدید")
-    save_preview("henna-android-support-preview.png")
-    tap_accessible("نحوه استفاده از طرح کالابرگ اجتماعی")
-    wait_screen("کالاها و شرایط استفاده به طرح فعال شما بستگی دارد")
-    save_preview("henna-android-support-faq-expanded-preview.png")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "550", "500")
-    wait_screen("تماس با پشتیبانی تلفنی")
-    save_preview("henna-android-support-actions-preview.png")
-    execute("adb", "shell", "input", "keyevent", "4")
-    wait_screen("حساب کاربری", "اعلان‌ها")
-    execute("adb", "shell", "input", "swipe", "540", "1850", "540", "800", "500")
-    tap_accessible("اعلان‌ها")
-    wait_screen("اعلان‌ها", "خوانده شده کردن همه", "سفارش شما تحویل سفیر شد", "بروزرسانی جدید بازار اجتماعی حنا")
-    save_preview("henna-android-notifications-preview.png")
-    tap_accessible("خوانده شده کردن همه")
-    wait_screen("سفارش: سفارش شما تحویل سفیر شد، ۱۰ دقیقه پیش، خوانده شده")
-    save_preview("henna-android-notifications-read-preview.png")
-    print("PASS: native URI dispatch, catalog add, cart, seller comparison, basket review, checkout, order-success, order-tracking, orders, account, auth, complete-profile, addresses, credits/plans, social participation, support and notifications previews")
 
 try:
     main()
 except Exception as exc:
     print(f"ANDROID NATIVE SMOKE FAILED: {exc}", file=sys.stderr)
-    try:
-        save_preview()
-    except Exception:
-        pass
     try:
         logs = execute("adb", "logcat", "-d", "-s",
                        "ReactNativeJS:E", "AndroidRuntime:E",

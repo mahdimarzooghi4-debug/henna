@@ -196,7 +196,7 @@ async function main() {
   assert.equal(otpRequests, 1);
 
   await page.getByRole("button", {
-    name: "ورود و ادامه",
+    name: "تأیید کد و ورود",
   }).click();
   await page.getByText("ورود انجام شده است", {
     exact: false,

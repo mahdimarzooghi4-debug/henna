@@ -26,8 +26,8 @@ internal static class CatalogReadEndpoints
                 var db = services.GetRequiredService<HanaCatalogDbContext>();
                 var items = await db.Categories.AsNoTracking()
                     .Where(c => c.State == PublicationStates.Published)
-                    .OrderBy(c => c.Name).ThenBy(c => c.Id)
-                    .Select(c => new { c.Id, c.Name, c.Slug })
+                    .OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ThenBy(c => c.Id)
+                    .Select(c => new { c.Id, c.Name, c.Slug,c.ParentId,c.SortOrder })
                     .ToListAsync(cancellationToken);
                 return Results.Ok(new { items });
             }
@@ -62,7 +62,6 @@ internal static class CatalogReadEndpoints
                 var db = services.GetRequiredService<HanaCatalogDbContext>();
                 var query = db.Products.AsNoTracking()
                     .Where(p => p.State == PublicationStates.Published &&
-                        p.Kind == CatalogProductKinds.Good &&
                         p.Category.State == PublicationStates.Published);
                 if (categoryId is { } id)
                     query = query.Where(p => p.CategoryId == id);
@@ -75,9 +74,12 @@ internal static class CatalogReadEndpoints
                     var pattern = "%" + term.Replace("\\", "\\\\")
                         .Replace("%", "\\%").Replace("_", "\\_") + "%";
                     query = query.Where(p =>
-                        EF.Functions.ILike(p.Name, pattern, "\\"));
+                        EF.Functions.ILike(p.Name, pattern, "\\") || p.Brand!=null&&EF.Functions.ILike(p.Brand,pattern,"\\") || p.Barcode!=null&&EF.Functions.ILike(p.Barcode,pattern,"\\"));
                 }
 
+                var visibleAssets = CatalogMediaAdminEndpoints.VisibleAssets(db);
+                // One correlated SQL projection per page, never a storage read
+                // for each product. The public image endpoint revalidates access.
                 var total = await query.CountAsync(cancellationToken);
                 var items = await query
                     .OrderBy(p => p.Name).ThenBy(p => p.Id)
@@ -85,7 +87,8 @@ internal static class CatalogReadEndpoints
                     .Select(p => new
                     {
                         p.Id, p.CategoryId, p.Name, p.Kind, p.Description,
-                        p.PrimaryMediaAssetId, p.UnitName, p.QuantityScale
+                        ImageAssetId = visibleAssets.Where(a => a.ProductId == p.Id)
+                            .Select(a => (Guid?)a.Id).SingleOrDefault()
                     })
                     .ToListAsync(cancellationToken);
                 return Results.Ok(new
@@ -93,11 +96,8 @@ internal static class CatalogReadEndpoints
                     items = items.Select(p => new
                     {
                         p.Id, p.CategoryId, p.Name, p.Kind, p.Description,
-                        unitName = p.UnitName, quantityScale = p.QuantityScale,
-                        imageUrl = p.PrimaryMediaAssetId is { } mediaId
-                            ? $"/api/v1/catalog/media/{mediaId:D}" : null
-                    }),
-                    page = number, pageSize = size, total
+                        imageUrl = PublicImageUrl(p.ImageAssetId)
+                    }), page = number, pageSize = size, total
                 });
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
@@ -120,25 +120,22 @@ internal static class CatalogReadEndpoints
             try
             {
                 var db = services.GetRequiredService<HanaCatalogDbContext>();
+                var visibleAssets = CatalogMediaAdminEndpoints.VisibleAssets(db);
                 var item = await db.Products.AsNoTracking()
                     .Where(p => p.Id == id &&
                         p.State == PublicationStates.Published &&
-                        p.Kind == CatalogProductKinds.Good &&
                         p.Category.State == PublicationStates.Published)
                     .Select(p => new
                     {
                         p.Id, p.CategoryId, p.Name, p.Kind, p.Description,
-                        p.PrimaryMediaAssetId, p.UnitName, p.QuantityScale
+                        ImageAssetId = visibleAssets.Where(a => a.ProductId == p.Id)
+                            .Select(a => (Guid?)a.Id).SingleOrDefault()
                     })
                     .SingleOrDefaultAsync(cancellationToken);
                 return item is null ? Results.NotFound() : Results.Ok(new
                 {
-                    item.Id, item.CategoryId, item.Name, item.Kind,
-                    item.Description,
-                    unitName = item.UnitName,
-                    quantityScale = item.QuantityScale,
-                    imageUrl = item.PrimaryMediaAssetId is { } mediaId
-                        ? $"/api/v1/catalog/media/{mediaId:D}" : null
+                    item.Id, item.CategoryId, item.Name, item.Kind, item.Description,
+                    imageUrl = PublicImageUrl(item.ImageAssetId)
                 });
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
@@ -148,4 +145,7 @@ internal static class CatalogReadEndpoints
         })
         .WithName("GetPublishedCatalogProduct");
     }
+
+    private static string? PublicImageUrl(Guid? assetId) =>
+        assetId is { } id ? $"/api/v1/catalog/media/{id:D}" : null;
 }

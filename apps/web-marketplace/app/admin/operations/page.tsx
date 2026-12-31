@@ -1,0 +1,1 @@
+import {AdminOperationsPage} from "./admin-operations-view";export default function Page(){return <AdminOperationsPage/>}

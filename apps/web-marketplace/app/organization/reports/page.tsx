@@ -1,3 +1,5 @@
-import { OrganizationPortalScreen } from "../../../components/organization-portal";
+import { OrganizationDashboard } from "../../../components/organization-dashboard";
 
-export default function OrganizationReportsPage() { return <OrganizationPortalScreen screen="reports" />; }
+export default function OrganizationReportsPage() {
+  return <OrganizationDashboard view="reports" />;
+}

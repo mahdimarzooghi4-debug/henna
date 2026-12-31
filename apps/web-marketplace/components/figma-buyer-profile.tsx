@@ -55,8 +55,7 @@ export function FigmaBuyerProfile() {
             <h2>اطلاعات شخص حقیقی</h2>
             <label>نام و نام خانوادگی<input defaultValue="کاربر نمونه" /></label>
             <label>شماره موبایل<input defaultValue="۰۹۱۲۳۴۵۶۷۸۹" readOnly /><small>غیرقابل تغییر</small></label>
-            <label>کد ملی (اختیاری جهت فعال‌سازی اعتبارات حمایتی)<input placeholder="نمونه: ۰۰۱۲۳۴۵۶۷۸" inputMode="numeric" /></label>
-            <label>تاریخ تولد (اختیاری)<input placeholder="روز / ماه / سال" /></label>
+            <p>کد ملی فقط برای استفاده از اعتبار حمایتی و از مسیر تأیید سازمان مربوط لازم است.</p>
             <p className={styles.notice}>نسخه نمایشی؛ اطلاعات این فرم در حساب واقعی ذخیره نمی‌شود.</p>
             <div className={styles.actions}>
               <button type="submit">ذخیره و ثبت نهایی اطلاعات</button>

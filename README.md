@@ -6,15 +6,37 @@
 
 **[سند معماری نسخه کامل حنا و توسعه شهر به شهر — V1.0](docs/architecture/HANA-FULL-PRODUCT-NATIONAL-ARCHITECTURE-v1.0.md)**
 
-اصل محصول: **همه قابلیت‌های مصوب، برای شهر اول به صورت عملیاتی و یکپارچه آماده می‌شوند؛ سپس دامنه جغرافیایی به ترتیب شهرها گسترش می‌یابد.** ساخت داخلی می‌تواند مرحله‌ای باشد اما انتشار عمومیِ ناقص، برنامه محصول نیست. اپ موبایل فقط برای مصرف‌کننده است؛ پنل‌های مدیریتی، فروشنده و سازمان صرفاً وب‌اند.
+### وضعیت جاری شاخهٔ توسعه
+
+در شاخهٔ فعلی، سطح داخلی پایلوت برای خریدار وب/اندروید، فروشنده، پشتیبانی،
+ادمین و سازمان به backend واقعی حنا متصل است: کاتالوگ کالا/خدمت، خرید کالای
+PICKUP، کیف پول و برداشتِ در انتظار احراز بیرونی، سفارش/مرجوعی، اعلان و تیکت،
+پیشنهاد کالا و فهرست خدمت فروشنده، تسویهٔ آماده، تخصیص اعتبار، CMS، مجوزهای
+FINANCE/SUPPORT، audit و تعلیق/بازگردانی فروشنده. mutationهای حساس با
+idempotency پایدار و بازیابی پاسخ نامشخص کار می‌کنند. قرارداد Commerce فعلی
+۳۶ فرمان و ۷۷ مسیر OpenAPI دارد.
+
+پیامک واقعی، PSP/تأیید بانکی، احراز مالکیت شبا و لجستیک عمداً به provider
+خارجی متصل نشده‌اند. داده‌های production جغرافیا/کاتالوگ/خانوار و سیاست‌های
+مالی-حقوقی نیز باید از منابع مصوب وارد شوند. این وضعیت، آمادگی انتشار ملی یا
+ظرفیت یک‌میلیون فاکتور در روز را اثبات نمی‌کند؛ آزمون بار، reconciliation،
+QA دستگاه واقعی و Release Approval همچنان gate انتشارند. اسناد milestone
+پایین‌تر تاریخچهٔ زمان پیاده‌سازی خود را حفظ می‌کنند و ممکن است عباراتی مثل
+«هنوز فعال نیست» دربارهٔ همان مرحلهٔ تاریخی داشته باشند.
+
+اصل محصول: **همه قابلیت‌های مصوب، برای شهر اول به صورت عملیاتی و یکپارچه آماده می‌شوند؛ سپس دامنه جغرافیایی به ترتیب شهرها گسترش می‌یابد.** ساخت داخلی می‌تواند مرحله‌ای باشد اما انتشار عمومیِ ناقص، برنامه محصول نیست. در معماری اولیه، اپ موبایل فقط برای مصرف‌کننده و پنل فروشنده وب‌محور بود. طبق درخواست جدید مالک محصول در ۶ نوامبر ۲۰۲۶، اپ مستقل Android فروشنده در شاخهٔ توسعهٔ جدا آغاز شده است؛ تا ادغام و تأیید انتشار، پنل وب فروشنده و اپ خریدار موجود همچنان مبنا هستند. iOS بومی همچنان خارج از دامنه است. جزئیات: [Seller Mobile 001](docs/implementation/HANA-SELLER-MOBILE-001.md).
 
 **تصمیم مصوب پشته فناوری:** [ADR-045 — بک‌اند C# / ASP.NET Core / .NET 10 LTS، وب Next.js و اپ React Native/Expo](docs/adr/ADR-045-HANA-TECHNOLOGY-STACK-ASPNET-CORE-DOTNET-10-LTS.md). بک‌اند Modular Monolith با PostgreSQL، EF Core، Workerهای .NET و Redis فقط برای cache/coordination ساخته خواهد شد. **نسخه NestJS در اسناد قدیمی صرفاً پیشنهاد جایگزین‌شده است.**
 
-**دامنهٔ پلتفرم خریدار:** [ADR-048 — حذف اپ بومی iOS و ادامهٔ Android و وب](docs/adr/ADR-048-ANDROID-AND-WEB-ONLY.md). اپ native مصرف‌کننده فقط Android است؛ خریداران آیفون از وب واکنش‌گرا استفاده می‌کنند. گیت‌های CI شامل backend، web، mobile و Android هستند؛ iOS gate و پشتیبانی اپ بومی iOS نداریم.
+**اولویت مصوب تجربهٔ خریدار:** [ADR-047 — تقدم وب واکنش‌گرای خریدار در ایران و تعویق توسعهٔ بومی iOS](docs/adr/ADR-047-BUYER-WEB-FIRST-IRAN-IOS-NATIVE-DEFERRED.md). وب مناسب موبایل/آیفون و دسکتاپ جلوتر از قابلیت جدید بومی iOS است؛ اندروید در مسیر می‌ماند، تست‌های موجود خودبه‌خود حذف نمی‌شوند و طرح DRAFT فروشنده هنوز تأیید نشده است.
 
 [سند اولیه معماری — V0.1 (آرشیو)](docs/architecture/HANA-TECHNICAL-ARCHITECTURE-v0.1.md)
 
 **دامنه لجستیک:** [ADR-046 — بخش لجستیک در پنل ادمین حنا، با سرویس عملیاتی تأمین‌شده از بیرون و صفحه‌های Figma در زمان ساخت همان بخش](docs/adr/ADR-046-ADMIN-LOGISTICS-SECTION-EXTERNAL-SERVICE-FIGMA-DEFERRED.md). اتصال فقط طبق API/قرارداد باشد، نه ساخت سامانه ناوگان داخل هسته حنا.
+
+**هوش مصنوعی حنا:** [ADR-048 — هوش متعلق به حنا، بدون Model API داخلی/خارجی](docs/adr/ADR-048-HENNA-OWNED-AI-NO-MODEL-API.md). learner و نسخه‌های مدل داخل حنا اجرا و نگهداری می‌شوند؛ لایه یادگیری حق وابستگی به API/SDK مدل بیرونی یا سرویس مدل شبکه‌ای داخلی ندارد. آموزش فقط از داده‌های first-party حنا، با label بازبینی‌شده، ارزیابی held-out و بررسی انسانی انجام می‌شود و هیچ candidate خودکار وارد production نمی‌شود.
+
+**مرجع وضعیت طراحی:** [Figma ↔ Code Design Status Manifest](docs/design/HANA-FIGMA-CODE-RECONCILIATION.md) — وضعیت canonical فریم‌های مصوب، Draft و Out-of-scope را مستقل از برچسب تاریخی روی بوم ثبت می‌کند.
 
 ## شروع پیاده‌سازی
 
@@ -22,7 +44,7 @@
 
 **[Frontend 001 — پیاده‌سازی فریم‌های ورود و ثبت‌نام فروشگاه از فیگما](docs/implementation/HANA-FRONTEND-001.md).** صفحه‌های اولیه وب در `/auth` و `/seller/register` قرار دارند؛ در این مرحله ارسال OTP و ثبت فروشگاه واقعی هنوز فعال نیست.
 
-**[Frontend 002 — آغاز اپ موبایل مصرف‌کننده با Expo و صفحه ورود از فیگما](docs/implementation/HANA-FRONTEND-002.md).** اپ native فقط برای خریدار/مصرف‌کنندهٔ Android است و ثبت‌نام فروشگاه همچنان صرفاً وب می‌ماند. خروجی Android در CI بررسی می‌شود؛ کاربران iPhone از وب واکنش‌گرا استفاده می‌کنند.
+**[Frontend 002 — آغاز اپ موبایل مصرف‌کننده با Expo و صفحه ورود از فیگما](docs/implementation/HANA-FRONTEND-002.md).** اپ موبایل فقط برای خریدار/مصرف‌کننده است و ثبت‌نام فروشگاه همچنان صرفاً وب می‌ماند. خروجی Android در CI بررسی می‌شود؛ APK/iOS release هنوز ساخته نشده است.
 
 **[Frontend 003 — ذخیره و بازیابی پیش‌نویس شش فیلد فروشگاه وب از Figma](docs/implementation/HANA-FRONTEND-003.md).** جدول و migration مستقل Seller، API مالک‌محور و درگاه HttpOnly Next.js اضافه شدند؛ فقط با نشست OTP واقعی می‌توان داده ثبت کرد و **ثبت‌نام نهایی/فعال‌سازی فروشگاه انجام نمی‌شود**.
 
@@ -68,12 +90,9 @@
 
 **[Frontend 021 — نصب APK و آزمون پیوندهای خریدار در شبیه‌ساز واقعی Android](docs/implementation/HANA-FRONTEND-021.md).** علاوه بر خروجی JavaScript Expo، CI پروژهٔ native را از app.json تولید، APK با JS درون‌گذاری‌شده می‌سازد و روی Android Emulator نصب می‌کند؛ intent scheme واقعی `hana://` را برای cold/warm detail، back به مرور، ورودی نامعتبر و cold browse از UI native می‌آزماید. این آزمون **شبیه‌ساز Android** است، نه دستگاه فیزیکی، iOS، امضای انتشار یا HTTPS Verified App Links.
 
+**[Frontend 022 — آزمون نصب‌شدهٔ لینک خریدار در شبیه‌ساز iOS](docs/implementation/HANA-FRONTEND-022.md).** CI مستقل macOS/Xcode از Expo پروژهٔ native می‌سازد، `.app` بدون امضای انتشار را روی iPhone Simulator نصب و `hana://` را با سیستم‌عامل باز می‌کند؛ Maestro با رابط دسترس‌پذیری، جزئیات/اختلال واقعیِ بدون API، برگشت به جست‌وجوی فارسی، لینک گرم/سرد و مسیر نامعتبر را بررسی می‌کند. پاپ‌آپ امنیتی اولین بازشدن scheme نیز به‌عنوان رفتار خود iOS آزمایش می‌شود. دستگاه فیزیکی، iOS App Store و لینک HTTPS تأییدشده هنوز خارج از شواهد هستند.
 
-**[Seller 018 — Seller Offers Foundation Backlog](docs/implementation/HANA-SELLER-018.md).** Captures the selected published-Catalog product policy and operator-reviewed imagery; seller offers remain blocked on Catalog media, durable image hosting, unit/availability contracts, and publication policy.
-
-**[Seller 017 — Seller Orders read-only list/detail backlog](docs/implementation/HANA-SELLER-017.md).** Figma desktop/mobile list and detail frames are identified, but runtime work is blocked until the canonical checkout/order domain and seller-scoped read API exist; Figma sample records are never used as runtime data.
-
-**[Seller 016 — Activated Seller Panel Shell](docs/implementation/HANA-SELLER-016.md).** route واقعی `/seller` فقط با نقش `SELLER` و activation معتبر باز می‌شود؛ ماژول‌های بدون backend با وضعیت «هنوز متصل نشده» مشخص‌اند و دادهٔ نمونه وارد runtime نمی‌شود.
+**[Seller 016 — Activated Seller Panel and Commerce Operations](docs/implementation/HANA-SELLER-016.md).** route واقعی `/seller` فقط با نقش `SELLER`، activation معتبر و نبود تعلیق باز می‌شود؛ سفارش/مرجوعی، کالا/خدمت، گزارش، تسویهٔ آماده، اعلان و تیکت داخلی به backend واقعی وصل‌اند و دادهٔ نمونه وارد runtime نمی‌شود.
 
 **[Seller 015 — Approved Seller Activation](docs/implementation/HANA-SELLER-015.md).** بعد از `APPROVED`، Admin می‌تواند در یک transition مستقل و idempotent، activation audit و role واقعی `SELLER` را اتمیک ثبت کند. Seller API access فعال می‌شود، اما چون هنوز route واقعی پنل وجود ندارد `sellerPanelEnabled=false` باقی می‌ماند.
 
@@ -87,15 +106,8 @@
 
 **[Seller 010 — مرحله ۶ اطلاعات تکمیلی](docs/implementation/HANA-SELLER-010.md).** مسئول ثبت‌نام و ساعات پاسخگویی با optionalهای ارتباطی ذخیره می‌شوند؛ Identity دوباره کپی نمی‌شود، مدرک ساختگی نداریم، و submit نهایی تا Step 7 بسته می‌ماند.
 
-**[Seller 009 — مرحله ۵ محدوده فعالیت](docs/implementation/HANA-SELLER-009.md).** استان/شهر فقط از Geography قابل‌انتخاب ذخیره می‌شوند، روش‌های صریح Figma «ارسال توسط فروشنده» و «تحویل حضوری» هستند، و map اختیاری تا تصویب قرارداد مختصات بدون داده ساختگی باقی می‌ماند.
+**[Seller 009 — مرحله ۵ محدوده فعالیت](docs/implementation/HANA-SELLER-009.md).** استان/شهر فقط از Geography قابل‌انتخاب ذخیره می‌شوند، روش‌های صریح Figma «ارسال توسط فروشنده» و «تحویل حضوری» هستند، و نقشهٔ اختیاری تا تصویب قرارداد مختصات بدون داده ساختگی باقی می‌ماند.
 
-**[Seller 008 — مرحله ۴ اطلاعات کسب‌وکار](docs/implementation/HANA-SELLER-008.md).** business taxonomy مستقل و بدون seed با reviewed operator import اضافه شد؛ فرم Figma دسته‌بندی واقعی، نام/توضیح/تلفن و نوع ارائه کالا/خدمت را با revision دقیق ذخیره می‌کند و به step 4 می‌رساند.
-
-**[Seller 007 — مرحله ۳ احراز هویت](docs/implementation/HANA-SELLER-007.md).** مسیر حقیقی فقط از verifier مجاز می‌تواند به `VERIFIED` برسد و shipping default fail-closed است؛ مسیر حقوقی اطلاعات ثبتی/نماینده را با وضعیت صریح `RECORDED` ذخیره می‌کند، بدون جعل احراز خارجی.
-
-**[Seller 006 — مرحله ۲ نوع متقاضی](docs/implementation/HANA-SELLER-006.md).** انتخاب واقعی شخص حقیقی/حقوقی با revision و PostgreSQL اضافه شد؛ progress ثبت‌نام server-side است و Submit از این مرحله فقط پس از تکمیل مرحله ۶ مجاز خواهد بود.
-
-**[Admin 001 — دسترسی امن مدیریت و مشاهده درخواست‌های فروشندگی](docs/implementation/HANA-ADMIN-001.md).** RoleAssignment واقعی `ADMIN` و API فقط‌خواندنی Figma Seller Applications/Detail اضافه شد؛ حساب عادی 403 می‌گیرد، فقط درخواست `SUBMITTED` دیده می‌شود و هنوز هیچ approve/reject یا Seller activation ساخته نشده است.
 
 **[Seller 005 — ثبت نسخهٔ پیش‌نویس برای بررسی](docs/implementation/HANA-SELLER-005.md).** مرحله‌های «بازبینی و ثبت» و «وضعیت درخواست» از Figma Seller Registration به انتقال واقعی و idempotent `DRAFT -> SUBMITTED` وصل شدند؛ درخواست ثبت‌شده قفل می‌شود و هنوز هیچ Seller approval/activation یا مجوز عملیاتی ایجاد نمی‌کند.
 
@@ -118,10 +130,6 @@
 **[Catalog 003 — کلاینت عمومی کاتالوگ در اپ مصرف‌کننده](docs/implementation/HANA-CATALOG-003.md).** خواندن دسته‌ها و کالا/خدمت از API واقعی در کلاینت مستقل Expo آماده و با network mocks فقط در CI آزموده شده؛ این کلاینت بعداً در Frontend 016 به خانه/فهرست مصوب Expo متصل شد؛ جزئیات نیز در Frontend 018 بر اساس فریم‌های مصوب ساخته شد؛ دادهٔ ساختگی به اپ افزوده نشده است.
 
 **[Catalog 004 — پیش‌نمایش و ورود محتوای بررسی‌شده با فرمان محدود اپراتور](docs/implementation/HANA-CATALOG-004.md).** CLI غیر HTTP برای dry-run و اعمال اتمیک کاتالوگ در PostgreSQL افزوده شد؛ کاتالوگ واقعی هنوز توسط اپراتور تأمین نشده و پنل ادمین تأیید محتوا ساخته نشده است.
-
-**[Catalog 005 — قرارداد رسانهٔ بررسی‌شده و بک‌لاگ میزبان تصویر](docs/implementation/HANA-CATALOG-005.md).** قرارداد پیشنهادی asset امن و وابستگی‌های میزبان پایدار/CDN، سیاست نگهداری و فرایند تأیید اپراتور را پیش از پیاده‌سازی ثبت می‌کند؛ تغییر runtime یا تصویر نمونه اضافه نشده است.
-
-**[Catalog 006 — asset تصویری با بازبینی اپراتور](docs/implementation/HANA-CATALOG-006.md).** بارگذاری Admin-only به مخزن S3-compatible خصوصی، تصمیم بازبینی دارای revision/idempotency و audit، و سرو تصویر فقط برای محصول و دستهٔ منتشرشده؛ میزبان از تنظیمات محیطی می‌آید و Admin UI یا تصویر نمونه اضافه نشده است.
 
 **[Geography 001 — استان/شهر قابل انتخاب و مرز مجزای توسعه شهر به شهر](docs/implementation/HANA-GEOGRAPHY-001.md).** schema، migration مستقل، API عمومی استان و شهر با شرط وضعیت خود شهر و استان، و آزمون واقعی PostgreSQL ایجاد شدند. وضعیت «قابل انتخاب» به معنی فعالیت فروشندگان یا آمادگی خرید/لجستیک آن شهر نیست؛ هیچ شهر تولیدی هنوز وارد نشده است.
 
@@ -157,6 +165,15 @@
 
 **[Identity 010 — اعتماد صریح به Reverse Proxy و Forwarded Headers](docs/implementation/HANA-IDENTITY-010.md).** IP واقعی و HTTPS فقط از proxy/networkهای صریحاً مورداعتماد پذیرفته می‌شوند؛ هدر جعلی direct client و سوییچ عمومی ناامن fail closed می‌شوند.
 
-اکنون فایل‌های اجرایی پایه در `apps/api`، `apps/workers`، `src` و `apps/web-marketplace` وجود دارند. API کاتالوگِ بدون دادهٔ تولیدی راه‌اندازی شده و وب و اپ Expo اکنون فهرست و جزئیات هویت کالا/خدمت منتشرشده را مرور می‌کنند؛ مسیر خرید هنوز وجود ندارد. این‌ها **اسکلت آغاز توسعه‌اند، نه پیاده‌سازی کامل قابلیت‌های سامانه**؛ هنوز تراکنش مالی، اتصال بانک، SMS واقعی، سفارش واقعی، سایر صفحه‌های اپ موبایل، پنل ادمین و رابط لجستیک ساخته نشده‌اند. ذخیرهٔ پیش‌نویس فروشگاه به معنی تأیید فروشنده نیست.
+**[External Integrations 001 — مرز fail-closed برای تحویل providerها](docs/implementation/HANA-EXTERNAL-INTEGRATIONS-001.md).** وضعیت واقعی SMS، احراز هویت فروشنده حقیقی، PSP و لجستیک از endpoint و صفحه ادمین مستقل خوانده می‌شود؛ adapterهای پیش‌فرض همگی fail-closed هستند و هیچ provider صرفاً با وجود config یا UI آماده فرض نمی‌شود. قرارداد provider-specific پرداخت/لجستیک تا دریافت API واقعی تأمین‌کننده اختراع نشده است.
 
-V1.0 خط مبنای فنی و معیار پذیرش را مشخص می‌کند؛ سیاست‌های مالی، مجوز، قرارداد تأمین‌کنندگان و تصمیم‌های محصول فصل ۱۴ باید به تصویب صاحبان تصمیم برسند و نباید با فرض مهندسی جایگزین شوند.
+اکنون هستهٔ داخلی پایلوت در `apps/api`، `apps/workers`، `src`، `apps/web-marketplace` و `apps/mobile-consumer` پیاده شده است. وب و اپ Expo کاتالوگ کالا/خدمت را می‌خوانند؛ خرید PICKUP، سبد نسخه‌دار، مقایسه، نشانی و نقشه، پیش‌فاکتور، کیف پول/اعتبار داخلی، سفارش، لغو/دریافت، گزارش آسیب/کسری، مرجوعی و بازیابی intent بعد از cold start متصل‌اند. پنل‌های فروشنده، پشتیبانی، ادمین و سازمان نیز به قراردادهای داخلی واقعی وصل‌اند؛ فروشندهٔ GOOD/BOTH پیشنهاد کالا و فروشندهٔ SERVICE/BOTH خدمت و متن دسترس‌پذیری را با version/idempotency مدیریت می‌کند. تعلیق/بازگردانی فروشنده، CMS، اعلان داخلی، برنامه/تخصیص اعتبار، audit، SLA و آماده‌سازی تسویه نیز مسیر عملیاتی دارند.
+
+این وضعیت **آمادگی انتشار ملی یا تکمیل اتصال‌های بیرونی نیست**. SMS واقعی، PSP/بانک و reconciliation بیرونی، لجستیک و provider مجازِ احراز هویت شخص حقیقی فروشنده هنوز اتصال خارجی می‌خواهند. برای احراز فروشنده، seam داخلی `ISellerNaturalIdentityVerifier` آماده و پیش‌فرض عمداً fail-closed است؛ تا قرارداد provider واقعی تعیین نشود، تطبیق کد ملی/شماره همراه جعل نمی‌شود. داده‌ها و سیاست‌های مالی/حقوقی/خانوارِ مصوب و آزمون‌های احراز هویت‌شدهٔ دستگاه پس از اتصال سرویس‌های بیرونی نیز پیش‌نیاز انتشارند. OSM فقط برای انتخاب مختصات استفاده می‌شود و به معنی پوشش لجستیک نیست. تست‌های CI/doubles را نباید خرید یا پرداخت زنده معرفی کرد.
+
+V1.0 همچنان خط مبنای فنی و معیار پذیرش را مشخص می‌کند؛ سیاست‌های مالی، مجوز، قرارداد تأمین‌کنندگان و تصمیم‌های محصول فصل ۱۴ باید به تصویب صاحبان تصمیم برسند و نباید با فرض مهندسی جایگزین شوند.
+
+
+## نسخهٔ آزمایشی موبایل
+
+در APK پیش‌نمایش خریدار، اولین اجرا به ورود می‌رود؛ ورود آزمایشی بدون پیامک فقط مرور کاتالوگ عمومی را فعال می‌کند و تا خروج روی همین دستگاه می‌ماند. سبد و سفارش به نشست واقعی خریدار نیاز دارند. APKها با امضای debug و برای آزمایش Android هستند، نه انتشار فروشگاهی.

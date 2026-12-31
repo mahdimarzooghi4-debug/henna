@@ -8,7 +8,8 @@ internal static class SellerAccessEndpoints
 {
     internal static void MapSellerAccess(
         this WebApplication app,
-        bool hasDatabase)
+        bool hasDatabase,
+        bool commerceConfigured)
     {
         app.MapGet("/api/v1/seller/access", async (
             HttpContext context,
@@ -44,6 +45,12 @@ internal static class SellerAccessEndpoints
 
                 var db =
                     services.GetRequiredService<HanaSellerDbContext>();
+                if (await db.SellerSuspensions.AsNoTracking().AnyAsync(
+                    x => x.ApplicationAccountId == accountId.Value &&
+                        x.RestoredAtUtc == null,
+                    cancellationToken))
+                    return Results.StatusCode(
+                        StatusCodes.Status403Forbidden);
                 var activation = await db.RegistrationDrafts
                     .AsNoTracking()
                     .Where(x =>
@@ -57,6 +64,9 @@ internal static class SellerAccessEndpoints
                         x.ActivatedAtUtc,
                         x.StoreName,
                         x.BusinessName,
+                        x.OwnerName,
+                        x.ApplicantType,
+                        x.LegalRepresentativeName,
                         x.OfferingType,
                         x.ActivityProvinceId,
                         x.ActivityCityId
@@ -67,8 +77,15 @@ internal static class SellerAccessEndpoints
                     return Results.StatusCode(
                         StatusCodes.Status403Forbidden);
 
+                // Identity comes from the reviewed registration owned by this
+                // authenticated seller. Never use a sample account name.
+                var person=activation.ApplicantType=="LEGAL"?activation.LegalRepresentativeName:activation.OwnerName;
+                var displayName=string.IsNullOrWhiteSpace(person)||person.Length>120||person.Any(char.IsControl)?null:person.Trim();
+                var jobTitle=activation.ApplicantType=="LEGAL"?"نماینده فروشگاه":"مدیر فروشگاه";
                 return Results.Ok(new
                 {
+                    displayName,
+                    jobTitle,
                     sellerAccess = true,
                     sellerPanelEnabled = true,
                     activation.TrackingCode,
@@ -81,12 +98,15 @@ internal static class SellerAccessEndpoints
                     capabilities = new
                     {
                         dashboard = true,
-                        orders = false,
-                        listings = activation.OfferingType is "GOOD" or "BOTH",
-                        inventory = false,
-                        pricing = false,
-                        settlements = false,
-                        reports = false
+                        orders = commerceConfigured,
+                        listings = commerceConfigured,
+                        serviceListings = commerceConfigured &&
+                            activation.OfferingType is "SERVICE" or "BOTH",
+                        inventory = commerceConfigured &&
+                            activation.OfferingType is "GOOD" or "BOTH",
+                        pricing = commerceConfigured,
+                        settlements = commerceConfigured,
+                        reports = commerceConfigured
                     }
                 });
             }

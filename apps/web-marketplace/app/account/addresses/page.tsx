@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { LandingHeader, LandingFooter } from "../../../components/landing-chrome";
-import { BuyerAddresses } from "../../../components/buyer-addresses";
+import { BuyerSavedAddresses } from "../../../components/buyer-saved-addresses";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "مدیریت آدرس‌ها | حنا",
-  description: "ثبت و مدیریت نشانی‌های تحویل در حنا",
+  title: "نشانی‌های من | حنا",
+  robots: { index: false, follow: false },
 };
 
-export default function AddressesPage() {
-  return <><LandingHeader/><BuyerAddresses/><LandingFooter accountPage/></>;
+export default function BuyerSavedAddressesPage() {
+  return <BuyerSavedAddresses />;
 }

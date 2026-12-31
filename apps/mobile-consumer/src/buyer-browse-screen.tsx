@@ -1,607 +1,514 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Image, Pressable, ScrollView, TextInput,
-  StatusBar, StyleSheet, View
+  Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
+  StatusBar, StyleSheet, Text as NativeText, type TextProps, TextInput, View,
 } from "react-native";
-import { Text } from "./typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MobileCatalogClient } from "./mobile-catalog.ts";
-import { BuyerHomeScreen } from "./buyer-home-screen";
-import { BuyerNotificationsScreen } from "./buyer-notifications-screen";
-import { BuyerSellerComparisonScreen } from "./buyer-seller-comparison-screen";
-import { BuyerBasketReviewScreen } from "./buyer-basket-review-screen";
-import { BuyerCheckoutScreen } from "./buyer-checkout-screen";
-import { buyerHomeProducts } from "./buyer-home-data";
+import { MobileCatalogImage } from "./mobile-catalog-image";
 import { type BuyerLinkEvent } from "./buyer-link.ts";
+import {BuyerLocalCatalog} from "./buyer-local-catalog";
+import type {MobileCommerceClient} from "./mobile-commerce.ts";
 import { BuyerProductDetailScreen } from "./buyer-product-detail-screen";
-import { FigmaProductDetailScreen } from "./figma-product-detail-screen";
 import {
-  BuyerBrowseController, initialBuyerBrowseState,
+  BROWSE_PAGE_SIZE, BuyerBrowseController, initialBuyerBrowseState,
   type BuyerBrowseState,
 } from "./buyer-browse-controller.ts";
 import { colors } from "./theme";
+import { offlineAndroidFigmaPreview } from "./buyer-figma-preview-mode.ts";
+import { FigmaIcon } from "./figma-icon";
+import { BuyerCatalogFilterSheet } from "./buyer-catalog-filter-sheet";
+import { BuyerCatalogState } from "./buyer-catalog-state";
+import { EMPTY_PREVIEW_CATALOG_FILTERS, passesPreviewCatalogFilters, previewCatalogFilterCount, type PreviewCatalogFilters } from "./buyer-catalog-preview-filters.ts";
+import { BuyerPreviewAccount, initialPreviewAccount, type PreviewAccountState, type PreviewAccountPage } from "./buyer-preview-account";
+import { BuyerPreviewPurchase, type PreviewPurchasePage, type PreviewOrder } from "./buyer-preview-purchase";
+import { changePreviewQuantity, previewCartCount, previewCartTotal, previewPrices, type PreviewCart, type PreviewProductKey } from "./preview-cart.ts";
 
-const logo = require("../assets/home-logo-badge.png");
-const browseBackIcon = require("../assets/home-icon-arrow-left.png");
-const browseSlidersIcon = require("../assets/home-icon-sliders.png");
-const browseSearchIcon = require("../assets/home-icon-search.png");
-const browsePlusIcon = require("../assets/home-icon-plus.png");
-const cartRiceImage = require("../assets/buyer-detail-gallery.jpg");
-const cartTrashIcon = require("../assets/buyer-cart-trash.png");
-const cartCheckIcon = require("../assets/buyer-cart-check.png");
-const catalogCards = [buyerHomeProducts[2], buyerHomeProducts[3], buyerHomeProducts[0], buyerHomeProducts[1]];
-const catalogTitles: Record<string, string> = {
-  rice: "برنج طارم ایرانی درجه یک",
-  oil: "روغن مایع آفتابگردان",
-  cheese: "پنیر سفید صبحانه",
-  yogurt: "ماست کم‌چرب پاستوریزه",
-};
-const cartTitles: Record<string, string> = {
-  rice: "برنج طارم ایرانی درجه یک (۱۰ کیلویی)",
-  cheese: "پنیر سفید صبحانه نسبتاً چرب حنا",
-  oil: "روغن مایع آفتابگردان",
-  yogurt: "ماست کم‌چرب پاستوریزه",
-};
-const navUser = require("../assets/figma-nav-user.png");
-const navReceipt = require("../assets/figma-nav-receipt.png");
-const navCart = require("../assets/figma-nav-cart.png");
-const navHome = require("../assets/figma-nav-home.png");
+function Text(props: TextProps) {
+  const weight = StyleSheet.flatten(props.style)?.fontWeight;
+  const family = weight === "800" || weight === "900" ? "Estedad_800ExtraBold"
+    : weight === "600" ? "Estedad_600SemiBold"
+      : weight === "700" || weight === "bold" ? "Estedad_700Bold"
+      : "Estedad_400Regular";
+  return <NativeText {...props} style={[{ fontFamily: family }, props.style]} />;
+}
 
-// Public catalog access is deliberately independent of MobileAuthClient,
-// SecureStore and OTP: the API only sends published identities, never offers.
+const logo = require("../assets/figma/logo-badge.png");
+const hero = require("../assets/figma/hero-card.jpg");
+const categoryArt = [
+  require("../assets/figma/category-1.jpg"),
+  require("../assets/figma/category-2.jpg"),
+  require("../assets/figma/category-3.jpg"),
+  require("../assets/figma/category-4.jpg"),
+];
+function categoryImage(name: string) {
+  const key = name.replace(/\s/g, "");
+  if (/لبنی|شیر|ماست/.test(key)) return categoryArt[0];
+  if (/خواربار|روغن|غلات|حبوب/.test(key)) return categoryArt[1];
+  if (/نوشیدنی|آبمیوه|چای/.test(key)) return categoryArt[2];
+  if (/پروتئین|گوشت|مرغ|ماهی/.test(key)) return categoryArt[3];
+  return null;
+}
+
+/**
+ * Visual-only examples from approved review frame 194:4.
+ * No catalog IDs, seller offers, inventory, authenticated session or server cart mutations.
+ * Only used by the explicitly enabled offline browser preview.
+ */
+const homeDesignProducts = [
+  { key: "tea", name: "چای سیاه", category: "نوشیدنی", badge: "طرح ویژه", price: "۳۴,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-5.jpg") },
+  { key: "oil", name: "روغن مایع آفتابگردان", category: "خواربار", badge: "٪ تخفیف", price: "۶۸,۰۰۰ تومان", oldPrice: "۷۹,۰۰۰", image: require("../assets/figma/home-product-4.jpg") },
+  { key: "rice", name: "برنج طارم ایرانی", category: "خواربار", badge: "کالابرگ", price: "۱۸۵,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-3.jpg") },
+  { key: "yogurt", name: "ماست کم‌چرب", category: "لبنیات", badge: "کالابرگ", price: "۱۲,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-2.jpg") },
+  { key: "cheese", name: "پنیر سفید صبحانه", category: "لبنیات", badge: "طرح ویژه", price: "۴۵,۰۰۰ تومان", oldPrice: "۵۲,۰۰۰", image: require("../assets/figma/home-product-1.jpg") },
+] as const;
+const homeDesignCategories = ["لبنیات", "خواربار", "نوشیدنی", "پروتئینی"] as const;
+
 const catalog = new MobileCatalogClient(
   process.env.EXPO_PUBLIC_HANA_API_BASE_URL, fetch, __DEV__,
 );
 
-/** Approved Figma buyer mobile frames 476:4 (empty), 478:22 (API-backed). */
-export function BuyerBrowseScreen({ onLogin, link, homeMode = false, onEnterCatalog, onHome }: {
-  onLogin: () => void; link: BuyerLinkEvent; homeMode?: boolean;
-  onEnterCatalog?: () => void; onHome?: () => void;
+/** Buyer home follows Figma frame 194:4 while catalog identities remain API-backed. */
+export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, onSupport, onSocial,onWallet,onAddresses,onCredits,onProfile, onCart, active=true, isSignedIn=false, previewSession=false, accountRequest=0, link }: {
+  api:MobileCommerceClient; onIssues:()=>void; onOrders:()=>void; onSupport:()=>void; onSocial:()=>void; onWallet:()=>void; onAddresses:()=>void; onCredits:()=>void; onProfile:()=>void; active?:boolean; isSignedIn?:boolean; previewSession?:boolean; accountRequest?:number; onLogin: () => void; onLogout: () => void; onCart: (productId?:string,quantity?:number)=>void; link: BuyerLinkEvent;
 }) {
-  const [detailId, setDetailId] = useState<string | null>(
-    link.route.kind === "detail" ? link.route.id : null,
-  );
-  const [browse, setBrowse] = useState<BuyerBrowseState>(
-    () => initialBuyerBrowseState(link.route.browse),
-  );
-  const [controller] = useState(() =>
-    new BuyerBrowseController(catalog, setBrowse, link.route.browse));
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [localMode,setLocalMode]=useState(false);
+  useEffect(()=>{if(!active||!isSignedIn)setLocalMode(false);},[active,isSignedIn]);
+  const [catalogPanel, setCatalogPanel] = useState(false);
+  const [catalogOffers, setCatalogOffers] = useState(false);
+  const [catalogSort, setCatalogSort] = useState(false);
+  const [detailQuantity, setDetailQuantity] = useState(1);
+  const [detailId, setDetailId] = useState<string | null>(link.route.kind === "detail" ? link.route.id : null);
+  const [browse, setBrowse] = useState<BuyerBrowseState>(() => initialBuyerBrowseState(link.route.browse));
+  const [controller] = useState(() => new BuyerBrowseController(catalog, setBrowse, link.route.browse));
   const lastLink = useRef(link.token);
   const [draftSearch, setDraftSearch] = useState(link.route.browse.search);
   const [searchError, setSearchError] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const handledAccountRequest=useRef(accountRequest);
+  useEffect(()=>{if(active&&handledAccountRequest.current!==accountRequest){handledAccountRequest.current=accountRequest;setAccountMenuOpen(true);}},[active,accountRequest]);
+  const designPreview = previewSession && !process.env.EXPO_PUBLIC_HANA_API_BASE_URL &&
+    ((Platform.OS === "web" && process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true") ||
+     offlineAndroidFigmaPreview(Platform.OS,
+       process.env.EXPO_PUBLIC_HANA_FIGMA_ANDROID_PREVIEW,
+       process.env.EXPO_PUBLIC_HANA_API_BASE_URL));
+  const [designQuery, setDesignQuery] = useState("");
+  const [designCategory, setDesignCategory] = useState<string | null>(null);
+  const [designBadge, setDesignBadge] = useState<string | null>(null);
+  const [previewCart, setPreviewCart] = useState<PreviewCart>({});
+  const [previewPage, setPreviewPage] = useState<"cart" | "detail" | "comparison" | PreviewPurchasePage | PreviewAccountPage | null>(null);
+  const [previewAccount,setPreviewAccount] = useState<PreviewAccountState>(initialPreviewAccount);
+  const [previewOrders,setPreviewOrders] = useState<PreviewOrder[]>([]);
+  const [selectedPreviewOrder,setSelectedPreviewOrder] = useState<number|null>(null);
+  const [legalPreview,setLegalPreview] = useState(false);
+  const [accountReturn,setAccountReturn] = useState<"checkout"|null>(null);
+  const [previewDetail, setPreviewDetail] = useState<PreviewProductKey | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [catalogFilterOpen,setCatalogFilterOpen] = useState(false);
+  const [appliedPreviewFilters,setAppliedPreviewFilters] = useState<PreviewCatalogFilters>(EMPTY_PREVIEW_CATALOG_FILTERS);
+  const suggestionsY = useRef(0);
+  const count = previewCartCount(previewCart);
+  const changeQuantity = (key: PreviewProductKey, delta: number) => {
+    if (designPreview) setPreviewCart(current => changePreviewQuantity(current, key, delta));
+  };
+  const showPreview = (page: "cart" | "orders" | "support" | "wallet" | "incidents" | "social", actual: () => void) => {
+    if (designPreview) setPreviewPage(page); else actual();
+  };
+  useEffect(() => {
+    if (!designPreview) { setPreviewCart({}); setPreviewAccount(initialPreviewAccount); setPreviewOrders([]); setSelectedPreviewOrder(null); setLegalPreview(false); setAccountReturn(null); setPreviewPage(null); setPreviewDetail(null); setFilterOpen(false); setCatalogFilterOpen(false); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); setCatalogOpen(false); }
+  }, [designPreview]);
+  const designProducts = homeDesignProducts.filter(product =>
+    (!designQuery || product.name.includes(designQuery) || product.category.includes(designQuery)) &&
+    (!designCategory || product.category === designCategory) &&
+    (!designBadge || product.badge === designBadge));
+  const catalogProducts = (["oil","rice","yogurt","cheese","tea"] as const).flatMap(key => homeDesignProducts.filter(item => item.key === key)).filter(item =>
+    (!designQuery || item.name.includes(designQuery) || item.category.includes(designQuery)) &&
+    (!designCategory || item.category === designCategory) && (!catalogOffers || item.badge === "طرح ویژه" || item.badge === "٪ تخفیف"))
+    .filter(item => passesPreviewCatalogFilters({priceToman:previewPrices[item.key],badge:item.badge},appliedPreviewFilters));
+  const displayedCatalogProducts = catalogSort ? [...catalogProducts].sort((a,b)=>previewPrices[a.key]-previewPrices[b.key]) : catalogProducts;
   const scroll = useRef<ScrollView>(null);
-  const [selectedChip, setSelectedChip] = useState("پیشنهادها");
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [cartOpen, setCartOpen] = useState(false);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [cartNotice, setCartNotice] = useState("");
-  const [sellerComparisonOpen, setSellerComparisonOpen] = useState(false);
-  const [basketReviewOpen, setBasketReviewOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null);
-  const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
+  // Reset the offline walkthrough scroll on each new Figma screen so a short
+  // order-success page never opens at the scrolled position of checkout.
+  useEffect(() => { if(designPreview && previewPage) scroll.current?.scrollTo({y:0,animated:false}); },[designPreview,previewPage]);
+  const scrollToSuggestions = () => scroll.current?.scrollTo({ y: suggestionsY.current, animated: true });
+  const resetFilters = () => { setDesignBadge(null); setDesignCategory(null); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
+
+  const openCatalog = () => {
+    resetFilters(); setLocalMode(false); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort(false);
+    if (!designPreview) controller.restoreLocation({categoryId:null,search:"",page:1});
+    setCatalogOpen(true); setPreviewPage(null); scroll.current?.scrollTo({y:0,animated:false});
+  };
+  const returnHome = () => { setLocalMode(false); setCatalogOpen(false); setPreviewPage(null); setAccountReturn(null); setCatalogPanel(false); setFilterOpen(false); setCatalogFilterOpen(false); scroll.current?.scrollTo({y:0,animated:false}); };
+  const openPreviewDetail = (key:PreviewProductKey) => { setPreviewDetail(key); setDetailQuantity(1); setPreviewPage("detail"); };
+  const openAccountAction = (action: () => void) => { setAccountMenuOpen(false); action(); };
+  const onAccount = isSignedIn ? onLogout : onLogin;
 
   useEffect(() => {
+    // An offline Figma walkthrough must never call the public catalog API;
+    // mock cards are explicitly visual-only and cannot authorize commerce.
+    if (!active || designPreview) { controller.stop(); return; }
     controller.start();
     return () => controller.stop();
-  }, [controller]);
+  }, [active, controller, designPreview]);
 
   useEffect(() => {
     if (lastLink.current === link.token) return;
     lastLink.current = link.token;
-    // A warm URL replaces the entire public query, not a stale card's fields.
+    setCatalogOpen(false); setPreviewPage(null); setCatalogPanel(false);
     controller.restoreLocation(link.route.browse);
     setDraftSearch(link.route.browse.search);
     setSearchError("");
-    setCartOpen(false);
-    setCheckoutOpen(false);
-    setSellerComparisonOpen(false);
-    setBasketReviewOpen(false);
-    setSelectedSellerId(null);
     setDetailId(link.route.kind === "detail" ? link.route.id : null);
   }, [controller, link]);
 
   function search() {
+    if (designPreview) {
+      const query = draftSearch.trim();
+      if (query.length > 80 || /[\u0000-\u001f\u007f]/.test(query)) {
+        setSearchError("جست‌وجو باید حداکثر ۸۰ نویسه و بدون نویسهٔ کنترلی باشد.");
+        return;
+      }
+      setDesignQuery(query);
+      setSearchError("");
+      return;
+    }
     if (!controller.submitSearch(draftSearch)) {
       setSearchError("جست‌وجو باید حداکثر ۸۰ نویسه و بدون نویسهٔ کنترلی باشد.");
       return;
     }
     setSearchError("");
+    if (!catalogOpen) { setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); }
   }
 
-  const products = browse.products;
-  const categories = browse.categories;
-  const cartItems = catalogCards.filter((item) => (cart[item.id] ?? 0) > 0);
-  const cartTotal = cartItems.reduce((total, item) => total + item.amount * (cart[item.id] ?? 0), 0);
-  function setCartItemQuantity(id: string, quantity: number) {
-    setCart((items) => {
-      const next = { ...items };
-      if (quantity <= 0) delete next[id];
-      else next[id] = Math.min(99, quantity);
-      return next;
-    });
-  }
+  const bottomNavigation = <>
+        <View style={styles.bottomNav}>
+          <Pressable onPress={() => designPreview ? setPreviewPage("account") : setAccountMenuOpen(true)} accessibilityRole="button" accessibilityLabel="حساب" style={[styles.navItem, styles.navInactive]}><FigmaIcon name="user" size={22} color="#8E8E93" /><Text style={styles.navLabel}>حساب</Text></Pressable>
+          <Pressable onPress={() => showPreview("orders", onOrders)} accessibilityRole="button" accessibilityLabel="سفارش‌های من" style={[styles.navItem, styles.navInactive]}><FigmaIcon name="receipt" size={22} color="#8E8E93" /><Text style={styles.navLabel}>سفارش‌ها</Text></Pressable>
+          <Pressable onPress={() => showPreview("cart", () => onCart())} accessibilityRole="button" accessibilityLabel="سبد خرید" style={[styles.navItem, previewPage !== "cart" && previewPage !== "comparison" && styles.navInactive]}><FigmaIcon name="cart" size={22} color={previewPage === "cart" || previewPage === "comparison" ? colors.teal : "#8E8E93"} /><Text style={styles.navLabel}>سبد{designPreview && count > 0 ? " (" + persianNumber(count) + ")" : ""}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="خانه" onPress={returnHome} style={[styles.navItem, (previewPage === "cart" || previewPage === "comparison") && styles.navInactive]}><FigmaIcon name="home" size={22} color={previewPage === "cart" || previewPage === "comparison" ? "#8E8E93" : colors.teal} /><Text style={styles.navLabel}>خانه</Text></Pressable>
+        </View>
+        <Modal visible={accountMenuOpen} transparent animationType="slide" onRequestClose={() => setAccountMenuOpen(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setAccountMenuOpen(false)}>
+            <View style={styles.accountSheet}>
+              <View style={styles.sheetHandle} />
+              <Text accessibilityRole="header" style={styles.accountHeading}>حساب کاربری</Text><Pressable accessibilityRole="button" accessibilityLabel="اطلاعات حساب" onPress={()=>openAccountAction(onProfile)} style={styles.accountAction}><Text style={styles.accountActionText}>اطلاعات حساب</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="آدرس‌های من" onPress={()=>openAccountAction(onAddresses)} style={styles.accountAction}><Text style={styles.accountActionText}>آدرس‌های من</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="اعتبارهای من" onPress={()=>openAccountAction(onCredits)} style={styles.accountAction}><Text style={styles.accountActionText}>اعتبارهای من</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="گزارش‌ها و مرجوعی‌های من" onPress={() => openAccountAction(() => showPreview("incidents", onIssues))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش‌ها و مرجوعی‌های من</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="کیف پول" onPress={() => openAccountAction(() => showPreview("wallet", onWallet))} style={styles.accountAction}><Text style={styles.accountActionText}>کیف پول</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="گزارش ماهانه حنا" onPress={()=>openAccountAction(()=>showPreview("social",onSocial))} style={styles.accountAction}><Text style={styles.accountActionText}>گزارش ماهانه حنا</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="اعلان‌ها و پشتیبانی" onPress={() => openAccountAction(() => showPreview("support", onSupport))} style={styles.accountAction}><Text style={styles.accountActionText}>اعلان‌ها و پشتیبانی</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={isSignedIn ? "خروج از حساب" : "ورود به حنا"} onPress={() => openAccountAction(onAccount)} style={[styles.accountAction, styles.accountLogout]}><Text style={[styles.accountActionText, styles.accountLogoutText]}>{isSignedIn ? "خروج از حساب" : "ورود به حنا"}</Text></Pressable>
+            </View>
+          </Pressable>
+        </Modal>
+  </>;
 
-  if (notificationsOpen) return (
-    <BuyerNotificationsScreen
-      onBack={() => setNotificationsOpen(false)}
-      onAccount={() => { setNotificationsOpen(false); onLogin(); }}
-      onOrders={() => { setNotificationsOpen(false); onLogin(); }}
-      onCart={() => { setNotificationsOpen(false); setCartOpen(true); }}
-      onHome={() => { setNotificationsOpen(false); onHome?.(); }}
-    />
-  );
-
-  function enterCatalog(searchTerm = "") {
-    setDraftSearch(searchTerm);
-    controller.submitSearch(searchTerm);
-    setSearchError("");
-    onEnterCatalog?.();
-  }
-
-  if (homeMode && !cartOpen && !checkoutOpen && !sellerComparisonOpen && !basketReviewOpen && detailId === null) return (
-    <BuyerHomeScreen cartCount={cartCount} notice={cartNotice}
-      onBrowse={enterCatalog}
-      onAdd={(id, title) => {
-        setCartItemQuantity(id, (cart[id] ?? 0) + 1);
-        setCartNotice(title + " به سبد اضافه شد.");
-      }}
-      onProduct={(id) => {
-        setDetailId(id);
-        onEnterCatalog?.();
-      }}
-      onCart={() => setCartOpen(true)} onNotifications={() => setNotificationsOpen(true)} onLogin={onLogin}
-      onHome={() => onHome?.()} />
-  );
-  // Keep the mounted browse coordinator and its real search/filter/page state.
-  if (sellerComparisonOpen) return (
-    <BuyerSellerComparisonScreen
-      onBack={() => setSellerComparisonOpen(false)}
-      onLogin={onLogin}
-      onCart={() => { setSellerComparisonOpen(false); setCartOpen(true); }}
-      onHome={() => { setSellerComparisonOpen(false); setCartOpen(false); onHome?.(); }}
-      onSelectSeller={(sellerId) => {
-        setSelectedSellerId(sellerId);
-        setSellerComparisonOpen(false);
-        setBasketReviewOpen(true);
-      }}
-    />
-  );
-  if (basketReviewOpen) return (
-    <BuyerBasketReviewScreen
-      sellerId={selectedSellerId ?? "1"}
-      items={cartItems.map((item) => ({
-        id: item.id,
-        title: cartTitles[item.id] ?? item.title,
-        quantity: cart[item.id] ?? 0,
-        unitPrice: item.amount,
-        unit: item.id === "rice" ? "کیسه" : "عدد",
-        imageSource: item.id === "rice" ? cartRiceImage : item.image,
-      }))}
-      onBack={() => {
-        setBasketReviewOpen(false);
-        setSellerComparisonOpen(true);
-      }}
-      onReturnToComparison={() => {
-        setBasketReviewOpen(false);
-        setSellerComparisonOpen(true);
-      }}
-      onRemoveMissing={(ids) => setCart((current) => {
-        const next = { ...current };
-        ids.forEach((id) => { delete next[id]; });
-        return next;
-      })}
-      onContinue={() => {
-        setCartOpen(false);
-        setBasketReviewOpen(false);
-        setCheckoutOpen(true);
-      }}
-      onLogin={onLogin}
-      onCart={() => {
-        setBasketReviewOpen(false);
-        setCartOpen(true);
-      }}
-      onHome={() => {
-        setBasketReviewOpen(false);
-        setCartOpen(false);
-        onHome?.();
-      }}
-    />
-  );
-  if (cartOpen) return (
-    <SafeAreaView style={[styles.safeArea, styles.cartSafeArea]} edges={["top", "bottom"]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#faf8f5" />
-      <View style={styles.cartHeader}>
-        <Pressable accessibilityRole="button" accessibilityLabel="بازگشت به فروشگاه"
-          onPress={() => setCartOpen(false)} style={styles.headerBack}>
-          <Image source={browseBackIcon} style={styles.cartBackIcon} accessibilityLabel="بازگشت" />
-        </Pressable>
-        <Text style={styles.cartHeaderTitle}>سبد خرید</Text>
-        <Image source={logo} resizeMode="contain" style={styles.logo} accessibilityLabel="حنا" />
-      </View>
-      <ScrollView style={styles.fill} contentContainerStyle={styles.cartScroll}
-        showsVerticalScrollIndicator={false}>
-        {cartItems.length === 0 ? (
-          <View style={styles.cartEmptyCard}>
-            <Image source={navCart} style={styles.cartEmptyIcon} accessibilityLabel="سبد خالی" />
-            <Text style={styles.cartEmptyTitle}>سبد خرید شما خالی است</Text>
-            <Text style={styles.cartEmptyCopy}>برای شروع خرید، کالاهای موردنیازتان را به سبد اضافه کنید.</Text>
-            <Pressable accessibilityRole="button" onPress={() => { setCartOpen(false); enterCatalog(""); }} style={styles.cartContinueButton}>
-              <Text style={styles.cartContinueText}>مشاهده کالاها</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <>
-            <View style={styles.cartLines}>
-              {cartItems.map((item) => {
-                const quantity = cart[item.id] ?? 0;
-                const title = cartTitles[item.id] ?? item.title;
-                const imageSource = item.id === "rice" ? cartRiceImage : item.image;
-                return (
-                  <View key={item.id} style={styles.cartLine}>
-                    <Image source={imageSource} style={styles.cartLineImage} resizeMode="cover" accessibilityLabel={title} />
-                    <View style={styles.cartLineCopy}>
-                      <Text numberOfLines={1} style={styles.cartLineTitle}>{title}</Text>
-                      <View style={styles.cartLinePriceRow}>
-                        <Text style={styles.cartBasePriceLabel}>قیمت مبنا:</Text>
-                        <Text style={styles.cartBasePrice}>{fa(item.amount)} تومان</Text>
-                      </View>
-                      <View style={styles.cartLineControls}>
-                        <Pressable accessibilityRole="button" accessibilityLabel={"حذف " + title + " از سبد"}
-                          onPress={() => setCartItemQuantity(item.id, 0)} style={styles.cartLineRemoveButton}>
-                          <Image source={cartTrashIcon} style={styles.cartTrashIcon} accessibilityLabel="حذف" />
-                          <Text style={styles.cartLineRemove}>حذف</Text>
-                        </Pressable>
-                        <View style={styles.cartStepper}>
-                          <Pressable accessibilityRole="button" accessibilityLabel={"افزایش تعداد " + title}
-                            onPress={() => setCartItemQuantity(item.id, quantity + 1)} style={styles.cartStepButton}>
-                            <Text style={styles.cartStepPlus}>+</Text>
-                          </Pressable>
-                          <Text accessibilityLabel={"تعداد " + title} style={styles.cartStepValue}>{fa(quantity)}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel={"کاهش تعداد " + title}
-                            onPress={() => setCartItemQuantity(item.id, quantity - 1)} style={styles.cartStepButton}>
-                            <Text style={styles.cartStepMinus}>−</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    </View>
+  if (designPreview && previewPage) {
+    const product = homeDesignProducts.find(item => item.key === previewDetail);
+    const accountTitles:Record<PreviewAccountPage | PreviewPurchasePage,string> = {account:"حساب کاربری",profile:"تکمیل اطلاعات حساب",company:"اطلاعات شرکت",addresses:"آدرس‌های من",wallet:"اعتبارها و طرح‌ها",plans:"اعتبارها و طرح‌ها",social:"مشارکت اجتماعی",support:"پشتیبانی حنا",notifications:"اعلان‌ها",orders:"سفارش‌های من",payments:"روش‌های پرداخت",settings:"تنظیمات",incidents:"گزارش‌ها و مرجوعی‌های من",review:"بررسی سبد",checkout:"ثبت سفارش",success:"ثبت سفارش",tracking:"پیگیری سفارش"};
+    const title = previewPage === "cart" ? "سبد خرید" : previewPage === "comparison" ? "مقایسه فروشگاه‌ها" : previewPage === "detail" ? "جزئیات محصول" : accountTitles[previewPage];
+    const back = () => {if(accountReturn && (previewPage==="company"||previewPage==="addresses")){setAccountReturn(null);setPreviewPage("checkout");return;}setPreviewPage(previewPage==="comparison"?"cart":previewPage==="review"?"comparison":previewPage==="checkout"?"review":previewPage==="tracking"?"orders":previewPage==="success"?"orders":previewPage==="profile"||previewPage==="company"||previewPage==="addresses"||previewPage==="wallet"||previewPage==="plans"||previewPage==="social"||previewPage==="support"||previewPage==="payments"||previewPage==="settings"||previewPage==="incidents"?"account":null);};
+    return <SafeAreaView style={styles.safeArea} edges={["top","bottom"]}>
+      <View style={styles.journeyHeader}><Pressable accessibilityRole="button" accessibilityLabel="بازگشت" onPress={back} style={styles.bellButton}><FigmaIcon name="arrow-left" size={20}/></Pressable><Text style={styles.journeyTitle}>{title}</Text><Image source={logo} resizeMode="contain" style={styles.journeyLogo}/></View>
+      <ScrollView ref={scroll} style={styles.fill} contentContainerStyle={styles.previewBody}>
+        <Text style={styles.designNotice}>نسخه آزمایشی · هیچ سفارش یا پرداخت واقعی ثبت نمی‌شود.</Text>
+        {previewPage === "cart" ? <>
+          {count === 0 ? <View style={styles.previewPanel}><Text style={styles.emptyTitle}>سبد خرید شما خالی است</Text><Text style={styles.emptyText}>از صفحه اصلی محصولات نمونه را انتخاب کنید.</Text></View> :
+            homeDesignProducts.filter(item => (previewCart[item.key] ?? 0) > 0).map(item =>
+              <View key={item.key} style={styles.previewCartRow}>
+                <Image source={item.image} resizeMode="cover" style={styles.previewCartImage}/>
+                <View style={styles.previewCartInfo}><Text style={styles.emptyTitle}>{item.name}</Text><Text style={styles.designPrice}>{item.price}</Text>
+                  <View style={styles.quantityRow}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={"افزایش تعداد " + item.name} onPress={() => changeQuantity(item.key,1)} style={styles.quantityButton}><Text style={styles.quantityText}>+</Text></Pressable>
+                    <Text accessibilityLabel={"تعداد " + item.name} style={styles.quantityText}>{persianNumber(previewCart[item.key] ?? 0)}</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel={"کاهش تعداد " + item.name} onPress={() => changeQuantity(item.key,-1)} style={styles.quantityButton}><Text style={styles.quantityText}>−</Text></Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel={"حذف " + item.name} onPress={() => changeQuantity(item.key,-99)}><Text style={styles.sectionLink}>حذف</Text></Pressable>
                   </View>
-                );
-              })}
-            </View>
-            <View style={styles.cartTotalCard}>
-              <View style={styles.cartTotalRow}>
-                <Text style={styles.cartTotalLabel}>مجموع اقلام مبنا:</Text>
-                <Text style={styles.cartTotalAmount}>{fa(cartTotal)} تومان</Text>
-              </View>
-              <View style={styles.cartTotalRow}>
-                <Text style={styles.cartTotalLabel}>تخفیف‌های قابل اعمال:</Text>
-                <Text style={styles.cartDiscountAmount}>۰ تومان</Text>
-              </View>
-              <View style={styles.cartSummaryDivider} />
-              <View style={styles.cartTotalRow}>
-                <Text style={styles.cartEstimatedLabel}>قیمت حدودی سبد:</Text>
-                <Text style={styles.cartEstimatedAmount}>{fa(cartTotal)} تومان</Text>
-              </View>
-            </View>
-            <View style={styles.cartComparisonHint}>
-              <View style={styles.cartComparisonHeader}>
-                <Text style={styles.cartComparisonTitle}>مقایسه فروشگاه‌های نزدیک</Text>
-                <Image source={cartCheckIcon} style={styles.cartCheckIcon} accessibilityLabel="مقایسه" />
-              </View>
-              <Text style={styles.cartComparisonCopy}>
-                حنا این سبد را بر اساس کامل‌بودن اقلام، قیمت کل، فاصله و اطلاعات شناخته‌شدهٔ ارسال مقایسه می‌کند تا بتوانید فروشگاه مناسب را انتخاب کنید.
-              </Text>
-            </View>
-            <Pressable accessibilityRole="button" onPress={() => setSellerComparisonOpen(true)}
-              style={styles.cartCompareButton}>
-              <Text style={styles.cartCompareButtonText}>مقایسه فروشگاه‌ها</Text>
-              
-            </Pressable>
-          </>
-        )}
+                </View>
+              </View>)}
+          {count > 0 && <>
+            <View style={styles.previewPanel}><View style={styles.summaryRow}><Text style={styles.summaryValue}>{persianNumber(previewCartTotal(previewCart))} تومان</Text><Text style={styles.emptyText}>مجموع اقلام مبنا:</Text></View><View style={styles.summaryRow}><Text style={styles.summaryValue}>—</Text><Text style={styles.emptyText}>تخفیف‌های قابل اعمال:</Text></View><View style={[styles.summaryRow,styles.summaryBorder]}><Text style={styles.detailPrice}>{persianNumber(previewCartTotal(previewCart))} تومان</Text><Text style={styles.emptyTitle}>قیمت حدودی سبد:</Text></View></View>
+            <View style={styles.comparisonNotice}><Text style={styles.emptyTitle}>مقایسه فروشگاه‌های نزدیک</Text><Text style={styles.emptyText}>مقایسه واقعی نیازمند پیشنهاد فروشگاه، موجودی و اطلاعات ارسال از سرور است.</Text></View>
+            <Pressable accessibilityRole="button" accessibilityLabel="مقایسه فروشگاه‌ها" onPress={()=>setPreviewPage("comparison")} style={styles.terracottaButton}><Text style={styles.previewPrimaryText}>مقایسه فروشگاه‌ها</Text></Pressable>
+          </>}
+          <Pressable accessibilityRole="button" accessibilityLabel="ادامه خرید" onPress={() => setPreviewPage(null)} style={styles.previewPrimary}><Text style={styles.previewPrimaryText}>ادامه خرید</Text></Pressable>
+        </> : previewPage === "comparison" ? <>
+          <View style={styles.previewPanel}><Text style={styles.emptyText}>فروشگاه‌های نزدیک</Text><Text style={styles.emptyTitle}>برای همین سبد، فروشگاه را انتخاب کنید.</Text></View>
+          <View style={styles.previewPanel}><Text style={styles.emptyTitle}>پیشنهاد واقعی فروشگاه در دسترس نیست</Text><Text style={styles.emptyText}>این سبد نمونه است. قیمت، فاصله، موجودی و زمان تحویل فروشگاه از داده واقعی دریافت می‌شود؛ در پیش‌نمایش فروشنده یا سفارش ساختگی ثبت نمی‌شود.</Text></View>
+          <Pressable accessibilityRole="button" onPress={()=>{setLegalPreview(false);setPreviewPage("review");}} style={styles.previewPrimary}><Text style={styles.previewPrimaryText}>تمرین ادامه خرید با فروشگاه نمونه</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>setPreviewPage("cart")} style={styles.previewPanel}><Text style={styles.sectionLink}>بازگشت به سبد خرید</Text></Pressable>
+        </> : previewPage === "detail" && product ? <>
+          <Image source={product.image} resizeMode="cover" style={styles.previewDetailImage}/>
+          <View style={styles.comparisonNotice}><Text style={styles.infoText}>این کالا نمونه طراحی است. بعد از افزودن به سبد می‌توانید مسیر مقایسه را بررسی کنید.</Text></View>
+          <Text style={styles.emptyText}>نمونه کالا</Text>
+          <Text style={styles.detailTitle}>{product.key === "rice" ? "برنج طارم ایرانی درجه یک دم‌سیاه (کیسه ۱۰ کیلویی)" : product.name}</Text>
+          <Text style={styles.detailPrice}>{product.price}</Text>
+          <View style={styles.detailPurchase}><Pressable accessibilityRole="button" accessibilityLabel={"افزودن " + product.name} onPress={() => changeQuantity(product.key,detailQuantity)} style={[styles.terracottaButton,{flex:1}]}><Text style={styles.previewPrimaryText}>افزودن به سبد خرید</Text></Pressable><View style={styles.quantityRow}><Pressable accessibilityRole="button" accessibilityLabel="افزایش تعداد محصول" onPress={()=>setDetailQuantity(n=>Math.min(99,n+1))} style={styles.quantityButton}><Text style={styles.quantityText}>+</Text></Pressable><Text style={styles.quantityText}>{persianNumber(detailQuantity)}</Text><Pressable accessibilityRole="button" accessibilityLabel="کاهش تعداد محصول" onPress={()=>setDetailQuantity(n=>Math.max(1,n-1))} style={styles.quantityButton}><Text style={styles.quantityText}>−</Text></Pressable></View></View>
+          <View style={styles.previewPanel}><Text style={styles.emptyTitle}>مشخصات و ویژگی‌ها</Text><Text style={styles.emptyText}>دسته: {product.category}</Text>{product.key === "rice" && <Text style={styles.emptyText}>نوع محصول: برنج طارم · وزن: کیسه ۱۰ کیلوگرمی · بسته‌بندی: کیسه</Text>}</View>
+          <View style={styles.previewPanel}><Text style={styles.emptyTitle}>توضیحات محصول</Text><Text style={styles.emptyText}>این کالا برای بررسی مسیر خرید در پیش‌نمایش طراحی نمایش داده شده است.</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="مشاهده سبد خرید" onPress={() => setPreviewPage("cart")} style={styles.previewPanel}><Text style={styles.sectionLink}>مشاهده سبد خرید ({persianNumber(count)})</Text></Pressable>
+        </> : previewPage === "review" || previewPage === "checkout" || previewPage === "success" || previewPage === "tracking" || previewPage === "orders" ? <BuyerPreviewPurchase key={previewPage} page={previewPage} cart={previewCart} items={homeDesignProducts} account={previewAccount} orders={previewOrders} selectedOrder={selectedPreviewOrder} legal={legalPreview} setLegal={setLegalPreview} onNavigate={setPreviewPage} onHome={returnHome} onCatalog={openCatalog} onAccountEdit={target=>{setAccountReturn("checkout");setPreviewPage(target);}} onSelectOrder={id=>{setSelectedPreviewOrder(id);setPreviewPage("tracking");}} onSubmit={(paymentMethod)=>{if(count===0)return;const address=previewAccount.addresses.find(a=>a.id===previewAccount.defaultAddress);const next:PreviewOrder={id:(previewOrders.at(-1)?.id??0)+1,cart:{...previewCart},total:previewCartTotal(previewCart),recipient:address?.recipient??"کاربر نمونه (بدون آدرس)",company:legalPreview?previewAccount.company?.name??null:null,paymentMethod};setPreviewOrders(v=>[...v,next]);setSelectedPreviewOrder(next.id);setPreviewCart({});setPreviewPage("success");}}/> : previewPage !== "detail" && <BuyerPreviewAccount key={previewPage} page={previewPage} state={previewAccount} setState={setPreviewAccount} onNavigate={page=>{if(accountReturn&&page==="account"){setAccountReturn(null);setPreviewPage("checkout");}else setPreviewPage(page);}} onLogout={onLogout} onCatalog={openCatalog}/>}
       </ScrollView>
-      <View style={[styles.bottomNav, styles.cartBottomNav]}>
-        <Pressable style={styles.navItem} onPress={onLogin}><Image source={navUser} style={styles.navIcon} accessibilityLabel="حساب" /><Text style={styles.navLabel}>حساب</Text></Pressable>
-        <Pressable style={styles.navItem} onPress={onLogin}><Image source={navReceipt} style={styles.navIcon} accessibilityLabel="سفارش‌ها" /><Text style={styles.navLabel}>سفارش‌ها</Text></Pressable>
-        <Pressable style={styles.navItem} accessibilityState={{ selected: true }}><Image source={navCart} style={[styles.navIcon, styles.navIconActive]} accessibilityLabel="سبد خرید" /><Text style={[styles.navLabel, styles.navLabelActive]}>سبد</Text></Pressable>
-        <Pressable style={styles.navItem} onPress={() => { setCartOpen(false); onHome?.(); }}><Image source={navHome} style={styles.navIcon} accessibilityLabel="خانه" /><Text style={styles.navLabel}>خانه</Text></Pressable>
-      </View>
-    </SafeAreaView>
-  );
-  if (checkoutOpen) return (
-    <BuyerCheckoutScreen
-      items={cartItems.map((item) => ({
-        id: item.id,
-        title: cartTitles[item.id] ?? item.title,
-        quantity: cart[item.id] ?? 0,
-        unitPrice: item.amount,
-      }))}
-      sellerName={selectedSellerId === "2" ? "فروشگاه نمونه ۲" : selectedSellerId === "3" ? "فروشگاه نمونه ۳" : "فروشگاه نمونه ۱"}
-      shippingLabel={selectedSellerId === "3" ? "پس از اعلام فروشگاه" : "رایگان"}
-      onBack={() => { setCheckoutOpen(false); setBasketReviewOpen(true); }}
-      onLogin={onLogin}
-      onCart={() => { setCheckoutOpen(false); setCartOpen(true); }}
-      onHome={() => { setCheckoutOpen(false); setCartOpen(false); setBasketReviewOpen(false); onHome?.(); }}
-    />
-  );
-  if (detailId === "rice") return <FigmaProductDetailScreen
-    initialCartQuantity={cart.rice ?? 0}
-    onCartQuantityChange={(quantity) => setCartItemQuantity("rice", quantity)}
-    onBack={() => setDetailId(null)} />;
-  if (detailId !== null) return (
-    <BuyerProductDetailScreen key={detailId} id={detailId} catalog={catalog}
-      onBack={() => {
-        setDetailId(null);
-        // A category can leave publication while the buyer reads detail.
-        void controller.refreshCategories();
-      }} />
-  );
-  const query = browse.search.trim();
-  const cards = catalogCards.filter((item) => !query || (catalogTitles[item.id] ?? item.title).includes(query));
+      {bottomNavigation}
+    </SafeAreaView>;
+  }
 
+  if (detailId !== null) return (
+    <BuyerProductDetailScreen key={detailId} id={detailId} active={active} catalog={catalog} onCart={onCart}
+      publishedCategories={browse.categories.status === "ok" ? browse.categories.data : []}
+      onBack={() => { setDetailId(null); void controller.refreshCategories(); }} />
+  );
+
+  const categories = browse.categories;
+  const products = browse.products;
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#f7f3ed" />
-      <View style={styles.fill}>
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="بازگشت"
-            onPress={onHome} style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}>
-            <Image source={browseBackIcon} style={styles.catalogBackIcon} accessibilityLabel="بازگشت" />
-          </Pressable>
-          <Text style={styles.headerTitle}>کالاها</Text>
-          <Image source={logo} resizeMode="contain" style={styles.logo}
-            accessibilityLabel="حنا" />
-        </View>
-
-        <ScrollView ref={scroll} style={styles.fill}
-          contentContainerStyle={styles.scrollBody}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          <View style={styles.searchRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel="فیلترها"
-              onPress={() => setAdvancedFiltersOpen((value) => !value)}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
-              <Image source={browseSlidersIcon} style={styles.catalogFilterIcon} accessibilityLabel="فیلترها" />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.cream} />
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView ref={scroll} style={styles.fill} contentContainerStyle={styles.scrollBody}
+          keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {catalogOpen ? <View style={styles.journeyHeader} testID="buyer-products-227-8"><Pressable accessibilityRole="button" accessibilityLabel="بازگشت به خانه" onPress={returnHome} style={styles.bellButton}><FigmaIcon name="arrow-left" size={20}/></Pressable><Text accessibilityRole="header" style={styles.journeyTitle}>کالاها و خدمات</Text><Image source={logo} resizeMode="contain" style={styles.journeyLogo}/></View> : <View style={styles.header}>
+            <Pressable onPress={() => designPreview ? setPreviewPage("notifications") : onSupport()} accessibilityRole="button" accessibilityLabel="اعلان‌ها و پشتیبانی" style={styles.bellButton}>
+              <FigmaIcon name="bell" size={20} />
             </Pressable>
-            <TextInput accessibilityLabel="جست‌وجو در کالاها"
-              style={styles.searchInput} placeholder="جست‌وجوی کالاها..."
-              placeholderTextColor="#8e8e93" textAlign="right"
-              returnKeyType="search" maxLength={80} value={draftSearch}
-              onChangeText={(value) => { setDraftSearch(value); setSearchError(""); }}
-              onSubmitEditing={search} />
-            <Pressable accessibilityRole="button" accessibilityLabel="جست‌وجو"
-              onPress={search} style={({ pressed }) => [styles.searchIconButton, pressed && styles.pressed]}>
-              <Image source={browseSearchIcon} style={styles.catalogSearchIcon} accessibilityLabel="جست‌وجو" />
-            </Pressable>
-          </View>
-          {searchError ? <Text accessibilityRole="alert" style={styles.errorText}>{searchError}</Text> : null}
-          {browse.categoryRecovery && categories.status === "ok" ? (
-            <View accessibilityRole="alert" style={styles.categoryRecovery}>
-              <Text style={styles.categoryRecoveryText}>دسته‌بندی انتخاب‌شده دیگر منتشر نیست؛ کالاهای همه دسته‌ها نمایش داده می‌شوند.</Text>
+            <View style={styles.greeting}>
+              <Text style={styles.greetingEyebrow}>سلام، روزت بخیر</Text>
+              <Text style={styles.greetingTitle}>به حنا خوش آمدید</Text>
             </View>
-          ) : null}
+            <Image source={logo} resizeMode="contain" style={styles.logo} accessibilityLabel="حنا" />
+          </View>}
 
-          <View style={styles.categoriesRow}>
-            {["پیشنهادها", "دسته‌بندی‌ها", "نمونه کالا"].map((label) => (
-              <Pressable key={label} accessibilityRole="button"
-                accessibilityState={{ selected: selectedChip === label }}
-                onPress={() => {
-                  setSelectedChip(label);
-                  if (label === "دسته‌بندی‌ها") setAdvancedFiltersOpen((value) => !value);
-                  if (label === "پیشنهادها") { setDraftSearch(""); controller.submitSearch(""); }
-                }}
-                style={({ pressed }) => [styles.categoryChip, selectedChip === label && styles.categoryChipActive, pressed && styles.pressed]}>
-                <Text style={[styles.categoryText, selectedChip === label && styles.categoryTextActive]}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
+          {previewSession && !designPreview ? <Text style={styles.previewNotice}>ورود آزمایشی · کاتالوگ عمومی</Text> : null}
 
-          <View style={styles.controlsRow}>
-            <Text style={styles.sortLabel}>مرتب‌سازی: جدیدترین</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته"
-              onPress={() => setAdvancedFiltersOpen((value) => !value)}
-              style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}>
-              <Text style={styles.filterButtonText}>{advancedFiltersOpen ? "بستن فیلترها" : "فیلتر پیشرفته"}</Text>
-              <Text style={styles.filterIconSmall}>☷</Text>
+          <View style={styles.searchRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="فیلترهای جست‌وجو" onPress={() => { if (catalogOpen) setCatalogFilterOpen(true); else if (designPreview) setFilterOpen(value=>!value); else {setCatalogOpen(true);setCatalogFilterOpen(true);} }} style={styles.searchTool}>
+              <FigmaIcon name="sliders" size={18} color="#8E8E93" />
+            </Pressable>
+            <TextInput accessibilityLabel="جست‌وجو در نام کالاها" style={styles.searchInput}
+              placeholder={catalogOpen?"جست‌وجوی کالاها و خدمات...":"جست‌وجوی کالا یا دسته..."} placeholderTextColor="#8E8E93"
+              textAlign="right" returnKeyType="search" maxLength={80} value={draftSearch}
+              onChangeText={(value) => { setDraftSearch(value); setSearchError(""); }} onSubmitEditing={search} />
+            <Pressable accessibilityRole="button" accessibilityLabel="جست‌وجو" onPress={search} style={styles.searchButton}>
+              <FigmaIcon name="search" size={20} />
             </Pressable>
           </View>
+          {searchError ? <Text accessibilityRole="alert" style={styles.searchError}>{searchError}</Text> : null}
+          {catalogOpen ? <>
+            <View style={styles.filters}>
+              {designPreview && <Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);}} style={styles.filterChip}><Text style={styles.filterText}>نمونه کالا</Text></Pressable>}
+              <Pressable accessibilityRole="button" accessibilityState={{expanded:catalogPanel}} onPress={()=>designPreview?setCatalogFilterOpen(true):setCatalogPanel(v=>!v)} style={styles.filterChip}><Text style={styles.filterText}>دسته‌بندی‌ها</Text></Pressable>
+              {designPreview && <Pressable accessibilityRole="button" accessibilityState={{selected:catalogOffers}} onPress={()=>setCatalogOffers(v=>!v)} style={[styles.filterChip,catalogOffers&&styles.filterChipActive]}><Text style={[styles.filterText,catalogOffers&&styles.filterTextActive]}>پیشنهادها</Text></Pressable>}
+            </View>
+            <View style={styles.catalogControls}><Pressable accessibilityRole="button" accessibilityLabel="مرتب‌سازی نمونه‌ها" disabled={!designPreview} onPress={()=>setCatalogSort(v=>!v)}><Text style={styles.emptyText}>{designPreview ? (catalogSort?"مرتب‌سازی: کمترین قیمت نمونه":"مرتب‌سازی: ترتیب طرح") : "ترتیب کاتالوگ"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&previewCatalogFilterCount(designCategory,appliedPreviewFilters)>0?" ("+persianNumber(previewCatalogFilterCount(designCategory,appliedPreviewFilters))+")":""}</Text></Pressable></View>
+            {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? homeDesignCategories.map(name=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:designCategory===name}} onPress={()=>setDesignCategory(v=>v===name?null:name)} style={[styles.filterChip,designCategory===name&&styles.filterChipActive]}><Text style={[styles.filterText,designCategory===name&&styles.filterTextActive]}>{name}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
+            {!designPreview && <Pressable accessibilityRole="button" style={[styles.previewPanel,{marginHorizontal:20}]} onPress={()=>{if(!isSignedIn){onLogin();return;}setLocalMode(v=>!v);}}><Text style={styles.sectionLink}>قیمت و موجودی فروشگاه‌های نزدیک</Text></Pressable>}
+            {!designPreview&&localMode&&active&&isSignedIn?<BuyerLocalCatalog api={api} catalog={catalog} categoryId={browse.categoryId} search={browse.search} onClose={()=>setLocalMode(false)} onAddresses={onAddresses} onDetail={setDetailId} onCart={id=>onCart(id)}/>:designPreview ? <>
+              <Text style={styles.designNotice}>محصولات و قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست</Text>
+              {displayedCatalogProducts.length===0 ? <BuyerCatalogState kind="no-results" onAction={()=>{resetFilters();setCatalogOffers(false);}} /> : <View style={styles.catalogGrid}>{displayedCatalogProducts.map(product=><View key={product.key} style={styles.catalogCard}>
+                <Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>openPreviewDetail(product.key)} style={styles.catalogImageWrap}><Image source={product.image} resizeMode="cover" style={styles.catalogImage}/><View style={styles.designBadge}><Text style={styles.designBadgeText}>نمونه کالا</Text></View></Pressable>
+                <Text style={styles.designProductName} numberOfLines={2}>{product.key==="rice"?"برنج طارم ایرانی درجه یک":product.key==="yogurt"?"ماست کم‌چرب پاستوریزه":product.name}</Text><Text style={styles.emptyText}>{product.category}</Text><Text style={styles.catalogPrice}>{product.price}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={"افزودن "+product.name} onPress={()=>changeQuantity(product.key,1)} style={styles.designAddButton}><FigmaIcon name="plus" size={12}/><Text style={styles.addButtonText}>افزودن{previewCart[product.key]?" ("+persianNumber(previewCart[product.key]??0)+")":""}</Text></Pressable>
+              </View>)}</View>}
+            </> : products.status==="loading" ? <BuyerCatalogState kind="loading" /> : products.status==="unavailable" ? <BuyerCatalogState kind="error" onAction={()=>void controller.refreshProducts()} /> : products.data.items.length===0 ? <BuyerCatalogState kind={browse.search||browse.categoryId?"no-results":"empty"} onAction={()=>{controller.restoreLocation({categoryId:null,search:"",page:1});setDraftSearch("");}} /> : <><View style={styles.catalogGrid}>{products.data.items.map(product=><View key={product.id} style={styles.catalogCard}><Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>setDetailId(product.id)} style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></Pressable><Text style={styles.designProductName}>{product.name}</Text><Text style={styles.emptyText}>{product.kind==="SERVICE"?"خدمت":"کالا"}</Text><Pressable accessibilityRole="button" accessibilityLabel={(product.kind==="GOOD"?"افزودن ":"جزئیات خدمت ")+product.name} onPress={()=>product.kind==="GOOD"?onCart(product.id):setDetailId(product.id)} style={styles.designAddButton}><Text style={styles.addButtonText}>{product.kind==="GOOD"?"افزودن":"جزئیات"}</Text></Pressable></View>)}</View><View style={styles.catalogControls}><Pressable accessibilityRole="button" disabled={browse.page<=1} onPress={()=>controller.previousPage()}><Text style={styles.sectionLink}>صفحه قبل</Text></Pressable><Text style={styles.emptyText}>{persianNumber(browse.page)}</Text><Pressable accessibilityRole="button" disabled={browse.page*BROWSE_PAGE_SIZE>=products.data.total} onPress={()=>controller.nextPage()}><Text style={styles.sectionLink}>صفحه بعد</Text></Pressable></View></>}
+          </> : <>
+          {designPreview && filterOpen && <View style={styles.previewPanel}><Text style={styles.emptyTitle}>فیلترهای جست‌وجو</Text><Text style={styles.emptyText}>دسته و نوع پیشنهاد را انتخاب کنید.</Text><Pressable accessibilityRole="button" onPress={() => { resetFilters(); setFilterOpen(false); }}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
 
-          {advancedFiltersOpen && categories.status === "ok" ? (
-            <View style={styles.expandedCategories}>
-              <Pressable onPress={() => controller.chooseCategory(null)} style={styles.expandedCategory}>
-                <Text style={styles.expandedCategoryText}>همه دسته‌ها</Text>
-              </Pressable>
-              {categories.data.map((category) => (
-                <Pressable key={category.id} onPress={() => controller.chooseCategory(category.id)} style={styles.expandedCategory}>
-                  <Text style={styles.expandedCategoryText}>{category.name}</Text>
+          <View style={styles.filters}>
+            {([["طرح ویژه", "طرح ویژه  🔥"], ["کالابرگ", "✓  کالابرگ"], ["٪ تخفیف", "٪  تخفیف‌دار"]] as const).map(([badge, label]) => {
+              const selected = designPreview && (designBadge ?? "کالابرگ") === badge;
+              return designPreview ? <Pressable key={badge} accessibilityRole="button" accessibilityState={{ selected: designBadge === badge }} onPress={() => setDesignBadge(current => current === badge ? null : badge)} style={[styles.filterChip, selected && styles.filterChipActive]}><Text style={[styles.filterText, selected && styles.filterTextActive]}>{label}</Text></Pressable> : <View key={badge} accessibilityState={{disabled:true}} accessibilityLabel={label+"، هنوز فعال نیست"} style={[styles.filterChip,{opacity:.55}]}><Text style={styles.filterText}>{label}</Text></View>;
+            })}
+          </View>
+
+          <Pressable accessibilityRole="button" accessibilityLabel={designPreview?"مشاهده تخفیف‌ها و طرح‌ها":"مشاهده همه کالاها"}
+            onPress={() => { if (designPreview) { setDesignBadge(null); setDesignCategory(null); scrollToSuggestions(); } else { setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); } }} style={styles.heroCard}>
+            <Image source={hero} resizeMode="cover" style={styles.heroImage} />
+            <View style={styles.heroShade} />
+            <Text style={styles.heroTitle}>خرید روزمره، با اثری فراتر از خرید</Text>
+            <Text style={styles.heroCopy}>کالاها و نیازهای خود را انتخاب کن؛ حنا مناسب‌ترین گزینه‌های نزدیک را برایت پیدا می‌کند و مقایسه می‌کند.</Text>
+            <View style={styles.heroBottom}>
+              <View style={styles.heroArrow}><FigmaIcon name="arrow-left" size={18} /></View>
+              <View style={styles.heroCta}><Text style={styles.heroCtaText}>{designPreview?"تخفیف‌ها و طرح‌ها":"مشاهده کالاها"}</Text></View>
+            </View>
+          </Pressable>
+
+          <View style={styles.infoBanner}>
+            <Text style={styles.infoText}>انتخابت را کامل کن؛ حنا گزینه‌های نزدیک را برایت مقایسه می‌کند.</Text>
+            <View style={styles.infoIcon}><FigmaIcon name="info" size={20} /></View>
+          </View>
+
+          <View style={styles.sectionHeadingRow} onLayout={event => { suggestionsY.current = event.nativeEvent.layout.y; }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="همه پیشنهادها" onPress={openCatalog}><Text style={styles.sectionLink}>همه پیشنهادها</Text></Pressable>
+            <Text accessibilityLabel="کالاها را در حنا مرور کنید" style={styles.sectionHeading}>پیشنهادهای امروز</Text>
+          </View>
+          {designPreview ? (
+            <>
+              <Text accessibilityLabel="پیش‌نمایش طراحی؛ محصولات و قیمت‌ها نمونه هستند و خرید واقعی فعال نیست" style={styles.designNotice}>پیش‌نمایش طراحی · قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست</Text>
+              {designProducts.length === 0 ? <View style={styles.emptyProducts}><Text style={styles.emptyTitle}>نمونه‌ای برای این انتخاب وجود ندارد</Text><Pressable onPress={() => { setDesignBadge(null); setDesignCategory(null); setDesignQuery(""); setDraftSearch(""); }}><Text style={styles.sectionLink}>نمایش همه نمونه‌ها</Text></Pressable></View> :
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.designRailViewport} contentContainerStyle={styles.designProductRail}>
+                {designProducts.map(product => <View key={product.key} style={styles.designProductCard}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"جزئیات " + product.name} onPress={() => openPreviewDetail(product.key)} style={styles.designProductImageWrap}><Image source={product.image} resizeMode="cover" style={styles.designProductImage}/><View style={styles.designBadge}><Text style={styles.designBadgeText}>{product.badge}</Text></View></Pressable>
+                  <View style={styles.designProductText}><Text style={styles.designProductName} numberOfLines={2}>{product.name}</Text><Text style={styles.designPrice}>{product.price}</Text><Text style={styles.designOldPrice}>{product.oldPrice || " "}</Text></View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"افزودن " + product.name} onPress={() => changeQuantity(product.key,1)} style={styles.designAddButton}><FigmaIcon name="plus" size={12}/><Text style={styles.addButtonText}> افزودن{previewCart[product.key] ? " (" + persianNumber(previewCart[product.key] ?? 0) + ")" : ""}</Text></Pressable>
+                </View>)}
+              </ScrollView>}
+            </>
+          ) : products.status === "loading" ? (
+            <View style={styles.emptyProducts}><Text style={styles.emptyText}>در حال دریافت پیشنهادها…</Text></View>
+          ) : products.status === "unavailable" ? (
+            <View style={styles.emptyProducts}>
+              <Text style={styles.emptyText}>پیشنهادها در دسترس نیستند.</Text>
+              <Pressable onPress={() => void controller.refreshProducts()} style={styles.retryButton}><Text style={styles.retryText}>تلاش دوباره</Text></Pressable>
+            </View>
+          ) : products.data.items.length === 0 ? (
+            <View style={styles.emptyProducts}>
+              <Text style={styles.emptyTitle}>هنوز کالایی برای نمایش نداریم</Text>
+              <Text style={styles.emptyText}>{browse.search || browse.categoryId ? "در این جست‌وجو کالای منتشرشده‌ای پیدا نشد." : "کالاهای منتشرشدهٔ حنا بعد از اتصال کاتالوگ اینجا نمایش داده می‌شوند."}</Text>
+            </View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.productRail}>
+              {products.data.items.map((product) => (
+                <Pressable key={product.id} style={styles.productCard} accessibilityRole="button"
+                  accessibilityLabel={`جزئیات ${product.name}`} onPress={() => setDetailId(product.id)}>
+                  <View style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></View>
+                  <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+                  <Text style={styles.productKind}>{product.kind === "SERVICE" ? "خدمت" : "کالا"}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={(product.kind==="GOOD"?"افزودن ":"جزئیات خدمت ")+product.name} onPress={(event) => { event.stopPropagation(); product.kind==="GOOD"?onCart(product.id):setDetailId(product.id); }} style={styles.addButton}><FigmaIcon name={product.kind==="GOOD"?"plus":"arrow-left"} size={12} /><Text style={styles.addButtonText}>{product.kind==="GOOD"?" افزودن":" جزئیات"}</Text></Pressable>
                 </Pressable>
               ))}
-            </View>
-          ) : null}
+            </ScrollView>
+          )}
 
-          {advancedFiltersOpen && categories.status === "unavailable" ? (
-            <Pressable accessibilityRole="button" onPress={() => void controller.refreshCategories()} style={styles.inlineNotice}>
-              <Text style={styles.inlineNoticeText}>دریافت دسته‌بندی‌ها ممکن نشد · تلاش دوباره</Text>
-            </Pressable>
-          ) : null}
-          {advancedFiltersOpen && products.status === "unavailable" ? (
-            <Pressable accessibilityRole="button" onPress={() => void controller.refreshProducts()} style={styles.inlineNotice}>
-              <Text style={styles.inlineNoticeText}>دریافت کالاها ممکن نشد · تلاش دوباره</Text>
-            </Pressable>
-          ) : null}
-
-          {cartNotice ? <Text accessibilityLiveRegion="polite" style={styles.cartNotice}>{cartNotice}</Text> : null}
-
-          <View style={styles.productsGrid}>
-            {cards.map((item) => (
-              <View key={item.id} style={styles.productCard}>
-                <Pressable accessibilityRole="button" accessibilityLabel={"جزئیات " + (catalogTitles[item.id] ?? item.title)}
-                  onPress={() => setDetailId(item.id)} style={styles.productImagePressable}>
-                  <Image source={item.image} style={styles.productImage} resizeMode="cover"
-                    accessibilityLabel={catalogTitles[item.id] ?? item.title} />
-                  <View pointerEvents="none" style={styles.productBadge}>
-                    <Text style={styles.productBadgeText}>نمونه کالا</Text>
-                  </View>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setDetailId(item.id)}
-                  style={styles.productTextBlock}>
-                  <Text numberOfLines={1} style={styles.productName}>{catalogTitles[item.id] ?? item.title}</Text>
-                  <Text style={styles.productKind}>{item.category}</Text>
-                  <Text style={styles.productPrice}>{fa(item.amount)} تومان</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={"افزودن " + item.title + " به سبد"}
-                  onPress={() => { setCartItemQuantity(item.id, (cart[item.id] ?? 0) + 1); setCartNotice(item.title + " به سبد اضافه شد."); }}
-                  style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                  <Text style={styles.addButtonText}>افزودن</Text>
-                  <Image source={browsePlusIcon} style={styles.catalogPlusIcon} accessibilityLabel="افزودن" />
-                </Pressable>
-              </View>
-            ))}
-            {cards.length === 0 ? (
-              <View style={styles.noResults}>
-                <Text style={styles.noResultsText}>کالایی با این نام پیدا نشد.</Text>
-              </View>
-            ) : null}
+          <View style={styles.sectionHeadingRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="مشاهده همه" onPress={openCatalog}><Text style={styles.sectionLink}>مشاهده همه</Text></Pressable>
+            <Text style={styles.sectionHeading}>دسته‌بندی‌های محبوب</Text>
           </View>
-        </ScrollView>
+          {designPreview ? (
+            <View style={styles.designCategoryRail}>{homeDesignCategories.map((name,index) => <Pressable key={name} accessibilityRole="button" accessibilityLabel={name + "، دسته نمونه"} accessibilityState={{selected:designCategory===name}} onPress={() => { setDesignCategory(current=>current===name?null:name); setDesignBadge(null); }} style={styles.designCategoryItem}><Image source={categoryArt[index]} resizeMode="cover" style={[styles.categoryImage, designCategory===name && styles.designCategorySelected]}/><Text style={styles.categoryName}>{name}</Text></Pressable>)}</View>
+          ) : categories.status === "loading" ? <Text style={styles.categoryNotice}>در حال دریافت دسته‌بندی‌ها…</Text>
+            : categories.status === "unavailable" ? (
+              <View style={styles.categoryUnavailable}>
+                <Text style={styles.categoryNotice}>دسته‌بندی‌ها در دسترس نیستند.</Text>
+                <Pressable onPress={() => void controller.refreshCategories()}><Text style={styles.sectionLink}>تلاش دوباره</Text></Pressable>
+              </View>
+            ) : categories.data.length === 0 ? (
+              <View style={styles.categoryUnavailable}><Text style={styles.categoryNotice}>هنوز دسته‌بندی قابل نمایشی نداریم.</Text></View>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRail}>
+                {categories.data.map((category) => (
+                  <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={category.name}
+                    accessibilityState={{ selected: browse.categoryId === category.id }}
+                    onPress={() => { controller.chooseCategory(category.id); setCatalogOpen(true); scroll.current?.scrollTo({y:0,animated:false}); }} style={styles.categoryItem}>
+                    {categoryImage(category.name)?<Image source={categoryImage(category.name)!} style={styles.categoryImage} />:<View style={[styles.categoryImage,{alignItems:"center",justifyContent:"center",backgroundColor:colors.beige}]}><FigmaIcon name="cart" size={28}/></View>}
+                    <Text style={styles.categoryName} numberOfLines={1}>{category.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
 
-        <View style={styles.bottomNav}>
-          <Pressable style={styles.navItem} onPress={onHome}>
-            <Image source={navHome} style={[styles.navIcon, styles.navIconActive]} accessibilityLabel="خانه" />
-            <Text style={[styles.navLabel, styles.navLabelActive]}>خانه</Text>
-          </Pressable>
-          <Pressable style={styles.navItem} accessibilityRole="button" accessibilityLabel={"سبد خرید" + (cartCount > 0 ? "، " + fa(cartCount) + " قلم" : "")} onPress={() => setCartOpen(true)}>
-            <Image source={navCart} style={styles.navIcon} accessibilityLabel="سبد خرید" />
-            <Text style={styles.navLabel}>سبد{cartCount > 0 ? " · " + fa(cartCount) : ""}</Text>
-          </Pressable>
-          <Pressable style={styles.navItem} onPress={onLogin}>
-            <Image source={navReceipt} style={styles.navIcon} accessibilityLabel="سفارش‌ها" />
-            <Text style={styles.navLabel}>سفارش‌ها</Text>
-          </Pressable>
-          <Pressable style={styles.navItem} onPress={onLogin}>
-            <Image source={navUser} style={styles.navIcon} accessibilityLabel="حساب" />
-            <Text style={styles.navLabel}>حساب</Text>
-          </Pressable>
-        </View>
-      </View>
+          {browse.categoryRecovery && categories.status === "ok" ? <Text accessibilityRole="alert" style={styles.categoryRecovery}>دسته‌بندی انتخاب‌شده دیگر منتشر نیست؛ همهٔ دسته‌ها نمایش داده می‌شوند.</Text> : null}
+          {(designPreview ? designQuery : browse.search) ? <Pressable onPress={() => { setDraftSearch(""); if (designPreview) setDesignQuery(""); else controller.submitSearch(""); }} style={styles.clearSearch}><Text style={styles.sectionLink}>پاک کردن جست‌وجو</Text></Pressable> : null}
+          </>}
+        </ScrollView>
+        {bottomNavigation}
+
+      </KeyboardAvoidingView>
+      <BuyerCatalogFilterSheet visible={catalogFilterOpen} preview={designPreview}
+       categories={designPreview?homeDesignCategories.map(name=>({id:name,label:name})):
+        categories.status==="ok"?categories.data.map(item=>({id:item.id,label:item.name})):[]}
+       selectedCategory={designPreview?designCategory:browse.categoryId}
+       applied={appliedPreviewFilters} onClose={()=>setCatalogFilterOpen(false)}
+       onApply={(category,filters)=>{if(designPreview){setDesignCategory(category);setAppliedPreviewFilters(filters);}
+        else if(categories.status==="ok")controller.chooseCategory(category);
+        setCatalogPanel(false);setCatalogFilterOpen(false);}}/>
     </SafeAreaView>
   );
 }
 
+const persianNumber = (value: number) => value.toLocaleString("fa-IR");
 const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
-const fa = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: "#f7f3ed" },
-  cartSafeArea: { backgroundColor: "#faf8f5" },
-  cartHeader: { height: 56, paddingHorizontal: 20, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#faf8f5" },
-  cartHeaderTitle: { color: "#2d2d2d", fontSize: 18, fontWeight: "700", ...rtl, textAlign: "center" },
-  cartBackIcon: { width: 18, height: 18 },
-  scrollBody: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 100, gap: 8, backgroundColor: "#f7f3ed" },
-  header: { height: 56, paddingHorizontal: 20, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#f7f3ed" },
-  headerBack: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: "#f0e7dd", backgroundColor: "#fff" },
-  backIcon: { color: "#0f5b5a", fontSize: 28, lineHeight: 31 },
-  headerTitle: { position: "absolute", left: 70, right: 70, color: "#2d2d2d", fontSize: 16, fontWeight: "700", ...rtl, textAlign: "center" },
-  logo: { width: 80, height: 36 },
-  pressed: { opacity: .72 },
-  searchRow: { height: 46, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 12, backgroundColor: "#fff" },
-  iconButton: { width: 28, height: 32, alignItems: "center", justifyContent: "center" },
-  filterIcon: { color: "#8e8e93", fontSize: 20 },
-  searchInput: { flex: 1, minWidth: 0, paddingHorizontal: 8, color: "#2d2d2d", fontFamily: "Estedad400", fontSize: 13, ...rtl },
-  searchIconButton: { width: 24, height: 32, alignItems: "center", justifyContent: "center" },
-  searchIcon: { color: "#0f5b5a", fontSize: 26, lineHeight: 29 },
-  categoriesRow: { minHeight: 42, flexDirection: "row-reverse", alignItems: "center", gap: 8 },
-  categoryChip: { height: 36, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 20, backgroundColor: "#fff" },
-  categoryChipActive: { borderColor: "#f0e7dd", backgroundColor: "#fff" },
-  categoryText: { color: "#2d2d2d", fontSize: 12, fontWeight: "600", ...rtl },
-  categoryTextActive: { color: "#2d2d2d" },
-  controlsRow: { height: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sortLabel: { color: "#b7b5b3", fontSize: 12, ...rtl },
-  filterButton: { flexDirection: "row", alignItems: "center", gap: 6 },
-  filterButtonText: { color: "#0f5b5a", fontSize: 13, fontWeight: "700", ...rtl },
-  filterIconSmall: { color: "#b5523b", fontSize: 16 },
-  expandedCategories: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8, padding: 10, borderRadius: 12, backgroundColor: "#fff" },
-  expandedCategory: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: "#f7f3ed" },
-  expandedCategoryText: { color: "#1c3f3a", fontSize: 12, ...rtl },
-  inlineNotice: { padding: 8, borderRadius: 8, backgroundColor: "#fff" },
-  inlineNoticeText: { color: "#706963", fontSize: 11, ...rtl },
-  productsGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 16 },
-  productCard: { width: "47.72%", height: 220, padding: 12, gap: 10, alignItems: "flex-end", borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 16, backgroundColor: "#fff" },
-  productImagePressable: { width: "100%", height: 100, position: "relative", borderRadius: 12, overflow: "hidden" },
-  productBadge: { position: "absolute", top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: "#b5523b" },
-  productBadgeText: { color: "#fff", fontSize: 10, fontWeight: "600", ...rtl },
-  catalogBackIcon: { width: 18, height: 18 },
-  catalogFilterIcon: { width: 18, height: 18 },
-  catalogSearchIcon: { width: 18, height: 18 },
-  catalogPlusIcon: { width: 12, height: 12 },
-  productImage: { width: "100%", height: "100%" },
-  productTextBlock: { width: "100%", flex: 1, alignItems: "flex-end", gap: 2 },
-  productName: { color: "#2d2d2d", fontSize: 13, fontWeight: "700", lineHeight: 20, ...rtl },
-  productKind: { color: "#8e8e93", fontSize: 11, ...rtl },
-  productPrice: { marginTop: 2, color: "#0f5b5a", fontSize: 14, fontWeight: "800", ...rtl },
-  addButton: { width: "100%", height: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderWidth: 1, borderColor: "#b5523b", borderRadius: 8, backgroundColor: "#fdf1ee" },
-  addButtonText: { color: "#b5523b", fontSize: 11, fontWeight: "600", ...rtl },
-  noResults: { width: "100%", minHeight: 100, alignItems: "center", justifyContent: "center" },
-  noResultsText: { color: "#706963", fontSize: 13, ...rtl },
-  bottomNav: { height: 84, position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 20, flexDirection: "row-reverse", alignItems: "flex-start", justifyContent: "space-around", borderTopWidth: 1, borderTopColor: "#f0e7dd", backgroundColor: "#fff", shadowColor: "#000", shadowOpacity: .1, shadowRadius: 8, shadowOffset: { width: 0, height: -4 }, elevation: 8 },
-  navItem: { flex: 1, minHeight: 44, alignItems: "center", gap: 4 },
-  navIcon: { width: 22, height: 22 },
-  navLabel: { color: "#8e8e93", fontSize: 10, lineHeight: 15, includeFontPadding: false, ...rtl },
-  navLabelActive: { color: "#0f5b5a", fontWeight: "700" },
-  errorText: { color: "#b5523b", fontSize: 12, ...rtl },
-  cartScroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 100, gap: 14, backgroundColor: "#f7f3ed" },
-  cartHeadingRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
-  cartPageTitle: { color: "#2d2d2d", fontSize: 22, fontWeight: "800", ...rtl },
-  cartPageCount: { color: "#8e8e93", fontSize: 13, ...rtl },
-  cartEmptyCard: { minHeight: 260, padding: 24, alignItems: "center", justifyContent: "center", gap: 12, borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 16, backgroundColor: "#fff" },
-  cartEmptyIcon: { width: 42, height: 42, tintColor: "#0f5b5a" },
-  cartEmptyTitle: { color: "#2d2d2d", fontSize: 18, fontWeight: "800", ...rtl },
-  cartEmptyCopy: { color: "#8e8e93", fontSize: 13, lineHeight: 22, textAlign: "center", writingDirection: "rtl" },
-  cartLines: { gap: 10 },
-  cartLine: { minHeight: 112, padding: 12, flexDirection: "row-reverse", alignItems: "center", gap: 12, borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 16, backgroundColor: "#fff" },
-  cartLineImage: { width: 70, height: 70, borderRadius: 12, backgroundColor: "#faf8f5" },
-  cartLineCopy: { flex: 1, alignItems: "flex-end", gap: 8 },
-  cartLineTitle: { width: "100%", color: "#2d2d2d", fontSize: 14, fontWeight: "700", ...rtl },
-  cartLinePriceRow: { width: "100%", flexDirection: "row", alignItems: "center", gap: 8 },
-  cartBasePriceLabel: { color: "#8e8e93", fontSize: 12, ...rtl },
-  cartBasePrice: { color: "#0f5b5a", fontSize: 14, fontWeight: "800", ...rtl },
-  cartLineControls: { width: "100%", marginTop: 2, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  cartLineRemoveButton: { flexDirection: "row", alignItems: "center", gap: 6 },
-  cartTrashIcon: { width: 16, height: 16 },
-  cartLineRemove: { color: "#b5523b", fontSize: 11, fontWeight: "600", ...rtl },
-  cartStepper: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 6, borderRadius: 8, backgroundColor: "#faf8f5" },
-  cartStepButton: { width: 16, height: 24, alignItems: "center", justifyContent: "center" },
-  cartStepPlus: { color: "#b5523b", fontSize: 14, fontWeight: "700" },
-  cartStepMinus: { color: "#8e8e93", fontSize: 14, fontWeight: "700" },
-  cartStepValue: { minWidth: 18, color: "#2d2d2d", textAlign: "center", fontSize: 14, fontWeight: "700" },
-  cartTotalCard: { padding: 16, gap: 12, borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 16, backgroundColor: "#fff" },
-  cartDiscountAmount: { color: "#b5523b", fontSize: 14, fontWeight: "700", ...rtl },
-  cartSummaryDivider: { height: 1, backgroundColor: "#f0e7dd" },
-  cartEstimatedLabel: { color: "#2d2d2d", fontSize: 14, fontWeight: "700", ...rtl },
-  cartEstimatedAmount: { color: "#0f5b5a", fontSize: 16, fontWeight: "800", ...rtl },
-  cartComparisonHint: { padding: 16, gap: 12, borderWidth: 1, borderColor: "#0f5b5a", borderRadius: 16, backgroundColor: "#e8f2f2" },
-  cartComparisonHeader: { width: "100%", flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 },
-  cartComparisonTitle: { color: "#0f5b5a", fontSize: 14, fontWeight: "800", ...rtl },
-  cartCheckIcon: { width: 18, height: 18 },
-  cartComparisonCopy: { color: "#2d2d2d", fontSize: 12, lineHeight: 18, textAlign: "right", writingDirection: "rtl" },
-  cartCompareButton: { width: "100%", minHeight: 54, paddingHorizontal: 24, paddingVertical: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, backgroundColor: "#b5523b" },
-  cartCompareButtonText: { color: "#fff", fontSize: 15, fontWeight: "800", ...rtl },
-  cartCompareArrow: { width: 16, height: 16, transform: [{ rotate: "180deg" }] },
-  cartCompareNotice: { color: "#b5523b", fontSize: 12, textAlign: "right", writingDirection: "rtl" },
-  cartBottomNav: { flexDirection: "row" },
-  navIconActive: { tintColor: "#0f5b5a" },
-  cartTotalRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
-  cartTotalLabel: { color: "#706963", fontSize: 13, ...rtl },
-  cartTotalAmount: { color: "#b5523b", fontSize: 18, fontWeight: "800", ...rtl },
-  cartTotalNotice: { color: "#8e8e93", fontSize: 11, textAlign: "right", writingDirection: "rtl" },
-  cartContinueButton: { minHeight: 50, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: "#b5523b" },
-  cartContinueText: { color: "#fff", fontSize: 14, fontWeight: "700", ...rtl },
-  cartNotice: { color: "#0f5b5a", paddingHorizontal: 10, fontSize: 12, fontWeight: "700", textAlign: "right", writingDirection: "rtl" },
-  cartActions: { gap: 8 },
-  checkoutStartButton: { minHeight: 50, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: "#0f5b5a" },
-  categoryRecovery: { paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#e4c9a8", borderRadius: 10, backgroundColor: "#fff8ec" },
-  categoryRecoveryText: { color: "#8b4a2c", fontSize: 12, lineHeight: 19, ...rtl },
+  fill: { flex: 1 }, safeArea: { flex: 1, backgroundColor: colors.cream },
+  scrollBody: { flexGrow: 1, paddingBottom: 18, backgroundColor: colors.cream },
+  header: { height: 63, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  bellButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: "#F0E7DD", alignItems: "center", justifyContent: "center" },
+  greeting: { flex: 1, alignItems: "flex-end", paddingRight: 16 },
+  greetingEyebrow: { color: "#8E8E93", fontSize: 11, ...rtl }, greetingTitle: { color: colors.charcoal, fontSize: 12, fontWeight: "700", ...rtl },
+  logo: { width: 119, height: 47 }, previewNotice: { marginHorizontal: 20, color: colors.teal, backgroundColor: colors.paleTeal, padding: 8, borderRadius: 8, fontSize: 11, ...rtl },
+  searchRow: { height: 46, marginHorizontal: 20, marginTop: 8, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#F0E7DD", borderRadius: 13, backgroundColor: colors.surface, paddingHorizontal: 12 },
+  searchTool: { width: 28, alignItems: "center" },
+  searchInput: { flex: 1, minWidth: 0, color: colors.charcoal, fontSize: 13, paddingHorizontal: 10, ...rtl },
+  searchButton: { width: 28, alignItems: "center" },
+  searchError: { marginHorizontal: 22, marginTop: 4, color: colors.error, fontSize: 11, ...rtl },
+  filters: { height: 56, paddingHorizontal: 20, paddingTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 },
+  filterChip: { backgroundColor: colors.surface, borderColor: "#F0E7DD", borderWidth: 1, borderRadius: 20, paddingHorizontal: 12, height: 34, justifyContent: "center" },
+  filterChipActive: { backgroundColor: colors.teal, borderColor: colors.teal }, filterText: { color: colors.charcoal, fontSize: 12, fontWeight: "600" }, filterTextActive: { color: colors.surface },
+  heroCard: { height: 158, marginHorizontal: 20, marginTop: 1, borderRadius: 20, overflow: "hidden", paddingHorizontal: 18, paddingTop: 16, paddingBottom: 14, justifyContent: "space-between", elevation: 4, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 5 } },
+  heroImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined }, heroShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(15,91,90,0.85)" },
+  heroTitle: { color: colors.surface, fontSize: 20, lineHeight: 28, fontWeight: "800", ...rtl }, heroCopy: { color: colors.surface, fontSize: 13, lineHeight: 20, ...rtl },
+  heroBottom: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, heroArrow: { backgroundColor: colors.surface, width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  heroCta: { backgroundColor: colors.terracotta, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 6 }, heroCtaText: { color: colors.surface, fontSize: 12, fontWeight: "700" },
+  infoBanner: { minHeight: 64, marginHorizontal: 20, marginTop: 20, backgroundColor: "#E7F3F2", borderWidth: 1, borderColor: colors.teal, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10 },
+  infoText: { flex: 1, color: colors.teal, fontSize: 13, lineHeight: 20, fontWeight: "600", ...rtl }, infoIcon: { width: 32, height: 32, backgroundColor: colors.surface, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  sectionHeadingRow: { marginTop: 20, paddingHorizontal: 20, height: 24, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  sectionHeading: { color: colors.charcoal, fontSize: 15, fontWeight: "800", ...rtl }, sectionLink: { color: colors.terracotta, fontSize: 11, fontWeight: "700", ...rtl },
+  emptyProducts: { minHeight: 128, marginTop: 9, marginHorizontal: 20, padding: 14, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: "#F0E7DD", justifyContent: "center", gap: 5 },
+  emptyTitle: { color: colors.charcoal, fontSize: 13, fontWeight: "700", ...rtl }, emptyText: { color: "#8E8E93", fontSize: 11, lineHeight: 18, ...rtl },
+  retryButton: { alignSelf: "flex-end", paddingHorizontal: 12, paddingVertical: 7, marginTop: 6, borderColor: colors.teal, borderWidth: 1, borderRadius: 8 }, retryText: { color: colors.teal, fontSize: 11, fontWeight: "700" },
+  productRail: { gap: 10, paddingHorizontal: 20, paddingTop: 9, flexDirection: "row-reverse" }, productCard: { width: 138, minHeight: 208, backgroundColor: colors.surface, borderRadius: 15, padding: 8, alignItems: "stretch", elevation: 2, shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 2 } },
+  productImagePlaceholder: { height: 104, borderRadius: 10, backgroundColor: "#F3EADF", alignItems: "center", justifyContent: "center" }, productPlaceholderGlyph: { color: colors.terracotta, fontSize: 30 }, productName: { minHeight: 36, marginTop: 7, color: colors.charcoal, fontSize: 12, fontWeight: "700", ...rtl }, productKind: { color: colors.teal, fontSize: 10, marginTop: 2, ...rtl },
+  addButton: { height: 31, borderWidth: 1, borderColor: colors.terracotta, borderRadius: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 7 }, addButtonText: { color: colors.terracotta, fontSize: 11, fontWeight: "700" },
+  categoryRail: { gap: 18, paddingHorizontal: 25, paddingTop: 12, paddingBottom: 16, flexDirection: "row-reverse" }, categoryItem: { width: 70, alignItems: "center", gap: 6 }, categoryImage: { width: 64, height: 64, borderRadius: 32 }, categoryName: { color: colors.teal, fontSize: 14, fontWeight: "700", maxWidth: 70, ...rtl },
+  categoryNotice: { color: "#8E8E93", fontSize: 11, paddingHorizontal: 20, paddingTop: 12, ...rtl }, categoryUnavailable: { minHeight: 90, justifyContent: "center", gap: 8 }, categoryRecovery: { marginHorizontal: 20, marginTop: 8, color: colors.teal, fontSize: 11, ...rtl }, clearSearch: { padding: 20, alignItems: "flex-end" },
+  bottomNav: { height: 84, paddingHorizontal: 0, paddingTop: 10, paddingBottom: 20, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: "#EFEAE3", flexDirection: "row", justifyContent: "space-around" }, navItem: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }, navInactive: { opacity: 0.55 }, navLabel: { color: colors.teal, fontSize: 10, ...rtl },
+  designNotice: { marginHorizontal: 20, marginTop: 4, color: colors.teal, fontSize: 10, ...rtl },
+  designRailViewport: { direction: "rtl" },
+  designProductRail: { flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 9, paddingBottom: 6 },
+  designProductCard: { width: 140, height: 240, backgroundColor: colors.surface, borderRadius: 16, padding: 12, justifyContent: "space-between", borderWidth: 1, borderColor: "#F0E7DD", elevation: 2, shadowColor: "#000", shadowOpacity: 0.09, shadowRadius: 4, shadowOffset: { width: 0, height: 3 } },
+  designProductImageWrap: { width: 116, height: 100, borderRadius: 11, overflow: "hidden", position: "relative" },
+  designProductImage: { width: 116, height: 100 },
+  designBadge: { position: "absolute", right: 4, top: 4, backgroundColor: colors.terracotta, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
+  designBadgeText: { color: colors.surface, fontSize: 10, fontWeight: "700", ...rtl },
+  designProductText: { flex: 1, justifyContent: "flex-end", paddingBottom: 6 },
+  designProductName: { fontSize: 12, lineHeight: 18, fontWeight: "700", color: colors.charcoal, ...rtl },
+  designPrice: { fontSize: 12, lineHeight: 18, fontWeight: "700", color: colors.teal, ...rtl },
+  designOldPrice: { fontSize: 10, lineHeight: 14, color: "#8E8E93", textDecorationLine: "line-through", ...rtl },
+  designAddButton: { minHeight: 32, borderWidth: 1, borderColor: colors.terracotta, backgroundColor: "#FBF0EB", borderRadius: 8, flexDirection: "row", alignItems: "center", justifyContent: "center" },
+  designCategoryRail: { flexDirection: "row", justifyContent: "space-between", gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+  designCategoryItem: { flex: 1, minWidth: 0, alignItems: "center", gap: 8 },
+  designCategorySelected: { borderWidth: 2, borderColor: colors.teal },
+  previewHeader: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: "#F0E7DD" },
+  previewBack: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  previewHeading: { fontSize: 18, fontWeight: "700", color: colors.teal, ...rtl },
+  previewBody: { padding: 20, gap: 12, paddingBottom: 30 },
+  previewPanel: { marginHorizontal: 0, padding: 16, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: "#F0E7DD", gap: 8 },
+  previewCartRow: { flexDirection: "row-reverse", padding: 12, gap: 12, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: "#F0E7DD" },
+  previewCartImage: { width: 76, height: 76, borderRadius: 10 },
+  previewCartInfo: { flex: 1, minWidth: 0, gap: 6 },
+  quantityRow: { flexDirection: "row-reverse", gap: 8, alignItems: "center" },
+  quantityButton: { width: 36, height: 36, borderRadius: 8, backgroundColor: colors.paleTeal, alignItems: "center", justifyContent: "center" },
+  quantityText: { color: colors.teal, fontSize: 14, fontWeight: "700" },
+  previewPrimary: { padding: 14, borderRadius: 12, backgroundColor: colors.teal, alignItems: "center" },
+  previewPrimaryText: { color: colors.surface, fontSize: 14, fontWeight: "700" },
+  previewDetailImage: { width: "100%", height: 220, borderRadius: 16 },
+  journeyHeader: { height: 56, paddingHorizontal:20, flexDirection:"row", alignItems:"center", justifyContent:"space-between", gap:8 },
+  journeyLogo: {width:80,height:36},
+  journeyTitle: {flex:1, color:colors.charcoal,fontSize:18,fontWeight:"700",textAlign:"center"},
+  catalogControls: {paddingHorizontal:20,paddingVertical:8,flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8},
+  catalogChips:{flexDirection:"row-reverse",flexWrap:"wrap",gap:8},
+  catalogGrid:{paddingHorizontal:20,paddingTop:8,paddingBottom:16,flexDirection:"row-reverse",flexWrap:"wrap",justifyContent:"space-between",rowGap:16},
+  catalogCard:{width:"48%",backgroundColor:colors.surface,borderWidth:1,borderColor:"#F0E7DD",borderRadius:16,padding:11,gap:6},
+  catalogImageWrap:{height:100,borderRadius:11,overflow:"hidden",position:"relative"},
+  catalogImage:{width:"100%",height:100},
+  catalogPrice:{color:colors.teal,fontSize:14,fontWeight:"700",...rtl},
+  detailTitle:{color:colors.charcoal,fontSize:20,fontWeight:"800",...rtl},
+  detailPrice:{color:colors.teal,fontSize:19,fontWeight:"800",...rtl},
+  detailPurchase:{flexDirection:"row",alignItems:"center",backgroundColor:colors.surface,padding:10,borderRadius:16,borderWidth:1,borderColor:"#F0E7DD",gap:12},
+  terracottaButton:{backgroundColor:colors.terracotta,borderRadius:12,padding:14,alignItems:"center",justifyContent:"center"},
+  comparisonNotice:{backgroundColor:colors.paleTeal,borderColor:colors.teal,borderWidth:1,borderRadius:16,padding:16,gap:10},
+  summaryRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8},
+  summaryValue:{color:colors.charcoal,fontSize:13,fontWeight:"700"},
+  summaryBorder:{borderTopWidth:1,borderColor:"#F0E7DD",paddingTop:12},
+  modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(35,31,28,0.28)" }, accountSheet: { backgroundColor: colors.cream, paddingHorizontal: 22, paddingTop: 12, paddingBottom: 30, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 10 }, sheetHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#D5CFC8", marginBottom: 6 }, accountHeading: { color: colors.charcoal, fontSize: 17, fontWeight: "800", marginBottom: 2, ...rtl }, accountAction: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.surface, justifyContent: "center" }, accountActionText: { color: colors.charcoal, fontSize: 13, fontWeight: "600", ...rtl }, accountLogout: { backgroundColor: colors.paleTeal }, accountLogoutText: { color: colors.teal, fontWeight: "700" },
 });

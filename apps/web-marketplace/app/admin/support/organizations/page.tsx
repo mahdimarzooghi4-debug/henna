@@ -1,0 +1,1 @@
+"use client";import {AdminAccess} from "../../../../components/admin-shell";import {OrganizationSupportPanel} from "../../../../components/organization-support-panel";export default function Page(){return <AdminAccess roles={["admin","support"]}><OrganizationSupportPanel staff/></AdminAccess>}

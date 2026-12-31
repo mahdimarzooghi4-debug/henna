@@ -35,6 +35,7 @@ export class MobileAuthClient {
   private readonly store: TokenStore;
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
+  private readonly application: "buyer" | "seller";
 
   constructor(
     apiBase: string | undefined,
@@ -42,11 +43,13 @@ export class MobileAuthClient {
     fetchFn: typeof fetch = fetch,
     now: () => number = Date.now,
     allowLocalHttp = false,
+    application: "buyer" | "seller" = "buyer",
   ) {
     this.base = safeApiBaseUrl(apiBase, allowLocalHttp);
     this.store = store;
     this.fetchFn = fetchFn;
     this.now = now;
+    this.application = application;
   }
 
   private async send(
@@ -101,7 +104,7 @@ export class MobileAuthClient {
       return { status: "invalid" };
 
     const response = await this.send("/api/v1/auth/otp/verify", "POST",
-      { phone, code, challengeId });
+      { phone, code, challengeId, application: this.application });
     if (!response) return { status: "unavailable" };
     if (response.status === 400 || response.status === 401)
       return { status: "invalid" };
@@ -159,7 +162,7 @@ export class MobileAuthClient {
     if (!response) return { status: "unavailable" };
     if (response.status === 401) {
       try {
-        await this.store.remove();
+        if(await this.store.read()===bearer)await this.store.remove();
         return { status: "guest" };
       } catch {
         return { status: "unavailable" };

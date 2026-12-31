@@ -39,6 +39,8 @@ export async function PUT(request: NextRequest) {
   let revision: number | null = null;
   let legalNationalId: string | null = null;
   let legalName: string | null = null;
+  let legalRegistrationNumber: string | null = null;
+  let legalEconomicCode: string | null = null;
   let representativeName: string | null = null;
   let representativePhone: string | null = null;
 
@@ -50,7 +52,7 @@ export async function PUT(request: NextRequest) {
     const value = body as Record<string, unknown>;
     const allowed = new Set([
       "legalNationalId", "legalName", "representativeName",
-      "representativePhone", "revision",
+      "representativePhone", "revision", "legalRegistrationNumber", "legalEconomicCode",
     ]);
     if (Object.keys(value).some((key) => !allowed.has(key)))
       return error("اطلاعات شخصیت حقوقی معتبر نیست.", 400);
@@ -58,6 +60,13 @@ export async function PUT(request: NextRequest) {
     if (typeof value.legalNationalId === "string") {
       const normalized = normalizeDigits(value.legalNationalId.trim());
       if (/^\d{11}$/.test(normalized)) legalNationalId = normalized;
+    }
+    for(const field of ["legalRegistrationNumber","legalEconomicCode"] as const){
+      const raw=value[field];
+      if(raw===undefined||raw===null||typeof raw==="string"&&!raw.trim())continue;
+      if(typeof raw!=="string")return error("مشخصات فاکتور معتبر نیست.",400);
+      const n=normalizeDigits(raw.trim());if(!/^\d{1,20}$/.test(n))return error("مشخصات فاکتور معتبر نیست.",400);
+      if(field==="legalRegistrationNumber")legalRegistrationNumber=n;else legalEconomicCode=n;
     }
     legalName = cleanText(value.legalName, 180);
     representativeName = cleanText(value.representativeName, 120);
@@ -88,6 +97,8 @@ export async function PUT(request: NextRequest) {
       body: JSON.stringify({
         legalNationalId,
         legalName,
+        ...(legalRegistrationNumber!==null?{legalRegistrationNumber}:{}),
+        ...(legalEconomicCode!==null?{legalEconomicCode}:{}),
         representativeName,
         representativePhone,
         revision,

@@ -31,6 +31,8 @@ export type SellerPreflight =
     nationalCodeMasked: string | null;
     legalNationalId: string | null;
     legalName: string | null;
+    legalRegistrationNumber: string | null;
+    legalEconomicCode: string | null;
     legalRepresentativeName: string | null;
     legalRepresentativePhone: string | null;
     businessCategoryId: string | null;
@@ -44,6 +46,8 @@ export type SellerPreflight =
     activityCityId: string | null;
     activityCityName: string | null;
     activityAddress: string | null;
+    activityLatitude: number | null;
+    activityLongitude: number | null;
     activityHours: string | null;
     sellerDelivery: boolean | null;
     pickup: boolean | null;
@@ -66,6 +70,8 @@ export type SellerPreflight =
     nationalCodeMasked: string | null;
     legalNationalId: string | null;
     legalName: string | null;
+    legalRegistrationNumber: string | null;
+    legalEconomicCode: string | null;
     legalRepresentativeName: string | null;
     legalRepresentativePhone: string | null;
     businessCategoryId: string | null;
@@ -79,6 +85,8 @@ export type SellerPreflight =
     activityCityId: string | null;
     activityCityName: string | null;
     activityAddress: string | null;
+    activityLatitude: number | null;
+    activityLongitude: number | null;
     activityHours: string | null;
     sellerDelivery: boolean | null;
     pickup: boolean | null;
@@ -145,6 +153,10 @@ export async function loadSellerDraft(
     const legalNationalId = "legalNationalId" in draft
       ? draft.legalNationalId : null;
     const legalName = "legalName" in draft ? draft.legalName : null;
+    const legalRegistrationNumber="legalRegistrationNumber" in draft?draft.legalRegistrationNumber:null;
+    const legalEconomicCode="legalEconomicCode" in draft?draft.legalEconomicCode:null;
+    if([legalRegistrationNumber,legalEconomicCode].some(v=>v!==null&&(typeof v!=="string"||!/^\d{1,20}$/.test(v))))return {status:"unavailable"};
+    if((completedStep<3||applicantType!=="LEGAL")&&(legalRegistrationNumber!==null||legalEconomicCode!==null))return {status:"unavailable"};
     const legalRepresentativeName = "legalRepresentativeName" in draft
       ? draft.legalRepresentativeName : null;
     const legalRepresentativePhone = "legalRepresentativePhone" in draft
@@ -223,6 +235,10 @@ export async function loadSellerDraft(
       ? draft.activityCityName : null;
     const activityAddress = "activityAddress" in draft
       ? draft.activityAddress : null;
+    const activityLatitude = "activityLatitude" in draft
+      ? draft.activityLatitude : null;
+    const activityLongitude = "activityLongitude" in draft
+      ? draft.activityLongitude : null;
     const activityHours = "activityHours" in draft
       ? draft.activityHours : null;
     const sellerDelivery = "sellerDelivery" in draft
@@ -234,7 +250,8 @@ export async function loadSellerDraft(
     if (completedStep < 5) {
       if (activityProvinceId !== null || activityProvinceName !== null ||
         activityCityId !== null || activityCityName !== null ||
-        activityAddress !== null || activityHours !== null ||
+        activityAddress !== null || activityLatitude !== null ||
+        activityLongitude !== null || activityHours !== null ||
         sellerDelivery !== null || pickup !== null || serviceArea !== null)
         return { status: "unavailable" };
     } else if (
@@ -248,6 +265,13 @@ export async function loadSellerDraft(
       !activityCityName.trim() || activityCityName.length > 120 ||
       typeof activityAddress !== "string" ||
       !activityAddress.trim() || activityAddress.length > 500 ||
+      !((activityLatitude === null && activityLongitude === null) ||
+        (typeof activityLatitude === "number" &&
+          Number.isFinite(activityLatitude) &&
+          activityLatitude >= -90 && activityLatitude <= 90 &&
+          typeof activityLongitude === "number" &&
+          Number.isFinite(activityLongitude) &&
+          activityLongitude >= -180 && activityLongitude <= 180)) ||
       typeof activityHours !== "string" ||
       !activityHours.trim() || activityHours.length > 180 ||
       typeof sellerDelivery !== "boolean" ||
@@ -322,6 +346,8 @@ export async function loadSellerDraft(
         nationalCodeMasked: nationalCodeMasked as string | null,
         legalNationalId: legalNationalId as string | null,
         legalName: legalName as string | null,
+        legalRegistrationNumber:legalRegistrationNumber as string|null,
+        legalEconomicCode:legalEconomicCode as string|null,
         legalRepresentativeName: legalRepresentativeName as string | null,
         legalRepresentativePhone: legalRepresentativePhone as string | null,
         businessCategoryId: businessCategoryId as string | null,
@@ -335,6 +361,8 @@ export async function loadSellerDraft(
         activityCityId: activityCityId as string | null,
         activityCityName: activityCityName as string | null,
         activityAddress: activityAddress as string | null,
+        activityLatitude: activityLatitude as number | null,
+        activityLongitude: activityLongitude as number | null,
         activityHours: activityHours as string | null,
         sellerDelivery: sellerDelivery as boolean | null,
         pickup: pickup as boolean | null,
@@ -360,6 +388,8 @@ export async function loadSellerDraft(
       nationalCodeMasked: nationalCodeMasked as string | null,
       legalNationalId: legalNationalId as string | null,
       legalName: legalName as string | null,
+        legalRegistrationNumber:legalRegistrationNumber as string|null,
+        legalEconomicCode:legalEconomicCode as string|null,
       legalRepresentativeName: legalRepresentativeName as string | null,
       legalRepresentativePhone: legalRepresentativePhone as string | null,
       businessCategoryId: businessCategoryId as string | null,
@@ -373,6 +403,8 @@ export async function loadSellerDraft(
       activityCityId: activityCityId as string | null,
       activityCityName: activityCityName as string | null,
       activityAddress: activityAddress as string | null,
+      activityLatitude: activityLatitude as number | null,
+      activityLongitude: activityLongitude as number | null,
       activityHours: activityHours as string | null,
       sellerDelivery: sellerDelivery as boolean | null,
       pickup: pickup as boolean | null,

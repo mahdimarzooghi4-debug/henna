@@ -1,0 +1,43 @@
+.layout{display:grid;grid-template-columns:minmax(0,1.76fr) minmax(0,1fr);gap:18px;margin:0;align-items:stretch;color:#26382d;font-family:inherit}
+.card{background:#fff;border:1px solid #e6e0d6;border-radius:16px;padding:17px;min-width:0}
+.card h2{font-size:18px;margin:0 0 10px;color:#26382d;font-weight:700}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.heading h2{margin:0}
+.heading span{font-size:12px;color:#356b4b}
+.side{display:grid;grid-template-rows:auto 1fr;gap:12px;min-width:0}
+.mapCard{display:flex;flex-direction:column}
+.muted,.updated{color:#697569;font-size:12px;margin:6px 0}
+.updated{text-align:start}
+.empty{display:grid;place-items:center;min-height:180px;padding:18px;border:1px dashed #ded9ce;border-radius:12px;background:#f8f5ef;color:#68756c;text-align:center;line-height:1.9;font-size:13px}
+.viewport{height:340px;position:relative;overflow:hidden;border-radius:12px;background:#f0ede7;direction:ltr}
+.viewport .empty{position:absolute;inset:0;min-height:0;margin:0}
+.pin{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#b5523b;border:3px solid #fff;box-shadow:0 0 0 10px #b5523b26;border-radius:50%;width:44px;height:44px;display:grid;place-items:center}
+.tools{position:absolute;top:12px;left:12px;display:flex;flex-direction:column;gap:4px}
+.tools button{background:#fff;border:1px solid #ddd7cd;width:34px;height:34px;border-radius:8px;font-size:22px;cursor:pointer;color:#26382d}
+.tools button:disabled{opacity:.5}
+.mapCard>small{font-size:11px;color:#697569;text-align:end}
+.eta{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f5ece4;padding:11px 15px;border-radius:10px;margin-top:auto;min-height:51px;font-size:13px}
+.eta span{color:#b5523b;font-weight:700;font-size:13px}
+.destination{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e6e0d6;margin-top:12px;padding:10px 0 0;font-size:12px}
+.destination span{color:#697569}
+.driver{display:flex;align-items:center;gap:12px;margin:8px 0 12px;min-width:0}
+.driver strong{font-size:14px;color:#26382d}
+.driver p{color:#697569;font-size:12px;margin:1px 0}
+.avatar{display:grid;place-items:center;width:47px;height:47px;flex:0 0 47px;border-radius:50%;background:#e8eee1;color:#356b4b}
+.avatar svg{width:27px;height:27px}
+.callButton{width:100%;display:flex;align-items:center;justify-content:center;min-height:38px;border:0;border-radius:9px;background:#b5523b;font:inherit;font-size:14px;font-weight:700;color:#fff}
+.callButton:disabled{background:#eee9e2;color:#746e65;cursor:default}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.steps li{display:flex;align-items:flex-start;gap:10px;color:#26382d;font-size:14px;position:relative;min-height:53px;padding:5px 0;line-height:1.55}
+.steps li:last-child{min-height:43px;padding-bottom:0}
+.steps li:not(:last-child)::after{content:"";position:absolute;inset-inline-start:13px;top:33px;bottom:-5px;border-inline-start:1px solid #ded9ce}
+.stepDot{width:27px;height:27px;border-radius:50%;background:#e8eee1;color:#356b4b;display:grid;place-items:center;flex:none;font-size:14px}
+.steps li strong{font-size:14px}
+.steps li small{display:block;color:#747d70;font-size:11px;margin:2px 0 0}
+.steps li.active{font-weight:700;color:#b5523b}
+.steps li.active .stepDot{background:#b5523b;color:white}
+.steps li.waiting .stepDot{background:#eeeae4;color:#8a8b7f}
+.steps li.waiting strong{font-weight:600}
+@media(max-width:720px){.layout{grid-template-columns:1fr;gap:12px}.card{padding:14px}.viewport{height:340px}.heading{align-items:flex-start}.heading h2,.card h2{font-size:16px}.side{gap:12px}.eta,.destination{font-size:12px}.destination{flex-wrap:wrap}.steps li{min-height:50px}}
+
+.pinLabel{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;direction:rtl;font-size:11px;font-weight:700;color:#b5523b;padding:3px 8px;border-radius:7px;background:white;box-shadow:0 2px 6px #0001}

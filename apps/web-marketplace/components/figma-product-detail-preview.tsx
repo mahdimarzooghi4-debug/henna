@@ -52,7 +52,7 @@ export function FigmaProductDetailPreview() {
       <div className={styles.layout}>
         <section className={styles.gallery} aria-label="تصاویر محصول">
           <div className={styles.heroImage}>
-            <Image src={gallery[activeImage].src} alt={gallery[activeImage].alt}
+            <Image unoptimized src={gallery[activeImage].src} alt={gallery[activeImage].alt}
               fill priority sizes="(max-width: 700px) 100vw, 34vw" />
           </div>
           <div className={styles.thumbnails}>
@@ -62,7 +62,7 @@ export function FigmaProductDetailPreview() {
                 aria-label={image.alt} aria-pressed={activeThumbnail === imageIndex}
                 className={activeThumbnail === imageIndex ? styles.thumbnailActive : styles.thumbnail}
                 onClick={() => { setActiveImage(imageIndex); setActiveThumbnail(imageIndex); }}>
-                <Image src={image.src} alt="" width={88} height={88} />
+                <Image unoptimized src={image.src} alt="" width={88} height={88} />
               </button>;
             })}
           </div>

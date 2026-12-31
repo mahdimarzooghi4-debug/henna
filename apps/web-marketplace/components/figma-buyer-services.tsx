@@ -19,7 +19,7 @@ export function FigmaBuyerServices({kind,previewCredits=false}:{kind:ServiceKind
  const heading=kind==="credits"?"اعتبارهای من":kind==="social"?"مشارکت اجتماعی":"پشتیبانی حنا";
  const description=kind==="credits"?"اعتبارهای ثبت‌شده برای حساب شما به‌صورت کارت‌های مستقل نمایش داده می‌شوند.":kind==="social"?"گزارش عمومی و تأییدشده عملکرد اجتماعی حنا در حمایت از خانواده‌های کم‌برخوردار.":"مرکز ارتباطات، پاسخ به سوالات متداول و پیگیری درخواست‌ها. ما در کوتاه‌ترین زمان برای حل مشکلات خرید و مسائل مربوط به اعتبارها در کنار شما هستیم.";
  return <main className={accountStyles.page} dir="rtl" data-testid={"preview-" + kind}><div className={accountStyles.layout}>
-  <BuyerAccountNav active={kind} />
+  <BuyerAccountNav active={kind} preview={kind==="support" || previewCredits} />
   <section className={styles.content}>
    <header className={kind==="credits"?styles.creditsSummary:styles.summary}><div className={styles.summaryCopy}><span className={styles.kicker}>{kind==="social"?"خریدی هوشمند و مسئولانه":kind==="support"?"پشتیبانی ۲۴ ساعته فعال":kind==="credits"?"":"حساب کاربری"}</span><h1>{heading}</h1><p>{description}</p></div></header>
    {kind==="credits"&&<BuyerCreditCards preview={previewCredits}/>}
@@ -29,7 +29,7 @@ export function FigmaBuyerServices({kind,previewCredits=false}:{kind:ServiceKind
     <section className={styles.tickets}><div className={styles.sectionHeading}><h2>درخواست‌های قبلی و پیگیری پیام‌ها</h2></div>{tickets.map(ticket=><article className={styles.ticket} key={ticket.id}><div className={styles.ticketMeta}><span className={styles.badge}>{ticket.status}</span><span>تاریخ ثبت: {ticket.date}</span></div><div><h3>{ticket.title}</h3><span className={styles.ticketId}>{ticket.id}</span><p>{ticket.detail}</p></div></article>)}<Link className={styles.call} href="tel:02100000000">تماس با پشتیبانی تلفنی</Link></section></>}
    {notice&&<p className={styles.notice} role="status">{notice}</p>}
   </section>
-  
+
  </div></main>;
 }
 

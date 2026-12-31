@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BUYER_PAGE_SIZE, buyerCatalogPath, parseBuyerCategorySet, buyerCategorySetHref, parseBuyerCategories,
-  parseBuyerPage, parseBuyerProduct, reconcilePublishedBuyerCategory, validBuyerSearch,
+  BUYER_PAGE_SIZE, buyerCatalogPath, parseBuyerCategories,
+  parseBuyerPage, reconcilePublishedBuyerCategory, validBuyerSearch,
 } from "../apps/web-marketplace/lib/buyer-catalog.ts";
 
 const CATEGORY = "2fd59aad-5834-4717-9462-c5e520dd7a31";
@@ -21,12 +21,6 @@ test("empty published response is not a network or schema failure", () => {
   }, 1), { items: [], page: 1, pageSize: 20, total: 0 });
   assert.equal(parseBuyerCategories({}), null);
   assert.equal(parseBuyerPage({}, 1), null);
-});
-
-test("service rows are rejected from the goods-only public catalog", () => {
-  const service = { ...product, kind: "SERVICE" };
-  assert.equal(parseBuyerProduct(service, PRODUCT), null);
-  assert.equal(parseBuyerPage({ ...listing, items: [service] }, 1), null);
 });
 
 test("only allowlisted public catalog identity and description enter the UI", () => {
@@ -54,11 +48,11 @@ test("only allowlisted public catalog identity and description enter the UI", ()
 test("only genuine selected UUID and normalized search reach the browse query", () => {
   assert.equal(buyerCatalogPath(1, null, ""),
     "/api/catalog/products?page=1&pageSize=20");
-  const url = new URL(buyerCatalogPath(2, CATEGORY, "کالا & چای"),
+  const url = new URL(buyerCatalogPath(2, CATEGORY, "کالا & خدمت"),
     "https://www.hana.test");
   assert.deepEqual([...url.searchParams],
     [["page", "2"], ["pageSize", "20"], ["categoryId", CATEGORY],
-      ["search", "کالا & چای"]]);
+      ["search", "کالا & خدمت"]]);
   assert.equal(validBuyerSearch("کالا"), true);
   assert.equal(validBuyerSearch("x".repeat(81)), false);
   assert.equal(validBuyerSearch("a\n"), false);
@@ -87,13 +81,12 @@ test("only an explicitly confirmed published list can retire a removed category"
   }, "caller state is not mutated");
 });
 
-test("strict category set parsing and shareable multi-select URL", () => {
-  const other="4ef06bf5-32f3-4b10-a41e-5bd69f6bb442";
-  assert.deepEqual(parseBuyerCategorySet(CATEGORY+","+other),[CATEGORY,other]);
-  assert.equal(parseBuyerCategorySet(CATEGORY+","+CATEGORY),null);
-  assert.equal(parseBuyerCategorySet("invalid,"+other),null);
-  assert.equal(parseBuyerCategorySet(CATEGORY),null);
-  const params=new URL(buyerCategorySetHref([CATEGORY,other],"چای"),"https://h.test").searchParams;
-  assert.equal(params.get("categoryIds"),CATEGORY+","+other);
-  assert.equal(params.get("search"),"چای");
+test("public catalog images accept only the canonical server media reference", () => {
+  const imageUrl = "/api/v1/catalog/media/" + CATEGORY;
+  assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl}]}, 1).items[0].imageUrl, imageUrl);
+  assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl: null}]}, 1).items[0].imageUrl, null);
+  for (const bad of ["https://other.test/x.png", "//other.test/x", "/api/catalog/media/"+CATEGORY,
+    imageUrl+"?token=x", imageUrl+"#x", imageUrl+"/x", imageUrl+"\n", imageUrl.replace(CATEGORY,"00000000-0000-0000-0000-000000000000")]) {
+    assert.equal(parseBuyerPage({...listing, items: [{...product, imageUrl: bad}]}, 1), null);
+  }
 });

@@ -1,3 +1,4 @@
+using System.Data;
 using Hana.Application.Time;
 using Hana.Infrastructure.Identity;
 using Hana.Infrastructure.Seller;
@@ -19,7 +20,6 @@ internal static class AdminSellerApplicationEndpoints
             IServiceProvider services,
             int? page,
             int? pageSize,
-            string? reviewStatus,
             CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -32,29 +32,21 @@ internal static class AdminSellerApplicationEndpoints
 
             var requestedPage = page ?? 1;
             var requestedPageSize = pageSize ?? 20;
-            var requestedReviewStatus = reviewStatus?.Trim().ToUpperInvariant();
             if (requestedPage < 1 || requestedPage > 10_000 ||
-                requestedPageSize < 1 || requestedPageSize > 50 ||
-                (requestedReviewStatus is not null &&
-                    requestedReviewStatus is not ("ALL" or "UNDER_REVIEW" or
-                        "NEEDS_INFORMATION" or "APPROVED" or "REJECTED")))
+                requestedPageSize < 1 || requestedPageSize > 50)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    [requestedReviewStatus is not null &&
-                        requestedReviewStatus is not ("ALL" or "UNDER_REVIEW" or
-                            "NEEDS_INFORMATION" or "APPROVED" or "REJECTED")
-                        ? "reviewStatus" : "pagination"] =
-                        ["فیلتر یا صفحه‌بندی معتبر نیست."]
+                    ["pagination"] = ["صفحه‌بندی معتبر نیست."]
                 });
 
             try
             {
                 var db = services.GetRequiredService<HanaSellerDbContext>();
+                await using var snapshot = await db.Database.BeginTransactionAsync(
+                    IsolationLevel.RepeatableRead,
+                    cancellationToken);
                 var query = db.RegistrationDrafts.AsNoTracking()
-                    .Where(x => x.Status == "SUBMITTED");
-                if (requestedReviewStatus is not null and not "ALL")
-                    query = query.Where(x => x.ReviewStatus == requestedReviewStatus);
-                query = query
+                    .Where(x => x.Status == "SUBMITTED")
                     .OrderByDescending(x => x.SubmittedAtUtc)
                     .ThenBy(x => x.AccountId);
 
@@ -81,6 +73,7 @@ internal static class AdminSellerApplicationEndpoints
                         x.SubmittedAtUtc
                     })
                     .ToListAsync(cancellationToken);
+                await snapshot.CommitAsync(cancellationToken);
 
                 return Results.Ok(new
                 {
@@ -121,19 +114,11 @@ internal static class AdminSellerApplicationEndpoints
                             x.Status == "SUBMITTED",
                         cancellationToken);
                 if (application is null) return Results.NotFound();
-
-                var reviewHistory = await db.ApplicationReviews.AsNoTracking()
-                    .Where(x => x.ApplicationAccountId == applicationId)
-                    .OrderBy(x => x.CreatedAtUtc)
-                    .ThenBy(x => x.Id)
-                    .Select(x => new
-                    {
-                        x.ExpectedRevision,
-                        x.Decision,
-                        x.Reason,
-                        x.CreatedAtUtc
-                    })
-                    .ToListAsync(cancellationToken);
+                var suspension = await db.SellerSuspensions.AsNoTracking()
+                    .Where(x => x.ApplicationAccountId == applicationId &&
+                        x.RestoredAtUtc == null)
+                    .OrderByDescending(x => x.CreatedAtUtc)
+                    .FirstOrDefaultAsync(cancellationToken);
 
                 return Results.Ok(new
                 {
@@ -144,9 +129,10 @@ internal static class AdminSellerApplicationEndpoints
                     application.IdentityStatus,
                     nationalCodeMasked = MaskNationalCode(
                         application.NaturalNationalCode),
-                    legalNationalIdMasked = MaskLegalNationalId(
-                        application.LegalNationalId),
+                    application.LegalNationalId,
                     application.LegalName,
+                    application.LegalRegistrationNumber,
+                    application.LegalEconomicCode,
                     application.LegalRepresentativeName,
                     legalRepresentativePhoneMasked = MaskOptionalPhone(
                         application.LegalRepresentativePhone),
@@ -158,6 +144,8 @@ internal static class AdminSellerApplicationEndpoints
                     application.ActivityProvinceId,
                     application.ActivityCityId,
                     application.ActivityAddress,
+                    application.ActivityLatitude,
+                    application.ActivityLongitude,
                     application.ActivityHours,
                     application.SellerDelivery,
                     application.Pickup,
@@ -181,8 +169,10 @@ internal static class AdminSellerApplicationEndpoints
                     application.ReviewedAtUtc,
                     application.ActivatedAtUtc,
                     application.ActivatedByAccountId,
-                    application.SubmittedAtUtc,
-                    reviewHistory
+                    sellerSuspended = suspension is not null,
+                    suspendedAtUtc = suspension?.CreatedAtUtc,
+                    suspensionReason = suspension?.Reason,
+                    application.SubmittedAtUtc
                 });
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
@@ -382,11 +372,6 @@ internal static class AdminSellerApplicationEndpoints
             ? "******" + nationalCode[^4..]
             : null;
 
-    private static string? MaskLegalNationalId(string? nationalId) =>
-        nationalId is { Length: 10 or 11 }
-            ? new string('*', nationalId.Length - 4) + nationalId[^4..]
-            : null;
-
     private static bool TryDecision(string? value, out string decision)
     {
         decision = value?.Trim().ToUpperInvariant() ?? "";
@@ -421,3 +406,4 @@ internal sealed record AdminSellerReviewInput(
     int Revision,
     string? Decision,
     string? Reason);
+

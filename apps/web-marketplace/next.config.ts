@@ -1,18 +1,12 @@
 import type { NextConfig } from "next";
 
-// Landing images are versioned local files in /public and must load directly.
-// This also avoids relying on the Next.js image optimization endpoint on
-// the visual-review Render deployment. No catalog/API media is substituted.
+// Exact approved content-addressed WebP bytes copied from the tested stage
+// asset-only revision. Only these immutable paths get a year of caching;
+// genuine catalog/API images retain their existing handling.
 const nextConfig: NextConfig = {
-  images: { unoptimized: true },
-  async headers() {
-    // Every filename under this path contains a digest of its WebP bytes.
-    // The originals and all API responses retain their existing cache policy.
-    return [{
-      source: "/landing/optimized/:path*",
-      headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-    }];
-  },
+  async headers(){
+    return [{source:"/landing/optimized/:path*",headers:[{key:"Cache-Control",value:"public, max-age=31536000, immutable"}]}];
+  }
 };
 
 export default nextConfig;

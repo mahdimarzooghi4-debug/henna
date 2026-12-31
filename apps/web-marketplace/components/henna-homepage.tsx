@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Fragment } from "react";
 import HeroCarousel from "./hero-carousel";
 import { LandingFooter, LandingHeader } from "./landing-chrome";
-import { LandingAddButton } from "./landing-add-button";
 import { LANDING_TODAY_PRODUCTS } from "../lib/landing-preview-products";
 import styles from "./henna-homepage.module.css";
 import { LANDING_CATEGORIES, landingCategoryHref } from "../lib/landing-category-pages";
@@ -11,14 +10,14 @@ import { catalogCollectionHref } from "../lib/buyer-catalog-collections";
 
 const steps = [
   ["انتخاب آزادانه کالاها", "کالاها، لبنیات، نان روزانه، تخفیف‌ها یا اقلام کالابرگی مورد نیاز خود را مستقیماً جست‌وجو کرده و بدون محدودیت به سبد خریدتان اضافه کنید.", "۱"],
-  ["مقایسه فروشگاه‌های نزدیک", "حنا فروشگاه‌های محله تا شعاع ۵ کیلومتری را بر اساس کمترین قیمت کل، درصد موجودی اقلام سبد و زمان تحویل با هم مقایسه و پیشنهاد می‌کند.", "۲"],
-  ["ثبت سفارش از بهترین گزینه", "سفارش شما در کمتر از ۳۰ دقیقه مستقیماً توسط پیک ارسال شده و سهم حمایت اجتماعی خریدتان در لحظه ثبت می‌شود.", "۳"],
+  ["مقایسه فروشگاه‌های نزدیک", "با انتخاب نشانی، فروشگاه‌های فعال تا شعاع ۵ کیلومتری را از نظر قیمت و موجودی مقایسه کنید.", "۲"],
+  ["ثبت سفارش از بهترین گزینه", "روش دریافت و شرایط واقعی سفارش را پیش از پرداخت بررسی کنید.", "۳"],
 ] as const;
 
 const accountFeatures = [
-  ["خرید شخصی و روزانه", "به عنوان یک کاربر حقیقی به تمام اقلام سوپرمارکتی دسترسی دارید؛ با بهترین قیمت سبد خرید روزمره‌تان را تامین و تحویل فوری بگیرید.", "bag"],
-  ["مشارکت اجتماعی فعال", "سفارش‌های حقوقی سازمان‌ها یا مسئولیت‌های اجتماعی شخصی خود را با تضمین قیمت کف و تخصیص مستقیم سهم توسعه محلی ثبت کنید.", "heart"],
-  ["دریافت اعتبار حمایتی", "اگر واجد شرایط طرح‌های حمایتی دولتی یا سازمانی هستید، می‌توانید اعتبار دریافتی خود را بلافاصله در همان حساب فعال و خرج اقلام سبد کنید.", "award"],
+  ["خرید شخصی و روزانه", "کالاهای منتشرشده و موجودی فروشگاه‌ها را مقایسه و روش دریافت را انتخاب کنید.", "bag"],
+  ["مشارکت اجتماعی فعال", "سفارش‌های شخصی و حقوقی را با هدف مشارکت در توسعه محلی ثبت کنید.", "heart"],
+  ["دریافت اعتبار حمایتی", "اعتبار حمایتی تأییدشده را برای اقلام واجد شرایط استفاده کنید.", "award"],
 ] as const;
 
 export default function HennaHomepage() {
@@ -33,34 +32,33 @@ export default function HennaHomepage() {
 
         <div className={`${styles.container} ${styles.promoGrid}`}>
           <Link href={catalogCollectionHref("golden")} className={`${styles.promoCard} ${styles.promoTerracotta}`}><span className={styles.promoTitle}><strong>تخفیف‌دارهای روزانه</strong><span className={styles.promoIcon} aria-hidden="true"><Image src="/landing/icons/percent.svg" alt="" width={24} height={24} /></span></span><span className={styles.promoCopy}>تخفیف‌های طلایی که مغازه‌دار روی کالاهای فروشگاه خودش تعریف کرده است</span><span className={styles.promoMore}>مشاهده کالاها و شروع خرید ←</span></Link>
-          <Link href={catalogCollectionHref("kalabarg")} className={`${styles.promoCard} ${styles.promoBeige}`}><span className={styles.promoTitle}><strong>کالابرگ الکترونیک</strong><span className={styles.promoIcon} aria-hidden="true"><Image src="/landing/icons/credit-card.svg" alt="" width={24} height={24} /></span></span><span className={styles.promoCopy}>امکان پرداخت سهم یارانه‌ای با استفاده از کارت‌های معتبر حمایتی برای اقلام اساسی مصوب</span><span className={styles.promoMore}>مشاهده کالاها و شروع خرید ←</span></Link>
+          <Link href={catalogCollectionHref("kalabarg")} className={`${styles.promoCard} ${styles.promoBeige}`}><span className={styles.promoTitle}><strong>کالابرگ الکترونیک</strong><span className={styles.promoIcon} aria-hidden="true"><Image src="/landing/icons/credit-card.svg" alt="" width={24} height={24} /></span></span><span className={styles.promoCopy}>امکان پرداخت کالابرگ پس از تأیید اتصال این خدمت در دسترس خواهد بود.</span><span className={styles.promoMore}>مشاهده کالاها و شروع خرید ←</span></Link>
           <Link href={catalogCollectionHref("henna")} className={`${styles.promoCard} ${styles.promoGreen}`}><span className={styles.promoTitle}><strong>طرح‌های ویژه حنا</strong><span className={styles.promoIcon} aria-hidden="true"><Image src="/landing/icons/gift.svg" alt="" width={24} height={24} /></span></span><span className={styles.promoCopy}>تخفیف‌های ویژه‌ای که خود حنا روی کالاهای منتخب قرار می‌دهد</span><span className={styles.promoMore}>مشاهده کالاها و شروع خرید ←</span></Link>
         </div>
 
         <section className={`${styles.container} ${styles.categories}`} id="categories">
           <div className={styles.sectionHeading}><h2>دسته‌بندی‌های محبوب</h2><Link href="/products">مشاهده همه دسته‌ها</Link></div>
-          <div className={styles.categoryGrid}>{LANDING_CATEGORIES.map((category) => <Link className={styles.category} href={landingCategoryHref(category.slug)} key={category.slug}><span><Image src={`/landing/${category.image}`} alt="" width={100} height={100} loading="lazy" fetchPriority="low" decoding="async" sizes="76px" /></span><strong>{category.label}</strong></Link>)}</div>
+          <div className={styles.categoryGrid}>{LANDING_CATEGORIES.map((category) => <Link className={styles.category} href={landingCategoryHref(category.slug)} key={category.slug}><span><Image unoptimized src={`/landing/${category.image}`} alt="" width={100} height={100} /></span><strong>{category.label}</strong></Link>)}</div>
         </section>
 
         <section className={`${styles.container} ${styles.offers}`} id="offers">
-          <div className={styles.sectionHeading}><h2>پیشنهادهای امروز</h2><Link href="/products">مشاهده همه محصولات</Link></div>
-          <p className={styles.previewNotice}>اطلاعات قیمت و کالا در این بخش نمونهٔ طراحی فیگماست؛ برای موجودی واقعی به کاتالوگ مراجعه کنید.</p>
+          <div className={styles.sectionHeading}><h2>نمونه کالاها</h2><Link href="/products">مشاهده همه محصولات</Link></div>
+          <p className={styles.previewNotice}>برای دیدن قیمت و موجودی واقعی به فهرست کالاها مراجعه کنید.</p>
           <div className={styles.productGrid}>
             {LANDING_TODAY_PRODUCTS.map((product) => (
               <article className={styles.productCard} key={product.id}>
                 <div className={styles.productImage}>
-                  <Image src={`/landing/${product.image}`} alt={product.title} width={400} height={300} loading="lazy" fetchPriority="low" decoding="async" sizes="(max-width: 640px) 48vw, (max-width: 1024px) 31vw, 220px" />
-                  {product.badge && <span>{product.badge}</span>}
+                  <Image unoptimized src={`/landing/${product.image}`} alt={product.title} width={400} height={300} />
+
                 </div>
                 <div className={styles.productInfo}>
                   <h3>{product.title}</h3>
                   <p>{product.detail}</p>
                 </div>
                 <div className={styles.productAction}>
-                  <LandingAddButton stayOnPage productId={product.id} className={styles.addButton} messageClassName={styles.addMessage} />
+                  <Link href="/products" className={styles.addButton}>مشاهده کالاها</Link>
                   <div className={styles.productPrice}>
-                    {product.oldPrice && <del>{product.oldPrice}</del>}
-                    <strong><span>{product.price}</span> <small>تومان</small></strong>
+                    <strong>قیمت از فروشگاه</strong>
                   </div>
                 </div>
               </article>
@@ -71,7 +69,7 @@ export default function HennaHomepage() {
 
       <section className={styles.steps} id="how-it-works"><div className={styles.container}><div className={styles.centerHeading}><h2>چرا خرید از حنا هوشمندانه‌تر است؟</h2><p>فرآیند خرید و مقایسه بدون انتخاب پیش‌فرض فروشگاه</p></div><div className={styles.stepsGrid}>{steps.map(([title, body, number], index) => <Fragment key={number}><div><span>{number}</span><h3>{title}</h3><p>{body}</p></div>{index < steps.length - 1 && <b aria-hidden="true">←</b>}</Fragment>)}</div></div></section>
 
-      <section className={styles.impact} id="impact"><div className={`${styles.container} ${styles.impactInner}`}><Image src="/landing/optimized/impact-640bbc6895d2.webp" alt="فروشنده محلی در فروشگاه مواد غذایی" width={800} height={520} loading="lazy" fetchPriority="low" decoding="async" sizes="(max-width: 640px) 100vw, 50vw" /><div><span className={styles.eyebrow}>ارزش اجتماعی و توسعه محلی</span><h2>خریدی که اثرش ادامه پیدا می‌کند</h2><p>ما در حنا معتقدیم خرید روزمره می‌تواند فراتر از تامین نیازهای مصرفی باشد. با اتصال مستقیم شما به سوپرمارکت‌ها و فروشگاه‌های محله خودتان، نه‌تنها اقتصاد کسب‌وکارهای کوچک محلی تقویت می‌شود، بلکه سهمی از درآمد هر خرید صرف صندوق حمایت ازمحرومان واجد شرایط یا توانمندسازی خانواده‌های محلی می‌شود. همه‌چیز شفاف، انسانی و بدون هزینه اضافی برای شماست.</p><div className={styles.stats}><div><strong>۳,۴۰۰+</strong><span>فروشگاه محلی فعال</span></div><div><strong>۱۲,۸۰۰+</strong><span>خانواده تحت پوشش حمایتی</span></div></div></div></div></section>
+      <section className={styles.impact} id="impact"><div className={`${styles.container} ${styles.impactInner}`}><Image unoptimized src="/landing/optimized/impact-640bbc6895d2.webp" alt="فروشنده محلی در فروشگاه مواد غذایی" width={800} height={520} /><div><span className={styles.eyebrow}>ارزش اجتماعی و توسعه محلی</span><h2>خریدی که اثرش ادامه پیدا می‌کند</h2><p>ما در حنا معتقدیم خرید روزمره می‌تواند فراتر از تامین نیازهای مصرفی باشد. با اتصال مستقیم شما به سوپرمارکت‌ها و فروشگاه‌های محله خودتان، هدف ما تقویت کسب‌وکارهای کوچک و حمایت شفاف از خانواده‌های محلی است. گزارش‌های اثر اجتماعی پس از ثبت و تأیید واقعی منتشر خواهند شد.</p><div className={styles.stats}><div><span>آمار فروشگاه‌ها و خانواده‌های حمایت‌شده پس از تأیید منتشر می‌شود.</span></div></div></div></div></section>
 
       <section className={styles.benefits} id="benefits"><div className={styles.container}><div className={styles.centerHeading}><h2>یک حساب، چند امکان</h2><p>تمام نیازهای خرید روزانه و حمایت‌های سازمانی یا حاکمیتی در یک درگاه امن</p></div><div className={styles.benefitGrid}>{accountFeatures.map(([title, body, icon]) => <article className={styles.benefitCard} key={icon}><span aria-hidden="true"><Image src={`/landing/icons/${icon === "bag" ? "shopping-bag" : icon === "heart" ? "heart" : "award"}.svg`} alt="" width={24} height={24} /></span><h3>{title}</h3><p>{body}</p></article>)}</div></div></section>
 

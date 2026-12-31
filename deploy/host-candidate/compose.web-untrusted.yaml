@@ -1,0 +1,6 @@
+# Fixture-only negative test: remove trust in the disposable API CA.
+# Keep the same API URL and network; do not disable certificate validation.
+services:
+  web:
+    environment:
+      NODE_EXTRA_CA_CERTS: ""

@@ -1,0 +1,106 @@
+name: Disposable Henna Keycloak OTP
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  keycloak-otp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ConnectionStrings__IdentityDb: Host=localhost;Port=5432;Database=hana_ci;Username=hana_ci;Password=hana_ci_only
+      ConnectionStrings__CommerceDb: Host=localhost;Port=5432;Database=hana_ci;Username=hana_ci;Password=hana_ci_only
+      Keycloak__Issuer: http://127.0.0.1:8085/realms/henna
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hana_ci
+          POSTGRES_USER: hana_ci
+          POSTGRES_PASSWORD: hana_ci_only
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U hana_ci -d hana_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile real custom Keycloak provider
+        run: mvn -B -ntp -f deploy/keycloak/henna-otp-spi/pom.xml package
+      - name: Build and migrate isolated Hana
+        run: |
+          dotnet build Hana.slnx -c Release
+          dotnet run --project apps/api/Hana.Api --configuration Release --no-build --no-launch-profile -- --apply-migrations
+          dotnet run --project apps/api/Hana.Api --configuration Release --no-build --no-launch-profile -- --apply-commerce-migrations
+          dotnet run --project apps/api/Hana.Api --configuration Release --no-build --no-launch-profile -- --apply-migrations
+      - name: Real Keycloak and PostgreSQL one-OTP integration gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cleanup() {
+            if [ "$?" != 0 ]; then
+              docker logs hana-keycloak-ci 2>&1 | grep -E "ERROR|WARN|invalid_grant|LOGIN_ERROR" | grep -viE "secret|password=|access_token|refresh_token|hn1_" | tail -70 || true
+              docker logs hana-keycloak-ci 2>&1 | grep -oE 'error="(invalid_grant|invalid_client|unauthorized_client|invalid_scope|invalid_request|user_not_found|invalid_user_credentials|resolve_required_actions)"' | tail -20 || true
+            fi
+            docker rm -f hana-keycloak-ci >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          export HANA_KC_WEB_SECRET="$(openssl rand -hex 32)"
+          export HANA_KC_BUYER_SECRET="$(openssl rand -hex 32)"
+          export HANA_KC_SELLER_SECRET="$(openssl rand -hex 32)"
+          export HANA_KC_INTROSPECTION_SECRET="$(openssl rand -hex 32)"
+          export HANA_KEYCLOAK_OTP_PROOF_SECRET="$(openssl rand -hex 32)"
+          export HANA_CI_KEYCLOAK_ADMIN=ci-admin
+          export HANA_CI_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          export Keycloak__WebClientSecret="$HANA_KC_WEB_SECRET"
+          export Keycloak__BuyerClientSecret="$HANA_KC_BUYER_SECRET"
+          export Keycloak__SellerClientSecret="$HANA_KC_SELLER_SECRET"
+          export Keycloak__IntrospectionClientSecret="$HANA_KC_INTROSPECTION_SECRET"
+          export Keycloak__OtpProofSecret="$HANA_KEYCLOAK_OTP_PROOF_SECRET"
+          export Keycloak__TokenEncryptionKeyBase64="$(openssl rand -base64 32)"
+          export Keycloak__Enabled=true
+          export Otp__DigestKeyBase64="$(openssl rand -base64 32)"
+          export HANA_CI_REAL_KEYCLOAK=1
+          export HANA_KC_TEST_LOOPBACK=true
+          python3 deploy/keycloak/henna-realm.py > "$work/henna-realm.json"
+          chmod 755 "$work"
+          chmod 644 "$work/henna-realm.json"
+          PGPASSWORD=hana_ci_only psql -h 127.0.0.1 -U hana_ci -d hana_ci -c "CREATE DATABASE henna_keycloak_ci"
+          docker run -d --name hana-keycloak-ci --network host \
+            -e KC_DB=postgres -e KC_DB_URL=jdbc:postgresql://127.0.0.1:5432/henna_keycloak_ci \
+            -e KC_DB_USERNAME=hana_ci -e KC_DB_PASSWORD=hana_ci_only \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME="$HANA_CI_KEYCLOAK_ADMIN" \
+            -e KC_BOOTSTRAP_ADMIN_PASSWORD="$HANA_CI_KEYCLOAK_ADMIN_PASSWORD" \
+            -e HANA_KEYCLOAK_OTP_PROOF_SECRET="$HANA_KEYCLOAK_OTP_PROOF_SECRET" \
+            -e HANA_KEYCLOAK_OTP_PROOF_URL=http://127.0.0.1:5089/api/internal/keycloak/otp-proof \
+            -e HANA_KEYCLOAK_ALLOW_LOOPBACK_HTTP=true \
+            -v "$work/henna-realm.json:/opt/keycloak/data/import/henna-realm.json:ro" \
+            -v "$PWD/deploy/keycloak/henna-otp-spi/target/henna-otp-proof-1.0.0.jar:/opt/keycloak/providers/henna-otp-proof.jar:ro" \
+            quay.io/keycloak/keycloak:26.7.3 start-dev --import-realm --http-port=8085 --http-host=127.0.0.1 --hostname=http://127.0.0.1:8085
+          for n in {1..100}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:8085/realms/henna/.well-known/openid-configuration >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 2 http://127.0.0.1:8085/realms/henna/.well-known/openid-configuration >/dev/null
+          dotnet test tests/Hana.Infrastructure.Tests/Hana.Infrastructure.Tests.csproj -c Release --no-build \
+            --filter FullyQualifiedName~KeycloakIdentityTests --logger "trx;LogFileName=henna-keycloak.trx" --results-directory "$work/results"
+          python3 - "$work/results/henna-keycloak.trx" <<'PY'
+          import sys,xml.etree.ElementTree as ET
+          results=ET.parse(sys.argv[1]).getroot().findall('.//{*}UnitTestResult')
+          assert len(results)==3, "Three exact tests required"
+          assert all(r.get('outcome')=='Passed' for r in results)
+          assert any('RealKeycloakOneOtpProjectsAndRevokesOnlyCurrentRoles' in r.get('testName','') for r in results)
+          PY

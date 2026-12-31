@@ -1,7 +1,5 @@
-import { OrganizationPortalScreen } from "../../components/organization-portal";
-
-export const dynamic = "force-dynamic";
+import { OrganizationDashboard } from "../../components/organization-dashboard";
 
 export default function OrganizationPage() {
-  return <OrganizationPortalScreen screen="dashboard" />;
+  return <OrganizationDashboard />;
 }

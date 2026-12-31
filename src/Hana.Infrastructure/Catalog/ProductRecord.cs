@@ -11,19 +11,25 @@ public sealed class ProductRecord
     public string Name { get; set; } = null!;
     public string Kind { get; set; } = CatalogProductKinds.Good;
     public string? Description { get; set; }
+    public string? Brand { get; set; }
+    public string? Barcode { get; set; }
+    public string? PackLabel { get; set; }
+    public int Revision { get; set; } = 1;
     public string State { get; set; } = PublicationStates.Draft;
     public DateTimeOffset CreatedAtUtc { get; set; }
-    public Guid? PrimaryMediaAssetId { get; set; }
-    /// <summary>Canonical catalog unit shown to every seller (for goods only).</summary>
+    /// <summary>Canonical display unit assigned by Catalog operators.</summary>
     public string? UnitName { get; set; }
-    /// <summary>Maximum fractional digits allowed for seller quantities.</summary>
+    /// <summary>Maximum fractional digits accepted for quantities.</summary>
     public short? QuantityScale { get; set; }
+    /// <summary>Approved catalog image attached by a new human review.</summary>
+    public Guid? PrimaryMediaAssetId { get; set; }
 }
 
 public static class PublicationStates
 {
     public const string Draft = "DRAFT";
     public const string Published = "PUBLISHED";
+    public const string Disabled = "DISABLED";
 }
 
 public static class CatalogProductKinds

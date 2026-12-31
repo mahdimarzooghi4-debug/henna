@@ -7,8 +7,6 @@ namespace Hana.Infrastructure.Seller;
 public sealed class SellerRegistrationDraft
 {
     public Guid AccountId { get; set; }
-    /// <summary>Opaque stable public identity for grouping seller offers.</summary>
-    public Guid PublicSellerId { get; set; }
     public string StoreName { get; set; } = null!;
     public string OwnerName { get; set; } = null!;
     public string Phone { get; set; } = null!;
@@ -19,6 +17,8 @@ public sealed class SellerRegistrationDraft
     public string? NaturalNationalCode { get; set; }
     public string? LegalNationalId { get; set; }
     public string? LegalName { get; set; }
+    public string? LegalRegistrationNumber { get; set; }
+    public string? LegalEconomicCode { get; set; }
     public string? LegalRepresentativeName { get; set; }
     public string? LegalRepresentativePhone { get; set; }
     public string? IdentityStatus { get; set; }
@@ -30,6 +30,8 @@ public sealed class SellerRegistrationDraft
     public Guid? ActivityProvinceId { get; set; }
     public Guid? ActivityCityId { get; set; }
     public string? ActivityAddress { get; set; }
+    public decimal? ActivityLatitude { get; set; }
+    public decimal? ActivityLongitude { get; set; }
     public string? ActivityHours { get; set; }
     public bool? SellerDelivery { get; set; }
     public bool? Pickup { get; set; }

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FormField } from "../../../components/form-field";
+import { CoordinateMapPicker } from "../../../components/coordinate-map-picker";
+import type { MapPoint } from "../../../../../packages/buyer-commerce/map-tiles";
 import { SellerLocationReference } from "./location-reference";
 import {
   hasUnsavedSellerEdits, isLeavingSellerPage, validateSellerDraft,
@@ -26,6 +28,13 @@ import {
   unresolvedSellerFieldChoices, type SellerFieldChoice,
   type SellerFieldChoices,
 } from "../../../lib/seller-field-merge";
+import {
+  clearSellerRegistrationSubmitIntent,
+  persistSellerRegistrationSubmitIntent,
+  restoreSellerRegistrationSubmitIntent,
+  sellerRegistrationSubmitIntent,
+  type SellerRegistrationSubmitIntent,
+} from "../../../lib/web-pending-seller-registration";
 
 
 type SellerConflict =
@@ -56,6 +65,8 @@ export function RegistrationForm() {
   const [nationalCodeMasked, setNationalCodeMasked] = useState<string | null>(null);
   const [legalNationalId, setLegalNationalId] = useState("");
   const [legalName, setLegalName] = useState("");
+  const [legalRegistrationNumber,setLegalRegistrationNumber]=useState("");
+  const [legalEconomicCode,setLegalEconomicCode]=useState("");
   const [legalRepresentativeName, setLegalRepresentativeName] = useState("");
   const [legalRepresentativePhone, setLegalRepresentativePhone] = useState("");
   const [identityFeedback, setIdentityFeedback] =
@@ -87,6 +98,8 @@ export function RegistrationForm() {
   const [activityCityName, setActivityCityName] =
     useState<string | null>(null);
   const [activityAddress, setActivityAddress] = useState("");
+  const [activityLatitude, setActivityLatitude] = useState<number | null>(null);
+  const [activityLongitude, setActivityLongitude] = useState<number | null>(null);
   const [activityHours, setActivityHours] = useState("");
   const [sellerDelivery, setSellerDelivery] = useState(false);
   const [pickup, setPickup] = useState(false);
@@ -104,7 +117,10 @@ export function RegistrationForm() {
     useState<{ kind: "info" | "error"; text: string } | null>(null);
   const [submittedAtUtc, setSubmittedAtUtc] = useState<string | null>(null);
   const [trackingCode, setTrackingCode] = useState<string | null>(null);
-  const [submitKey, setSubmitKey] = useState<string | null>(null);
+  const [pendingSubmitIntent, setPendingSubmitIntent] =
+    useState<SellerRegistrationSubmitIntent | null>(null);
+  const [submitStorageFailure, setSubmitStorageFailure] =
+    useState<string | null>(null);
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [conflict, setConflict] = useState<SellerConflict | null>(null);
   const conflictHeading = useRef<HTMLHeadingElement>(null);
@@ -115,6 +131,14 @@ export function RegistrationForm() {
   function checkInitialDraft() {
     // Only a 404 from a live, authenticated server permits revision zero.
     // Retry this GET in place; page reload is not needed for an outage.
+    let pending: SellerRegistrationSubmitIntent | null = null;
+    try {
+      pending = restoreSellerRegistrationSubmitIntent();
+      setPendingSubmitIntent(pending);
+    } catch {
+      setSubmitStorageFailure(
+        "وضعیت retry امن ثبت نهایی قابل اعتماد نیست. ثبت نهایی جدید برای جلوگیری از ارسال تکراری متوقف شد.");
+    }
     preflightAbort.current?.abort();
     const controller = new AbortController();
     preflightAbort.current = controller;
@@ -131,6 +155,10 @@ export function RegistrationForm() {
         return;
       }
       if (result.status === "new") {
+        if (pending) {
+          setSubmitStorageFailure(
+            "یک ثبت نهایی حل‌نشده با وضعیت فعلی پیش‌نویس سازگار نیست. ثبت جدید متوقف شد.");
+        }
         setRevision(0);
         setBaseline(emptySellerFields);
         setAccess("signedIn");
@@ -146,6 +174,8 @@ export function RegistrationForm() {
       setNationalCodeMasked(result.nationalCodeMasked);
       setLegalNationalId(result.legalNationalId ?? "");
       setLegalName(result.legalName ?? "");
+      setLegalRegistrationNumber(result.legalRegistrationNumber??"");
+      setLegalEconomicCode(result.legalEconomicCode??"");
       setLegalRepresentativeName(result.legalRepresentativeName ?? "");
       setLegalRepresentativePhone(result.legalRepresentativePhone ?? "");
       setIdentityFeedback(null);
@@ -161,6 +191,8 @@ export function RegistrationForm() {
       setActivityCityId(result.activityCityId ?? "");
       setActivityCityName(result.activityCityName);
       setActivityAddress(result.activityAddress ?? "");
+      setActivityLatitude(result.activityLatitude);
+      setActivityLongitude(result.activityLongitude);
       setActivityHours(result.activityHours ?? "");
       setSellerDelivery(result.sellerDelivery ?? false);
       setPickup(result.pickup ?? false);
@@ -180,9 +212,24 @@ export function RegistrationForm() {
       setAdditionalTouched(false);
       setAdditionalFeedback(null);
       if (result.status === "submitted") {
+        if (pending && !clearSellerRegistrationSubmitIntent(pending.key)) {
+          setSubmitStorageFailure(
+            "سرور ثبت نهایی را تأیید کرده، اما پاک‌سازی retry محلی تأیید نشد.");
+        } else {
+          setPendingSubmitIntent(null);
+        }
         setSubmittedAtUtc(result.submittedAtUtc);
         setTrackingCode(result.trackingCode);
         setMessage("درخواست فروشندگی برای بررسی ثبت شده است. تا تعیین نتیجه، اطلاعات این مرحله قابل ویرایش نیست.");
+      } else if (pending) {
+        if (result.revision !== pending.revision) {
+          setSubmitStorageFailure(
+            "نسخهٔ پیش‌نویس با ثبت نهایی حل‌نشده سازگار نیست. برای جلوگیری از تکرار نادرست، ثبت متوقف شد.");
+        } else {
+          setReviewConfirmed(true);
+          setMessage(
+            "ثبت نهایی قبلی نتیجه قطعی ندارد. همان revision، کلید و بدنه برای تکرار امن بازیابی شد.");
+        }
       } else {
         setMessage("پیش‌نویس اطلاعات اولیه شما بازیابی شد؛ می‌توانید آن را ویرایش کنید.");
       }
@@ -292,6 +339,7 @@ export function RegistrationForm() {
       : applicantType === "LEGAL" &&
         (legalNationalId.trim().length > 0 ||
           legalName.trim().length > 0 ||
+          legalRegistrationNumber.trim().length>0||legalEconomicCode.trim().length>0||
           legalRepresentativeName.trim() !== fields.ownerName ||
           normalizeDigits(legalRepresentativePhone.trim()) !== fields.phone));
   const hasUnsavedBusinessChanges = completedStep === 3 &&
@@ -300,10 +348,15 @@ export function RegistrationForm() {
       businessDescription.trim().length > 0 ||
       businessPhone.trim().length > 0 ||
       offeringType !== null);
+  const activityMapPoint: MapPoint | null =
+    activityLatitude !== null && activityLongitude !== null
+      ? { latitude: activityLatitude, longitude: activityLongitude }
+      : null;
   const hasUnsavedActivityChanges = completedStep === 4 &&
     (activityProvinceId.length > 0 ||
       activityCityId.length > 0 ||
       activityAddress.trim().length > 0 ||
+      activityLatitude !== null || activityLongitude !== null ||
       activityHours.trim().length > 0 ||
       sellerDelivery || pickup ||
       serviceArea.trim().length > 0);
@@ -557,6 +610,7 @@ export function RegistrationForm() {
           setNationalCodeMasked(null);
           setLegalNationalId("");
           setLegalName("");
+          setLegalRegistrationNumber("");setLegalEconomicCode("");
           setLegalRepresentativeName(type === "LEGAL" ? fields.ownerName : "");
           setLegalRepresentativePhone(type === "LEGAL" ? fields.phone : "");
           setIdentityFeedback(null);
@@ -672,9 +726,11 @@ export function RegistrationForm() {
 
     const normalizedId = normalizeDigits(legalNationalId.trim());
     const normalizedPhone = normalizeDigits(legalRepresentativePhone.trim());
+    const reg=normalizeDigits(legalRegistrationNumber.trim()),eco=normalizeDigits(legalEconomicCode.trim());
+    setLegalRegistrationNumber(reg);setLegalEconomicCode(eco);
     setLegalNationalId(normalizedId);
     setLegalRepresentativePhone(normalizedPhone);
-    if (!/^\d{11}$/.test(normalizedId) ||
+    if ((reg&&!/^\d{1,20}$/.test(reg))||(eco&&!/^\d{1,20}$/.test(eco))||!/^\d{11}$/.test(normalizedId) ||
       !legalName.trim() || legalName.trim().length > 180 ||
       !legalRepresentativeName.trim() ||
       legalRepresentativeName.trim().length > 120 ||
@@ -697,6 +753,8 @@ export function RegistrationForm() {
           body: JSON.stringify({
             legalNationalId: normalizedId,
             legalName: legalName.trim(),
+            ...(reg?{legalRegistrationNumber:reg}:{}),
+            ...(eco?{legalEconomicCode:eco}:{}),
             representativeName: legalRepresentativeName.trim(),
             representativePhone: normalizedPhone,
             revision,
@@ -765,7 +823,9 @@ export function RegistrationForm() {
       !nextName || nextName.length > 180 ||
       !nextDescription || nextDescription.length > 500 ||
       !/^0\d{10}$/.test(normalizedPhone) ||
-      offeringType !== "GOOD") {
+      (offeringType !== "GOOD" &&
+        offeringType !== "SERVICE" &&
+        offeringType !== "BOTH")) {
       setBusinessFeedback({
         kind: "error",
         text: "اطلاعات کسب‌وکار کامل یا معتبر نیست.",
@@ -874,6 +934,8 @@ export function RegistrationForm() {
             provinceId: province.id,
             cityId: city.id,
             address: nextAddress,
+            latitude: activityLatitude,
+            longitude: activityLongitude,
             activityHours: nextHours,
             sellerDelivery,
             pickup,
@@ -897,12 +959,18 @@ export function RegistrationForm() {
           "city" in result && result.city &&
           typeof result.city === "object" &&
           "name" in result.city &&
-          typeof result.city.name === "string") {
+          typeof result.city.name === "string" &&
+          "latitude" in result &&
+          result.latitude === activityLatitude &&
+          "longitude" in result &&
+          result.longitude === activityLongitude) {
           setRevision(result.revision as number);
           setCompletedStep(5);
           setActivityProvinceName(result.province.name);
           setActivityCityName(result.city.name);
           setActivityAddress(nextAddress);
+          setActivityLatitude(activityLatitude);
+          setActivityLongitude(activityLongitude);
           setActivityHours(nextHours);
           setServiceArea(nextServiceArea);
           setRegistrationContactName(
@@ -1058,27 +1126,20 @@ export function RegistrationForm() {
     }
   }
 
-  async function submitForReview() {
-    if (busy || access !== "signedIn" || conflict || submittedAtUtc ||
-      completedStep !== 6 || revision < 1 || hasUnsavedChanges ||
-      !reviewConfirmed) return;
-    const key = submitKey ?? crypto.randomUUID();
-    setSubmitKey(key);
+  async function sendSubmitIntent(
+    intent: SellerRegistrationSubmitIntent,
+  ) {
     setBusy(true);
     setMessage("");
     try {
       const response = await fetch("/api/seller/registration", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          revision,
-          idempotencyKey: key,
-          confirmed: true,
-        }),
+        body: intent.body,
         cache: "no-store",
       });
       if (response.ok) {
-        const result: unknown = await response.json();
+        const result: unknown = await response.json().catch(() => null);
         if (result && typeof result === "object" &&
           "status" in result && result.status === "SUBMITTED" &&
           "revision" in result && typeof result.revision === "number" &&
@@ -1088,6 +1149,12 @@ export function RegistrationForm() {
           typeof result.accuracyConfirmedAtUtc === "string" &&
           "trackingCode" in result &&
           typeof result.trackingCode === "string") {
+          if (!clearSellerRegistrationSubmitIntent(intent.key)) {
+            setSubmitStorageFailure(
+              "سرور ثبت نهایی را تأیید کرد، اما پاک‌سازی retry محلی تأیید نشد.");
+            return;
+          }
+          setPendingSubmitIntent(null);
           setRevision(result.revision);
           setSubmittedAtUtc(result.submittedAtUtc);
           setTrackingCode(result.trackingCode);
@@ -1096,7 +1163,23 @@ export function RegistrationForm() {
           setMessage("درخواست فروشندگی برای بررسی ثبت شد. ثبت درخواست به معنی تأیید یا فعال‌شدن فروشگاه نیست.");
           return;
         }
+        setPendingSubmitIntent(intent);
+        setMessage(
+          "پاسخ ثبت نهایی قابل اعتماد نبود. همان revision، کلید و بدنه برای تکرار امن حفظ شده‌اند.");
+        return;
       }
+      if (response.status >= 500) {
+        setPendingSubmitIntent(intent);
+        setMessage(
+          "نتیجه ثبت نهایی قطعی نیست. همان revision، کلید و بدنه پس از reload نیز برای تکرار امن حفظ شده‌اند.");
+        return;
+      }
+      if (!clearSellerRegistrationSubmitIntent(intent.key)) {
+        setSubmitStorageFailure(
+          "نتیجه سرور قطعی است، اما پاک‌سازی retry ثبت نهایی تأیید نشد.");
+        return;
+      }
+      setPendingSubmitIntent(null);
       if (response.status === 401) setAccess("signedOut");
       setMessage(response.status === 409
         ? "نسخهٔ پیش‌نویس تغییر کرده یا درخواست قبلاً ثبت شده است. وضعیت را دوباره بررسی کنید."
@@ -1104,10 +1187,37 @@ export function RegistrationForm() {
           ? "نشست شما پایان یافته است؛ درخواست ثبت نشد."
           : "ثبت درخواست تأیید نشد؛ لطفاً دوباره تلاش کنید.");
     } catch {
-      setMessage("ثبت درخواست تأیید نشد؛ لطفاً دوباره تلاش کنید.");
+      setPendingSubmitIntent(intent);
+      setMessage(
+        "نتیجه ثبت نهایی قطعی نیست. همان revision، کلید و بدنه پس از reload نیز برای تکرار امن حفظ شده‌اند.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitForReview() {
+    if (busy || access !== "signedIn" || conflict || submittedAtUtc ||
+      completedStep !== 6 || revision < 1 || hasUnsavedChanges ||
+      !reviewConfirmed || submitStorageFailure) return;
+
+    let intent: SellerRegistrationSubmitIntent;
+    try {
+      if (pendingSubmitIntent &&
+          pendingSubmitIntent.revision !== revision) {
+        setSubmitStorageFailure(
+          "نسخهٔ پیش‌نویس با ثبت نهایی حل‌نشده سازگار نیست. ثبت جدید متوقف شد.");
+        return;
+      }
+      intent = sellerRegistrationSubmitIntent(
+        revision, pendingSubmitIntent);
+      persistSellerRegistrationSubmitIntent(intent);
+    } catch {
+      setSubmitStorageFailure(
+        "ذخیره retry امن ثبت نهایی تأیید نشد؛ هیچ درخواست جدیدی ارسال نشد.");
+      return;
+    }
+    setPendingSubmitIntent(intent);
+    await sendSubmitIntent(intent);
   }
 
   const readyConflict = conflict?.status === "ready" ? conflict : null;
@@ -1119,31 +1229,15 @@ export function RegistrationForm() {
       fields, readyConflict.fields, readyConflict.choices,
     )
     : 0;
-  const activeRegistrationStep = submittedAtUtc ? 8
-    : completedStep === 1 ? (revision > 0 ? (applicantType ? 3 : 2) : 1)
-    : completedStep === 2 ? 3
-    : completedStep === 3 ? 4
-    : completedStep === 4 ? 5
-    : completedStep === 5 ? 6
-    : 7;
-  const registrationStepLabels = [
-    "شروع ثبت‌نام", "نوع متقاضی", "احراز هویت", "اطلاعات کسب‌وکار",
-    "محدوده فعالیت", "اطلاعات تکمیلی", "بازبینی و ثبت", "وضعیت درخواست",
-  ];
-  const registrationStepNumbers = ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸"];
 
   return (
-    <>
-    <nav className="registration-steps" aria-label="مراحل ثبت‌نام فروشگاه">
-      {registrationStepLabels.map((label, index) => <span
-        key={label}
-        className={activeRegistrationStep === index + 1 ? "registration-steps__active" : ""}
-        aria-current={activeRegistrationStep === index + 1 ? "step" : undefined}>
-        <b>{registrationStepNumbers[index]}</b><span>{label}</span>
-      </span>)}
-    </nav>
     <section className="surface-card seller-card" aria-labelledby="seller-form-heading">
       <h2 id="seller-form-heading">اطلاعات اولیه فروشگاه</h2>
+      {submitStorageFailure && (
+        <p className="form-status form-status--error" role="alert">
+          {submitStorageFailure}
+        </p>
+      )}
       {hasUnsavedChanges && (
         <p className="seller-unsaved-note" role="status">
           تغییرات این فرم هنوز در سرور ذخیره نشده‌اند. پیش از بستن یا
@@ -1173,7 +1267,7 @@ export function RegistrationForm() {
           <FormField id="owner-name" label="نام و نام خانوادگی مسئول" placeholder="نام مسئول فروشگاه"
             maxLength={120} autoComplete="name" value={fields.ownerName} error={Boolean(fieldErrors.ownerName)} errorMessage={fieldErrors.ownerName} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("ownerName", e.target.value)} />
-          <FormField id="seller-phone" label="شماره موبایل" placeholder="۰۹xxxxxxxxx"
+          <FormField id="seller-phone" label="شماره موبایل" placeholder="09xxxxxxxxx"
             type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={11}
             className="field__input--phone" value={fields.phone} error={Boolean(fieldErrors.phone)} errorMessage={fieldErrors.phone} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("phone", e.target.value)} />
@@ -1222,7 +1316,7 @@ export function RegistrationForm() {
                   hasAnyUnsavedChanges || completedStep >= 3}
                 onClick={() => void saveApplicantType("NATURAL")}>
                 <strong>شخص حقیقی</strong>
-                <span>ثبت‌نام به نام یک فرد با کدملی شخصی؛ مناسب کسب‌وکارهای خانگی، فروشگاه‌های محلی و تولیدکنندگان کالا.</span>
+                <span>ثبت‌نام به نام یک فرد با کدملی شخصی؛ مناسب کسب‌وکارهای خانگی، ارائه‌دهندگان محلی، آزادکاران و تولیدکنندگان انفرادی.</span>
               </button>
               <button type="button"
                 className={applicantType === "LEGAL"
@@ -1314,6 +1408,8 @@ export function RegistrationForm() {
                     setLegalNationalId(e.target.value);
                     setIdentityFeedback(null);
                   }} />
+                <FormField id="seller-legal-registration-number" label="شماره ثبت (اختیاری)" placeholder="شماره ثبت شرکت" inputMode="numeric" maxLength={20} value={legalRegistrationNumber} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalRegistrationNumber(e.target.value);setIdentityFeedback(null);}}/>
+                <FormField id="seller-legal-economic-code" label="کد اقتصادی (اختیاری)" placeholder="کد اقتصادی شرکت" inputMode="numeric" maxLength={20} value={legalEconomicCode} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalEconomicCode(e.target.value);setIdentityFeedback(null);}}/>
                 <FormField id="seller-representative-name"
                   label="نام نماینده"
                   placeholder="نام نماینده رسمی"
@@ -1325,7 +1421,7 @@ export function RegistrationForm() {
                   }} />
                 <FormField id="seller-representative-phone"
                   label="شماره موبایل نماینده"
-                  placeholder="۰۹xxxxxxxxx"
+                  placeholder="09xxxxxxxxx"
                   inputMode="numeric" type="tel" maxLength={11}
                   className="field__input--phone"
                   value={legalRepresentativePhone} required
@@ -1363,6 +1459,7 @@ export function RegistrationForm() {
                         {legalNationalId}
                       </bdi>
                     </p>
+                    <p>شماره ثبت: {legalRegistrationNumber||"ثبت نشده"}</p><p>کد اقتصادی: {legalEconomicCode||"ثبت نشده"}</p>
                     <p>وضعیت فعلی «ثبت اطلاعات» است و معادل احراز یا تأیید نهایی نیست.</p>
                   </>
                 )}
@@ -1437,7 +1534,7 @@ export function RegistrationForm() {
                 )}
 
                 <FormField id="seller-business-name"
-                  label="نام فروشگاه / کسب‌وکار"
+                  label="نام فروشگاه / کسب‌وکار / عنوان ارائه‌دهنده"
                   placeholder="کسب‌وکار نمونه"
                   maxLength={180}
                   value={businessName}
@@ -1457,7 +1554,7 @@ export function RegistrationForm() {
                     value={businessDescription}
                     required
                     disabled={busy || access !== "signedIn"}
-                    placeholder="توضیح دهید چه کالاهایی می‌فروشید..."
+                    placeholder="توضیح دهید چه کالا یا خدماتی ارائه می‌دهید..."
                     onChange={(event) => {
                       setBusinessDescription(event.target.value);
                       setBusinessFeedback(null);
@@ -1480,20 +1577,27 @@ export function RegistrationForm() {
                   }} />
 
                 <fieldset className="seller-business__offering">
-                  <legend>نوع فعالیت در حنا</legend>
+                  <legend>نوع ارائه / محصول اصلی</legend>
                   <div className="seller-business__offering-options">
-                    <button type="button"
-                      className={offeringType === "GOOD"
-                        ? "seller-business__offering-option seller-business__offering-option--selected"
-                        : "seller-business__offering-option"}
-                      aria-pressed={offeringType === "GOOD"}
-                      disabled={busy || access !== "signedIn"}
-                      onClick={() => {
-                        setOfferingType("GOOD");
-                        setBusinessFeedback(null);
-                      }}>
-                      فروش کالا
-                    </button>
+                    {([
+                      ["GOOD", "کالا"],
+                      ["SERVICE", "خدمت"],
+                      ["BOTH", "کالا و خدمت"],
+                    ] as const).map(([value, label]) => (
+                      <button type="button"
+                        key={value}
+                        className={offeringType === value
+                          ? "seller-business__offering-option seller-business__offering-option--selected"
+                          : "seller-business__offering-option"}
+                        aria-pressed={offeringType === value}
+                        disabled={busy || access !== "signedIn"}
+                        onClick={() => {
+                          setOfferingType(value);
+                          setBusinessFeedback(null);
+                        }}>
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </fieldset>
 
@@ -1529,8 +1633,12 @@ export function RegistrationForm() {
                     <dd dir="ltr">{businessPhone}</dd>
                   </div>
                   <div>
-                    <dt>نوع فعالیت</dt>
-                    <dd>{offeringType === "GOOD" ? "فروش کالا" : "نیازمند بازنگری"}</dd>
+                    <dt>نوع ارائه</dt>
+                    <dd>{offeringType === "GOOD"
+                      ? "کالا"
+                      : offeringType === "SERVICE"
+                        ? "خدمت"
+                        : "کالا و خدمت"}</dd>
                   </div>
                 </dl>
                 <p>{businessDescription}</p>
@@ -1628,11 +1736,32 @@ export function RegistrationForm() {
 
                 <div className="seller-activity__map" aria-label="موقعیت روی نقشه">
                   <strong>موقعیت روی نقشه (اختیاری)</strong>
-                  <div className="seller-activity__map-placeholder">
-                    <span aria-hidden="true">⌖</span>
-                    <p>نقشه تعاملی حنا هنوز به قرارداد مختصات متصل نشده است.</p>
-                    <small>در این مرحله هیچ مختصات نمونه یا تخمینی ذخیره نمی‌شود.</small>
-                  </div>
+                  <CoordinateMapPicker
+                    value={activityMapPoint}
+                    disabled={busy || access !== "signedIn"}
+                    label="انتخاب موقعیت محل فعالیت فروشنده روی نقشه"
+                    onChange={(point) => {
+                      setActivityLatitude(point.latitude);
+                      setActivityLongitude(point.longitude);
+                      setActivityFeedback(null);
+                    }}
+                  />
+                  {activityMapPoint && (
+                    <button type="button"
+                      className="commerce-button commerce-button--secondary"
+                      disabled={busy || access !== "signedIn"}
+                      onClick={() => {
+                        setActivityLatitude(null);
+                        setActivityLongitude(null);
+                        setActivityFeedback(null);
+                      }}>
+                      حذف مختصات انتخاب‌شده
+                    </button>
+                  )}
+                  <small>
+                    مختصات فقط نقطهٔ محل فعالیت را ثبت می‌کند؛ پوشش ارسال یا
+                    محدودهٔ سرویس از آن نتیجه‌گیری نمی‌شود.
+                  </small>
                 </div>
 
                 <FormField id="seller-activity-hours"
@@ -1672,7 +1801,7 @@ export function RegistrationForm() {
                 </fieldset>
 
                 <FormField id="seller-service-area"
-                  label="محدوده فروش و فعالیت"
+                  label="محدوده ارائه خدمت"
                   placeholder="مثال: کل شهر، محدوده منطقه ۶"
                   maxLength={240}
                   value={serviceArea}
@@ -1726,6 +1855,14 @@ export function RegistrationForm() {
                   <div>
                     <dt>محدوده پوشش</dt>
                     <dd>{serviceArea}</dd>
+                  </div>
+                  <div>
+                    <dt>مختصات</dt>
+                    <dd>
+                      {activityMapPoint
+                        ? `${activityMapPoint.latitude.toFixed(6)}، ${activityMapPoint.longitude.toFixed(6)}`
+                        : "ثبت نشده"}
+                    </dd>
                   </div>
                 </dl>
                 <p>{activityAddress}</p>
@@ -1795,7 +1932,7 @@ export function RegistrationForm() {
 
                 <FormField id="seller-backup-phone"
                   label="تلفن همراه دوم / پشتیبان (اختیاری)"
-                  placeholder="۰۹xxxxxxxxx"
+                  placeholder="09xxxxxxxxx"
                   type="tel"
                   inputMode="numeric"
                   maxLength={11}
@@ -1967,7 +2104,13 @@ export function RegistrationForm() {
                 <dl>
                   <div><dt>نام کسب‌وکار</dt><dd>{businessName}</dd></div>
                   <div><dt>دسته‌بندی</dt><dd>{businessCategoryName ?? "—"}</dd></div>
-                  <div><dt>نوع فعالیت</dt><dd>{offeringType === "GOOD" ? "فروش کالا" : "نیازمند بازنگری"}</dd></div>
+                  <div><dt>نوع ارائه اصلی</dt><dd>
+                    {offeringType === "GOOD"
+                      ? "کالا"
+                      : offeringType === "SERVICE"
+                        ? "خدمت"
+                        : "کالا و خدمت"}
+                  </dd></div>
                   <div><dt>تلفن کسب‌وکار</dt><dd dir="ltr">
                     {businessPhone.length === 11
                       ? businessPhone.slice(0, 3) + "********"
@@ -2001,7 +2144,8 @@ export function RegistrationForm() {
             <label className="seller-review__confirmation">
               <input type="checkbox"
                 checked={reviewConfirmed}
-                disabled={busy || access !== "signedIn"}
+                disabled={busy || access !== "signedIn" ||
+                  pendingSubmitIntent !== null || submitStorageFailure !== null}
                 onChange={(event) => {
                   setReviewConfirmed(event.target.checked);
                   setMessage("");
@@ -2013,12 +2157,16 @@ export function RegistrationForm() {
               <button type="button" className="primary-button"
                 disabled={busy || access !== "signedIn" ||
                   conflict !== null || hasAnyUnsavedChanges ||
-                  !reviewConfirmed}
+                  !reviewConfirmed || submitStorageFailure !== null}
                 onClick={() => void submitForReview()}>
-                {busy ? "در حال ثبت…" : "ثبت نهایی درخواست"}
+                {busy
+                  ? "در حال ثبت…"
+                  : pendingSubmitIntent
+                    ? "تکرار امن ثبت نهایی"
+                    : "ثبت نهایی درخواست"}
               </button>
               <button type="button" className="auth-card__secondary"
-                disabled={busy}
+                disabled={busy || pendingSubmitIntent !== null}
                 onClick={() => {
                   setReviewConfirmed(false);
                   document.getElementById("seller-additional-heading")
@@ -2034,7 +2182,7 @@ export function RegistrationForm() {
             aria-labelledby="seller-status-heading">
             <h3 id="seller-status-heading">درخواست ثبت شد</h3>
             <p role="status">
-              درخواست ثبت‌نام فروشنده شما دریافت شد و
+              درخواست ثبت‌نام فروشنده / ارائه‌دهنده شما دریافت شد و
               وضعیت آن از همین حساب قابل پیگیری است.
             </p>
             {trackingCode && (
@@ -2170,6 +2318,5 @@ export function RegistrationForm() {
         )}
       </form>
     </section>
-    </>
   );
 }

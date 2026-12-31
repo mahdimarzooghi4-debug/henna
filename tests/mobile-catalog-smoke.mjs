@@ -71,7 +71,7 @@ test("public listing supports pagination, category filter and encoded search", a
   }]);
   assert.deepEqual(await client.list({
     page: 2, pageSize: 1, categoryId: CATEGORY,
-    search: " کالا & چای? ",
+    search: " کالا & خدمت? ",
   }), {
     status: "ok",
     data: { items: [product], total: 1, page: 2, pageSize: 1 },
@@ -81,7 +81,7 @@ test("public listing supports pagination, category filter and encoded search", a
   assert.equal(url.searchParams.get("page"), "2");
   assert.equal(url.searchParams.get("pageSize"), "1");
   assert.equal(url.searchParams.get("categoryId"), CATEGORY);
-  assert.equal(url.searchParams.get("search"), "کالا & چای?");
+  assert.equal(url.searchParams.get("search"), "کالا & خدمت?");
   checkPublicCall(calls[0]);
   // An actual empty response is different from a network outage.
   assert.deepEqual(await client.list(), {
@@ -89,16 +89,6 @@ test("public listing supports pagination, category filter and encoded search", a
       items: [], total: 0, page: 1, pageSize: 20,
     },
   });
-});
-
-test("service rows are rejected from public listings and details", async () => {
-  const listing = harness([{
-    body: { items: [{ ...product, kind: "SERVICE" }], total: 1, page: 1, pageSize: 20 },
-  }]);
-  assert.deepEqual(await listing.client.list(), { status: "unavailable" });
-
-  const detail = harness([{ body: { ...product, kind: "SERVICE" } }]);
-  assert.deepEqual(await detail.client.detail(PRODUCT), { status: "unavailable" });
 });
 
 test("published detail is shaped without price; non-public detail is 404", async () => {
@@ -111,6 +101,29 @@ test("published detail is shaped without price; non-public detail is 404", async
   assert.deepEqual(await client.detail(CATEGORY), { status: "notFound" });
   assert.equal(calls[0].url,
     "https://api.hana.test/api/v1/catalog/products/" + PRODUCT);
+  checkPublicCall(calls[0]);
+});
+
+test("public service listings expose only bounded provider terms without session", async () => {
+  const listing={
+    id:CATEGORY,sellerId:CATEGORY,productId:PRODUCT,priceRial:2500,
+    availabilityNote:"شنبه تا چهارشنبه با هماهنگی",
+    version:2,published:true,storeName:"خدمات CI",privateNote:PRIVATE,
+  };
+  const {client,calls}=harness([{
+    body:{items:[listing],page:1,pageSize:20},
+  }]);
+  assert.deepEqual(await client.serviceListings(PRODUCT),{
+    status:"ok",data:[{
+      id:CATEGORY,sellerId:CATEGORY,productId:PRODUCT,priceRial:2500,
+      availabilityNote:"شنبه تا چهارشنبه با هماهنگی",
+      version:2,storeName:"خدمات CI",
+    }],
+  });
+  const url=new URL(calls[0].url);
+  assert.equal(url.pathname,"/api/v1/service-listings");
+  assert.equal(url.searchParams.get("productId"),PRODUCT);
+  assert.equal(url.searchParams.get("page"),"1");
   checkPublicCall(calls[0]);
 });
 
@@ -129,6 +142,7 @@ test("invalid parameters cannot make a network request", async () => {
     "00000000-0000-0000-0000-000000000000",
   ]) {
     assert.deepEqual(await client.detail(id), { status: "invalid" });
+    assert.deepEqual(await client.serviceListings(id), { status: "invalid" });
   }
   assert.equal(calls.length, 0);
 });
@@ -192,4 +206,32 @@ test("malformed item, kind and pagination fail closed", async () => {
   }]);
   assert.deepEqual(await client.detail(PRODUCT),
     { status: "unavailable" });
+});
+
+test("catalog image metadata and bytes stay on the configured anonymous origin", async () => {
+  const path = "/api/v1/catalog/media/" + CATEGORY;
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=", "base64");
+  const {client,calls}=harness([{body:{...product,imageUrl:path}},new Response(png,{
+    headers:{"Content-Type":"image/png","Content-Length":String(png.length)}
+  })]);
+  assert.equal((await client.detail(PRODUCT)).data.imageUrl,path);
+  assert.deepEqual(await client.image(path),{status:"ok",data:"data:image/png;base64,"+png.toString("base64")});
+  assert.equal(calls[1].url,"https://api.hana.test"+path);
+  assert.equal(calls[1].credentials,"omit");
+  assert.equal(calls[1].redirect,"error");
+  assert.equal(calls[1].headers.Authorization,undefined);
+  assert.equal(calls[1].cache,"no-store");
+  for(const bad of ["https://other.test/x","//other.test/x",path+"?x=1",path+"\n",path+"/x",null]){
+    assert.deepEqual(await client.image(bad),{status:"invalid"});
+  }
+  assert.equal(calls.length,2);
+  for(const response of [
+    new Response(png,{headers:{"Content-Type":"image/png"}}),
+    new Response(png,{headers:{"Content-Type":"image/svg+xml","Content-Length":String(png.length)}}),
+    new Response(png,{headers:{"Content-Type":"image/png","Content-Length":String(png.length+1)}}),
+    new Response("html",{headers:{"Content-Type":"image/png","Content-Length":"4"}}),
+    new Response(png,{headers:{"Content-Type":"image/png","Content-Length":"5242881"}}),
+  ]) assert.deepEqual(await harness([response]).client.image(path),{status:"unavailable"});
+  assert.deepEqual(await harness([{status:404}]).client.image(path),{status:"notFound"});
+  assert.deepEqual(await harness([{body:{...product,imageUrl:"https://other.test/x"}}]).client.detail(PRODUCT),{status:"unavailable"});
 });

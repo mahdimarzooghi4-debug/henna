@@ -17,10 +17,8 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
         Set<SellerApplicationAmendmentRecord>();
     public DbSet<SellerActivationRecord> SellerActivations =>
         Set<SellerActivationRecord>();
-    public DbSet<SellerOfferDraftRecord> OfferDrafts =>
-        Set<SellerOfferDraftRecord>();
-    public DbSet<SellerOfferMutationRecord> OfferMutations =>
-        Set<SellerOfferMutationRecord>();
+    public DbSet<SellerSuspensionRecord> SellerSuspensions =>
+        Set<SellerSuspensionRecord>();
     public DbSet<SellerBusinessCategoryRecord> BusinessCategories =>
         Set<SellerBusinessCategoryRecord>();
     public DbSet<SellerBusinessCategoryImportReceipt> BusinessCategoryImportReceipts =>
@@ -89,6 +87,8 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                     "(completed_step < 2 AND applicant_type IS NULL) OR (completed_step >= 2 AND applicant_type IS NOT NULL)");
                 table.HasCheckConstraint("ck_registration_identity_status",
                     "identity_status IS NULL OR identity_status IN ('VERIFIED', 'RECORDED')");
+                table.HasCheckConstraint("ck_seller_legal_invoice_identifiers",
+                    "(legal_registration_number IS NULL AND legal_economic_code IS NULL) OR (applicant_type = 'LEGAL' AND completed_step >= 3 AND (legal_registration_number IS NULL OR legal_registration_number ~ '^[0-9]{1,20}$') AND (legal_economic_code IS NULL OR legal_economic_code ~ '^[0-9]{1,20}$'))");
                 table.HasCheckConstraint("ck_registration_identity_shape",
                     "(completed_step < 3 AND identity_status IS NULL AND natural_national_code IS NULL AND legal_national_id IS NULL AND legal_name IS NULL AND legal_representative_name IS NULL AND legal_representative_phone IS NULL) OR " +
                     "(completed_step >= 3 AND applicant_type = 'NATURAL' AND identity_status = 'VERIFIED' AND natural_national_code IS NOT NULL AND legal_national_id IS NULL AND legal_name IS NULL AND legal_representative_name IS NULL AND legal_representative_phone IS NULL) OR " +
@@ -99,8 +99,11 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                     "(completed_step < 4 AND business_category_id IS NULL AND business_name IS NULL AND business_description IS NULL AND business_phone IS NULL AND offering_type IS NULL) OR " +
                     "(completed_step >= 4 AND business_category_id IS NOT NULL AND business_name IS NOT NULL AND business_description IS NOT NULL AND business_phone IS NOT NULL AND offering_type IS NOT NULL AND char_length(btrim(business_name)) BETWEEN 1 AND 180 AND char_length(btrim(business_description)) BETWEEN 1 AND 500 AND business_phone ~ '^0[0-9]{10}$' AND offering_type IN ('GOOD', 'SERVICE', 'BOTH'))");
                 table.HasCheckConstraint("ck_registration_activity_shape",
-                    "(completed_step < 5 AND activity_province_id IS NULL AND activity_city_id IS NULL AND activity_address IS NULL AND activity_hours IS NULL AND seller_delivery IS NULL AND pickup IS NULL AND service_area IS NULL) OR " +
+                    "(completed_step < 5 AND activity_province_id IS NULL AND activity_city_id IS NULL AND activity_address IS NULL AND activity_latitude IS NULL AND activity_longitude IS NULL AND activity_hours IS NULL AND seller_delivery IS NULL AND pickup IS NULL AND service_area IS NULL) OR " +
                     "(completed_step >= 5 AND activity_province_id IS NOT NULL AND activity_city_id IS NOT NULL AND char_length(btrim(activity_address)) BETWEEN 1 AND 500 AND char_length(btrim(activity_hours)) BETWEEN 1 AND 180 AND seller_delivery IS NOT NULL AND pickup IS NOT NULL AND (seller_delivery OR pickup) AND char_length(btrim(service_area)) BETWEEN 1 AND 240)");
+                table.HasCheckConstraint(
+                    "ck_registration_activity_coordinates",
+                    "(activity_latitude IS NULL AND activity_longitude IS NULL) OR (activity_latitude IS NOT NULL AND activity_longitude IS NOT NULL AND activity_latitude >= -90 AND activity_latitude <= 90 AND activity_longitude >= -180 AND activity_longitude <= 180)");
                 table.HasCheckConstraint("ck_registration_additional_shape",
                     "(completed_step < 6 AND registration_contact_name IS NULL AND registration_contact_role IS NULL AND backup_phone IS NULL AND website_or_social IS NULL AND business_email IS NULL AND response_hours IS NULL) OR " +
                     "(completed_step >= 6 AND char_length(btrim(registration_contact_name)) BETWEEN 1 AND 120 AND (registration_contact_role IS NULL OR char_length(btrim(registration_contact_role)) BETWEEN 1 AND 120) AND (backup_phone IS NULL OR backup_phone ~ '^09[0-9]{9}$') AND (website_or_social IS NULL OR char_length(btrim(website_or_social)) BETWEEN 1 AND 300) AND (business_email IS NULL OR char_length(btrim(business_email)) BETWEEN 3 AND 254) AND char_length(btrim(response_hours)) BETWEEN 1 AND 180)");
@@ -122,11 +125,6 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
             entity.HasKey(x => x.AccountId);
             entity.Property(x => x.AccountId).HasColumnName("account_id")
                 .ValueGeneratedNever();
-            entity.Property(x => x.PublicSellerId)
-                .HasColumnName("public_seller_id")
-                .HasDefaultValueSql("gen_random_uuid()").ValueGeneratedOnAdd();
-            entity.HasIndex(x => x.PublicSellerId).IsUnique()
-                .HasDatabaseName("ux_registration_drafts_public_seller_id");
             entity.Property(x => x.StoreName).HasColumnName("store_name")
                 .HasMaxLength(120).IsRequired();
             entity.Property(x => x.OwnerName).HasColumnName("owner_name")
@@ -147,6 +145,8 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                 .HasMaxLength(11);
             entity.Property(x => x.LegalName).HasColumnName("legal_name")
                 .HasMaxLength(180);
+            entity.Property(x => x.LegalRegistrationNumber).HasColumnName("legal_registration_number").HasMaxLength(20);
+            entity.Property(x => x.LegalEconomicCode).HasColumnName("legal_economic_code").HasMaxLength(20);
             entity.Property(x => x.LegalRepresentativeName)
                 .HasColumnName("legal_representative_name").HasMaxLength(120);
             entity.Property(x => x.LegalRepresentativePhone)
@@ -166,6 +166,10 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
             entity.Property(x => x.ActivityCityId).HasColumnName("activity_city_id");
             entity.Property(x => x.ActivityAddress).HasColumnName("activity_address")
                 .HasMaxLength(500);
+            entity.Property(x => x.ActivityLatitude).HasColumnName("activity_latitude")
+                .HasPrecision(9, 6);
+            entity.Property(x => x.ActivityLongitude).HasColumnName("activity_longitude")
+                .HasPrecision(9, 6);
             entity.Property(x => x.ActivityHours).HasColumnName("activity_hours")
                 .HasMaxLength(180);
             entity.Property(x => x.SellerDelivery).HasColumnName("seller_delivery");
@@ -296,6 +300,54 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                 .HasConstraintName("fk_seller_activations_registration_drafts");
         });
 
+        modelBuilder.Entity<SellerSuspensionRecord>(entity =>
+        {
+            entity.ToTable("seller_suspensions", table =>
+            {
+                table.HasCheckConstraint("ck_seller_suspensions_revision",
+                    "expected_revision >= 1");
+                table.HasCheckConstraint("ck_seller_suspensions_reason",
+                    "char_length(btrim(reason)) BETWEEN 1 AND 500");
+                table.HasCheckConstraint("ck_seller_suspensions_restore",
+                    "(restored_at_utc IS NULL AND restored_by_account_id IS NULL AND restore_key IS NULL AND restore_expected_revision IS NULL) OR " +
+                    "(restored_at_utc IS NOT NULL AND restored_by_account_id IS NOT NULL AND restore_key IS NOT NULL AND restore_expected_revision >= 1)");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(x => x.ApplicationAccountId)
+                .HasColumnName("application_account_id").IsRequired();
+            entity.Property(x => x.SuspendedByAccountId)
+                .HasColumnName("suspended_by_account_id").IsRequired();
+            entity.Property(x => x.SuspensionKey)
+                .HasColumnName("suspension_key").IsRequired();
+            entity.Property(x => x.ExpectedRevision)
+                .HasColumnName("expected_revision").IsRequired();
+            entity.Property(x => x.Reason).HasColumnName("reason")
+                .HasMaxLength(500).IsRequired();
+            entity.Property(x => x.CreatedAtUtc)
+                .HasColumnName("created_at_utc").IsRequired();
+            entity.Property(x => x.RestoredAtUtc).HasColumnName("restored_at_utc");
+            entity.Property(x => x.RestoredByAccountId)
+                .HasColumnName("restored_by_account_id");
+            entity.Property(x => x.RestoreKey).HasColumnName("restore_key");
+            entity.Property(x => x.RestoreExpectedRevision)
+                .HasColumnName("restore_expected_revision");
+            entity.HasIndex(x => x.SuspensionKey).IsUnique()
+                .HasDatabaseName("ux_seller_suspensions_suspension_key");
+            entity.HasIndex(x => x.RestoreKey).IsUnique()
+                .HasFilter("restore_key IS NOT NULL")
+                .HasDatabaseName("ux_seller_suspensions_restore_key");
+            entity.HasIndex(x => x.ApplicationAccountId).IsUnique()
+                .HasFilter("restored_at_utc IS NULL")
+                .HasDatabaseName("ux_seller_suspensions_open_application");
+            entity.HasIndex(x => new { x.ApplicationAccountId, x.CreatedAtUtc })
+                .HasDatabaseName("ix_seller_suspensions_application_created");
+            entity.HasOne<SellerRegistrationDraft>().WithMany()
+                .HasForeignKey(x => x.ApplicationAccountId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_seller_suspensions_registration_drafts");
+        });
+
         modelBuilder.Entity<SellerApplicationReviewRecord>(entity =>
         {
             entity.ToTable("application_reviews", table =>
@@ -332,97 +384,6 @@ public sealed class HanaSellerDbContext(DbContextOptions<HanaSellerDbContext> op
                 .HasForeignKey(x => x.ApplicationAccountId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("fk_application_reviews_registration_drafts");
-        });
-
-        modelBuilder.Entity<SellerOfferDraftRecord>(entity =>
-        {
-            entity.ToTable("offer_drafts", table =>
-            {
-                table.HasCheckConstraint("ck_offer_drafts_status",
-                    "status IN ('DRAFT', 'PUBLISHED', 'PAUSED')");
-                table.HasCheckConstraint("ck_offer_drafts_revision",
-                    "revision >= 1");
-                table.HasCheckConstraint("ck_offer_drafts_commercial_values",
-                    "(price_rials IS NULL AND sellable_quantity IS NULL) OR " +
-                    "(price_rials IS NOT NULL AND price_rials > 0 AND sellable_quantity IS NOT NULL AND sellable_quantity >= 0)");
-                table.HasCheckConstraint("ck_offer_drafts_published_values",
-                    "status <> 'PUBLISHED' OR (price_rials IS NOT NULL AND price_rials > 0 AND sellable_quantity IS NOT NULL AND sellable_quantity > 0)");
-            });
-            entity.HasKey(x => x.Id);
-            entity.Property(x => x.Id).HasColumnName("id")
-                .ValueGeneratedNever();
-            entity.Property(x => x.SellerAccountId)
-                .HasColumnName("seller_account_id").IsRequired();
-            entity.Property(x => x.CatalogProductId)
-                .HasColumnName("catalog_product_id").IsRequired();
-            entity.Property(x => x.Status).HasColumnName("status")
-                .HasMaxLength(16).IsRequired();
-            entity.Property(x => x.Revision).HasColumnName("revision")
-                .IsRequired();
-            entity.Property(x => x.IdempotencyKey)
-                .HasColumnName("idempotency_key").IsRequired();
-            entity.Property(x => x.CreatedAtUtc)
-                .HasColumnName("created_at_utc").IsRequired();
-            entity.Property(x => x.UpdatedAtUtc)
-                .HasColumnName("updated_at_utc").IsRequired();
-            entity.Property(x => x.PriceRials).HasColumnName("price_rials");
-            entity.Property(x => x.SellableQuantity)
-                .HasColumnName("sellable_quantity").HasPrecision(18, 6);
-            entity.HasIndex(x => new { x.SellerAccountId, x.IdempotencyKey })
-                .IsUnique()
-                .HasDatabaseName("ux_offer_drafts_seller_idempotency");
-            entity.HasIndex(x => new { x.SellerAccountId, x.CreatedAtUtc, x.Id })
-                .HasDatabaseName("ix_offer_drafts_seller_created");
-            entity.HasIndex(x => x.CatalogProductId)
-                .HasDatabaseName("ix_offer_drafts_catalog_product");
-            entity.HasOne<SellerRegistrationDraft>().WithMany()
-                .HasForeignKey(x => x.SellerAccountId)
-                .OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_offer_drafts_registration_drafts_seller");
-        });
-
-        modelBuilder.Entity<SellerOfferMutationRecord>(entity =>
-        {
-            entity.ToTable("offer_mutations", table =>
-            {
-                table.HasCheckConstraint("ck_offer_mutations_revision",
-                    "expected_revision >= 1 AND resulting_revision = expected_revision + 1");
-                table.HasCheckConstraint("ck_offer_mutations_action",
-                    "action IN ('UPDATED', 'PUBLISHED')");
-                table.HasCheckConstraint("ck_offer_mutations_status",
-                    "resulting_status IN ('DRAFT', 'PUBLISHED')");
-                table.HasCheckConstraint("ck_offer_mutations_digest",
-                    "request_sha256 ~ '^[a-f0-9]{64}$'");
-            });
-            entity.HasKey(x => x.Id);
-            entity.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
-            entity.Property(x => x.OfferId).HasColumnName("offer_id").IsRequired();
-            entity.Property(x => x.SellerAccountId)
-                .HasColumnName("seller_account_id").IsRequired();
-            entity.Property(x => x.ExpectedRevision)
-                .HasColumnName("expected_revision").IsRequired();
-            entity.Property(x => x.ResultingRevision)
-                .HasColumnName("resulting_revision").IsRequired();
-            entity.Property(x => x.Action).HasColumnName("action")
-                .HasMaxLength(16).IsRequired();
-            entity.Property(x => x.ResultingStatus).HasColumnName("resulting_status")
-                .HasMaxLength(16).IsRequired();
-            entity.Property(x => x.IdempotencyKey)
-                .HasColumnName("idempotency_key").IsRequired();
-            entity.Property(x => x.RequestSha256).HasColumnName("request_sha256")
-                .HasMaxLength(64).IsRequired();
-            entity.Property(x => x.PriceRials).HasColumnName("price_rials");
-            entity.Property(x => x.SellableQuantity)
-                .HasColumnName("sellable_quantity").HasPrecision(18, 6);
-            entity.Property(x => x.CreatedAtUtc)
-                .HasColumnName("created_at_utc").IsRequired();
-            entity.HasOne<SellerOfferDraftRecord>().WithMany()
-                .HasForeignKey(x => x.OfferId).OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_offer_mutations_offer_drafts");
-            entity.HasIndex(x => new { x.SellerAccountId, x.IdempotencyKey })
-                .IsUnique().HasDatabaseName("ux_offer_mutations_seller_key");
-            entity.HasIndex(x => new { x.OfferId, x.CreatedAtUtc, x.Id })
-                .HasDatabaseName("ix_offer_mutations_offer_created");
         });
     }
 }

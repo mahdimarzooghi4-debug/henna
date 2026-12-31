@@ -76,15 +76,15 @@ export function BuyerCreditCards({preview=false}:{preview?:boolean}) {
         onClick={() => { setPage(1); retry(v => v + 1); }}>تلاش مجدد</button>
     </section> : null}
     {!preview && state === "loading" && items.length === 0 ? <p role="status">در حال دریافت اعتبارهای حساب…</p> : null}
-    {!preview && state === "ready" && items.length === 0 ? <section className={styles.creditMessage}>اعتباری برای این حساب ثبت نشده است.</section> : null}
+    {!preview && state === "ready" && items.length === 0 ? <section className={styles.creditMessage}>اعتبار قابل استفاده‌ای نمایش داده نمی‌شود. برای اعتبار حمایتی، تأیید کد ملی از طریق سازمان لازم است. <Link href="/buyer/profile">مشاهده وضعیت احراز هویت</Link></section> : null}
     {displayed.length > 0 && <div className={styles.creditCards} data-testid="buyer-credit-cards">
       {displayed.map(credit => {
         const expired = Date.parse(credit.expiresAtUtc) <= now;
         const status = expired ? "منقضی" : credit.availableRial === 0 ? "مصرف‌شده" : "قابل استفاده";
         return <article key={credit.id} className={styles.creditCard} data-testid="buyer-credit-card">
           <div className={styles.creditCardHead}>
-            <div><h2>{credit.title ?? "اعتبار حمایتی"}</h2>
-              <span className={styles.creditCardCode}>{preview ? credit.source : `شناسه برنامه: ${credit.programId.slice(0,8)}`}</span>
+            <div><h2>{credit.title ?? (credit.fundKind==="WELFARE"?"اعتبار رفاهی":"اعتبار حمایتی")}</h2>
+              <span className={styles.creditCardCode}>{preview ? credit.source : `شناسه برنامه: ${credit.programId.slice(0,8).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`}</span>
               {preview && <span className={styles.creditPreviewBadge}>نمونه ـ غیرقابل استفاده</span>}
             </div>
             <span className={expired ? styles.creditStatusExpired : styles.creditStatus}>{status}</span>

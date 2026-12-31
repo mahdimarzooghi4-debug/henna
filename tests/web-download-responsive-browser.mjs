@@ -4,13 +4,13 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 
 const base="http://127.0.0.1:3023";
-const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-buyer-figma-android-f0230c6/hana-buyer-figma-android-preview.apk";
-const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-mobile-preview-2049-1/hana-seller-preview.apk";
+const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-buyer-preview.apk";
+const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-seller-preview.apk";
 let server, browser, logs="";
 async function startWeb(){
  server=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3023","-H","127.0.0.1"],{
   detached:true,stdio:["ignore","pipe","pipe"],
-  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
+  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",HANA_AUTH_UI_PREVIEW:"1"},
  });
  server.stdout.on("data",b=>{logs+=b.toString();});
  server.stderr.on("data",b=>{logs+=b.toString();});
@@ -43,9 +43,39 @@ async function main(){
     "buyer download must be touchable within viewport at "+width);
   assert.equal(await page.getByRole("heading",{name:"دریافت اپلیکیشن حنا"}).isVisible(),true);
  }
- for(const width of [320,390,760]){
+ for(const width of [320,390,760,1440]){
   await page.setViewportSize({width,height:900});
-  await page.goto(base+"/",{waitUntil:"commit"});
+  await page.goto(base+"/");
+  // Recover the owner-approved homepage-only navigation assertions from legacy #203.
+  // Destinations reflect the current collection contract, not obsolete landing anchors.
+  const navigation=page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true});
+  await navigation.waitFor();
+  const links=navigation.getByRole("link");
+  assert.deepEqual(await links.allTextContents(),[
+   "تخفیف‌های طلایی","کالابرگ الکترونیکی","طرح‌های ویژه حنا","همه دسته‌ها",
+  ],"approved homepage links at "+width);
+  assert.deepEqual(await links.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("href"))),[
+   "/products?collection=golden","/products?collection=kalabarg",
+   "/products?collection=henna","/products",
+  ],"current authoritative collection routes at "+width);
+  // The existing responsive chrome hides the header seller CTA at <=640px.
+  // Verify its DOM contract at every width, and the actual visible signup path.
+  const header=page.getByTestId("landing-header-top");
+  const signup=header.locator('a[href="/seller/register"]');
+  assert.equal(await signup.count(),1,"one seller signup destination in header at "+width);
+  assert.equal((await signup.textContent()).trim(),"ثبت‌نام فروشگاه‌ها","approved header signup label at "+width);
+  assert.equal(await signup.isVisible(),width>640,"existing header signup visibility at "+width);
+  if(width>640){
+   assert.equal(await header.getByRole("link",{name:"ثبت‌نام فروشگاه‌ها",exact:true}).count(),1);
+  }else{
+   const footerSignup=page.getByTestId("landing-footer-top").getByRole("link",{name:"ثبت فروشگاه جدید",exact:true});
+   assert.equal(await footerSignup.count(),1,"one accessible footer signup link at "+width);
+   assert.equal(await footerSignup.isVisible(),true,"mobile footer signup remains visible at "+width);
+   assert.equal(await footerSignup.getAttribute("href"),"/seller/register");
+  }
+  for(const removed of ["نیازمندی‌های محلی","فروشندگان و ارائه‌دهندگان","کالاها و خدمات"]){
+   assert.equal(await navigation.getByRole("link",{name:removed,exact:true}).count(),0);
+  }
   const cta=page.getByRole("heading",{name:"حنا؛ بازارگاه گرم و عادلانه محله شما"});
   await cta.waitFor();
   assert.equal(await cta.isVisible(),true,"mobile home CTA visible at "+width);
@@ -56,6 +86,16 @@ async function main(){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,
     "horizontal overflow on homepage at "+width);
  }
+ await page.setViewportSize({width:390,height:900});
+ await page.route("**/releases/download/hana-review-1ee7945/*.png",r=>r.abort());
+ await page.goto(base+"/review");
+ await page.getByRole("heading",{name:"بازبینی تصویری حنا",exact:true}).waitFor();
+ assert.equal(await page.getByText("این صفحه فقط برای بررسی ظاهر است.",{exact:false}).isVisible(),true);
+ assert.equal(await page.locator("details").count(),45);
+ await page.getByText("تخصیص حمایتی اقساطی",{exact:true}).click();
+ const shown=page.locator("details[open] img");
+ assert.equal(await shown.getAttribute("src"),"https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/ai-admin-ai-sponsored-credit-preview-desktop.png");
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log("Buyer/seller APK links and 320/360/390/560/768/900/1440px responsive layouts passed");
 }

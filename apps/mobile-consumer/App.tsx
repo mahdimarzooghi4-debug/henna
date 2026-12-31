@@ -1,27 +1,43 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
-import { useFonts } from "expo-font";
 import {
   Alert,
   AppState,
   Image,
   Linking,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
-  TextInput as NativeTextInput,
+  Text as NativeText,
+  type TextProps,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
+import { useFonts } from "expo-font";
+import { Estedad_400Regular, Estedad_600SemiBold, Estedad_700Bold, Estedad_800ExtraBold } from "@expo-google-fonts/estedad";
+import { MobileCommerceClient } from "./src/mobile-commerce";
+import { BuyerIncidentsScreen } from "./src/buyer-incidents-screen";
+import { BuyerSocialReportsScreen } from "./src/buyer-social-reports-screen";
+import { BuyerSupportScreen } from "./src/buyer-support-screen";
+import { BuyerWalletScreen } from "./src/buyer-wallet-screen";
+import { BuyerOrdersScreen } from "./src/buyer-orders-screen";
+import { BuyerCheckoutScreen } from "./src/buyer-checkout-screen";
+import { BuyerCartScreen } from "./src/buyer-cart-screen";
 import { colors, space } from "./src/theme";
-import { Text } from "./src/typography";
+import { buyerPreviewLoginAllowed, offlineAndroidFigmaPreview } from "./src/buyer-figma-preview-mode.ts";
+import {BuyerProfileScreen} from "./src/buyer-profile-screen";
+import {BuyerAccountLists} from "./src/buyer-account-lists";
+import {BuyerSavedAddresses} from "./src/buyer-saved-addresses";
 import { BuyerBrowseScreen } from "./src/buyer-browse-screen";
 import {
   parseBuyerLink, type BuyerLinkEvent, type BuyerLinkRoute,
 } from "./src/buyer-link";
+import { BuyerLinkInbox } from "./src/buyer-link-inbox";
 import { isValidIranianMobile, normalizeIranianMobile, normalizeDigits } from "./src/phone";
 import { MobileAuthClient } from "./src/mobile-auth";
 import { otpRequestTransition } from "./src/otp-request-transition";
@@ -29,29 +45,72 @@ import { validateOtpEntry } from "./src/otp-form-input";
 import {
   shouldRecheckOnForeground, type MobileAuthView,
 } from "./src/session-foreground";
+import { pendingCommerceStore,configurePendingCommerceAccountResolver,legacyNativePendingQuarantined } from "./src/native-pending-commerce";
 
 type FormStatus = "idle" | "invalid" | "loading" | "unavailable" | "limited";
 type ViewState = MobileAuthView;
 
-const logo = require("./assets/hana-app-logo.png");
-const backIcon = require("./assets/back.png");
+const logo = require("./assets/figma/logo-badge.png");
 const tokenKey = "hana.consumer.session.v1";
+const previewSessionKey = "hana.consumer.preview-session.v1";
+const previewLoginEnabled = buyerPreviewLoginAllowed(process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN, process.env.EXPO_PUBLIC_HANA_API_BASE_URL);
+// The owner-visible Figma APK is a separate offline walkthrough, never a
+// production catalog build or authenticated commerce session.
+const androidFigmaPreview = offlineAndroidFigmaPreview(
+  Platform.OS,
+  process.env.EXPO_PUBLIC_HANA_FIGMA_ANDROID_PREVIEW,
+  process.env.EXPO_PUBLIC_HANA_API_BASE_URL,
+);
+const secureOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
 
-// Android SecureStore encrypts the persisted bearer with the Android Keystore.
+function Text(props: TextProps) {
+  const fontWeight = StyleSheet.flatten(props.style)?.fontWeight;
+  const family = fontWeight === "800" || fontWeight === "900" ? "Estedad_800ExtraBold"
+    : fontWeight === "600" ? "Estedad_600SemiBold"
+      : fontWeight === "700" || fontWeight === "bold" ? "Estedad_700Bold"
+      : "Estedad_400Regular";
+  return <NativeText {...props} style={[{ fontFamily: family }, props.style]} />;
+}
+
+const nativeBuyerLinkInbox = new BuyerLinkInbox();
+// Subscribe before React mounts so an early valid native link is not lost
+// before App's effect attaches its normal consumer.
+Linking.addEventListener("url", ({ url }) => {
+  nativeBuyerLinkInbox.offer(url);
+});
+
+// Expo SecureStore uses iOS Keychain / Android Keystore-backed encrypted storage.
 // Keep the bearer OUT of React state, console, AsyncStorage and Expo public config.
+const tokenStore = {
+ read: () => SecureStore.getItemAsync(tokenKey, secureOptions),
+ write: (token: string) => SecureStore.setItemAsync(tokenKey, token, secureOptions),
+ remove: () => SecureStore.deleteItemAsync(tokenKey, secureOptions),
+};
+const commerce = new MobileCommerceClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,tokenStore,fetch,__DEV__,true);
+configurePendingCommerceAccountResolver(()=>commerce.currentAccount());
 const auth = new MobileAuthClient(
   process.env.EXPO_PUBLIC_HANA_API_BASE_URL,
-  {
-    read: () => SecureStore.getItemAsync(tokenKey),
-    write: (token) => SecureStore.setItemAsync(tokenKey, token),
-    remove: () => SecureStore.deleteItemAsync(tokenKey),
-  },
+  tokenStore,
   fetch,
   Date.now,
   __DEV__,
 );
 
-function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
+let warnedLegacy=false;
+async function warnUnknownPending(){
+  if(!warnedLegacy&&await legacyNativePendingQuarantined().catch(()=>false)){
+    warnedLegacy=true;
+    Alert.alert("درخواست قدیمی","درخواست قدیمی با حساب نامشخص تکرار نمی‌شود؛ پیش از اقدام دوباره، سابقه سفارش یا کیف پول را بررسی کنید.");
+  }
+}
+
+function ConsumerAuthScreen({ onAuthenticated, onBrowse }: {
+  onAuthenticated: () => Promise<void>;
+  onBrowse?: () => void;
+}) {
+  const [started, setStarted] = useState(false);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -59,9 +118,8 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
   const [status, setStatus] = useState<FormStatus>("idle");
   const [resendNotice, setResendNotice] = useState("");
   const [codeError, setCodeError] = useState("");
-  const [resendSeconds, setResendSeconds] = useState(105);
-  const phoneInput = useRef<NativeTextInput>(null);
-  const codeInput = useRef<NativeTextInput>(null);
+  const phoneInput = useRef<TextInput>(null);
+  const codeInput = useRef<TextInput>(null);
   const pending = useRef(false);
   const mounted = useRef(true);
   const viewRef = useRef<ViewState>("checking");
@@ -87,6 +145,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
       setView(result.status === "authenticated" ? "session"
         : result.status === "guest" ? "phone" : "offline");
       setStatus(result.status === "unavailable" ? "unavailable" : "idle");
+      if (result.status === "authenticated") await onAuthenticated();
     } finally {
       pending.current = false;
     }
@@ -96,7 +155,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
     mounted.current = true;
     void refreshSession();
     return () => { mounted.current = false; };
-  }, []);
+  }, [onAuthenticated]);
 
   useEffect(() => {
     viewRef.current = view;
@@ -118,19 +177,12 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (view !== "code") return;
-    setResendSeconds(105);
-    const timer = setInterval(() => setResendSeconds((value) => Math.max(0, value - 1)), 1000);
-    return () => clearInterval(timer);
-  }, [view, challengeId]);
-
-  useEffect(() => {
     // Focus the actual step only once it is mounted. An acknowledged resend
     // changes challengeId while remaining in "code", so it also refocuses
     // the cleared six-digit field. A throttled resend changes neither.
-    if (view === "phone") phoneInput.current?.focus();
+    if (view === "phone" && started) phoneInput.current?.focus();
     if (view === "code") codeInput.current?.focus();
-  }, [view, challengeId]);
+  }, [view, challengeId, started]);
 
   async function requestCode(resend = false) {
     if (pending.current ||
@@ -189,6 +241,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
         setStatus("idle");
         setResendNotice("");
         setCodeError("");
+        await onAuthenticated();
       } else {
         setStatus(result.status);
       }
@@ -224,46 +277,32 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.cream} />
-      <KeyboardAvoidingView style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <ScrollView
           style={styles.flex}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.topBar}>
-            <Image
-              source={logo}
-              style={styles.logo}
-              resizeMode="contain"
-              accessibilityLabel="حنا"
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="بازگشت به فروشگاه"
-              style={styles.backTouch}
-              onPress={onBrowse}
-            >
-              <Image source={backIcon} style={styles.backIcon} resizeMode="contain" />
-            </Pressable>
-          </View>
-
           <View style={styles.intro}>
-            <Text style={styles.title}>ورود یا ثبت‌نام</Text>
-            <Text style={styles.subtitle}>
-              {view === "session"
-                ? "نشست شما در سرور حنا بررسی شده است."
-                : "به بازار اجتماعی حنا خوش آمدید. برای خرید و مشارکت اجتماعی، وارد حساب کاربری خود شوید."}
-            </Text>
+            <View style={styles.welcomeLogo}><Image source={logo} style={styles.welcomeLogoImage} resizeMode="contain" /></View>
+            <Text style={styles.title}>به بازار اجتماعی حنا خوش آمدید</Text>
+            <Text style={styles.subtitle}>برای خرید و مشارکت اجتماعی، وارد حساب کاربری خود شوید.</Text>
           </View>
 
           <View style={styles.card}>
-            {view === "phone" && (
+            {view === "phone" && !started && (
+              <Pressable accessibilityRole="button" accessibilityLabel="ورود" style={styles.primaryButton} onPress={() => setStarted(true)}><Text style={styles.primaryButtonText}>ورود</Text></Pressable>
+            )}
+            {view === "phone" && !started && onBrowse && <Pressable accessibilityRole="button" accessibilityLabel="مشاهده کالاها" onPress={onBrowse} style={styles.primaryButton}><Text style={styles.primaryButtonText}>مشاهده کالاها</Text></Pressable>}
+            {view === "phone" && started && (
               <>
-                <Text nativeID="mobile-phone-label" style={styles.fieldLabel}>
-                  شماره موبایل
-                </Text>
-                <NativeTextInput
+                <Text style={styles.cardHeading}>ورود با شماره موبایل</Text>
+                <Text nativeID="mobile-phone-label" style={styles.fieldLabel}>شماره موبایل</Text>
+                <TextInput
                   ref={phoneInput}
                   accessibilityLabel="شماره موبایل"
                   accessibilityHint={status === "invalid"
@@ -272,7 +311,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
                   accessibilityState={{ disabled: status === "loading" }}
                   editable={status !== "loading"}
                   style={[styles.input, status === "invalid" && styles.invalidInput]}
-                  placeholder="09xxxxxxxxx"
+                  placeholder="۰۹۱۲۳۴۵۶۷۸۹"
                   placeholderTextColor={colors.muted}
                   textAlign="right"
                   keyboardType="phone-pad"
@@ -286,6 +325,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
                     setResendNotice("");
                   }}
                 />
+                <Text style={styles.inputHint}>کد تأیید به این شماره پیامک خواهد شد.</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="دریافت کد تأیید"
@@ -313,61 +353,36 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
                   </Text>
                 )}
 
-                <View style={styles.note}>
-                  <Text style={styles.noteTitle}>یک حساب؛ چند امکان</Text>
-                  <Text style={styles.noteBody}>
-                    پس از ورود، حساب حقیقی یا حقوقی تکمیل می‌شود.
-                  </Text>
-                </View>
-                <View style={styles.footer}>
-                  <Text style={styles.footerLabel}>فروشگاه دارید؟</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="ثبت‌نام فروشگاه"
-                    onPress={() =>
-                      Alert.alert(
-                        "ثبت‌نام فروشگاه",
-                        "ثبت‌نام فروشگاه فقط در نسخه وب حنا ارائه می‌شود. فرم اولیه وب به API و پایگاه داده متصل است؛ اما ورود عمومی با پیامک و تأیید نهایی فروشگاه هنوز فعال نیست."
-                      )
-                    }
-                  >
-                    <Text style={styles.sellerLink}>ثبت‌نام فروشگاه</Text>
-                  </Pressable>
-                </View>
               </>
             )}
 
             {view === "code" && (
               <>
-                <Text style={styles.fieldLabel}>تأیید شماره موبایل</Text>
-                <Text style={styles.otpHint}>کد تأیید به شماره {phone} پیامک شد.</Text>
-                <View style={styles.otpInputFrame}>
-                  <View style={styles.otpBoxes} pointerEvents="none">
-                    {Array.from({ length: 6 }, (_, index) => (
-                      <View key={index} style={[styles.otpBox, status === "invalid" && styles.otpBoxInvalid]}>
-                        <Text style={styles.otpDigit}>{code[index] || ""}</Text>
-                      </View>
-                    ))}
-                  </View>
-                  <NativeTextInput
-                    ref={codeInput}
-                    accessibilityLabel="کد شش رقمی تأیید"
-                    accessibilityHint={status === "invalid" ? codeError || "کد یا اطلاعات تأیید معتبر نیست." : undefined}
-                    accessibilityState={{ disabled: status === "loading" }}
-                    editable={status !== "loading"}
-                    style={styles.otpOverlay}
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    value={code}
-                    onChangeText={(value) => {
-                      if (pending.current) return;
-                      setCode(normalizeDigits(value));
-                      setCodeError("");
-                      setStatus("idle");
-                      setResendNotice("");
-                    }}
-                  />
-                </View>
+                {/* Technical OTP step only: its final visual frame needs approved Figma. */}
+                <Text style={styles.fieldLabel}>کد تأیید برای {phone}</Text>
+                <TextInput
+                  ref={codeInput}
+                  accessibilityLabel="کد شش رقمی تأیید"
+                  accessibilityHint={status === "invalid"
+                    ? codeError || "کد یا اطلاعات تأیید معتبر نیست."
+                    : undefined}
+                  accessibilityState={{ disabled: status === "loading" }}
+                  editable={status !== "loading"}
+                  style={[styles.input, status === "invalid" && styles.invalidInput]}
+                  placeholder="xxxxxx"
+                  placeholderTextColor={colors.muted}
+                  textAlign="right"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={code}
+                  onChangeText={(value) => {
+                    if (pending.current) return;
+                    setCode(normalizeDigits(value));
+                    setCodeError("");
+                    setStatus("idle");
+                    setResendNotice("");
+                  }}
+                />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="تأیید کد"
@@ -380,7 +395,7 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
                   disabled={status === "loading"}
                 >
                   <Text style={styles.primaryButtonText}>
-                    {status === "loading" ? "در حال تأیید…" : "تأیید و ورود به حنا"}
+                    {status === "loading" ? "در حال تأیید…" : "تأیید کد"}
                   </Text>
                 </Pressable>
                 {status !== "idle" && status !== "loading" && (
@@ -399,15 +414,14 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
                     {resendNotice}
                   </Text>
                 )}
-                <Text style={styles.otpTimer}>{resendSeconds > 0 ? "ارسال مجدد کد تا " + String(Math.floor(resendSeconds / 60)).padStart(2, "0") + ":" + String(resendSeconds % 60).padStart(2, "0") : "امکان ارسال مجدد کد فراهم است"}</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="درخواست کد تأیید جدید"
-                  onPress={() => { setResendSeconds(105); void requestCode(true); }}
-                  disabled={status === "loading" || resendSeconds > 0}
+                  onPress={() => void requestCode(true)}
+                  disabled={status === "loading"}
                 >
                   <Text style={[styles.sellerLink, styles.secondaryLink]}>
-                    ارسال مجدد پیامک
+                    درخواست کد جدید
                   </Text>
                 </Pressable>
                 <Pressable
@@ -502,23 +516,81 @@ function ConsumerAuthScreen({ onBrowse }: { onBrowse: () => void }) {
   );
 }
 
+// Isolated UI walkthrough: no OTP requests, real session, token or phone persistence.
+function ConsumerPreviewAuthScreen({ onContinue }: { onContinue: () => Promise<void> }) {
+  const [step, setStep] = useState<"welcome" | "phone" | "code">("welcome");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const phoneInput = useRef<TextInput>(null);
+  const codeInput = useRef<TextInput>(null);
+  const toPersian = (value: string) => normalizeDigits(value).replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+  useEffect(() => {
+    if (step === "phone") phoneInput.current?.focus();
+    if (step === "code") codeInput.current?.focus();
+  }, [step]);
+  async function continuePreview() {
+    if (busy) return;
+    const checked = validateOtpEntry(code);
+    if (checked.error) { setError(checked.error); return; }
+    setBusy(true);
+    setError("");
+    try { await onContinue(); }
+    catch { setError("ورود آزمایشی انجام نشد؛ دوباره ورود را انتخاب کنید."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView style={styles.flex} contentContainerStyle={[styles.content, { justifyContent: "center" }]} keyboardShouldPersistTaps="handled">
+          <View style={styles.intro}>
+            <View style={styles.welcomeLogo}><Image source={logo} style={styles.welcomeLogoImage} resizeMode="contain" accessibilityLabel="حنا" /></View>
+            <Text style={styles.title}>{step === "welcome" ? "به بازار اجتماعی حنا خوش آمدید" : step === "phone" ? "شماره موبایل خود را وارد کنید" : "کد تأیید را وارد کنید"}</Text>
+            {step === "welcome" && <Text style={styles.subtitle}>برای خرید و مشارکت اجتماعی، وارد حساب کاربری خود شوید.</Text>}
+          </View>
+          <View style={styles.card}>
+            {step === "welcome" && <Pressable accessibilityRole="button" accessibilityLabel="ورود" style={styles.primaryButton} onPress={() => setStep("phone")}><Text style={styles.primaryButtonText}>ورود</Text></Pressable>}
+            {step === "phone" && <>
+              <Text style={styles.fieldLabel}>شماره موبایل</Text>
+              <TextInput ref={phoneInput} accessibilityLabel="شماره موبایل" style={[styles.input, !!error && styles.invalidInput]} placeholder="۰۹۱۲۳۴۵۶۷۸۹" placeholderTextColor={colors.muted} keyboardType="phone-pad" maxLength={11} value={toPersian(phone)} onChangeText={value => { setPhone(normalizeDigits(value).replace(/\D/g, "").slice(0, 11)); setError(""); }} />
+              <Text style={styles.inputHint}>نسخه آزمایشی؛ پیامک واقعی ارسال نمی‌شود.</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="دریافت کد تأیید" style={styles.primaryButton} onPress={() => {
+                if (!isValidIranianMobile(phone)) { setError("شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم داشته باشد."); return; }
+                setError(""); setStep("code");
+              }}><Text style={styles.primaryButtonText}>دریافت کد تأیید</Text></Pressable>
+            </>}
+            {step === "code" && <>
+              <Text style={styles.fieldLabel}>کد تأیید برای {toPersian(phone)}</Text>
+              <TextInput ref={codeInput} accessibilityLabel="کد شش رقمی تأیید" style={[styles.input, !!error && styles.invalidInput]} placeholder="شش رقم" placeholderTextColor={colors.muted} keyboardType="number-pad" maxLength={6} value={toPersian(code)} onChangeText={value => { setCode(normalizeDigits(value).replace(/\D/g, "").slice(0, 6)); setError(""); }} />
+              <Text style={styles.inputHint}>برای بررسی صفحات، هر کد شش‌رقمی نمونه را وارد کنید. این کد احراز هویت نیست.</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="ورود" style={styles.primaryButton} disabled={busy} onPress={() => void continuePreview()}><Text style={styles.primaryButtonText}>ورود</Text></Pressable>
+            </>}
+            {!!error && <Text accessibilityRole="alert" style={[styles.formStatus, styles.formStatusError]}>{error}</Text>}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
 const blankBrowseLink: BuyerLinkRoute = {
   kind: "browse", browse: { categoryId: null, search: "", page: 1 },
 };
 
 export default function App() {
-  const [fontLoaded] = useFonts({
-    Estedad100: require("./assets/fonts/estedad-100.ttf"),
-    Estedad200: require("./assets/fonts/estedad-200.ttf"),
-    Estedad300: require("./assets/fonts/estedad-300.ttf"),
-    Estedad400: require("./assets/fonts/estedad-400.ttf"),
-    Estedad500: require("./assets/fonts/estedad-500.ttf"),
-    Estedad600: require("./assets/fonts/estedad-600.ttf"),
-    Estedad700: require("./assets/fonts/estedad-700.ttf"),
-    Estedad800: require("./assets/fonts/estedad-800.ttf"),
-    Estedad900: require("./assets/fonts/estedad-900.ttf"),
-  });
-  const [screen, setScreen] = useState<"home" | "browse" | "auth">("home");
+  const [screen, setScreen] = useState<"browse" | "auth" | "cart" | "checkout" | "orders" | "incidents" | "support" | "wallet"|"social"|"addresses"|"credits"|"profile">("auth");
+  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [isPreviewSession, setIsPreviewSession] = useState(false);
+  const [fontsLoaded,fontError] = useFonts({Estedad_400Regular,Estedad_600SemiBold,Estedad_700Bold,Estedad_800ExtraBold});
+  const [selectedProduct,setSelectedProduct] = useState<string|null>(null);
+  const [selectedQuantity,setSelectedQuantity] = useState(1);
+  const [accountRequest,setAccountRequest]=useState(0);
+  const [selectedOrder,setSelectedOrder]=useState<string|null>(null);
+  const [supportOrder,setSupportOrder]=useState<string|null>(null);
+  const [incidentOrder,setIncidentOrder]=useState<string|null>(null);
+  const incidentReturn=useRef<"browse"|"orders">("browse");
+  const authReturn = useRef<"browse"|"cart"|"checkout"|"orders"|"incidents"|"support"|"wallet"|"addresses"|"credits"|"profile">("browse");
   // Defer starting public HTTP until getInitialURL settles. A cold detail
   // link must not first fetch page 1 and briefly paint unrelated content.
   const [link, setLink] = useState<BuyerLinkEvent | null>(null);
@@ -526,39 +598,210 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    let receivedLiveLink = false;
+    let stopIncomingLinks = () => {};
+    let incomingSequence = 0;
+
+    // Only an explicitly flagged, API-less Android build may start in the
+    // offline Figma journey. No phone, SecureStore session, provider request,
+    // commerce retry, or implicit account authentication is performed here.
+    if (androidFigmaPreview) {
+      nativeBuyerLinkInbox.clear();
+      setIsPreviewSession(true);
+      setIsSignedIn(false);
+      setLink({ token: ++sequence.current, route: blankBrowseLink });
+      setScreen("browse");
+      return () => { active = false; };
+    }
+
     const apply = (url: string | null, incoming: boolean) => {
       const route = parseBuyerLink(url);
       if (incoming && route === null) return; // Never navigate on untrusted URL.
       setLink({ token: ++sequence.current, route: route ?? blankBrowseLink });
-      if (incoming || route !== null) setScreen("browse");
+      if (incoming) setScreen("browse");
     };
-    const listener = Linking.addEventListener("url", ({ url }) => {
-      if (!active || parseBuyerLink(url) === null) return;
-      receivedLiveLink = true;
-      apply(url, true);
+
+    const applyPending = (pending: Awaited<ReturnType<typeof pendingCommerceStore.route>>) => {
+      if (pending?.selectedOrderId) setSelectedOrder(pending.selectedOrderId);
+      if (pending?.incidentOrderId) {
+        setIncidentOrder(pending.incidentOrderId);
+        incidentReturn.current = "orders";
+      }
+      if (pending) setScreen(pending.screen);
+      setLink({ token: ++sequence.current, route: blankBrowseLink });
+    };
+
+    const handleIncoming = (url: string) => {
+      const request = ++incomingSequence;
+      void pendingCommerceStore.route()
+        .then((pending) => {
+          if (!active || request !== incomingSequence) return;
+          if (pending) {
+            applyPending(pending);
+            return;
+          }
+          apply(url, true);
+        })
+        .catch(() => {
+          // A storage failure cannot prove there is no financial retry.
+          // Keep the current screen rather than letting a link hide it.
+        });
+    };
+
+    void Promise.all([
+      Linking.getInitialURL().catch(() => null),
+      pendingCommerceStore.route(),
+      auth.session(),
+      SecureStore.getItemAsync(previewSessionKey, secureOptions).catch(() => null),
+    ]).then(([initialUrl, pending, session, previewFlag]) => {
+      if (!active) return;
+      setIsSignedIn(session.status === "authenticated");
+      if(session.status==="authenticated")void warnUnknownPending();
+      if (pending) {
+        nativeBuyerLinkInbox.clear();
+        applyPending(pending);
+      } else {
+        // Prefer a valid OS URL buffered during JS bootstrap; otherwise use
+        // React Native's initial URL. Shared mobile routing remains bounded
+        // to the public buyer-link allowlist.
+        const startupUrl = nativeBuyerLinkInbox.take() ?? initialUrl;
+        const startupRoute = parseBuyerLink(startupUrl);
+        setLink({ token: ++sequence.current, route: startupRoute ?? blankBrowseLink });
+        if (startupRoute || session.status === "authenticated") {
+          setScreen("browse");
+        } else if (previewLoginEnabled && previewFlag === "v1") {
+          setIsPreviewSession(true);
+          setIsSignedIn(true);
+          setScreen("browse");
+        } else {
+          setScreen("auth");
+        }
+      }
+      stopIncomingLinks = nativeBuyerLinkInbox.subscribe(handleIncoming);
+      void pendingCommerceStore.cleanupPhotos().catch(() => {});
+    }).catch(() => {
+      if (!active) return;
+      // Public browsing remains usable, while commerce controllers fail
+      // closed if SecureStore cannot prove whether a retry is pending.
+      nativeBuyerLinkInbox.clear();
+      setLink({ token: ++sequence.current, route: blankBrowseLink });
+      setScreen("auth");
+      stopIncomingLinks = nativeBuyerLinkInbox.subscribe(handleIncoming);
     });
-    void Linking.getInitialURL()
-      .then((url) => {
-        if (active && !receivedLiveLink) apply(url, false);
-      })
-      .catch(() => {
-        if (active && !receivedLiveLink) apply(null, false);
-      });
-    return () => { active = false; listener.remove(); };
+
+    return () => {
+      active = false;
+      incomingSequence++;
+      stopIncomingLinks();
+    };
   }, []);
 
-  if (!fontLoaded) return <View style={styles.flex} />;
+  // Only definite guest status clears the signed-in label. An identity outage
+  // is not logout; each protected controller independently verifies its data.
+  useEffect(()=>{
+    if(screen!=="browse"||isPreviewSession||!isSignedIn)return;
+    let active=true; let version=0;
+    const sub=AppState.addEventListener("change",next=>{
+      if(next!=="active")return;
+      const request=++version;
+      void auth.session().then(result=>{
+        if(active&&request===version&&result.status==="guest")setIsSignedIn(false);
+      }).catch(()=>{});
+    });
+    return()=>{active=false;version++;sub.remove();};
+  },[screen,isPreviewSession,isSignedIn]);
+
+  const handleAuthenticated = useCallback(async () => {
+    await SecureStore.deleteItemAsync(previewSessionKey, secureOptions).catch(() => {});
+    setIsPreviewSession(false);
+    setIsSignedIn(true);void warnUnknownPending();
+    try{
+      const pending=await pendingCommerceStore.route();
+      if(pending){
+        if(pending.selectedOrderId)setSelectedOrder(pending.selectedOrderId);
+        if(pending.incidentOrderId){setIncidentOrder(pending.incidentOrderId);incidentReturn.current="orders";}
+        setScreen(pending.screen);return;
+      }
+    }catch{Alert.alert("درخواست قبلی","یک درخواست تأییدنشده به حساب دیگری وابسته است یا حساب قابل تأیید نیست. برای بازیابی، با همان حساب وارد شوید.");setScreen("browse");return;}
+    setScreen(authReturn.current);
+  }, []);
+
+  const handleDemoLogin = useCallback(async () => {
+    if (!previewLoginEnabled) return;
+    if (Platform.OS !== "web") await SecureStore.setItemAsync(previewSessionKey, "v1", secureOptions);
+    setIsPreviewSession(true);
+    setIsSignedIn(true);
+    setScreen("browse");
+  }, []);
+
+  const logoutBuyer = useCallback(async () => {
+    if (isPreviewSession) {
+      try {
+        if (Platform.OS !== "web") await SecureStore.deleteItemAsync(previewSessionKey, secureOptions);
+        setIsPreviewSession(false);
+        setIsSignedIn(false);
+        authReturn.current = "browse";
+        setScreen("auth");
+      } catch {
+        Alert.alert("خروج انجام نشد", "پاک‌سازی نشست آزمایشی از دستگاه تأیید نشد.");
+      }
+      return;
+    }
+    try {
+      await SecureStore.deleteItemAsync(previewSessionKey, secureOptions);
+    } catch {
+      Alert.alert("خروج انجام نشد", "پاک‌سازی وضعیت آزمایشی دستگاه تأیید نشد.");
+      return;
+    }
+    const result = await auth.logout();
+    if (result.status === "signedOut") {
+      setIsSignedIn(false);
+      authReturn.current = "browse";
+      setScreen("auth");
+    } else {
+      Alert.alert("خروج انجام نشد", "ارتباط با سرور برای تأیید خروج برقرار نشد.");
+    }
+  }, [isPreviewSession]);
 
   return (
     <SafeAreaProvider>
-      {link === null ? <View style={styles.flex} /> :
-        screen === "home" || screen === "browse"
-          ? <BuyerBrowseScreen link={link} homeMode={screen === "home"}
-              onEnterCatalog={() => setScreen("browse")}
-              onHome={() => setScreen("home")}
-              onLogin={() => setScreen("auth")} />
-          : <ConsumerAuthScreen onBrowse={() => setScreen("browse")} />}
+      <StatusBar barStyle="dark-content" backgroundColor={colors.cream} translucent={false} />
+      {!fontsLoaded && !fontError ? <View style={styles.flex}><Text>در حال آماده‌سازی فونت…</Text></View> : fontError ? <View style={styles.flex}><Text>بارگذاری فونت انجام نشد؛ اپ را دوباره باز کنید.</Text></View> : link === null ? <View style={styles.flex} /> :
+        <>
+          <View style={{flex:1,display:screen === "browse" ? "flex" : "none"}}><BuyerBrowseScreen api={commerce} link={link} active={screen === "browse"} accountRequest={accountRequest}
+            isSignedIn={isSignedIn}
+            previewSession={isPreviewSession}
+            onLogout={() => void logoutBuyer()}
+            onLogin={() => {authReturn.current="browse";setScreen("auth");}}
+            onIssues={()=>{setIncidentOrder(null);incidentReturn.current="browse";setScreen("incidents");}}
+            onOrders={()=>{setSelectedOrder(null);setScreen("orders");}}
+            onSupport={()=>{setSupportOrder(null);setScreen("support");}} onSocial={()=>setScreen("social")}
+            onWallet={()=>setScreen("wallet")} onProfile={()=>setScreen("profile")} onAddresses={()=>setScreen("addresses")} onCredits={()=>setScreen("credits")}
+            onCart={(id,quantity=1) => {
+              if (isPreviewSession) {
+                Alert.alert("نسخهٔ آزمایشی", "ورود بدون پیامک فقط برای مرور کاتالوگ است. ثبت سبد و سفارش به نشست واقعی خریدار نیاز دارد.");
+                return;
+              }
+              setSelectedProduct(id??null);setSelectedQuantity(quantity);setScreen("cart");
+            }} /></View>
+          {screen === "cart" && <BuyerCartScreen api={commerce} onCheckout={()=>setScreen("checkout")} selectedProduct={selectedProduct} selectedQuantity={selectedQuantity} onSelectionHandled={()=>setSelectedProduct(null)} onBack={() => {setSelectedProduct(null);setScreen("browse");}} onLogin={() => {authReturn.current="cart";setScreen("auth");}} />}
+          {screen === "checkout" && <BuyerCheckoutScreen onOrder={(id)=>{setSelectedOrder(id);setScreen("orders");}} onHome={()=>setScreen("browse")} onOrders={()=>{setSelectedOrder(null);setScreen("orders");}} onCart={()=>setScreen("cart")} onAccount={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} api={commerce} onBack={()=>setScreen("cart")} onLogin={()=>{authReturn.current="checkout";setScreen("auth");}} />}
+          {screen === "orders" && <BuyerOrdersScreen onSupportOrder={id=>{setSupportOrder(id);setScreen("support");}} onIssues={(id)=>{setIncidentOrder(id);incidentReturn.current="orders";setScreen("incidents");}} api={commerce} selectedId={selectedOrder} onBack={()=>setScreen("browse")} onLogin={()=>{authReturn.current="orders";setScreen("auth");}} />}
+          {screen === "incidents" && <BuyerIncidentsScreen api={commerce} orderId={incidentOrder} onBack={()=>{if(incidentReturn.current==="orders")setSelectedOrder(incidentOrder);setScreen(incidentReturn.current);}} onLogin={()=>{authReturn.current="incidents";setScreen("auth");}} />}
+          {screen === "support" && <BuyerSupportScreen api={commerce} orderId={supportOrder??undefined}
+            onBack={()=>{if(supportOrder){setSelectedOrder(supportOrder);setScreen("orders");}else setScreen("browse");}}
+            onLogin={()=>{authReturn.current="support";setScreen("auth");}} />}
+          {screen==="addresses"&&<BuyerSavedAddresses api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current="addresses";setScreen("auth");}} onCheckout={()=>setScreen("checkout")}/>}
+          {screen==="credits"&&<BuyerAccountLists key={screen} kind={screen} api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current=screen;setScreen("auth");}} onCheckout={()=>setScreen("checkout")}/>}
+          {screen==="profile"&&<BuyerProfileScreen api={commerce} onBack={()=>{setAccountRequest(v=>v+1);setScreen("browse");}} onLogin={()=>{authReturn.current="profile";setScreen("auth");}}/>}
+          {screen==="social"&&<BuyerSocialReportsScreen api={commerce} onBack={()=>setScreen("browse")}/>}
+          {screen === "wallet" && <BuyerWalletScreen api={commerce}
+            onBack={()=>setScreen("browse")}
+            onLogin={()=>{authReturn.current="wallet";setScreen("auth");}} />}
+          {screen === "auth" && (previewLoginEnabled
+            ? <ConsumerPreviewAuthScreen onContinue={handleDemoLogin} />
+            : <ConsumerAuthScreen onAuthenticated={handleAuthenticated} onBrowse={authReturn.current==="browse"?()=>setScreen("browse"):undefined} />)}
+        </>}
+
     </SafeAreaProvider>
   );
 }
@@ -566,148 +809,30 @@ export default function App() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: colors.cream },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: space.normal,
-    paddingTop: space.lg,
-    paddingBottom: space.xl,
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-  },
-  topBar: {
-    height: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  logo: { width: 82, height: 38 },
-  backTouch: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  backIcon: { width: 32, height: 32 },
-  intro: { marginTop: 28, paddingHorizontal: space.sm },
-  title: {
-    color: colors.charcoal,
-    fontWeight: "700",
-    fontSize: 30,
-    textAlign: "right",
-    writingDirection: "rtl",
-  },
-  subtitle: {
-    marginTop: 0,
-    color: colors.muted,
-    fontSize: 14,
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 28,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.beige,
-    borderRadius: 18,
-    marginTop: 26,
-    paddingHorizontal: 17,
-    paddingVertical: 20,
-    minHeight: 398,
-  },
-  fieldLabel: {
-    color: colors.charcoal,
-    fontSize: 14,
-    fontWeight: "700",
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 28,
-  },
-  input: {
-    marginTop: 4,
-    height: 54,
-    borderWidth: 1,
-    borderColor: colors.beige,
-    borderRadius: 11,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    fontFamily: "Estedad400",
-    color: colors.charcoal,
-  },
+  content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 0, paddingBottom: 32, width: "100%", maxWidth: 560, alignSelf: "center" },
+  topBar: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  topBarSpacer: { width: 40, height: 40 },
+  topBarTitle: { color: colors.charcoal, fontSize: 18, fontWeight: "700", textAlign: "center" },
+  logoBadge: { width: 80, height: 36, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
+  logo: { width: 64, height: 30 },
+  intro: { alignItems: "center", gap: 8, paddingTop: 24, paddingBottom: 18 },
+  welcomeLogo: { width: 80, height: 80, borderRadius: 24, backgroundColor: colors.surface, borderWidth: 1, borderColor: "#F0E7DD", alignItems: "center", justifyContent: "center", marginBottom: 2 },
+  welcomeLogoImage: { width: 60, height: 46 },
+  title: { color: colors.teal, fontWeight: "800", fontSize: 20, textAlign: "center", writingDirection: "rtl", lineHeight: 30 },
+  subtitle: { color: "#8E8E93", fontSize: 13, textAlign: "center", writingDirection: "rtl", lineHeight: 20 },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: "#F0E7DD", borderRadius: 16, paddingHorizontal: 20, paddingVertical: 20, gap: 10 },
+  cardHeading: { color: colors.charcoal, fontSize: 15, fontWeight: "700", textAlign: "right", writingDirection: "rtl", marginBottom: 3 },
+  fieldLabel: { color: colors.charcoal, fontSize: 13, fontWeight: "600", textAlign: "right", writingDirection: "rtl", lineHeight: 20 },
+  input: { height: 48, borderWidth: 1, borderColor: "#F0E7DD", borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 16, fontFamily: "Estedad_400Regular", fontSize: 14, color: colors.charcoal, textAlign: "right", writingDirection: "rtl" },
+  inputHint: { color: "#8E8E93", fontSize: 11, textAlign: "right", writingDirection: "rtl", marginTop: -5 },
   invalidInput: { borderColor: colors.terracotta },
-  primaryButton: {
-    height: 54,
-    backgroundColor: colors.terracotta,
-    marginTop: 26,
-    borderRadius: 11,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  primaryButtonPressed: { opacity: 0.84 },
-  primaryButtonLoading: { opacity: 0.6 },
-  primaryButtonText: { color: colors.surface, fontSize: 16, fontWeight: "700" },
-  formStatus: {
-    backgroundColor: colors.paleTeal,
-    color: colors.teal,
-    fontSize: 13,
-    textAlign: "right",
-    padding: 10,
-    borderRadius: 10,
-    lineHeight: 22,
-    marginTop: 12,
-  },
-  otpHint: { marginTop: 6, color: colors.muted, fontSize: 12, textAlign: "right", writingDirection: "rtl", lineHeight: 22 },
-  otpInputFrame: { height: 58, marginTop: 18, position: "relative" },
-  otpBoxes: { flex: 1, flexDirection: "row", justifyContent: "space-between", gap: 7 },
-  otpBox: { flex: 1, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.beige, borderRadius: 10, backgroundColor: colors.surface },
-  otpBoxInvalid: { borderColor: colors.terracotta },
-  otpDigit: { color: colors.charcoal, fontSize: 20, fontWeight: "700" },
-  otpOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.01, color: "transparent", backgroundColor: "transparent", fontSize: 20, textAlign: "center" },
-  otpTimer: { marginTop: 10, color: colors.muted, fontSize: 12, textAlign: "center", writingDirection: "rtl" },
-  formStatusError: {
-    backgroundColor: colors.errorSurface,
-    color: colors.error,
-  },
-  note: {
-    minHeight: 96,
-    marginTop: 28,
-    borderRadius: 12,
-    backgroundColor: colors.paleTeal,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    justifyContent: "center",
-  },
-  noteTitle: {
-    color: colors.teal,
-    fontWeight: "700",
-    fontSize: 15,
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 28,
-  },
-  noteBody: {
-    color: colors.charcoal,
-    fontSize: 13,
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 28,
-  },
-  footer: { marginTop: 16 },
-  footerLabel: {
-    color: colors.muted,
-    fontSize: 13,
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 27,
-  },
-  sellerLink: {
-    color: colors.terracotta,
-    fontWeight: "700",
-    fontSize: 15,
-    textAlign: "right",
-    writingDirection: "rtl",
-    lineHeight: 28,
-  },
-  secondaryLink: { marginTop: 22, textAlign: "center" },
+  primaryButton: { height: 48, backgroundColor: colors.terracotta, marginTop: 2, borderRadius: 12, justifyContent: "center", alignItems: "center" },
+  primaryButtonPressed: { opacity: 0.84 }, primaryButtonLoading: { opacity: 0.6 },
+  primaryButtonText: { color: colors.surface, fontSize: 15, fontWeight: "800" },
+  demoButton: { minHeight: 44, marginTop: 2, borderWidth: 1, borderColor: colors.teal, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  demoButtonText: { color: colors.teal, fontSize: 13, fontWeight: "700" },
+  formStatus: { backgroundColor: colors.paleTeal, color: colors.teal, fontSize: 12, textAlign: "right", padding: 10, borderRadius: 10, lineHeight: 20, marginTop: 4, writingDirection: "rtl" },
+  formStatusError: { backgroundColor: colors.errorSurface, color: colors.error },
+  sellerLink: { color: colors.terracotta, fontWeight: "700", fontSize: 14, textAlign: "right", writingDirection: "rtl", lineHeight: 24 },
+  secondaryLink: { marginTop: 12, textAlign: "center" },
 });

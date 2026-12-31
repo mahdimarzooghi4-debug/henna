@@ -74,6 +74,8 @@ internal static class SellerRegistrationEndpoints
                     nationalCodeMasked = MaskNationalCode(draft.NaturalNationalCode),
                     draft.LegalNationalId,
                     draft.LegalName,
+                    draft.LegalRegistrationNumber,
+                    draft.LegalEconomicCode,
                     draft.LegalRepresentativeName,
                     draft.LegalRepresentativePhone,
                     draft.BusinessCategoryId,
@@ -87,6 +89,8 @@ internal static class SellerRegistrationEndpoints
                     draft.ActivityCityId,
                     activityCityName,
                     draft.ActivityAddress,
+                    draft.ActivityLatitude,
+                    draft.ActivityLongitude,
                     draft.ActivityHours,
                     draft.SellerDelivery,
                     draft.Pickup,
@@ -254,6 +258,8 @@ internal static class SellerRegistrationEndpoints
                       natural_national_code = NULL,
                       legal_national_id = NULL,
                       legal_name = NULL,
+                      legal_registration_number = NULL,
+                      legal_economic_code = NULL,
                       legal_representative_name = NULL,
                       legal_representative_phone = NULL,
                       identity_status = NULL,
@@ -432,6 +438,13 @@ internal static class SellerRegistrationEndpoints
                 input.LegalName, 180);
             var representativeName = SellerIdentityInputValidation.CleanText(
                 input.RepresentativeName, 120);
+            var legalRegistrationNumber=SellerIdentityInputValidation.NormalizeDigits(input.LegalRegistrationNumber);
+            var legalEconomicCode=SellerIdentityInputValidation.NormalizeDigits(input.LegalEconomicCode);
+            bool InvalidOptional(string? inputValue,string normalized)=>!string.IsNullOrWhiteSpace(inputValue)&&(normalized.Length is <1 or >20||normalized.Any(c=>c<'0'||c>'9'));
+            if(InvalidOptional(input.LegalRegistrationNumber,legalRegistrationNumber)||InvalidOptional(input.LegalEconomicCode,legalEconomicCode))
+                return Results.ValidationProblem(new Dictionary<string,string[]>{{"invoiceIdentity",["شماره ثبت یا کد اقتصادی معتبر نیست."]}});
+            string? registrationNumber=legalRegistrationNumber.Length==0?null:legalRegistrationNumber;
+            string? economicCode=legalEconomicCode.Length==0?null:legalEconomicCode;
             if (!SellerIdentityInputValidation.IsElevenDigits(legalNationalId) ||
                 !SellerIdentityInputValidation.IsPhone(representativePhone) ||
                 legalName is null || representativeName is null)
@@ -468,6 +481,8 @@ internal static class SellerRegistrationEndpoints
                     UPDATE seller.registration_drafts SET
                       legal_national_id = {legalNationalId},
                       legal_name = {legalName},
+                      legal_registration_number = {registrationNumber},
+                      legal_economic_code = {economicCode},
                       legal_representative_name = {representativeName},
                       legal_representative_phone = {representativePhone},
                       identity_status = 'RECORDED',
@@ -652,7 +667,9 @@ internal sealed record SellerLegalIdentityInput(
     string? LegalName,
     string? RepresentativeName,
     string? RepresentativePhone,
-    int Revision);
+    int Revision,
+    string? LegalRegistrationNumber = null,
+    string? LegalEconomicCode = null);
 
 internal sealed record SellerRegistrationSubmitInput(
     int Revision,

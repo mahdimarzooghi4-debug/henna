@@ -56,19 +56,32 @@ export async function GET(request: NextRequest) {
       !payload.capabilities || typeof payload.capabilities !== "object")
       return error("دسترسی پنل فروشنده قابل تأیید نیست.", 503);
 
+    if (("displayName" in payload && payload.displayName !== null &&
+      (typeof payload.displayName !== "string" || !payload.displayName.trim() || payload.displayName.length > 120 || /[\u0000-\u001f\u007f]/.test(payload.displayName))) ||
+      ("jobTitle" in payload && !["مدیر فروشگاه","نماینده فروشگاه"].includes(String(payload.jobTitle))))
+      return error("مشخصات حساب فروشنده قابل تأیید نیست.",503);
     const capabilities = payload.capabilities as Record<string, unknown>;
-    const expected: Record<string, boolean> = {
-      dashboard: true,
-      orders: false,
-      listings: payload.offeringType === "GOOD" || payload.offeringType === "BOTH",
-      inventory: false,
-      pricing: false,
-      settlements: false,
-      reports: false,
-    };
-    if (Object.keys(expected).some((key) =>
-      capabilities[key] !== expected[key]))
+    if (capabilities.dashboard !== true ||
+      typeof capabilities.reports !== "boolean" ||
+      typeof capabilities.orders !== "boolean" ||
+      typeof capabilities.listings !== "boolean" ||
+      typeof capabilities.serviceListings !== "boolean" ||
+      typeof capabilities.inventory !== "boolean" ||
+      typeof capabilities.pricing !== "boolean" ||
+      typeof capabilities.settlements !== "boolean")
       return error("قابلیت‌های پنل فروشنده قابل تأیید نیست.", 503);
+
+    const goodsEnabled = payload.offeringType === "GOOD" ||
+      payload.offeringType === "BOTH";
+    const serviceEnabled = payload.offeringType === "SERVICE" ||
+      payload.offeringType === "BOTH";
+    if (capabilities.settlements !== capabilities.orders ||
+      capabilities.reports !== capabilities.orders ||
+      capabilities.listings !== capabilities.orders ||
+      capabilities.pricing !== capabilities.orders ||
+      capabilities.inventory !== (capabilities.orders && goodsEnabled) ||
+      capabilities.serviceListings !== (capabilities.orders && serviceEnabled))
+      return error("قابلیت‌های پنل فروشنده با وضعیت واقعی سرویس سازگار نیست.", 503);
 
     return NextResponse.json(payload, { headers: noStore });
   } catch {

@@ -154,6 +154,8 @@ public sealed class SellerIdentityStepApiTests
             legalName = "شرکت تست",
             representativeName = "نماینده تست",
             representativePhone = legalPhone,
+            legalRegistrationNumber = "۰۰۱۲۳",
+            legalEconomicCode = "۰۰۱۲۳۴۵۶",
             revision = 1
         });
         Assert.Equal(HttpStatusCode.OK, legalSaved.StatusCode);
@@ -170,6 +172,8 @@ public sealed class SellerIdentityStepApiTests
             .SingleAsync(x => x.AccountId == legalId);
         Assert.Equal("RECORDED", legalRow.IdentityStatus);
         Assert.Equal("12345678901", legalRow.LegalNationalId);
+        Assert.Equal("00123",legalRow.LegalRegistrationNumber);
+        Assert.Equal("00123456",legalRow.LegalEconomicCode);
         Assert.Null(legalRow.NaturalNationalCode);
         Assert.Equal(3, legalRow.CompletedStep);
 

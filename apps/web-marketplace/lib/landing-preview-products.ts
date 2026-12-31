@@ -33,6 +33,10 @@ export const LANDING_PREVIEW_CART_EVENT = "henna:landing-preview-cart-changed";
 const storageKey = "henna:landing-preview-cart:v1";
 const validProductIds = new Set(LANDING_PREVIEW_PRODUCTS.map((product) => product.id));
 
+export function landingPreviewAmount(value: string) {
+  return Number(value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٬,]/g, "")) || 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

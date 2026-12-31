@@ -1,0 +1,117 @@
+name: Publish approved Henna review assets
+on:
+  push:
+    branches: ['review/henna-20261231-1ee7945']
+    paths: ['.github/workflows/publish-20261231-review.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Verify the exact approved main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: '52967448040'
+          SOURCE_SHA: '1ee7945202b6be9408123fa37df80d8bbdbdfce1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+            test "$(jq -r .head_sha <<< "$meta")" = "$SOURCE_SHA"
+            test "$(jq -r .head_branch <<< "$meta")" = main
+            test "$(jq -r .event <<< "$meta")" = push
+            if [ "$(jq -r .status <<< "$meta")" = completed ]; then
+              test "$(jq -r .conclusion <<< "$meta")" = success
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - name: Download tested APKs and synthetic Chromium review images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: '52967448040'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist buyer seller
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-buyer-android-ci-debug-apk --dir buyer
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-seller-android-ci-debug-apk --dir seller
+          test -s buyer/app-release.apk
+          test -s seller/app-release.apk
+          cp buyer/app-release.apk dist/hana-buyer-preview.apk
+          cp seller/app-release.apk dist/hana-seller-preview.apk
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-workforce-cooperation-visuals --dir admin-screens
+          src=$(find admin-screens -type f -name 'admin-dashboard-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-dashboard-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-users-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-users-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-staff-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-staff-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-organization-directory-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-organization-directory-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-orders-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-orders-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-product-library-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-product-library-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-logistics-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-logistics-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-finance-overview-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-finance-overview-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-finance-payouts-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-finance-payouts-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-finance-mono-partnership-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-finance-mono-partnership-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-finance-bnpl-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-finance-bnpl-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-finance-sponsored-bnpl-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-finance-sponsored-bnpl-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-support-tickets-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-support-tickets-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-content-list-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-content-list-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-settings-integrations-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-settings-integrations-desktop.png'
+          src=$(find admin-screens -type f -name 'admin-dashboard-mobile.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/admin-admin-dashboard-mobile.png'
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-admin-ai-visuals --dir ai-screens
+          src=$(find ai-screens -type f -name 'admin-ai-overview-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-overview-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-credit-programs-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-credit-programs-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-credit-preview-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-credit-preview-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-sponsored-credit-preview-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-sponsored-credit-preview-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-training-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-training-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-outcomes-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-outcomes-desktop.png'
+          src=$(find ai-screens -type f -name 'admin-ai-comparison-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/ai-admin-ai-comparison-desktop.png'
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-organization-panel-visuals --dir org-screens
+          src=$(find org-screens -type f -name 'dashboard-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-dashboard-desktop.png'
+          src=$(find org-screens -type f -name 'enrollment-manual-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-enrollment-manual-desktop.png'
+          src=$(find org-screens -type f -name 'enrollment-bulk-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-enrollment-bulk-desktop.png'
+          src=$(find org-screens -type f -name 'monthly-support-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-monthly-support-desktop.png'
+          src=$(find org-screens -type f -name 'monthly-support-bulk-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-monthly-support-bulk-desktop.png'
+          src=$(find org-screens -type f -name 'monthly-support-mobile.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-monthly-support-mobile.png'
+          src=$(find org-screens -type f -name 'programs-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-programs-desktop.png'
+          src=$(find org-screens -type f -name 'organization-model-preview-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-organization-model-preview-desktop.png'
+          src=$(find org-screens -type f -name 'finance-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-finance-desktop.png'
+          src=$(find org-screens -type f -name 'reports-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-reports-desktop.png'
+          src=$(find org-screens -type f -name 'support-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-support-desktop.png'
+          src=$(find org-screens -type f -name 'account-desktop.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/org-account-desktop.png'
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name hana-seller-web-pages-visual --dir seller-screens
+          src=$(find seller-screens -type f -name 'seller-dashboard.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-dashboard.png'
+          src=$(find seller-screens -type f -name 'seller-orders.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-orders.png'
+          src=$(find seller-screens -type f -name 'seller-inventory.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-inventory.png'
+          src=$(find seller-screens -type f -name 'seller-pricing.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-pricing.png'
+          src=$(find seller-screens -type f -name 'seller-offers.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-offers.png'
+          src=$(find seller-screens -type f -name 'seller-reports.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-reports.png'
+          src=$(find seller-screens -type f -name 'seller-settlements.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-settlements.png'
+          src=$(find seller-screens -type f -name 'seller-bnpl-contracts.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-bnpl-contracts.png'
+          src=$(find seller-screens -type f -name 'seller-support.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-support.png'
+          src=$(find seller-screens -type f -name 'seller-profile.png' -print); test -n "$src" && test -f "$src"; cp "$src" 'dist/seller-seller-profile.png'
+          (cd dist && sha256sum *.apk *.png > SHA256SUMS.txt)
+          test "$(find dist -type f -name '*.png' | wc -l)" -eq 45
+          test "$(find dist -type f -name '*.apk' | wc -l)" -eq 2
+      - name: Publish immutable review assets, not a production release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: '1ee7945202b6be9408123fa37df80d8bbdbdfce1'
+          TAG: 'hana-review-1ee7945'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing review tag: refusing to overwrite"; exit 1
+          fi
+          gh release create "$TAG" dist/*.apk dist/*.png dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft --prerelease \
+            --title "Henna approved Android and UI review 1ee7945" \
+            --notes "Debug-signed, offline Android review APKs and screenshots generated by successful main CI run 52967448040. Synthetic data only. These are not production apps, live transactions, authenticated admin sessions, or store releases. SHA-256 checksums included."
+          count=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
+          test "$count" -eq 48
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease

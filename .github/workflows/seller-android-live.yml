@@ -1,0 +1,132 @@
+name: Seller installed Android workflow (disposable TLS fixture)
+on:
+  pull_request:
+    paths:
+      - 'apps/mobile-seller/**'
+      - 'apps/mobile-consumer/src/mobile-auth.ts'
+      - 'packages/**'
+      - 'tests/*seller*'
+      - '.github/workflows/seller-android-live.yml'
+permissions:
+  contents: read
+concurrency:
+  group: seller-installed-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  seller-installed-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_HANA_API_BASE_URL: https://10.0.2.2:18443
+      EXPO_PUBLIC_HANA_DEMO_LOGIN: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install dependencies and generate independent seller APK project
+        run: |
+          npm ci --no-audit --no-fund
+          node tools/mobile/generate-seller-icons.mjs
+          (cd apps/mobile-seller && npx expo prebuild --platform android --no-install)
+      - name: Generate scoped fixture TLS CA and restrict generated APK to HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/seller-fixture"
+          cd "$RUNNER_TEMP/seller-fixture"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout ca.key -out ca.crt -subj '/CN=Disposable Hana Android CI CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+          openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj '/CN=10.0.2.2'
+          printf 'subjectAltName=IP:10.0.2.2\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' > ext.cnf
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 1 -sha256 -extfile ext.cnf
+          cd "$GITHUB_WORKSPACE"
+          cp apps/mobile-seller/app.json "$RUNNER_TEMP/seller-fixture/prebuild-app.json"
+          python3 tests/configure-seller-android-fixture.py "$RUNNER_TEMP/seller-fixture/ca.crt"
+          cmp apps/mobile-seller/app.json "$RUNNER_TEMP/seller-fixture/prebuild-app.json"
+      - name: Install Expo-pinned NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk_version=27.1.12297006
+          ndk_dir="${ANDROID_HOME:?}/ndk/$ndk_version"
+          for attempt in 1 2 3; do
+            if test -f "$ndk_dir/source.properties" && grep -Fq "Pkg.Revision = $ndk_version" "$ndk_dir/source.properties"; then exit 0; fi
+            rm -rf "$ndk_dir"
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk_version" && test -f "$ndk_dir/source.properties" && grep -Fq "Pkg.Revision = $ndk_version" "$ndk_dir/source.properties"; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+      - name: Compile fixture-only release JS and Android application
+        working-directory: apps/mobile-seller/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's#services.gradle.org/distributions/#downloads.gradle.org/distributions/#' gradle/wrapper/gradle-wrapper.properties
+          if grep -q '^networkTimeout=' gradle/wrapper/gradle-wrapper.properties; then
+            sed -i 's/^networkTimeout=.*/networkTimeout=120000/' gradle/wrapper/gradle-wrapper.properties
+          else
+            printf '\nnetworkTimeout=120000\n' >> gradle/wrapper/gradle-wrapper.properties
+          fi
+          export GRADLE_OPTS="-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000"
+          for attempt in 1 2 3; do
+            log_file="$(mktemp)"
+            if ./gradlew :app:assembleRelease --no-daemon >"$log_file" 2>&1; then
+              tail -n 50 "$log_file"; rm -f "$log_file"; exit 0
+            fi
+            tail -n 100 "$log_file"
+            if ! grep -Eqi '(Read timed out|Connect timed out|Connection reset|HTTP response code: 50[234]|Could not GET|Could not download)' "$log_file"; then exit 1; fi
+            rm -f "$log_file"; sleep 15
+          done
+          exit 1
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start disposable HTTPS API for seller UI testing
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/seller-fixture"
+          python3 tests/seller-android-live-fixture.py "$dir/server.crt" "$dir/server.key" "$dir/state.json" >"$dir/fixture.log" 2>&1 &
+          echo $! >"$dir/pid"
+          for n in {1..30}; do
+            if curl -fsS --noproxy '*' --cacert "$dir/ca.crt" --connect-to 10.0.2.2:18443:127.0.0.1:18443 https://10.0.2.2:18443/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Install and exercise seller app with verified fixture session
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: bash tests/run-seller-android-live-fixtures.sh
+      - name: Retain UI screenshots only (not the fixture APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seller-android-live-fixture-screenshots
+          path: |
+            artifacts/seller-live-android/*.png
+            artifacts/seller-registration-android/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove disposable private key, generated trusted app, and server
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/seller-fixture"
+          if test -f "$dir/pid"; then kill "$(cat "$dir/pid")" || true; fi
+          rm -rf "$dir" apps/mobile-seller/android

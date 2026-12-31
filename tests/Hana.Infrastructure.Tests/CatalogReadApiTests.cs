@@ -69,8 +69,7 @@ public sealed class CatalogReadApiTests
             });
         db.Products.AddRange(
             NewProduct(liveProduct, liveCategory, "آزمون کالا ۵۰% ویژه",
-                CatalogProductKinds.Good, PublicationStates.Published, now,
-                "کیلوگرم", 1),
+                CatalogProductKinds.Good, PublicationStates.Published, now),
             NewProduct(serviceProduct, liveCategory, "آزمون خدمت حنا",
                 CatalogProductKinds.Service, PublicationStates.Published, now),
             NewProduct(hiddenProduct, liveCategory, "آزمون کالای پیش‌نویس",
@@ -90,38 +89,32 @@ public sealed class CatalogReadApiTests
 
         var listing = await client.GetFromJsonAsync<JsonElement>(
             productsUrl + "?categoryId=" + liveCategory);
-        Assert.Equal(1, listing.GetProperty("total").GetInt32());
-        Assert.Equal(1, listing.GetProperty("items").GetArrayLength());
+        Assert.Equal(2, listing.GetProperty("total").GetInt32());
+        Assert.Equal(2, listing.GetProperty("items").GetArrayLength());
         Assert.Equal(1, listing.GetProperty("page").GetInt32());
         Assert.Equal(20, listing.GetProperty("pageSize").GetInt32());
-        Assert.DoesNotContain(listing.GetProperty("items").EnumerateArray(),
-            x => x.GetProperty("id").GetGuid() == serviceProduct);
         Assert.DoesNotContain(listing.GetProperty("items").EnumerateArray(),
             x => x.GetProperty("id").GetGuid() == hiddenProduct);
         Assert.DoesNotContain(listing.GetProperty("items").EnumerateArray(),
             x => x.GetProperty("id").GetGuid() == hiddenByCategoryProduct);
-        var publicGood = listing.GetProperty("items").EnumerateArray()
-            .Single(x => x.GetProperty("id").GetGuid() == liveProduct);
-        Assert.Equal("کیلوگرم", publicGood.GetProperty("unitName").GetString());
-        Assert.Equal(1, publicGood.GetProperty("quantityScale").GetInt16());
         Assert.All(listing.GetProperty("items").EnumerateArray(), x =>
         {
             Assert.False(x.TryGetProperty("price", out _));
             Assert.False(x.TryGetProperty("sellerId", out _));
             Assert.False(x.TryGetProperty("stock", out _));
             Assert.False(x.TryGetProperty("state", out _));
+            Assert.Equal(JsonValueKind.Null, x.GetProperty("imageUrl").ValueKind);
+            Assert.False(x.TryGetProperty("primaryMediaAssetId", out _));
+            Assert.False(x.TryGetProperty("imageAssetId", out _));
         });
 
         var exact = await client.GetFromJsonAsync<JsonElement>(
             productsUrl + "/" + liveProduct);
         Assert.Equal(liveProduct, exact.GetProperty("id").GetGuid());
         Assert.Equal("GOOD", exact.GetProperty("kind").GetString());
-        Assert.Equal("کیلوگرم", exact.GetProperty("unitName").GetString());
-        Assert.Equal(1, exact.GetProperty("quantityScale").GetInt16());
         Assert.False(exact.TryGetProperty("price", out _));
+        Assert.Equal(JsonValueKind.Null, exact.GetProperty("imageUrl").ValueKind);
 
-        Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync(productsUrl + "/" + serviceProduct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.GetAsync(productsUrl + "/" + hiddenProduct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
@@ -138,8 +131,8 @@ public sealed class CatalogReadApiTests
             .GetProperty("id").GetGuid());
         var pageTwo = await client.GetFromJsonAsync<JsonElement>(
             productsUrl + "?categoryId=" + liveCategory + "&page=2&pageSize=1");
-        Assert.Equal(1, pageTwo.GetProperty("total").GetInt32());
-        Assert.Equal(0, pageTwo.GetProperty("items").GetArrayLength());
+        Assert.Equal(2, pageTwo.GetProperty("total").GetInt32());
+        Assert.Equal(1, pageTwo.GetProperty("items").GetArrayLength());
         Assert.Equal(2, pageTwo.GetProperty("page").GetInt32());
 
         Assert.Equal(HttpStatusCode.BadRequest,
@@ -165,12 +158,10 @@ public sealed class CatalogReadApiTests
 
     private static ProductRecord NewProduct(
         Guid id, Guid categoryId, string name, string kind,
-        string state, DateTimeOffset created, string? unitName = null,
-        short? quantityScale = null) => new()
+        string state, DateTimeOffset created) => new()
     {
         Id = id, CategoryId = categoryId, Name = name,
         Description = "شرح آزمایشی بدون قیمت و پیشنهاد فروشنده",
-        Kind = kind, State = state, CreatedAtUtc = created,
-        UnitName = unitName, QuantityScale = quantityScale
+        Kind = kind, State = state, CreatedAtUtc = created
     };
 }

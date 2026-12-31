@@ -37,8 +37,3 @@ public static class CatalogMediaReviewStates
     public const string Approved = "APPROVED";
     public const string Rejected = "REJECTED";
 }
-
-public static class CatalogMediaStorageLimits
-{
-    public const int MaxImageBytes = 5 * 1024 * 1024;
-}

@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3006";
@@ -30,11 +31,17 @@ let writes = 0;
 let provinceReads = 0;
 let cityReads = 0;
 let apiRequests = 0;
+let firstFinalSubmit = null;
+let finalSubmitAttempts = 0;
 
 function json(data, status = 200) {
   return { status, contentType: "application/json; charset=utf-8",
     headers: { "Cache-Control": "no-store" }, body: JSON.stringify(data) };
 }
+const tilePng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
+  "base64");
+let sellerMapTileReads = 0;
 
 async function fakeApi(route) {
   const req = route.request();
@@ -138,9 +145,9 @@ async function fakeApi(route) {
     const body = req.postDataJSON();
     assert.equal(body.categoryId, businessCategoryId);
     assert.equal(body.businessName, "کسب‌وکار مرورگر");
-    assert.equal(body.description, "فروش کالاهای محلی در مرورگر CI");
+    assert.equal(body.description, "ارائه کالا و خدمات محلی در مرورگر CI");
     assert.equal(body.businessPhone, "02112345678");
-    assert.equal(body.offeringType, "GOOD");
+    assert.equal(body.offeringType, "BOTH");
     assert.equal(body.revision, draft?.revision);
     assert.equal(draft?.completedStep, 3);
     draft = {
@@ -169,16 +176,18 @@ async function fakeApi(route) {
     req.method() === "PUT") {
     assert.ok(signedIn, "anonymous form must never save activity area");
     const body = req.postDataJSON();
-    assert.deepEqual(body, {
-      provinceId,
-      cityId,
-      address: "خیابان آزادی، پلاک ۱۲",
-      activityHours: "شنبه تا پنجشنبه، ۸ تا ۲۲",
-      sellerDelivery: true,
-      pickup: true,
-      serviceArea: "کل شهر",
-      revision: draft?.revision,
-    });
+    assert.equal(body.provinceId, provinceId);
+    assert.equal(body.cityId, cityId);
+    assert.equal(body.address, "خیابان آزادی، پلاک ۱۲");
+    assert.equal(body.activityHours, "شنبه تا پنجشنبه، ۸ تا ۲۲");
+    assert.equal(body.sellerDelivery, true);
+    assert.equal(body.pickup, true);
+    assert.equal(body.serviceArea, "کل شهر");
+    assert.equal(body.revision, draft?.revision);
+    assert.equal(typeof body.latitude, "number");
+    assert.equal(typeof body.longitude, "number");
+    assert.ok(body.latitude >= -90 && body.latitude <= 90);
+    assert.ok(body.longitude >= -180 && body.longitude <= 180);
     assert.equal(draft?.completedStep, 4);
     draft = {
       ...draft,
@@ -187,6 +196,8 @@ async function fakeApi(route) {
       activityCityId: cityId,
       activityCityName: city.name,
       activityAddress: body.address,
+      activityLatitude: body.latitude,
+      activityLongitude: body.longitude,
       activityHours: body.activityHours,
       sellerDelivery: body.sellerDelivery,
       pickup: body.pickup,
@@ -201,6 +212,8 @@ async function fakeApi(route) {
       province: { id: provinceId, name: province.name },
       city: { id: cityId, name: city.name },
       address: draft.activityAddress,
+      latitude: draft.activityLatitude,
+      longitude: draft.activityLongitude,
       activityHours: draft.activityHours,
       sellerDelivery: true,
       pickup: true,
@@ -248,11 +261,19 @@ async function fakeApi(route) {
   }
   if (path === "/api/seller/registration" && req.method() === "POST") {
     assert.ok(signedIn, "anonymous form must never submit seller registration");
+    finalSubmitAttempts++;
     const body = req.postDataJSON();
+    const current = { body: req.postData() };
     assert.equal(body.revision, draft?.revision);
     assert.equal(body.confirmed, true);
     assert.match(body.idempotencyKey,
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    if (finalSubmitAttempts === 1) {
+      firstFinalSubmit = current;
+      return route.fulfill(json({ message: "unknown outcome" }, 503));
+    }
+    assert.deepEqual(current, firstFinalSubmit,
+      "final seller submit after reload must retain exact body and idempotency key");
     draft = {
       ...draft,
       status: "SUBMITTED",
@@ -297,6 +318,16 @@ async function fakeApi(route) {
       ],
     }));
   }
+  if(path==="/api/seller/commerce/availability"&&req.method()==="GET"){
+    assert.equal(req.headers()["x-hana-expected-account"],cityId);
+    if(!signedIn||!draft?.activatedAtUtc||draft.reviewStatus!=="APPROVED")return route.fulfill(json({},403));
+    return route.fulfill(json({sellerId:cityId,acceptingOrders:true,version:0,updatedAtUtc:null}));
+  }
+  if (path === "/api/seller/commerce/report" && req.method() === "GET") {
+    assert.equal(req.headers()["x-hana-expected-account"], cityId);
+    if (!signedIn || !draft?.activatedAtUtc || draft.reviewStatus !== "APPROVED") return route.fulfill(json({},403));
+    return route.fulfill(json({orders:0,paid:0,preparing:0,readyForPickup:0,collected:0,cancelled:0,grossRial:0,openIncidents:0,incidentRefundRial:0,preparedSettlements:0,settlementGrossRial:0,settlementRefundRial:0,settlementPenaltyRial:0,settlementFeeRial:0,settlementNetRial:0,financeReviewRequired:0}));
+  }
   if (path === "/api/seller/access" && req.method() === "GET") {
     if (!signedIn)
       return route.fulfill(json({
@@ -318,12 +349,13 @@ async function fakeApi(route) {
       activityCityId: draft.activityCityId,
       capabilities: {
         dashboard: true,
-        orders: false,
+        orders: true,
         listings: true,
-        inventory: false,
-        pricing: false,
-        settlements: false,
-        reports: false,
+        serviceListings: false,
+        inventory: true,
+        pricing: true,
+        settlements: true,
+        reports: true,
       },
     }));
   }
@@ -353,7 +385,7 @@ async function startWeb() {
     if (web.exitCode !== null)
       throw Error("Next exited before ready: " + webLogs);
     try {
-      if ((await fetch(base + "/seller/register/account", {
+      if ((await fetch(base + "/seller/register", {
         signal: AbortSignal.timeout(1000),
       })).ok) return;
     } catch { /* wait */ }
@@ -369,31 +401,52 @@ async function main() {
     viewport: { width: 1365, height: 900 },
     locale: "fa-IR",
   });
+  await context.route("https://tile.openstreetmap.org/**", route => {
+    sellerMapTileReads++;
+    return route.fulfill({
+      status: 200, contentType: "image/png", body: tilePng,
+    });
+  });
   await context.route("**/api/**", fakeApi);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on("pageerror", err => { pageErrors.push(err.message); });
 
-  // The public footer must lead to a dedicated seller login using the real
-  // OTP gateway, not to a Figma-only seller demo or a buyer registration flow.
+  // Buyer footer → real seller OTP login, not a preview or account-free registration.
   await page.goto(base + "/");
-  const sellerPortalLink = page.getByRole("link", {
+  for (const width of [320, 390, 768, 1365]) {
+    await page.setViewportSize({ width, height: 900 });
+    const logos = page.locator('img[src="/hana-logo.png"]');
+    assert.equal(await logos.count(), 2);
+    for (const logo of await logos.all()) {
+      await logo.scrollIntoViewIfNeeded();
+      await logo.evaluate((image) => image.decode());
+      const sizing = await logo.evaluate((image) => {
+        const { width, height, left, right } = image.getBoundingClientRect();
+        return { width, height, left, right, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+      });
+      assert.equal(sizing.naturalWidth / sizing.naturalHeight, 2.5);
+      assert.ok(sizing.width > 0 && sizing.width * 2 <= sizing.naturalWidth + 1);
+      assert.ok(Math.abs(sizing.width / sizing.height - 2.5) < 0.02);
+      assert.ok(sizing.left >= 0 && sizing.right <= width + 1);
+    }
+    assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const sellerPanelLink = page.getByRole("link", {
     name: "پنل پذیرندگان", exact: true,
   });
-  assert.equal(await sellerPortalLink.getAttribute("href"), "/seller/login");
-  await sellerPortalLink.click();
+  assert.equal(await sellerPanelLink.getAttribute("href"), "/seller/login");
+  await sellerPanelLink.click();
   await page.waitForURL("**/seller/login");
-  await page.getByRole("heading", {
-    name: "ورود به پنل پذیرندگان",
-  }).waitFor();
+  await page.getByRole("heading", { name: "ورود به پنل پذیرندگان" }).waitFor();
   await page.locator("#auth-phone").waitFor();
   assert.equal(await page.getByRole("link", {
     name: "ثبت‌نام پذیرنده جدید",
   }).getAttribute("href"), "/seller/register");
-  assert.equal(writes, 0, "seller login screen must have no commerce writes");
+  assert.equal(writes, 0);
 
-  // Direct /seller visits cannot reveal the removed 401 access-gate card.
   await page.goto(base + "/seller");
   await page.waitForURL("**/seller/login");
   await page.getByRole("heading", { name: "ورود به پنل پذیرندگان" }).waitFor();
@@ -402,17 +455,17 @@ async function main() {
 
   // Signed-out seller must redirect to the EXACT approved web auth flow;
   // it cannot edit a draft, guess revision zero or invent an authenticated UI.
-  await page.goto(base + "/seller/register/account");
+  await page.goto(base + "/seller/register");
   await page.getByText("برای ذخیره پیش‌نویس ابتدا").waitFor();
   assert.equal(await page.locator("#store-name").isDisabled(), true);
   assert.equal(writes, 0);
   await page.getByRole("link", { name: "وارد حساب حنا شوید" }).click();
-  await page.waitForURL("**/auth?returnTo=%2Fseller%2Fregister%2Faccount");
+  await page.waitForURL("**/auth?returnTo=%2Fseller%2Fregister");
   await page.locator("#auth-phone").fill("۰۹۱۲۳۴۵۶۷۸۹");
   await page.getByRole("button", { name: "دریافت کد تأیید" }).click();
   await page.locator("#auth-code").fill("۱۲۳۴۵۶");
-  await page.getByRole("button", { name: "ورود و ادامه" }).click();
-  await page.waitForURL("**/seller/register/account");
+  await page.getByRole("button", { name: "تأیید کد و ورود" }).click();
+  await page.waitForURL("**/seller/register");
   await page.locator("#store-name").waitFor({ state: "visible" });
   await page.locator("#store-name").waitFor({ state: "attached" });
   await page.waitForFunction(() =>
@@ -476,7 +529,7 @@ async function main() {
   const otherTab = await context.newPage();
   otherTab.setDefaultTimeout(10000);
   otherTab.on("pageerror", err => { pageErrors.push(err.message); });
-  await otherTab.goto(base + "/seller/register/account");
+  await otherTab.goto(base + "/seller/register");
   await otherTab.waitForFunction(() =>
     document.querySelector("#store-name")?.value === "فروشگاه مرورگر");
   await page.locator("#store-name").fill("فروشگاه پنجره اول");
@@ -536,15 +589,15 @@ async function main() {
     await dialog.dismiss();
   });
   await page.getByRole("link", {
-    name: "حساب کاربری", exact: true,
+    name: "ورود / ثبت‌نام", exact: true,
   }).click();
   assert.equal(confirmCount, 1);
-  assert.equal(new URL(page.url()).pathname, "/seller/register/account");
+  assert.equal(new URL(page.url()).pathname, "/seller/register");
   assert.equal(await page.locator("#store-address").inputValue(),
     "نشانی ذخیره نشده");
 
-  // Figma step 2 is the next reachable state. Refresh the clean tab
-  // after the concurrent save so applicant type uses the exact latest revision.
+  // Refresh the clean tab after the concurrent save so submission and
+  // applicant type use the exact latest revision.
   await otherTab.reload();
   await otherTab.waitForFunction(() =>
     document.querySelector("#store-name")?.value === "فروشگاه پنجره اول");
@@ -595,11 +648,11 @@ async function main() {
   await otherTab.locator("#seller-business-name")
     .fill("کسب‌وکار مرورگر");
   await otherTab.locator("#seller-business-description")
-    .fill("فروش کالاهای محلی در مرورگر CI");
+    .fill("ارائه کالا و خدمات محلی در مرورگر CI");
   await otherTab.locator("#seller-business-phone")
     .fill("۰۲۱۱۲۳۴۵۶۷۸");
   await otherTab.getByRole("button", {
-    name: "فروش کالا", exact: true,
+    name: "کالا و خدمت", exact: true,
   }).click();
 
   await otherTab.getByRole("button", {
@@ -610,7 +663,7 @@ async function main() {
   }).waitFor();
   assert.equal(draft.businessCategoryId, businessCategoryId);
   assert.equal(draft.businessPhone, "02112345678");
-  assert.equal(draft.offeringType, "GOOD");
+  assert.equal(draft.offeringType, "BOTH");
   assert.equal(draft.completedStep, 4);
   assert.equal(draft.revision, 6);
   await otherTab.locator(".seller-business__completed").getByText("دسته‌بندی مرورگر CI", { exact: true }).waitFor();
@@ -630,9 +683,23 @@ async function main() {
   await otherTab.getByLabel("ارسال توسط فروشنده").check();
   await otherTab.getByLabel("تحویل حضوری").check();
   await otherTab.locator("#seller-service-area").fill("کل شهر");
-  await otherTab.getByText(
-    "نقشه تعاملی حنا هنوز به قرارداد مختصات متصل نشده است.",
-  ).waitFor();
+  await otherTab.getByRole("button", {
+    name: "باز کردن نقشه",
+  }).click();
+  const activityMap = otherTab.getByRole("application", {
+    name: "انتخاب موقعیت محل فعالیت فروشنده روی نقشه",
+  });
+  await activityMap.waitFor();
+  const activityMapBox = await activityMap.boundingBox();
+  assert.ok(activityMapBox);
+  await otherTab.mouse.click(
+    activityMapBox.x + activityMapBox.width * 0.64,
+    activityMapBox.y + activityMapBox.height * 0.46,
+  );
+  await otherTab.getByText("مختصات انتخاب‌شده:", {
+    exact: false,
+  }).waitFor();
+  assert.ok(sellerMapTileReads > 0);
 
   await otherTab.getByRole("button", {
     name: "ذخیره و ادامه", exact: true,
@@ -644,6 +711,10 @@ async function main() {
   assert.equal(draft.revision, 7);
   assert.equal(draft.activityProvinceId, provinceId);
   assert.equal(draft.activityCityId, cityId);
+  assert.equal(typeof draft.activityLatitude, "number");
+  assert.equal(typeof draft.activityLongitude, "number");
+  assert.ok(Math.abs(draft.activityLatitude) <= 90);
+  assert.ok(Math.abs(draft.activityLongitude) <= 180);
   assert.equal(draft.sellerDelivery, true);
   assert.equal(draft.pickup, true);
   await otherTab.getByText("مرحله بعد «اطلاعات تکمیلی» است.").waitFor();
@@ -654,6 +725,8 @@ async function main() {
   await otherTab.reload();
   await otherTab.locator(".seller-activity__completed")
     .getByText("شهر مرورگر CI", { exact: false }).waitFor();
+  await otherTab.locator(".seller-activity__completed")
+    .getByText("مختصات", { exact: true }).waitFor();
 
   await otherTab.getByRole("heading", {
     name: "اطلاعات تکمیلی",
@@ -687,6 +760,9 @@ async function main() {
   await otherTab.getByRole("heading", {
     name: "بازبینی اطلاعات وارد شده",
   }).waitFor();
+  mkdirSync("artifacts/seller-web-pages",{recursive:true});
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-review.png",animations:"disabled",fullPage:true});
   const finalSubmit = otherTab.getByRole("button", {
     name: "ثبت نهایی درخواست",
   });
@@ -695,8 +771,25 @@ async function main() {
   await otherTab.getByLabel("صحت اطلاعات واردشده را تأیید می‌کنم.").check();
   assert.equal(await finalSubmit.isDisabled(), false);
   await finalSubmit.click();
-  await otherTab.getByText("درخواست ثبت شد", { exact: true })
-    .waitFor();
+  await otherTab.getByText("نتیجه ثبت نهایی قطعی نیست", {
+    exact: false,
+  }).waitFor();
+  assert.equal(finalSubmitAttempts, 1);
+  assert.equal(draft.status, "DRAFT");
+  assert.equal(draft.revision, 8);
+
+  await otherTab.reload();
+  await otherTab.getByRole("heading", {
+    name: "بازبینی اطلاعات وارد شده",
+  }).waitFor();
+  await otherTab.getByRole("button", {
+    name: "تکرار امن ثبت نهایی",
+  }).waitFor();
+  await otherTab.getByRole("button", {
+    name: "تکرار امن ثبت نهایی",
+  }).click();
+  await otherTab.getByRole("heading", { name: "درخواست ثبت شد" }).waitFor();
+  assert.equal(finalSubmitAttempts, 2);
   assert.equal(draft.status, "SUBMITTED");
   assert.equal(draft.revision, 9);
   assert.equal(draft.accuracyConfirmedAtUtc, "2026-09-25T12:30:00Z");
@@ -708,37 +801,30 @@ async function main() {
     name: "مشاهده وضعیت درخواست",
   }).click();
   await otherTab.waitForURL("**/seller/register/status");
-  const actualStatus = otherTab.locator(".seller-status-actual");
-  await actualStatus.locator("summary").waitFor();
-  await actualStatus.locator("summary").click();
-  await actualStatus.getByText(/HNA-A۱B۲C۳D۴E۵F۶۰۷۱۸/).waitFor();
-  const underReviewOverall = actualStatus.locator(
-    ".seller-status-actual__content p",
-  ).filter({ hasText: "وضعیت درخواست:" });
-  await underReviewOverall.waitFor();
-  assert.match(await underReviewOverall.innerText(),
-    /وضعیت درخواست:\s*در حال بررسی/);
-  const underReviewStep = actualStatus.locator(
-    ".seller-status-actual__content p",
-  ).filter({ hasText: "بررسی درخواست:" });
-  await underReviewStep.waitFor();
-  assert.match(await underReviewStep.innerText(),
-    /بررسی درخواست:\s*در حال بررسی/);
-  assert.equal(await actualStatus.getByRole("link", {
+  await otherTab.getByRole("heading", {
+    name: "درخواست در حال بررسی است",
+  }).waitFor();
+  await otherTab.getByText("کد پیگیری: HNA-A1B2C3D4E5F60718", {
+    exact: true,
+  }).waitFor();
+  await otherTab.getByText("بررسی درخواست", { exact: true }).waitFor();
+  await otherTab.evaluate(()=>document.fonts.ready);
+  await otherTab.screenshot({path:"artifacts/seller-web-pages/registration-status.png",animations:"disabled",fullPage:true});
+  const panelButton = otherTab.getByRole("button", {
     name: "ورود به پنل فروشنده",
-  }).count(), 0, "under-review accounts must not receive seller panel access");
+  });
+  assert.equal(await panelButton.isDisabled(), true);
 
-  // Authenticated users without activated seller access must not be sent
-  // back to login (which would loop); show actual registration status.
+  // Authenticated, unactivated seller must not loop through login.
   await otherTab.goto(base + "/seller");
   await otherTab.waitForURL("**/seller/register/status");
-  await otherTab.locator(".seller-status-actual").waitFor();
+  await otherTab.getByRole("heading", { name: "درخواست در حال بررسی است" }).waitFor();
   assert.equal(await otherTab.locator(".seller-panel-denied").count(), 0);
 
   await otherTab.reload();
-  const refreshedStatus = otherTab.locator(".seller-status-actual");
-  await refreshedStatus.locator("summary").click();
-  await refreshedStatus.getByText(/HNA-A۱B۲C۳D۴E۵F۶۰۷۱۸/).waitFor();
+  await otherTab.getByText("کد پیگیری: HNA-A1B2C3D4E5F60718", {
+    exact: true,
+  }).waitFor();
 
   draft = {
     ...draft,
@@ -748,15 +834,10 @@ async function main() {
     activatedAtUtc: "2026-09-25T13:45:00Z",
   };
   await otherTab.reload();
-  const approvedStatus = otherTab.locator(".seller-status-actual");
-  await approvedStatus.locator("summary").click();
-  const approvedOverall = approvedStatus.locator(
-    ".seller-status-actual__content p",
-  ).filter({ hasText: "وضعیت درخواست:" });
-  await approvedOverall.waitFor();
-  assert.match(await approvedOverall.innerText(),
-    /وضعیت درخواست:\s*تأیید شده/);
-  const panelLink = approvedStatus.getByRole("link", {
+  await otherTab.getByRole("heading", {
+    name: "درخواست فروشندگی تأیید شده است",
+  }).waitFor();
+  const panelLink = otherTab.getByRole("link", {
     name: "ورود به پنل فروشنده",
   });
   await panelLink.waitFor();
@@ -768,18 +849,19 @@ async function main() {
   await otherTab.getByText("کسب‌وکار مرورگر", {
     exact: true,
   }).first().waitFor();
-  await otherTab.getByText("فروشگاه پنجره اول", {
+  await otherTab.locator(".seller-panel__business-card").getByText("فروشگاه پنجره اول", {
     exact: true,
   }).waitFor();
+  await otherTab.getByRole("complementary").getByText("فروشگاه پنجره اول", {exact:true}).waitFor();
   assert.equal(await otherTab.getByText("هنوز متصل نشده", {
     exact: true,
-  }).count(), 5);
+  }).count(), 0);
   await otherTab.getByText("دسترسی فروشندگی فعال است.", {
     exact: true,
   }).waitFor();
 
-  // An already signed-in, activated seller goes through the dedicated
-  // login gate and reaches the protected operational panel, not a preview.
+  // An already activated seller reaches the guarded operational panel
+  // after the dedicated seller OTP session check.
   await otherTab.goto(base + "/seller/login");
   await otherTab.waitForURL("**/seller");
   await otherTab.getByRole("heading", {

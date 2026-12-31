@@ -5,9 +5,25 @@ import { safeApiBaseUrl } from "./api-base.ts";
  * stocked, deliverable or purchasable offer from an approved seller.
  */
 export type CatalogCategory = { id: string; name: string; slug: string };
+/** Only a uniquely matching published category can supply a user-facing label.
+ * Missing, ambiguous or non-human identifiers never become a fallback name.
+ */
+export function publishedCategoryName(
+  categoryId: string, categories: readonly CatalogCategory[],
+): string | null {
+  const matches = categories.filter(item => item.id.toLowerCase() === categoryId.toLowerCase());
+  if (matches.length !== 1) return null;
+  const name = matches[0].name.trim();
+  return name && !validMobileCatalogId(name) ? name : null;
+}
 export type CatalogProduct = {
   id: string; categoryId: string; name: string;
-  kind: "GOOD"; description: string | null;
+  kind: "GOOD" | "SERVICE"; description: string | null;
+  imageUrl?: string | null;
+};
+export type CatalogServiceListing = {
+  id: string; sellerId: string; productId: string; priceRial: number;
+  availabilityNote: string; version: number; storeName: string;
 };
 export type CatalogPage = {
   items: CatalogProduct[]; page: number; pageSize: number; total: number;
@@ -34,6 +50,13 @@ const validId = (raw: unknown): raw is string =>
   typeof raw === "string" && uuid.test(raw) &&
   raw !== "00000000-0000-0000-0000-000000000000";
 
+const imagePrefix = "/api/v1/catalog/media/";
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export function validMobileCatalogImagePath(raw: unknown): raw is string {
+  return typeof raw === "string" && raw.startsWith(imagePrefix) &&
+    raw.length === imagePrefix.length + 36 && validId(raw.slice(imagePrefix.length));
+}
+
 function category(raw: unknown): CatalogCategory | null {
   const value = record(raw);
   return value && validId(value.id) &&
@@ -45,7 +68,8 @@ function product(raw: unknown): CatalogProduct | null {
   const value = record(raw);
   if (!value || !validId(value.id) || !validId(value.categoryId) ||
     !boundedText(value.name, 200) ||
-    value.kind !== "GOOD" ||
+    (value.kind !== "GOOD" && value.kind !== "SERVICE") ||
+    (Object.hasOwn(value, "imageUrl") && value.imageUrl !== null && !validMobileCatalogImagePath(value.imageUrl)) ||
     (value.description !== null &&
       (typeof value.description !== "string" ||
         value.description.length > 2000)))
@@ -53,6 +77,7 @@ function product(raw: unknown): CatalogProduct | null {
   return {
     id: value.id, categoryId: value.categoryId, name: value.name,
     kind: value.kind, description: value.description,
+    ...(Object.hasOwn(value, "imageUrl") ? { imageUrl: typeof value.imageUrl === "string" ? value.imageUrl : null } : {}),
   };
 }
 
@@ -80,6 +105,30 @@ function products(raw: unknown): CatalogPage | null {
   return {
     items, page: value.page, pageSize: value.pageSize, total: value.total,
   };
+}
+
+function serviceListings(
+  raw: unknown, requestedProductId: string,
+): CatalogServiceListing[] | null {
+  const value=record(raw);
+  if(!value || value.page!==1 || value.pageSize!==20 ||
+    !Array.isArray(value.items) || value.items.length>20) return null;
+  const items:CatalogServiceListing[]=[];
+  for(const rawItem of value.items){
+    const item=record(rawItem);
+    if(!item || item.published!==true || !validId(item.id) ||
+      !validId(item.sellerId) || item.productId!==requestedProductId ||
+      !boundedInt(item.priceRial,1,Number.MAX_SAFE_INTEGER) ||
+      !boundedText(item.availabilityNote,500) ||
+      !boundedInt(item.version,1,2147483647) ||
+      !boundedText(item.storeName,200)) return null;
+    items.push({
+      id:item.id,sellerId:item.sellerId,productId:requestedProductId,
+      priceRial:item.priceRial,availabilityNote:item.availabilityNote,
+      version:item.version,storeName:item.storeName,
+    });
+  }
+  return items;
 }
 
 export type CatalogQuery = {
@@ -146,6 +195,57 @@ export class MobileCatalogClient {
     }
   }
 
+  /** Fetch a public image only from the configured catalog origin. Native Image
+   * receives local data, never an arbitrary network URL or bearer credential.
+   * The backend performs the authoritative checksum and full image decode.
+   */
+  async image(path: unknown, signal?: AbortSignal): Promise<CatalogResult<string>> {
+    if (!validMobileCatalogImagePath(path)) return { status: "invalid" };
+    if (!this.base) return { status: "unavailable" };
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 8000);
+    const target = this.base + path;
+    try {
+      const response = await this.fetchFn(target, {
+        method: "GET", credentials: "omit", cache: "no-store", redirect: "error",
+        headers: { Accept: "image/png, image/jpeg, image/webp", "Cache-Control": "no-store" },
+        signal: controller.signal,
+      });
+      if (response.redirected || (response.url && response.url !== target))
+        return { status: "unavailable" };
+      if (response.status === 404) return { status: "notFound" };
+      const mime = response.headers.get("content-type");
+      const size = Number(response.headers.get("content-length"));
+      if (response.status !== 200 || !boundedInt(size, 1, MAX_IMAGE_BYTES) ||
+        (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp"))
+        return { status: "unavailable" };
+      // React Native fetch may not expose streaming response bodies. Require
+      // the backend's length header and independently check the actual bytes.
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (controller.signal.aborted || bytes.length !== size)
+        return { status: "unavailable" };
+      const starts = (prefix: number[], at = 0) =>
+        prefix.every((byte, i) => bytes[at + i] === byte);
+      if (!(mime === "image/png" ? starts([137,80,78,71,13,10,26,10])
+        : mime === "image/jpeg" ? starts([255,216,255])
+        : starts([82,73,70,70]) && starts([87,69,66,80],8)))
+        return { status: "unavailable" };
+      // Keep binary-to-string conversion bounded per chunk.
+      const parts: string[] = [];
+      for (let i = 0; i < bytes.length; i += 8192)
+        parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+      return { status: "ok", data: "data:" + mime + ";base64," + btoa(parts.join("")) };
+    } catch {
+      return { status: "unavailable" };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+  }
+
   categories(signal?: AbortSignal): Promise<CatalogResult<CatalogCategory[]>> {
     return this.get("/api/v1/catalog/categories", categories, false, signal);
   }
@@ -173,5 +273,14 @@ export class MobileCatalogClient {
   detail(id: string, signal?: AbortSignal): Promise<CatalogResult<CatalogProduct>> {
     if (!validId(id)) return Promise.resolve({ status: "invalid" });
     return this.get("/api/v1/catalog/products/" + id, product, true, signal);
+  }
+
+  serviceListings(
+    productId:string, signal?:AbortSignal,
+  ):Promise<CatalogResult<CatalogServiceListing[]>> {
+    if(!validId(productId))return Promise.resolve({status:"invalid"});
+    return this.get(
+      "/api/v1/service-listings?productId="+encodeURIComponent(productId)+"&page=1",
+      raw=>serviceListings(raw,productId),false,signal);
   }
 }

@@ -1,7 +1,5 @@
-import { OrganizationPrograms } from "../../../components/organization-programs";
-
-export const dynamic = "force-dynamic";
+import { OrganizationDashboard } from "../../../components/organization-dashboard";
 
 export default function OrganizationProgramsPage() {
-  return <OrganizationPrograms />;
+  return <OrganizationDashboard view="programs" />;
 }

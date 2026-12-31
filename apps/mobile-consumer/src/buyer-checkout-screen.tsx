@@ -1,518 +1,96 @@
-import { useState } from "react";
-import {
-  Alert, Image, Pressable, ScrollView, StatusBar, StyleSheet, View,
-} from "react-native";
+import {addressTitle} from "../../../packages/buyer-commerce/saved-addresses.ts";
+import { useEffect, useState } from "react";
+import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-import { Text } from "./typography";
-import { BuyerOrderTrackingScreen } from "./buyer-order-tracking-screen";
-import { BuyerOrdersScreen } from "./buyer-orders-screen";
-import { BuyerAccountScreen } from "./buyer-account-screen";
-import { BuyerAddressesScreen } from "./buyer-addresses-screen";
-import { BuyerCreditsPlansScreen } from "./buyer-credits-plans-screen";
-import { BuyerSocialParticipationScreen } from "./buyer-social-participation-screen";
-import { BuyerSupportScreen } from "./buyer-support-screen";
-import { BuyerNotificationsScreen } from "./buyer-notifications-screen";
-import { BuyerAuthScreen } from "./buyer-auth-screen";
-import { BuyerCompleteProfileScreen } from "./buyer-complete-profile-screen";
-
-const logo = require("../assets/home-logo-badge.png");
-const backIcon = require("../assets/home-icon-arrow-left.png");
-const mapPinIcon = require("../assets/checkout-map-pin.png");
-const truckIcon = require("../assets/checkout-truck.png");
-const userIcon = require("../assets/figma-nav-user.png");
-const ordersIcon = require("../assets/figma-nav-receipt.png");
-const cartIcon = require("../assets/figma-nav-cart.png");
-const homeIcon = require("../assets/figma-nav-home.png");
-const successCheckIcon = { uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAxklEQVRYhe2VQQrCMBBFsxbbSQuC4Dl6CTd1k0X+SD2Dl3XReyjqRhmFCo3VVUaEeQeY/9LmT5wzDEOBeQgLAvYlc+O0qbtuRYyeGLcS8UhA9ZNwEgHGSU2gHoUT4+KBViV8tgtLAg5DOOKVtnFj4f/x2UvmRjor3VW/cARUj64+h/QyWC18EJCuvoZ9lMhSNQ+0MuibRNaeFzGuCThPSaj0vJiQUF0y/s3vUF+vPpXQ3+0+ldALT+6E5sMyRk6tfnLDMFxm7mc9za+xWwOVAAAAAElFTkSuQmCC" };
-const successBackIcon = { uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAV0lEQVQ4jWNgGAU0A7yRkV58UZGf+CIjM6ljYFSUD3901D8Q5ouOzKKKofxRUakIQyNyR5ihfNGRWVQNUz5qGsiP7OWYyJxhahgvtRM2L7Wz3ihgIBYAAFeKQhxmPBywAAAAAElFTkSuQmCC" };
-
-export type CheckoutItem = {
-  id: string;
-  title: string;
-  quantity: number;
-  unitPrice: number;
-};
-
-type Props = {
-  items: CheckoutItem[];
-  sellerName: string;
-  shippingLabel: string;
-  onBack: () => void;
-  onLogin: () => void;
-  onCart: () => void;
-  onHome: () => void;
-};
-
-const fa = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const rtl = { textAlign: "right", writingDirection: "rtl" } as const;
-
-function Radio({ selected }: { selected: boolean }) {
-  return (
-    <View style={[styles.radio, selected && styles.radioSelected]}>
-      {selected ? <View style={styles.radioDot} /> : null}
-    </View>
-  );
+import * as Crypto from "expo-crypto";
+import { NativeCheckoutController, initialNativeCheckoutState, nativeCheckoutAmounts } from "./buyer-checkout-controller.ts";
+import type { MobileCommerceClient } from "./mobile-commerce.ts";
+import { MobileCatalogClient } from "./mobile-catalog.ts";
+import { MobileGeographyClient, type GeographyProvince, type GeographyCity } from "./mobile-geography.ts";
+import { normalizeDigits } from "./phone.ts";
+import { colors } from "./theme";
+import { FigmaIcon } from "./figma-icon";
+import { pendingCommerceStore } from "./native-pending-commerce.ts";
+import { requestNativeAddressCoordinates } from "./native-device-location.ts";
+import { NativeCoordinateMapPicker } from "./native-coordinate-map-picker.tsx";
+import { checkoutMoney,buyerAddressPoint,rankBuyerComparisons,buyerComparisonLabel } from "../../../packages/buyer-commerce/contracts.ts";
+const rtl={textAlign:"right",writingDirection:"rtl",fontFamily:"Estedad_400Regular"} as const;
+const orderState={PAID:"ثبت و پرداخت شده",PREPARING:"در حال آماده‌سازی",READY_FOR_PICKUP:"آماده دریافت حضوری",COLLECTED:"دریافت شده",CANCELLED:"لغو شده"};
+const toman=checkoutMoney;
+/** Comparison geometry from draft 723:34; operational checkout controls extend that frame. */
+export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,onCart,onAccount}:{onOrder:(id:string)=>void;onHome:()=>void;onOrders:()=>void;onCart:()=>void;onAccount:()=>void;api:MobileCommerceClient;onBack:()=>void;onLogin:()=>void}) {
+ const [state,setState]=useState(initialNativeCheckoutState),[now,setNow]=useState(Date.now),[sortMode,setSortMode]=useState<"CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST">("CHEAPEST");
+ const [controller]=useState(()=>new NativeCheckoutController(api,new MobileCatalogClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,fetch,__DEV__),Crypto.randomUUID,setState,Date.now,pendingCommerceStore));
+ const [geo]=useState(()=>new MobileGeographyClient(process.env.EXPO_PUBLIC_HANA_API_BASE_URL,fetch,__DEV__));
+ const [addressForm,setAddressForm]=useState(false),[provinces,setProvinces]=useState<GeographyProvince[]>([]),[cities,setCities]=useState<GeographyCity[]>([]),[province,setProvince]=useState(""),[city,setCity]=useState(""),[addressText,setAddressText]=useState(""),[latitude,setLatitude]=useState(""),[longitude,setLongitude]=useState(""),[geoError,setGeoError]=useState("");
+ const [locationBusy,setLocationBusy]=useState(false),[locationNotice,setLocationNotice]=useState("");
+ useEffect(()=>{controller.start();const app=AppState.addEventListener("change",s=>{if(s==="active")void controller.refresh();});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{clearInterval(timer);app.remove();controller.stop();};},[controller]);
+ useEffect(()=>{const back=BackHandler.addEventListener("hardwareBackPress",()=>{if(!state.busy&&!state.intent)onBack();return true;});return()=>back.remove();},[state.busy,state.intent,onBack]);
+ useEffect(()=>{if(!addressForm)return;let active=true;void geo.provinces().then(r=>{if(!active)return;if(r.status==="ok")setProvinces(r.data);else setGeoError("فهرست استان‌ها دریافت نشد؛ فرم را ببندید و دوباره باز کنید.");});return()=>{active=false;};},[geo,addressForm]);
+ useEffect(()=>{setCities([]);setCity("");if(!province)return;let active=true;void geo.cities(province).then(r=>{if(!active)return;if(r.status==="ok")setCities(r.data);else setGeoError("فهرست شهرها دریافت نشد؛ استان را دوباره انتخاب کنید.");});return()=>{active=false;};},[geo,province]);
+ const locked=state.busy||!!state.intent||locationBusy,amounts=nativeCheckoutAmounts(state,now),q=state.quote,data=state.data;
+ const comparisons=rankBuyerComparisons(data?.comparisons??[],sortMode);
+ const name=(id:string)=>data?.products[id]?.name??"نام کالا فعلاً دریافت نشد";
+ const button=(label:string,run:()=>void,disabled=false,selected=false,primary=false,visible=label)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={run} style={[styles.button,selected&&styles.selected,primary&&styles.selectButton,disabled&&{opacity:0.5}]}><Text style={[styles.buttonText,selected&&{color:colors.surface},primary&&styles.selectButtonText]}>{visible}</Text></Pressable>;
+ const payButton=(label:string,run:()=>void,disabled:boolean)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={run} style={[styles.payButton,disabled&&{opacity:.5}]}><Text style={styles.payButtonText}>{label}</Text></Pressable>;
+ const mapPoint=buyerAddressPoint(latitude,longitude);
+ const addressValid=!!city&&!!addressText.trim()&&!!mapPoint;
+ const useCurrentLocation=async()=>{
+  if(locationBusy||state.busy||state.intent)return;
+  setLocationBusy(true);setLocationNotice("");
+  const result=await requestNativeAddressCoordinates();
+  if(result.status==="ok"){
+   setLatitude(String(result.coordinates.latitude));
+   setLongitude(String(result.coordinates.longitude));
+   setLocationNotice("مختصات موقعیت فعلی در فرم قرار گرفت؛ پیش از ذخیره، نشانی متنی را بررسی کنید.");
+  }else if(result.status==="denied"){
+   setLocationNotice("اجازه موقعیت داده نشد؛ می‌توانید مختصات را دستی وارد کنید.");
+  }else if(result.status==="disabled"){
+   setLocationNotice("خدمات موقعیت دستگاه خاموش است؛ آن را روشن کنید یا مختصات را دستی وارد کنید.");
+  }else{
+   setLocationNotice("موقعیت فعلی دریافت نشد؛ مختصات را دستی وارد کنید.");
+  }
+  setLocationBusy(false);
+ };
+ return <SafeAreaView style={styles.safe} edges={["top","bottom"]}>
+  <View style={styles.header}>{button("بازگشت",onBack,locked,false,false,"‹")}<Text style={styles.headerTitle} accessibilityRole="header" accessibilityLabel={q||state.sellerId?"تسویه حساب":"مقایسهٔ پیشنهادها"}>{q||state.sellerId?"تسویه حساب":"مقایسه فروشگاه‌ها"}</Text><View style={styles.headerSpacer}/></View>
+  <ScrollView style={styles.scroller} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled"><View style={styles.content}>
+   {!state.sellerId&&!q&&<View style={styles.sortRow}>{([["CHEAPEST","ارزان‌ترین"],["COMPLETE","کامل‌ترین"],["NEAREST","نزدیک‌ترین"],["FASTEST","سریع‌ترین"]] as const).map(([mode,label])=>{const unavailable=mode==="FASTEST";return <Pressable key={mode} accessibilityRole="button" accessibilityState={{selected:sortMode===mode,disabled:unavailable}} disabled={unavailable} onPress={()=>setSortMode(mode)} style={[styles.sortTab,sortMode===mode&&styles.sortTabActive,unavailable&&styles.sortTabUnavailable]}><Text style={[styles.sortText,sortMode===mode&&styles.sortTextActive]}>{label}</Text></Pressable>;})}</View>}
+   {state.error?<View style={styles.card}><Text accessibilityRole="alert" style={styles.text}>{state.error.message}</Text>{state.error.status===401?button("ورود برای ادامه خرید",onLogin):button("تلاش دوباره",()=>void controller.refresh(),state.busy)}</View>:state.busy&&!data?<Text accessibilityLiveRegion="polite" style={styles.text}>در حال دریافت اطلاعات…</Text>:state.order?<View style={styles.card}><Text style={styles.cardTitle}>سفارش ثبت‌شده</Text><Text selectable style={styles.text}>شناسه سفارش: {state.order.id}</Text><Text style={styles.text}>وضعیت: {orderState[state.order.state]}</Text>{state.order.items.map(i=><Text key={i.productId} style={styles.text}>{i.productName??"قلم سفارش"} · {new Intl.NumberFormat("fa-IR").format(i.quantity)} عدد</Text>)}<Text style={styles.text}>جمع: {toman(state.order.totalRial)}</Text><Text style={styles.text}>نقدی: {toman(state.order.cashPaidRial)} · اعتبار: {toman(state.order.creditPaidRial)}</Text>{button("جزئیات و پیگیری سفارش",()=>onOrder(state.order!.id),locked)}{button("دریافت وضعیت تازه",()=>void controller.refresh(),locked)}</View>:!data?<Text style={styles.text}>در حال دریافت سبد و پیشنهادها…</Text>:<>
+    {data.cart.items.length===0&&<Text style={styles.emptyNotice}>سبد خرید خالی است.</Text>}
+    {!q&&<View style={styles.card}><View style={styles.addressHeader}><Pressable accessibilityRole="button" onPress={()=>setAddressForm(v=>!v)}><Text style={styles.addressChange}>تغییر آدرس</Text></Pressable><Text style={styles.addressTitle}>آدرس تحویل سفارش</Text></View><View style={styles.rule}/>{data.addresses.map(a=><View key={a.id}>{button(addressTitle(a),()=>controller.choose({addressId:a.id}),locked,state.addressId===a.id)}</View>)}{data.addresses.length===0&&<Text style={styles.text}>برای ادامه، نشانی ثبت کنید.</Text>}{button(addressForm?"بستن فرم نشانی":"ثبت نشانی جدید",()=>{setGeoError("");setAddressForm(v=>!v);},locked)}
+     {addressForm&&<View style={{gap:10}}><Text style={styles.text}>استان</Text>{provinces.map(p=><View key={p.id}>{button(p.name,()=>setProvince(p.id),locked,province===p.id)}</View>)}<Text style={styles.text}>شهر</Text>{cities.map(c=><View key={c.id}>{button(c.name,()=>setCity(c.id),locked,city===c.id)}</View>)}{[["نشانی کامل",addressText,setAddressText],["عرض جغرافیایی",latitude,setLatitude],["طول جغرافیایی",longitude,setLongitude]].map(([label,value,setter])=><TextInput key={label as string} accessibilityLabel={label as string} placeholder={label as string} value={value as string} editable={!locked} maxLength={label==="نشانی کامل"?1000:30} onChangeText={v=>(setter as (v:string)=>void)(label==="نشانی کامل"?v:normalizeDigits(v))} style={styles.input}/>)}{button(locationBusy?"در حال دریافت موقعیت…":"استفاده از موقعیت فعلی",()=>void useCurrentLocation(),locked)}<NativeCoordinateMapPicker value={mapPoint} disabled={locked} onChange={point=>{setLatitude(String(point.latitude));setLongitude(String(point.longitude));setLocationNotice("مختصات از روی نقشه انتخاب شد؛ نشانی متنی را نیز بررسی کنید.");}}/><Text style={styles.text}>موقعیت را روی نقشه مشخص کنید و نشانی دقیق را بنویسید.</Text>{locationNotice!==""&&<Text accessibilityLiveRegion="polite" style={styles.text}>{locationNotice}</Text>}{geoError!==""&&<Text accessibilityRole="alert" style={styles.text}>{geoError}</Text>}{button("ذخیره نشانی",()=>void controller.saveAddress(city,addressText,Number(latitude),Number(longitude)),locked||!addressValid)}</View>}
+     {button("خرید شخصی",()=>controller.choose({purchaseType:"PERSONAL"}),locked,state.purchaseType==="PERSONAL")}{button("خرید حقوقی / سازمانی",()=>controller.choose({purchaseType:"LEGAL"}),locked,state.purchaseType==="LEGAL")}{state.sellerId&&button("تغییر فروشگاه",()=>controller.choose({sellerId:""}),locked)}{button("دریافت پیش‌فاکتور",()=>void controller.quote(),locked||!state.sellerId||!state.addressId||!data.cart.items.length||!data.comparisons.some(c=>c.sellerId===state.sellerId&&c.pickupAvailable&&c.available.length))}
+    </View>}
+    {state.addressId&&data.cart.items.length>0&&data.comparisons.length===0&&<Text style={styles.emptyNotice}>پیشنهاد فروشگاه‌ها پیدا نشد.</Text>}
+    {!q&&comparisons.map((c,index)=>{if(state.sellerId&&state.sellerId!==c.sellerId)return null;const tag=buyerComparisonLabel(c,index,sortMode);return <View key={c.sellerId} style={styles.storeCard}>
+     <View style={styles.storeTop}>{button(c.pickupAvailable?(state.sellerId===c.sellerId?"انتخاب شده":"انتخاب"):"دریافت حضوری فعال نیست",()=>controller.choose({sellerId:c.sellerId}),locked||!c.pickupAvailable||(!c.available.length&&!c.substitutes.length),state.sellerId===c.sellerId,true)}<View style={styles.storeIdentity}><Text style={styles.storeName}>{c.storeName}</Text><Text style={styles.storeMetaText}>{new Intl.NumberFormat("fa-IR").format(c.distanceMeters/1000)} کیلومتر فاصله مستقیم</Text><View style={styles.storeMeta}><Text style={styles.storeMetaText}>{new Intl.NumberFormat("fa-IR").format(c.available.length)} از {new Intl.NumberFormat("fa-IR").format(data.cart.items.length)} موجود</Text><Text style={styles.storeDot}>•</Text><Text style={styles.storeMetaText}>{c.unavailable.length?"بخشی ناموجود":"همه موجود"}</Text></View></View></View>
+     {c.unavailable.length>0&&<Text style={styles.text}>ناموجود: {c.unavailable.map(i=>name(i.productId)).join("، ")}</Text>}{c.substitutes?.map(s=><View style={styles.item} key={s.originalProductId+s.candidate.offerId}><Text style={styles.itemTitle}>جایگزین پیشنهادی برای {name(s.originalProductId)}</Text><Text style={styles.text}>{s.productName} · {s.packLabel} · تعداد {new Intl.NumberFormat("fa-IR").format(s.candidate.quantity)} · {toman(s.candidate.unitPriceRial)} هر عدد</Text>{button("تأیید جایگزینی با این کالا",()=>void controller.substitute(c,s),locked||!c.pickupAvailable)}</View>)}<View style={styles.rule}/><View style={styles.storeBottom}><View style={[styles.rankTag,index===0?styles.rankTagGreen:styles.rankTagSand]}><Text style={styles.rankTagText}>{tag}</Text></View><View style={styles.pricePack}><Text style={styles.storePrice}>{toman(c.itemsTotalRial)}</Text><Text style={styles.storeSubprice}>{c.unavailable.length?`${new Intl.NumberFormat("fa-IR").format(c.unavailable.length)} قلم ناموجود`:"دریافت حضوری"}</Text></View></View>
+    </View>;})}
+    {q&&<View style={styles.card}><Text style={styles.cardTitle}>خلاصه فاکتور خرید</Text><View style={styles.rule}/>{q.items.map(i=><View key={i.productId} style={styles.invoiceRow}><Text style={styles.invoiceValue}>{toman(i.quantity*i.unitPriceRial)}</Text><Text style={styles.invoiceLabel}>{name(i.productId)}</Text></View>)}<View style={styles.invoiceRow}><Text style={styles.invoiceValue}>{toman(0)}</Text><Text style={styles.invoiceLabel}>هزینه ارسال</Text></View><View style={styles.invoiceRow}><Text style={[styles.invoiceValue,{color:"#b5523b"}]}>{toman(0)}</Text><Text style={styles.invoiceLabel}>تخفیف حنا</Text></View><View style={styles.rule}/><View style={styles.priceRow}><Text style={styles.finalPrice}>{toman(q.itemsTotalRial)}</Text><Text style={styles.finalLabel}>مبلغ قابل پرداخت:</Text></View><Text accessibilityLiveRegion="polite" style={styles.expiryText}>{Date.parse(q.expiresAtUtc)>now?"اعتبار پیش‌فاکتور: "+new Intl.NumberFormat("fa-IR").format(Math.ceil((Date.parse(q.expiresAtUtc)-now)/1000))+" ثانیه":"پیش‌فاکتور منقضی شده؛ پیش‌فاکتور تازه بگیرید."}</Text>
+     {state.quoteReviewRequired&&<View style={styles.item}><Text accessibilityRole="alert" style={styles.text}>پیش‌فاکتور به‌روز شد؛ قیمت و اقلام جدید را بررسی کنید.{state.previousTotalRial!==null?` جمع قبلی: ${toman(state.previousTotalRial)}`:""}</Text>{button("قیمت و اقلام جدید را تأیید می‌کنم",()=>controller.review({quoteReviewConfirmed:!state.quoteReviewConfirmed}),locked,state.quoteReviewConfirmed)}</View>}
+     {state.purchaseType==="PERSONAL"&&<>{button(amounts.credits.some(c=>c.fundKind==="WELFARE")?"بدون اعتبار":"بدون اعتبار حمایتی",()=>controller.review({creditId:""}),locked,state.creditId==="")}{amounts.credits.map(c=><View key={c.id}>{button((c.fundKind==="WELFARE"?"اعتبار رفاهی: ":"اعتبار حمایتی: ")+toman(c.availableRial),()=>controller.review({creditId:c.id}),locked,state.creditId===c.id)}</View>)}</>}
+     <Text style={styles.text}>کد تخفیف و کالابرگ فعلاً قابل استفاده نیستند.</Text>
+     {state.creditId!==""&&<TextInput accessibilityLabel={state.data?.credits.find(c=>c.id===state.creditId)?.fundKind==="WELFARE"?"مبلغ اعتبار رفاهی (تومان)":"مبلغ اعتبار حمایتی (تومان)"} placeholder={toman(amounts.creditLimit)} keyboardType="number-pad" editable={!locked} value={state.requestedCredit===null?"":String(state.requestedCredit/10)} onChangeText={v=>controller.review({requestedCredit:v===""?null:/^[0-9]+$/.test(normalizeDigits(v))?Number(normalizeDigits(v))*10:Number.NaN,requestedWallet:null})} style={styles.input}/>}
+     <Text style={styles.text}>سهم {state.data?.credits.find(c=>c.id===state.creditId)?.fundKind==="WELFARE"?"اعتبار رفاهی":"اعتبار حمایتی"}: {toman(amounts.credit)}</Text><Text style={styles.text}>موجودی کیف پول نقدی: {toman(data.balanceRial)}</Text><TextInput accessibilityLabel="مبلغ از کیف پول (تومان)" placeholder={toman(amounts.cash)} keyboardType="number-pad" editable={!locked} value={state.requestedWallet===null?"":String(state.requestedWallet/10)} onChangeText={v=>controller.review({requestedWallet:v===""?null:/^[0-9]+$/.test(normalizeDigits(v))?Number(normalizeDigits(v))*10:Number.NaN})} style={styles.input}/><Text style={styles.text}>سهم کیف پول: {toman(amounts.cash)}</Text><Text style={styles.text}>پرداخت اعتباری (BNPL): در دسترس نیست</Text><Text style={styles.text}>مانده برای درگاه: {toman(amounts.gateway)}</Text>
+     {button("تغییر فروشگاه",()=>controller.choose({sellerId:""}),locked)}{Date.parse(q.expiresAtUtc)<=now&&button("دریافت پیش‌فاکتور تازه",()=>void controller.quote(),locked)}
+     {(!amounts.valid||amounts.gateway>0)&&<Text accessibilityRole="alert" style={styles.text}>{!amounts.valid?"مبالغ انتخابی معتبر نیستند.":"مانده پرداخت نشده؛ درگاه هنوز فعال نیست."}</Text>}
+     {q.unavailable.length>0&&<>{button("بررسی جایگزین همین فروشگاه",()=>void controller.refresh(true),locked)}<Text style={styles.text}>اقلام ناموجود: {q.unavailable.map(i=>name(i.productId)).join("، ")}</Text>{button("در سبد بمانند",()=>controller.review({disposition:"KEEP"}),locked,state.disposition==="KEEP")}{button("بعد از خرید از سبد حذف شوند",()=>controller.review({disposition:"REMOVE"}),locked,state.disposition==="REMOVE")}{button("خرید فقط اقلام موجود را تأیید می‌کنم",()=>controller.review({confirmed:!state.confirmed}),locked,state.confirmed)}</>}
+    </View>}
+   </>}
+   {state.message!==""&&<Text accessibilityLiveRegion="polite" style={styles.text}>{state.message}</Text>}{state.intent&&<View style={styles.card}><Text style={styles.text}>نتیجه درخواست قبلی هنوز تأیید نشده؛ همان درخواست را بررسی کنید.</Text>{button("بررسی نتیجه درخواست قبلی",()=>void controller.retry(),state.busy)}</View>}
+   {button("بازگشت به سبد مرجع",onBack,locked)}
+  </View></ScrollView>
+  {!state.sellerId&&!q&&!state.order&&<View style={styles.bottomNav}>{([{label:"حساب من",icon:"user",run:onAccount},{label:"سفارش‌ها",icon:"receipt",run:onOrders},{label:"سبد خرید",icon:"cart",run:onCart},{label:"خانه",icon:"home",run:onHome}] as const).map((item,index)=><Pressable key={item.label} accessibilityRole="button" accessibilityLabel={item.label} accessibilityState={{disabled:locked}} disabled={locked} onPress={item.run} style={styles.navItem}><FigmaIcon name={item.icon} size={22} color={index===2?"#b5523b":"#8E8E93"}/><Text style={[styles.navLabel,index===2&&styles.navActive]}>{item.label}</Text></Pressable>)}</View>}
+  {q&&<View style={styles.footer}>{payButton("پرداخت و ثبت نهایی",()=>void controller.place(),!amounts.canPlace)}</View>}
+ </SafeAreaView>;
 }
-
-export function BuyerCheckoutScreen({
-  items, sellerName, shippingLabel, onBack, onLogin, onCart, onHome,
-}: Props) {
-  const [showSuccessPreview, setShowSuccessPreview] = useState(false);
-  const [showTrackingPreview, setShowTrackingPreview] = useState(false);
-  const [showOrdersPreview, setShowOrdersPreview] = useState(false);
-  const [showAccountPreview, setShowAccountPreview] = useState(false);
-  const [showAuthPreview, setShowAuthPreview] = useState(false);
-  const [showCompleteProfilePreview, setShowCompleteProfilePreview] = useState(false);
-  const [showAddressesPreview, setShowAddressesPreview] = useState(false);
-  const [showCreditsPreview, setShowCreditsPreview] = useState(false);
-  const [showSocialPreview, setShowSocialPreview] = useState(false);
-  const [showSupportPreview, setShowSupportPreview] = useState(false);
-  const [showNotificationsPreview, setShowNotificationsPreview] = useState(false);
-  const [paymentSources, setPaymentSources] = useState({ online: true, support: false, personal: true });
-  const [legalInvoice, setLegalInvoice] = useState(false);
-  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const togglePayment = (key: "online" | "support" | "personal") => {
-    setPaymentSources((current) => ({ ...current, [key]: !current[key] }));
-  };
-
-  if (showAuthPreview) return (
-    <BuyerAuthScreen onBack={() => setShowAuthPreview(false)} />
-  );
-
-  if (showCompleteProfilePreview) return (
-    <BuyerCompleteProfileScreen onBack={() => setShowCompleteProfilePreview(false)} />
-  );
-
-  if (showCreditsPreview) return (
-    <BuyerCreditsPlansScreen
-      onBack={() => setShowCreditsPreview(false)}
-      onOrders={() => { setShowCreditsPreview(false); setShowAccountPreview(false); setShowOrdersPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showSocialPreview) return (
-    <BuyerSocialParticipationScreen
-      onBack={() => setShowSocialPreview(false)}
-      onOrders={() => { setShowSocialPreview(false); setShowAccountPreview(false); setShowOrdersPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showSupportPreview) return (
-    <BuyerSupportScreen
-      onBack={() => setShowSupportPreview(false)}
-      onOrders={() => { setShowSupportPreview(false); setShowAccountPreview(false); setShowOrdersPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showNotificationsPreview) return (
-    <BuyerNotificationsScreen
-      onBack={() => setShowNotificationsPreview(false)}
-      onOrders={() => { setShowNotificationsPreview(false); setShowAccountPreview(false); setShowOrdersPreview(true); }}
-      onAccount={() => { setShowNotificationsPreview(false); setShowAccountPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showAddressesPreview) return (
-    <BuyerAddressesScreen
-      onBack={() => setShowAddressesPreview(false)}
-      onOrders={() => { setShowAddressesPreview(false); setShowOrdersPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showAccountPreview) return (
-    <BuyerAccountScreen
-      onBack={() => setShowAccountPreview(false)}
-      onOrders={() => { setShowAccountPreview(false); setShowOrdersPreview(true); }}
-      onCart={onCart}
-      onHome={onHome}
-      onLogout={() => setShowAuthPreview(true)}
-      onProfile={() => setShowCompleteProfilePreview(true)}
-      onAddresses={() => setShowAddressesPreview(true)}
-      onCredits={() => setShowCreditsPreview(true)}
-      onSocial={() => setShowSocialPreview(true)}
-      onSupport={() => setShowSupportPreview(true)}
-      onNotifications={() => setShowNotificationsPreview(true)}
-    />
-  );
-
-  if (showOrdersPreview) return (
-    <BuyerOrdersScreen
-      onBack={() => setShowOrdersPreview(false)}
-      onTracking={() => { setShowOrdersPreview(false); setShowTrackingPreview(true); }}
-      onAccount={() => setShowAccountPreview(true)}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  if (showTrackingPreview) return (
-    <BuyerOrderTrackingScreen
-      onBack={() => setShowTrackingPreview(false)}
-      onCart={onCart}
-      onHome={onHome}
-      onOrders={() => setShowOrdersPreview(true)}
-      onAccount={() => setShowAccountPreview(true)}
-    />
-  );
-
-  if (showSuccessPreview) return (
-    <BuyerOrderSuccessPreview
-      sellerName={sellerName}
-      onBack={() => setShowSuccessPreview(false)}
-      onTrack={() => setShowTrackingPreview(true)}
-      onLogin={onLogin}
-      onCart={onCart}
-      onHome={onHome}
-    />
-  );
-
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#faf8f5" />
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="بازگشت به بررسی سبد"
-          onPress={onBack}
-          style={styles.headerBack}
-        >
-          <Image source={backIcon} style={styles.backIcon} accessibilityLabel="بازگشت" />
-        </Pressable>
-        <Text style={styles.headerTitle}>ثبت سفارش</Text>
-        <Image source={logo} resizeMode="contain" style={styles.logo} accessibilityLabel="حنا" />
-      </View>
-
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={[styles.card, styles.addressCard]}>
-          <View style={styles.sectionHeading}>
-            <Text style={styles.cardHeading}>آدرس و مشخصات تحویل‌گیرنده</Text>
-            <Image source={mapPinIcon} style={styles.sectionIcon} accessibilityLabel="نشانی" />
-          </View>
-          <Pressable accessibilityRole="button" onPress={() => Alert.alert("نشانی تحویل", "مدیریت نشانی‌ها در نسخهٔ بعدی فعال می‌شود.")}>
-            <Text style={styles.addressText}>آدرس نمونه</Text>
-          </Pressable>
-          <View style={styles.addressDivider} />
-          <View style={styles.metaRow}>
-            <Text style={styles.metaText}>شماره تماس: نمونه</Text>
-            <Text style={styles.metaText}>تحویل‌گیرنده: کاربر نمونه</Text>
-          </View>
-        </View>
-
-        <View style={[styles.card, styles.shippingCard]}>
-          <View style={styles.sectionHeading}>
-            <Text style={styles.cardHeading}>شیوه و زمان ارسال</Text>
-            <Image source={truckIcon} style={styles.sectionIcon} accessibilityLabel="ارسال" />
-          </View>
-          <View style={styles.shippingPill}>
-            <Text style={styles.shippingSeller}>فروشنده انتخاب‌شده: {sellerName}</Text>
-          </View>
-          <Text style={styles.helperText}>
-            سفارش پس از تایید نهایی، از فروشگاه انتخاب‌شده ارسال می‌شود.
-          </Text>
-        </View>
-
-        <View style={[styles.card, styles.paymentCard]}>
-          <Text style={styles.cardHeading}>روش پرداخت</Text>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: paymentSources.online }}
-            onPress={() => togglePayment("online")}
-            style={[styles.paymentOption, styles.optionOnline, paymentSources.online && styles.optionSelected]}
-          >
-            <Radio selected={paymentSources.online} />
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitleTeal}>درگاه آنلاین بانکی</Text>
-              <Text style={styles.optionDescription}>پرداخت امن با کلیه کارت‌های عضو شتاب</Text>
-            </View>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: paymentSources.support }}
-            onPress={() => togglePayment("support")}
-            style={[styles.paymentOption, styles.optionSupport, paymentSources.support && styles.optionSelected]}
-          >
-            <Radio selected={paymentSources.support} />
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitle}>اعتبار حمایتی موجود</Text>
-              <Text style={styles.optionDescription}>
-                اعتبار حمایتی یک منبع پرداخت جداگانه است و بر اساس قوانین موجود، ممکن است برای این سفارش در دسترس باشد.
-              </Text>
-            </View>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: paymentSources.personal }}
-            onPress={() => togglePayment("personal")}
-            style={[styles.paymentOption, styles.optionPersonal, paymentSources.personal && styles.optionSelected]}
-          >
-            <Radio selected={paymentSources.personal} />
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitleTeal}>اعتبار شخصی تأمین‌شده توسط کاربر</Text>
-              <Text style={styles.optionDescription}>
-                این منبع پرداخت برای خریدهای شخصی و بر اساس شرایط موجود برای کاربر فعال است.
-              </Text>
-            </View>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityState={{ checked: legalInvoice }}
-            onPress={() => setLegalInvoice((value) => !value)}
-            style={[styles.paymentOption, styles.optionLegal]}
-          >
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitle}>خرید حقوقی و دریافت فاکتور رسمی</Text>
-              <Text style={styles.optionDescription}>
-                با فعال‌کردن این گزینه، فاکتور سفارش به نام شرکت ثبت‌شده صادر می‌شود.
-              </Text>
-            </View>
-            <View style={[styles.switchTrack, legalInvoice && styles.switchTrackOn]}>
-              <View style={[styles.switchThumb, legalInvoice && styles.switchThumbOn]} />
-            </View>
-          </Pressable>
-        </View>
-
-        <View style={[styles.card, styles.summaryCard]}>
-          <Text style={styles.cardHeading}>خلاصه صورت‌حساب</Text>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryValue}>{fa(subtotal)} تومان</Text>
-            <Text style={styles.summaryLabel}>مجموع اقلام سبد:</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.shippingValue}>{shippingLabel}</Text>
-            <Text style={styles.summaryLabel}>هزینه ارسال:</Text>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.summaryRow}>
-            <Text style={styles.totalValue}>{fa(subtotal)} تومان</Text>
-            <Text style={styles.totalLabel}>جمع فعلی کالاها:</Text>
-          </View>
-        </View>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => Alert.alert(
-            "پیش‌نمایش سفارش موفق",
-            "سفارش واقعی ثبت یا پرداخت نمی‌شود. برای بازبینی رابط، صفحهٔ موفقیت با داده‌های نمونه باز می‌شود.",
-            [
-              { text: "بستن", style: "cancel" },
-              { text: "نمایش پیش‌نمایش", onPress: () => setShowSuccessPreview(true) },
-            ],
-          )}
-          style={styles.confirmButton}
-        >
-          <Text style={styles.confirmText}>ثبت نهایی و پرداخت سفارش</Text>
-        </Pressable>
-      </ScrollView>
-
-      <View style={styles.bottomNav}>
-        <Pressable style={styles.navItem} onPress={onLogin}>
-          <Image source={userIcon} style={styles.navIcon} accessibilityLabel="حساب" />
-          <Text style={styles.navLabel}>حساب</Text>
-        </Pressable>
-        <Pressable style={styles.navItem} onPress={onLogin}>
-          <Image source={ordersIcon} style={styles.navIcon} accessibilityLabel="سفارش‌ها" />
-          <Text style={styles.navLabel}>سفارش‌ها</Text>
-        </Pressable>
-        <Pressable style={styles.navItem} accessibilityState={{ selected: true }} onPress={onCart}>
-          <Image source={cartIcon} style={[styles.navIcon, styles.navIconActive]} accessibilityLabel="سبد" />
-          <Text style={[styles.navLabel, styles.navLabelActive]}>سبد</Text>
-        </Pressable>
-        <Pressable style={styles.navItem} onPress={onHome}>
-          <Image source={homeIcon} style={styles.navIcon} accessibilityLabel="خانه" />
-          <Text style={styles.navLabel}>خانه</Text>
-        </Pressable>
-      </View>
-    </SafeAreaView>
-  );
-}
-
-function BuyerOrderSuccessPreview({
-  sellerName, onBack, onTrack, onLogin, onCart, onHome,
-}: {
-  sellerName: string; onBack: () => void; onTrack: () => void; onLogin: () => void; onCart: () => void; onHome: () => void;
-}) {
-  return (
-    <SafeAreaView style={successStyles.safeArea} edges={["top", "bottom"]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#f7f3ed" />
-      <View style={successStyles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="بازگشت به ثبت سفارش" onPress={onBack} style={successStyles.headerBack}>
-          <Image source={successBackIcon} style={successStyles.backIcon} accessibilityLabel="بازگشت" />
-        </Pressable>
-        <Text style={successStyles.headerTitle}>ثبت سفارش</Text>
-        <Image source={logo} resizeMode="contain" style={successStyles.logo} accessibilityLabel="حنا" />
-      </View>
-      <ScrollView style={successStyles.fill} contentContainerStyle={successStyles.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={successStyles.successHero}>
-          <View style={successStyles.successIconWrap}>
-            <Image source={successCheckIcon} style={successStyles.successIcon} accessibilityLabel="ثبت موفق" />
-          </View>
-          <View style={successStyles.heroCopy}>
-            <Text style={successStyles.successTitle}>سفارش نمونه با موفقیت ثبت شد.</Text>
-            <Text style={successStyles.orderCode}>کد سفارش: نمونه</Text>
-          </View>
-        </View>
-        <View style={successStyles.summaryCard}>
-          <Text style={successStyles.summaryHeading}>خلاصه سفارش</Text>
-          <View style={successStyles.summaryRow}><Text style={successStyles.summaryValue}>{sellerName}</Text><Text style={successStyles.summaryLabel}>فروشگاه تأمین‌کننده:</Text></View>
-          <View style={successStyles.summaryRow}><Text style={successStyles.summaryValue}>کاربر نمونه</Text><Text style={successStyles.summaryLabel}>تحویل‌گیرنده:</Text></View>
-          <View style={successStyles.summaryRow}><Text style={successStyles.summaryValue}>مبلغ نمونه</Text><Text style={successStyles.summaryLabel}>مبلغ کل پرداختی:</Text></View>
-          <View style={successStyles.summaryRow}><Text style={successStyles.paymentSample}>پرداخت نمونه</Text><Text style={successStyles.summaryLabel}>وضعیت پرداخت:</Text></View>
-        </View>
-        <View style={successStyles.noticeCard}>
-          <Text style={successStyles.noticeTitle}>سفارش نمونه ثبت شد</Text>
-          <Text style={successStyles.noticeCopy}>خلاصه سفارش و مراحل بعدی در این صفحه نمایش داده می‌شود.</Text>
-        </View>
-        <View style={successStyles.actions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="پیگیری سفارش" onPress={onTrack} style={successStyles.trackButton}>
-            <Text style={successStyles.trackButtonText}>پیگیری سفارش</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="بازگشت به بازارگاه" onPress={onHome} style={successStyles.marketplaceButton}>
-            <Text style={successStyles.marketplaceButtonText}>بازگشت به بازارگاه</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-      <View style={styles.bottomNav}>
-        <Pressable style={styles.navItem} onPress={onLogin}><Image source={userIcon} style={styles.navIcon} accessibilityLabel="حساب" /><Text style={styles.navLabel}>حساب</Text></Pressable>
-        <Pressable style={styles.navItem} onPress={onLogin}><Image source={ordersIcon} style={styles.navIcon} accessibilityLabel="سفارش‌ها" /><Text style={styles.navLabel}>سفارش‌ها</Text></Pressable>
-        <Pressable style={styles.navItem} accessibilityState={{ selected: true }} onPress={onCart}><Image source={cartIcon} style={[styles.navIcon, styles.navIconActive]} accessibilityLabel="سبد" /><Text style={[styles.navLabel, styles.navLabelActive]}>سبد</Text></Pressable>
-        <Pressable style={styles.navItem} onPress={onHome}><Image source={homeIcon} style={styles.navIcon} accessibilityLabel="خانه" /><Text style={styles.navLabel}>خانه</Text></Pressable>
-      </View>
-    </SafeAreaView>
-  );
-}
-
-const successStyles = StyleSheet.create({
-  fill: { flex: 1 }, safeArea: { flex: 1, backgroundColor: "#f7f3ed" },
-  header: { height: 56, paddingHorizontal: 20, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#f7f3ed" },
-  headerBack: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: "#f0e7dd", backgroundColor: "#fff" },
-  backIcon: { width: 20, height: 20, transform: [{ rotate: "180deg" }] },
-  headerTitle: { position: "absolute", left: 70, right: 70, color: "#2d2d2d", fontSize: 18, lineHeight: 25, fontWeight: "700", ...rtl, textAlign: "center" },
-  logo: { width: 80, height: 36 }, scrollContent: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 100, gap: 16 },
-  successHero: { width: "100%", paddingTop: 32, paddingBottom: 24, gap: 20, alignItems: "center" },
-  successIconWrap: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", backgroundColor: "#e8f2f2" },
-  successIcon: { width: 32, height: 32 }, heroCopy: { width: "100%", gap: 8, alignItems: "center" },
-  successTitle: { color: "#0f5b5a", fontSize: 22, fontWeight: "800", ...rtl, textAlign: "center" },
-  orderCode: { color: "#8e8e93", fontSize: 14, ...rtl, textAlign: "center" },
-  summaryCard: { width: "100%", padding: 16, gap: 12, alignItems: "flex-end", borderWidth: 1, borderColor: "#f0e7dd", borderRadius: 16, backgroundColor: "#fff" },
-  summaryHeading: { color: "#8e8e93", fontSize: 14, fontWeight: "700", ...rtl },
-  summaryRow: { width: "100%", minHeight: 21, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  summaryLabel: { color: "#8e8e93", fontSize: 14, ...rtl }, summaryValue: { color: "#2d2d2d", fontSize: 14, fontWeight: "700", ...rtl },
-  paymentSample: { color: "#0f5b5a", fontSize: 14, fontWeight: "700", ...rtl },
-  noticeCard: { width: "100%", padding: 14, gap: 8, alignItems: "flex-end", borderWidth: 1, borderColor: "#0f5b5a", borderRadius: 12, backgroundColor: "#e8f2f2" },
-  noticeTitle: { width: "100%", color: "#0f5b5a", fontSize: 14, fontWeight: "700", ...rtl }, noticeCopy: { width: "100%", color: "#2d2d2d", fontSize: 13, lineHeight: 20, ...rtl },
-  actions: { width: "100%", gap: 12 },
-  trackButton: { width: "100%", paddingHorizontal: 24, paddingVertical: 14, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#0f5b5a" },
-  trackButtonText: { color: "#fff", fontSize: 15, fontWeight: "800", ...rtl },
-  marketplaceButton: { width: "100%", paddingHorizontal: 24, paddingVertical: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#0f5b5a", borderRadius: 12 },
-  marketplaceButtonText: { color: "#0f5b5a", fontSize: 15, fontWeight: "700", ...rtl },
-});
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: "#faf8f5" },
-  header: {
-    height: 56, paddingHorizontal: 20, paddingVertical: 8, flexDirection: "row",
-    alignItems: "center", justifyContent: "space-between", backgroundColor: "#faf8f5",
-  },
-  headerBack: {
-    width: 40, height: 40, alignItems: "center", justifyContent: "center",
-    borderRadius: 20, borderWidth: 1, borderColor: "#f0e7dd", backgroundColor: "#fff",
-  },
-  backIcon: { width: 20, height: 20 },
-  headerTitle: {
-    position: "absolute", left: 70, right: 70, color: "#2d2d2d", fontSize: 18,
-    lineHeight: 25, fontWeight: "700", ...rtl, textAlign: "center",
-  },
-  logo: { width: 80, height: 36 },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20, gap: 16 },
-  card: {
-    width: "100%", padding: 14, borderWidth: 1, borderColor: "#f0e7dd",
-    borderRadius: 16, backgroundColor: "#fff",
-  },
-  addressCard: { height: 134, paddingTop: 13, paddingBottom: 12 },
-  shippingCard: { height: 142, paddingTop: 13, paddingBottom: 12 },
-  sectionHeading: { height: 26, flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 8 },
-  cardHeading: { color: "#2d2d2d", fontSize: 15, fontWeight: "700", ...rtl },
-  sectionIcon: { width: 16, height: 16 },
-  addressText: { height: 23, marginTop: 12, color: "#2d2d2d", fontSize: 13, lineHeight: 23, ...rtl },
-  addressDivider: { height: 1, marginTop: 12, backgroundColor: "#f0e7dd" },
-  divider: { height: 1, backgroundColor: "#f0e7dd" },
-  metaRow: { height: 21, marginTop: 11, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  metaText: { color: "#8e8e93", fontSize: 12, ...rtl },
-  shippingPill: {
-    height: 43, marginTop: 12, paddingHorizontal: 12, justifyContent: "center",
-    borderRadius: 10, backgroundColor: "#e8f2f2",
-  },
-  shippingSeller: { color: "#0f5b5a", fontSize: 13, fontWeight: "600", ...rtl },
-  helperText: { height: 21, marginTop: 12, color: "#8e8e93", fontSize: 12, lineHeight: 21, ...rtl },
-  paymentCard: { gap: 12 },
-  paymentOption: {
-    width: "100%", paddingHorizontal: 12, paddingVertical: 12, flexDirection: "row",
-    alignItems: "center", gap: 12, borderWidth: 1, borderColor: "#f0e7dd",
-    borderRadius: 12, backgroundColor: "#faf8f5",
-  },
-  optionOnline: { height: 68 },
-  optionSupport: { height: 106 },
-  optionPersonal: { height: 87 },
-  optionLegal: { height: 89 },
-  optionSelected: { borderColor: "#0f5b5a", backgroundColor: "#e8f2f2" },
-  radio: {
-    width: 16, height: 16, borderRadius: 8, borderWidth: 1.5,
-    borderColor: "#8e8e93", alignItems: "center", justifyContent: "center",
-  },
-  radioSelected: { borderWidth: 3, borderColor: "#0f5b5a" },
-  radioDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#0f5b5a" },
-  optionCopy: { flex: 1, gap: 4, alignItems: "flex-end" },
-  optionTitle: { color: "#2d2d2d", fontSize: 13, fontWeight: "600", ...rtl },
-  optionTitleTeal: { color: "#0f5b5a", fontSize: 13, fontWeight: "700", ...rtl },
-  optionDescription: { width: "100%", color: "#8e8e93", fontSize: 11, lineHeight: 17, ...rtl },
-  switchTrack: {
-    width: 36, height: 20, padding: 2, borderRadius: 10,
-    backgroundColor: "#e8f2f2", alignItems: "flex-start", justifyContent: "center",
-  },
-  switchTrackOn: { backgroundColor: "#0f5b5a", alignItems: "flex-end" },
-  switchThumb: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#fff" },
-  switchThumbOn: { backgroundColor: "#fff" },
-  summaryCard: { height: 184, gap: 12 },
-  summaryRow: { width: "100%", height: 25, flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
-  summaryLabel: { color: "#8e8e93", fontSize: 14, ...rtl },
-  summaryValue: { color: "#2d2d2d", fontSize: 14, fontWeight: "700", ...rtl },
-  shippingValue: { color: "#0f5b5a", fontSize: 14, fontWeight: "700", ...rtl },
-  totalLabel: { color: "#2d2d2d", fontSize: 14, fontWeight: "700", ...rtl },
-  totalValue: { color: "#b5523b", fontSize: 16, fontWeight: "800", ...rtl },
-  confirmButton: {
-    height: 54, alignItems: "center", justifyContent: "center",
-    borderRadius: 12, backgroundColor: "#b5523b",
-  },
-  confirmText: { color: "#fff", fontSize: 15, fontWeight: "800", ...rtl },
-  bottomNav: {
-    height: 84, paddingHorizontal: 0, paddingTop: 10, paddingBottom: 20,
-    flexDirection: "row-reverse", alignItems: "flex-start", justifyContent: "space-around",
-    borderTopWidth: 1, borderTopColor: "#f0e7dd", backgroundColor: "#fff",
-    shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 8,
-    shadowOffset: { width: 0, height: -4 }, elevation: 8,
-  },
-  navItem: { flex: 1, minHeight: 44, alignItems: "center", gap: 4 },
-  navIcon: { width: 22, height: 22 },
-  navIconActive: { tintColor: "#0f5b5a" },
-  navLabel: { color: "#8e8e93", fontSize: 10, lineHeight: 15, includeFontPadding: false, ...rtl },
-  navLabelActive: { color: "#0f5b5a", fontWeight: "700" },
+const styles=StyleSheet.create({
+ safe:{flex:1,backgroundColor:"#f7f3ed"},scroller:{flex:1},scrollContent:{flexGrow:1,paddingBottom:12},
+ header:{height:56,paddingHorizontal:16,backgroundColor:"#fff",borderBottomWidth:1,borderBottomColor:"#e8ded3",flexDirection:"row",alignItems:"center",justifyContent:"space-between"},headerTitle:{fontFamily:"Estedad_700Bold",fontSize:18,color:"#2d2d2d",textAlign:"center",writingDirection:"rtl"},headerSpacer:{width:40},
+ content:{paddingHorizontal:16,paddingTop:12,paddingBottom:18,gap:12,width:"100%",maxWidth:560,alignSelf:"center"},text:{...rtl,fontSize:13,lineHeight:23,color:"#7b746e"},sortRow:{flexDirection:"row-reverse",alignItems:"center",gap:8},sortTab:{paddingHorizontal:10,paddingVertical:6,borderRadius:8,borderWidth:1,borderColor:"#e8ded3",backgroundColor:"#fff"},sortTabActive:{backgroundColor:"#0f5b5a",borderColor:"#0f5b5a"},sortTabUnavailable:{opacity:.45},sortText:{fontFamily:"Estedad_400Regular",fontSize:11,color:"#2d2d2d"},sortTextActive:{fontFamily:"Estedad_700Bold",color:"#fff"},emptyNotice:{...rtl,padding:14,borderRadius:10,backgroundColor:"#e5f2f1",color:"#0f5b5a",fontSize:12},
+ card:{backgroundColor:"#fff",borderColor:"#e8ded3",borderWidth:1,borderRadius:16,padding:16,gap:12},cardTitle:{...rtl,fontFamily:"Estedad_700Bold",fontSize:14,color:"#2d2d2d",textAlign:"right"},storeCard:{backgroundColor:"#fff",borderWidth:1,borderColor:"#e8ded3",borderRadius:16,padding:16,gap:12},storeTop:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},storeIdentity:{alignItems:"flex-end",gap:3,flex:1},storeName:{fontFamily:"Estedad_700Bold",fontSize:16,color:"#2d2d2d",textAlign:"right",writingDirection:"rtl"},storeMeta:{flexDirection:"row-reverse",alignItems:"center",gap:6},storeMetaText:{fontFamily:"Estedad_400Regular",fontSize:10,color:"#0f5b5a",writingDirection:"rtl"},storeDot:{color:"#7b746e",fontSize:10},rule:{height:1,width:"100%",backgroundColor:"#e8ded3"},storeBottom:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},rankTag:{paddingHorizontal:8,paddingVertical:4,borderRadius:6},rankTagGreen:{backgroundColor:"#8a9a6b"},rankTagSand:{backgroundColor:"#d7b895"},rankTagText:{fontFamily:"Estedad_700Bold",fontSize:9,color:"#fff",writingDirection:"rtl"},pricePack:{alignItems:"flex-end",gap:2},storePrice:{fontFamily:"Estedad_700Bold",fontSize:18,color:"#0f5b5a",writingDirection:"rtl"},storeSubprice:{fontFamily:"Estedad_400Regular",fontSize:10,color:"#7b746e",writingDirection:"rtl"},
+ selectButton:{minHeight:32,paddingHorizontal:16,paddingVertical:5,backgroundColor:"#b5523b",borderColor:"#b5523b",borderRadius:8},selectButtonText:{color:"#fff",fontSize:12},button:{minHeight:40,borderWidth:1,borderColor:"#0f5b5a",borderRadius:10,paddingHorizontal:10,paddingVertical:8,justifyContent:"center",alignItems:"center",backgroundColor:"#fff"},buttonText:{...rtl,fontFamily:"Estedad_700Bold",fontSize:13,color:"#0f5b5a",textAlign:"center"},selected:{backgroundColor:"#0f5b5a"},item:{backgroundColor:"#f7f3ed",borderRadius:10,padding:12,gap:8},itemTitle:{...rtl,fontFamily:"Estedad_700Bold",fontSize:14,color:"#2d2d2d"},addressHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},addressChange:{fontFamily:"Estedad_700Bold",fontSize:12,color:"#b5523b",writingDirection:"rtl"},addressTitle:{fontFamily:"Estedad_700Bold",fontSize:14,color:"#2d2d2d",writingDirection:"rtl"},input:{...rtl,borderColor:"#e8ded3",borderWidth:1,borderRadius:10,minHeight:48,padding:12,color:"#2d2d2d"},
+ invoiceRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},invoiceValue:{fontFamily:"Estedad_400Regular",fontSize:12,color:"#2d2d2d",writingDirection:"rtl"},invoiceLabel:{fontFamily:"Estedad_400Regular",fontSize:12,color:"#7b746e",textAlign:"right",writingDirection:"rtl",flex:1},priceRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingTop:2},finalPrice:{fontFamily:"Estedad_700Bold",fontSize:17,color:"#0f5b5a",writingDirection:"rtl"},finalLabel:{fontFamily:"Estedad_700Bold",fontSize:14,color:"#2d2d2d",writingDirection:"rtl"},expiryText:{...rtl,fontSize:10,color:"#7b746e"},paymentPlate:{backgroundColor:"#fff",borderWidth:1,borderColor:"#e8ded3",borderRadius:12,padding:12,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},paymentMethod:{flexDirection:"row",alignItems:"center",gap:8},paymentText:{fontFamily:"Estedad_400Regular",fontSize:11,color:"#7b746e",writingDirection:"rtl"},paymentLabel:{fontFamily:"Estedad_700Bold",fontSize:13,color:"#2d2d2d",writingDirection:"rtl"},radio:{width:16,height:16,borderRadius:8,backgroundColor:"#0f5b5a"},termsPlate:{backgroundColor:"#e5f2f1",borderRadius:12,padding:10,flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:10},termsText:{fontFamily:"Estedad_400Regular",fontSize:10,color:"#0f5b5a",writingDirection:"rtl",flex:1},
+ footer:{padding:16,backgroundColor:"#fff",borderTopWidth:1,borderTopColor:"#e8ded3"},payButton:{height:50,minHeight:50,width:"100%",borderRadius:12,backgroundColor:"#b5523b",alignItems:"center",justifyContent:"center"},payButtonText:{fontFamily:"Estedad_700Bold",fontSize:15,color:"#fff",textAlign:"center",writingDirection:"rtl"},bottomNav:{height:64,backgroundColor:"#fff",borderTopWidth:1,borderTopColor:"#e8ded3",flexDirection:"row",justifyContent:"space-around",paddingHorizontal:8},navItem:{flex:1,alignItems:"center",justifyContent:"center",gap:2},navLabel:{fontFamily:"Estedad_400Regular",fontSize:9,color:"#7b746e",writingDirection:"rtl"},navActive:{fontFamily:"Estedad_700Bold",color:"#b5523b"}
 });

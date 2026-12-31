@@ -22,4 +22,4 @@ export const space = {
   xl: 32,
 } as const;
 
-// Typography uses the Estedad variable font bundled with the mobile app.
+// Estedad variable weights are loaded by App.tsx before the buyer UI renders.
