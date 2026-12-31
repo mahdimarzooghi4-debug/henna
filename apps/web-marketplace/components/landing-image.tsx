@@ -20,7 +20,7 @@ function RetryableImage({src, onError, ...props}: LandingImageProps) {
   useEffect(() => {
     const image = imageRef.current;
     // A weak connection can fail an eager request before React hydrates.
-    if (image?.complete && image.getAttribute("src") && image.naturalWidth === 0) retryOnce();
+    if (image?.complete && image.currentSrc && image.naturalWidth === 0) retryOnce();
   }, [retryOnce]);
   return <NextImage {...props} unoptimized={props.unoptimized || src.endsWith(".svg")} ref={imageRef} src={retry ? src + "?retry=1" : src}
     onError={event => { retryOnce(); onError?.(event); }} />;
