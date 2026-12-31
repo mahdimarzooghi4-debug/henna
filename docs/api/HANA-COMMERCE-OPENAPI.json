@@ -19258,6 +19258,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "summary",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -19266,7 +19273,50 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MonthlySupportSnapshot"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MonthlySupportSnapshot"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "year": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1300,
+                          "maximum": 1500
+                        },
+                        "month": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1,
+                          "maximum": 12
+                        },
+                        "total": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "ready": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "confirmed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "year",
+                        "month",
+                        "total",
+                        "ready",
+                        "confirmed"
+                      ]
+                    }
+                  ]
                 }
               }
             }
@@ -19636,6 +19686,49 @@
                             "format": "int64",
                             "minimum": 0,
                             "maximum": 2147483647
+                          },
+                          "indicators": {
+                            "type": "object",
+                            "properties": {
+                              "health": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "hardship": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "age": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "size": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "care": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "education": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              }
+                            },
+                            "required": [
+                              "health",
+                              "hardship",
+                              "age",
+                              "size",
+                              "care",
+                              "education"
+                            ]
                           }
                         },
                         "required": [
@@ -19643,6 +19736,7 @@
                           "provinceId",
                           "cityId",
                           "scores",
+                          "indicators",
                           "evidenceReference",
                           "expectedVersion"
                         ]
@@ -33435,6 +33529,49 @@
                   "format": "int64",
                   "minimum": 0,
                   "maximum": 2147483647
+                },
+                "indicators": {
+                  "type": "object",
+                  "properties": {
+                    "health": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "hardship": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "age": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "size": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "care": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "education": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    }
+                  },
+                  "required": [
+                    "health",
+                    "hardship",
+                    "age",
+                    "size",
+                    "care",
+                    "education"
+                  ]
                 }
               },
               "required": [
@@ -33442,6 +33579,7 @@
                 "provinceId",
                 "cityId",
                 "scores",
+                "indicators",
                 "evidenceReference",
                 "expectedVersion"
               ]
@@ -33655,6 +33793,56 @@
                       "type": "null"
                     }
                   ]
+                },
+                "indicators": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "health": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "hardship": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "age": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "size": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "care": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "education": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        }
+                      },
+                      "required": [
+                        "health",
+                        "hardship",
+                        "age",
+                        "size",
+                        "care",
+                        "education"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -33665,10 +33853,23 @@
                 "provinceId",
                 "cityId",
                 "scores",
+                "indicators",
                 "evidenceReference"
               ]
             },
             "maxItems": 10000
+          },
+          "confirmedByName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -33679,6 +33880,7 @@
           "ready",
           "confirmed",
           "confirmedAtUtc",
+          "confirmedByName",
           "rows"
         ]
       },

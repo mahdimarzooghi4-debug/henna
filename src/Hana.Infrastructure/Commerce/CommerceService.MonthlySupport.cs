@@ -8,9 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hana.Infrastructure.Commerce;
 
-public sealed record MonthlySupportEvidence(Guid MembershipId,Guid AccountId,Guid HouseholdKey,Guid ProvinceId,Guid? CityId,string GeographicVersion,decimal GeographicFactor,int Health,int Hardship,int Age,int Size,int Care,int Education,string EvidenceReference);
+public sealed record MonthlyNeedIndicators(string Health,string Hardship,string Age,string Size,string Care,string Education);
+public sealed record MonthlySupportEvidence(Guid MembershipId,Guid AccountId,Guid HouseholdKey,Guid ProvinceId,Guid? CityId,string GeographicVersion,decimal GeographicFactor,int Health,int Hardship,int Age,int Size,int Care,int Education,string EvidenceReference,MonthlyNeedIndicators Indicators);
 public sealed record MonthlySupportDraft(Guid Id,Guid OrganizationId,Guid MembershipId,int Year,int Month,MonthlySupportEvidence Evidence,Guid Author,DateTimeOffset RecordedAtUtc,int Version);
-public sealed record MonthlySupportAttestation(Guid Id,Guid OrganizationId,int Year,int Month,string Digest,Guid ConfirmedBy,DateTimeOffset ConfirmedAtUtc,List<MonthlySupportEvidence> Rows);
+public sealed record MonthlySupportAttestation(Guid Id,Guid OrganizationId,int Year,int Month,string Digest,Guid ConfirmedBy,DateTimeOffset ConfirmedAtUtc,List<MonthlySupportEvidence> Rows,string? ConfirmedByName=null);
 
 public sealed partial class CommerceService
 {
@@ -38,7 +39,7 @@ public sealed partial class CommerceService
  }
  private async Task<MonthlySupportEvidence> BuildMonthlyEvidence(Guid org,JsonElement input,CancellationToken ct)
  {
-  ExactFields(input,"membershipId","provinceId","cityId","scores","evidenceReference","expectedVersion");
+  ExactFields(input,"membershipId","provinceId","cityId","scores","indicators","evidenceReference","expectedVersion");
   var member=Id(input,"membershipId");
   var (m,organization,household)=await CreditMember(member,ct);
   if(m.OrganizationId!=org||organization.Id!=org||household is null||!(await VerifiedSupportIdentities(m.AccountId,ct)).Contains((org,household.HouseholdKey)))throw new CommerceForbidden();
@@ -51,7 +52,9 @@ public sealed partial class CommerceService
    geo=GeographicAllocationDatasetV1.ForCity(province.Name,city.Name);
   }else geo=GeographicAllocationDatasetV1.ForNonCity(province.Name);
   var s=input.GetProperty("scores");ExactFields(s,"health","hardship","age","size","care","education");
-  return new(member,m.AccountId,household.HouseholdKey,provinceId,cityId,geo.DatasetVersion,geo.Factor,Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3),Text(input,"evidenceReference",240));
+  var raw=input.GetProperty("indicators");ExactFields(raw,"health","hardship","age","size","care","education");
+  var indicators=new MonthlyNeedIndicators(Text(raw,"health",240),Text(raw,"hardship",240),Text(raw,"age",240),Text(raw,"size",240),Text(raw,"care",240),Text(raw,"education",240));
+  return new(member,m.AccountId,household.HouseholdKey,provinceId,cityId,geo.DatasetVersion,geo.Factor,Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3),Text(input,"evidenceReference",240),indicators);
  }
  private async Task<object> SaveMonthlySupport(Guid actor,JsonElement x,CancellationToken ct)
  {
@@ -82,7 +85,7 @@ public sealed partial class CommerceService
   // Verify each saved declaration against current identity linkage and canonical geography, so edits invalidate it.
   var valid=new List<MonthlySupportEvidence>();
   foreach(var draft in drafts){
-   var e=draft.Evidence;
+   var e=draft.Evidence;if(e.Indicators is null)continue;
    var h=await Owned<CommerceHouseholdLink>(e.AccountId,"HOUSEHOLD",ct);
    if(h?.HouseholdKey!=e.HouseholdKey||!(await VerifiedSupportIdentities(e.AccountId,ct)).Contains((org,e.HouseholdKey)))continue;
    var province=await geography.Provinces.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==e.ProvinceId&&p.State==GeographyStates.Selectable,ct);
@@ -96,18 +99,19 @@ public sealed partial class CommerceService
   var digest=MonthlyDigest(new{org,year,month,roster=roster.Select(m=>new{m.Id,m.AccountId}),drafts=drafts.Select(d=>new{d.MembershipId,d.Version}),rows=valid});
   return(digest,valid,drafts,roster);
  }
- public async Task<object> MonthlySupportAsync(Guid actor,Guid org,CancellationToken ct)
+ public async Task<object> MonthlySupportAsync(Guid actor,Guid org,CancellationToken ct,bool summary=false)
  {
   if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
   var (year,month)=CurrentSupportMonth();var s=await MonthlySnapshot(org,ct);
   var attained=await CurrentMonthlyAttestation(org,s.Digest,ct);
+  if(summary)return new{year,month,total=s.Roster.Count,ready=s.Rows.Count,confirmed=attained!=null};
   // Explicit projection: never expose account IDs or household pseudonyms to the organization.
   var enroll=await db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==org).Take(10001).ToListAsync(ct);
   if(enroll.Count>10000)throw new CommerceConflict("MONTHLY_ROSTER_LIMIT");
   var names=enroll.Select(d=>JsonSerializer.Deserialize<OrganizationEnrollment>(d.Body)).Where(e=>e?.LinkedMembershipId!=null&&e.State=="LINKED").ToDictionary(e=>e!.LinkedMembershipId!.Value,e=>e!.DisplayName);
-  return new{year,month,digest=s.Digest,total=s.Roster.Count,ready=s.Rows.Count,confirmed=attained!=null,confirmedAtUtc=attained?.ConfirmedAtUtc,rows=s.Roster.Select(m=>{
+  return new{year,month,digest=s.Digest,total=s.Roster.Count,ready=s.Rows.Count,confirmed=attained!=null,confirmedAtUtc=attained?.ConfirmedAtUtc,confirmedByName=attained?.ConfirmedByName,rows=s.Roster.Select(m=>{
    var d=s.Drafts.FirstOrDefault(d=>d.MembershipId==m.Id);var e=d?.Evidence;
-   return new{membershipId=m.Id,name=names.GetValueOrDefault(m.Id),version=d?.Version??0,ready=s.Rows.Any(e=>e.MembershipId==m.Id),provinceId=e?.ProvinceId,cityId=e?.CityId,scores=e is null?null:new{health=e.Health,hardship=e.Hardship,age=e.Age,size=e.Size,care=e.Care,education=e.Education},evidenceReference=e?.EvidenceReference};
+   return new{membershipId=m.Id,name=names.GetValueOrDefault(m.Id),version=d?.Version??0,ready=s.Rows.Any(e=>e.MembershipId==m.Id),provinceId=e?.ProvinceId,cityId=e?.CityId,scores=e is null?null:new{health=e.Health,hardship=e.Hardship,age=e.Age,size=e.Size,care=e.Care,education=e.Education},indicators=e is null?null:new{health=e.Indicators.Health,hardship=e.Indicators.Hardship,age=e.Indicators.Age,size=e.Indicators.Size,care=e.Indicators.Care,education=e.Indicators.Education},evidenceReference=e?.EvidenceReference};
   })};
  }
  private async Task<MonthlySupportAttestation?> CurrentMonthlyAttestation(Guid org,string digest,CancellationToken ct)
@@ -127,7 +131,9 @@ public sealed partial class CommerceService
   if(Text(x,"digest",64)!=snapshot.Digest||snapshot.Rows.Count!=snapshot.Roster.Count||snapshot.Rows.Count==0||snapshot.Rows.Select(e=>e.HouseholdKey).Distinct().Count()!=snapshot.Rows.Count)throw new CommerceConflict("MONTHLY_EVIDENCE_INCOMPLETE_OR_CHANGED");
   var previous=await CurrentMonthlyAttestation(org,snapshot.Digest,ct);
   if(previous is not null)return new{confirmed=true,previous.ConfirmedAtUtc,year,month};
-  var a=new MonthlySupportAttestation(Guid.NewGuid(),org,year,month,snapshot.Digest,actor,clock.UtcNow,snapshot.Rows);
+  var identityDetails=JsonSerializer.SerializeToElement(await OrganizationManagerIdentityAsync(actor,ct));
+  var name=identityDetails.GetProperty("displayName").GetString();
+  var a=new MonthlySupportAttestation(Guid.NewGuid(),org,year,month,snapshot.Digest,actor,clock.UtcNow,snapshot.Rows,name);
   await Put(a.Id,org,MonthlyAttestationKind,a,ct);
   return new{confirmed=true,a.ConfirmedAtUtc,year,month};
  }

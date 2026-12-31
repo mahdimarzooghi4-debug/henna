@@ -1,8 +1,8 @@
-# ADR-065 — Monthly supportive evidence and single XGBoost learning track
+# Monthly supportive evidence and single XGBoost learning track
 
 Owner decisions, 2026-12-31. Draft engineering implementation; no operational activation.
 
-- A supportive organization confirms the complete current Persian-month roster and documented six 0–3 needs scores, separately from employee welfare. Canonical province/city references map to the approved versioned MPI dataset; the client cannot declare a geographic coefficient.
+- A supportive organization confirms the complete current Persian-month roster and documented six raw qualitative indicators and 0–3 needs scores, separately from employee welfare. Canonical province/city references map to the approved versioned MPI dataset; the client cannot declare a geographic coefficient.
 - Manual and bounded XLSX/CSV imports create drafts only. A changed linked membership, evidence revision, household proof or geography invalidates the snapshot digest. Only the exact organization's verified manager may explicitly attest; silence is never confirmation.
 - New supportive grants require current evidence and authorization. The preview and commit bind the exact funding program, balance, recipient list, monthly attestation, formula lineage and amounts. Normal organization-defined funding retains its approved amount flow but cannot bypass current supportive evidence.
 - Existing grants and financial history are never recalculated. The operative baseline remains the approved formula; first-party journal records include server-proven inputs.

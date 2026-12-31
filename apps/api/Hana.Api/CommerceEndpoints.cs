@@ -263,7 +263,7 @@ internal static class CommerceEndpoints
   if(parsed.Errors.Count>0)return Results.BadRequest(new{errors=parsed.Errors});
   return Results.Ok(await service.PreviewMonthlySupportImportAsync(actor,id,parsed.Rows,ct));
  }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2162688)).DisableAntiforgery();
- rest.MapGet("/organization/{id:guid}/monthly-support",(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().MonthlySupportAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/organization/{id:guid}/monthly-support",(Guid id,bool? summary,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().MonthlySupportAsync((Guid)http.Items["CommerceActor"]!,id,ct,summary??false));
  rest.MapGet("/organization/{id:guid}/allocation-candidates",(Guid id,Guid programId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationAllocationCandidatesAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,ct));
  rest.MapGet("/organization/{id:guid}/member-usage/{programId:guid}",(Guid id,Guid programId,int? page,bool? all,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationMemberUsageAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,all??false,ct));
  rest.MapGet("/organization/dashboard",(HttpContext http,IServiceProvider services,CancellationToken ct)=>

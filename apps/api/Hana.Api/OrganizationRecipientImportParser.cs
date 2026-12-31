@@ -677,7 +677,7 @@ internal static class OrganizationRecipientImportParser
         var result=await ParseCoreAsync(file,ct,input=>{
           var rows=input.Where(r=>r.Cells.Any(c=>!string.IsNullOrWhiteSpace(c.Value))).ToArray();
           if(rows.Length<2||rows.Length>101||rows.Any(r=>r.Cells.Any(c=>c.HasFormula)))return FileError("MONTHLY_ROWS","قالب ماهانه باید ۱ تا ۱۰۰ ردیف بدون فرمول داشته باشد.");
-          string[] required=["membershipId","provinceId","cityId","health","hardship","age","size","care","education","evidenceReference","expectedVersion","displayName"];
+          string[] required=["membershipId","provinceId","cityId","health","hardship","age","size","care","education","evidenceReference","expectedVersion","displayName","healthDetail","hardshipDetail","ageDetail","sizeDetail","careDetail","educationDetail"];
           var headers=rows[0].Cells.Select(c=>c.Value.Trim().TrimStart('\uFEFF')).ToArray();
           if(!headers.SequenceEqual(required,StringComparer.Ordinal))return FileError("MONTHLY_COLUMNS","ستون‌ها باید مطابق قالب ماهانه باشند.");
           var errors=new List<OrganizationRecipientImportError>();var members=new HashSet<Guid>();
@@ -685,10 +685,10 @@ internal static class OrganizationRecipientImportParser
             string Cell(int i)=>i<row.Cells.Count?row.Cells[i].Value.Trim():"";
             bool Score(int i,out int n)=>int.TryParse(Cell(i),NumberStyles.None,CultureInfo.InvariantCulture,out n)&&n>=0&&n<=3;
             var cityOk=Guid.TryParse(Cell(2),out var city);
-            if(row.Cells.Count>required.Length||!Guid.TryParse(Cell(0),out var member)||member==Guid.Empty||!members.Add(member)||!Guid.TryParse(Cell(1),out var province)||province==Guid.Empty||(Cell(2)!=""&&(!cityOk||city==Guid.Empty))||!Score(3,out var h)||!Score(4,out var hard)||!Score(5,out var age)||!Score(6,out var size)||!Score(7,out var care)||!Score(8,out var education)||Cell(9).Length is <1 or >240||!int.TryParse(Cell(10),NumberStyles.None,CultureInfo.InvariantCulture,out var version)||version<0){
+            if(row.Cells.Count>required.Length||!Guid.TryParse(Cell(0),out var member)||member==Guid.Empty||!members.Add(member)||!Guid.TryParse(Cell(1),out var province)||province==Guid.Empty||(Cell(2)!=""&&(!cityOk||city==Guid.Empty))||!Score(3,out var h)||!Score(4,out var hard)||!Score(5,out var age)||!Score(6,out var size)||!Score(7,out var care)||!Score(8,out var education)||Cell(9).Length is <1 or >240||!int.TryParse(Cell(10),NumberStyles.None,CultureInfo.InvariantCulture,out var version)||version<0||Enumerable.Range(12,6).Any(i=>Cell(i).Length is <1 or >240)){
               errors.Add(new(row.RowNumber,"file","MONTHLY_ROW_INVALID","شناسه، امتیازها یا سند این ردیف معتبر نیست."));continue;
             }
-            mapped.Add(System.Text.Json.JsonSerializer.SerializeToElement(new{membershipId=member,provinceId=province,cityId=cityOk?(Guid?)city:null,scores=new{health=h,hardship=hard,age,size,care,education},evidenceReference=Cell(9),expectedVersion=version}));
+            mapped.Add(System.Text.Json.JsonSerializer.SerializeToElement(new{membershipId=member,provinceId=province,cityId=cityOk?(Guid?)city:null,scores=new{health=h,hardship=hard,age,size,care,education},evidenceReference=Cell(9),expectedVersion=version,indicators=new{health=Cell(12),hardship=Cell(13),age=Cell(14),size=Cell(15),care=Cell(16),education=Cell(17)}}));
           }
           return new(Array.Empty<OrganizationRecipientImportRow>(),errors);
         });

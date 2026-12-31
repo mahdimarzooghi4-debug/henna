@@ -423,7 +423,7 @@ public sealed class CommerceTests
    var member=row.GetProperty("membershipId").GetGuid();
    var d=db.Documents.AsNoTracking().Single(d=>d.Kind=="MEMBERSHIP"&&d.Id==member);
    var membership=JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!;var v=values(membership.AccountId);
-   return new{membershipId=member,provinceId=v.Province,cityId=v.City,scores=new{health=v.Scores.Health,hardship=v.Scores.EconomicHardship,age=v.Scores.AgeAndDependency,size=v.Scores.HouseholdSize,care=v.Scores.CareAndSupport,education=v.Scores.Education},evidenceReference="CI monthly verified declaration",expectedVersion=row.GetProperty("version").GetInt32()};
+   return new{membershipId=member,provinceId=v.Province,cityId=v.City,scores=new{health=v.Scores.Health,hardship=v.Scores.EconomicHardship,age=v.Scores.AgeAndDependency,size=v.Scores.HouseholdSize,care=v.Scores.CareAndSupport,education=v.Scores.Education},indicators=new{health="CI",hardship="CI",age="CI",size="CI",care="CI",education="CI"},evidenceReference="CI monthly verified declaration",expectedVersion=row.GetProperty("version").GetInt32()};
   }).ToArray();
   var yr=snapshot.GetProperty("year").GetInt32();var mo=snapshot.GetProperty("month").GetInt32();
   await Command(manager,"SAVE_MONTHLY_SUPPORT",new{organizationId=org,year=yr,month=mo,rows=monthlyRows});
@@ -433,10 +433,17 @@ public sealed class CommerceTests
   Assert.True(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(manager,org,default)).GetProperty("confirmed").GetBoolean());
  }
  Task AttestUniform(int score=1)=>AttestFixture(proofOrg.Id,admin,_=>(province,(Guid?)city,new HouseholdNeedScores(score,score,score,score,score,score)));
+
+ Guid FixtureMember(Guid account)=>db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==account).ToList().Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!).Single(m=>m.OrganizationId==proofOrg.Id&&m.Role=="BENEFICIARY").Id;
+ async Task<JsonElement> CommitFixture(CommerceService target,Guid programId,long poolRial,params Guid[] accounts){
+  var ids=accounts.Select(FixtureMember).ToArray();
+  var preview=await target.ExecuteAsync(admin,Guid.NewGuid(),"PREVIEW_ATTESTED_ALLOCATION",JsonSerializer.SerializeToElement(new{programId,poolRial,membershipIds=ids}));
+  return await target.ExecuteAsync(admin,Guid.NewGuid(),"COMMIT_ATTESTED_ALLOCATION",JsonSerializer.SerializeToElement(new{programId,poolRial,membershipIds=ids,digest=preview.GetProperty("digest").GetString()}));
+ }
  var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
- Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}}))).Message);
+ Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"PREVIEW_ATTESTED_ALLOCATION",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}}))).Message);
  await AttestUniform();
- var allocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
+ var allocation=await CommitFixture(service,program.GetProperty("Id").GetGuid(),10000,buyer);
  Assert.Equal(AllocationWeightProfile.Baseline.Version,allocation.GetProperty("formulaVersion").GetString());
  Assert.Equal(JsonValueKind.Null,allocation.GetProperty("runtimeProposalId").ValueKind);
  Assert.Equal(0L,allocation.GetProperty("runtimeProfileSequence").GetInt64());
@@ -454,9 +461,9 @@ public sealed class CommerceTests
  var buyerNeed=new HouseholdNeedScores(3,0,0,0,0,0);
  var otherNeed=new HouseholdNeedScores(0,3,0,0,0,0);
  await AttestFixture(proofOrg.Id,admin,account=>account==buyer?(province,(Guid?)city,buyerNeed):(otherProvince,(Guid?)null,otherNeed));
- var promotedAllocation=await PromotedCommand(admin,"ALLOCATE_CREDIT",new{programId=promotedProgram.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{
-  new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=3,hardship=0,age=0,size=0,care=0,education=0}},
-  new{accountId=stranger,householdKey=households[stranger],geographicFactor=otherGeography,scores=new{health=0,hardship=3,age=0,size=0,care=0,education=0}}}});
+ var promotedAllocation=await CommitFixture(promotedService,promotedProgram.GetProperty("Id").GetGuid(),10000,buyer,stranger);
+
+
  Assert.Equal(promotedProfile.Version,promotedAllocation.GetProperty("formulaVersion").GetString());
  Assert.Equal(promotedProposalId,promotedAllocation.GetProperty("runtimeProposalId").GetGuid());
  Assert.Equal(7L,promotedAllocation.GetProperty("runtimeProfileSequence").GetInt64());
@@ -519,7 +526,7 @@ public sealed class CommerceTests
  Assert.Single(JsonSerializer.SerializeToElement(await service.PublicOffers(product,1,CancellationToken.None)).GetProperty("items").EnumerateArray());
  q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
  // Client-supplied identity assertions cannot enable a supportive grant after proof expiry.
- var expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);var originalProof=expiredProof.Body;var original=JsonSerializer.Deserialize<SupportIdentityProof>(originalProof)!;expiredProof.Body=JsonSerializer.Serialize(original with{ExpiresAtUtc=clock.UtcNow});expiredProof.Revision++;await db.SaveChangesAsync();
+ var expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);var originalProof=expiredProof.Body;var originalIdentityProof=JsonSerializer.Deserialize<SupportIdentityProof>(originalProof)!;expiredProof.Body=JsonSerializer.Serialize(originalIdentityProof with{ExpiresAtUtc=clock.UtcNow});expiredProof.Revision++;await db.SaveChangesAsync();
  Assert.Equal("SUPPORT_IDENTITY_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true,nationalId="not-accepted",verified=true}))).Message);
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
  expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);expiredProof.Body=originalProof;expiredProof.Revision++;await db.SaveChangesAsync();
@@ -1384,7 +1391,9 @@ public sealed class CommerceTests
  var p2=await Post(operatorClient,"CREATE_PROGRAM",new{name="Race CI",fundingReference="race-approved",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=4000,expiresAtUtc=DateTimeOffset.UtcNow.AddDays(1),categoryIds=new[]{category}});Assert.Equal(HttpStatusCode.OK,p2.StatusCode);
  var program2=(await p2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  await AttestUniform();
- var allocationResponse=await Post(operatorClient,"ALLOCATE_CREDIT",new{programId=program2,poolRial=4000,beneficiaries=new[]{buyer,stranger}.Select(a=>new{accountId=a,householdKey=households[a],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}})});
+ var racePreview=await Post(operatorClient,"PREVIEW_ATTESTED_ALLOCATION",new{programId=program2,poolRial=4000,membershipIds=new[]{FixtureMember(buyer),FixtureMember(stranger)}});Assert.Equal(HttpStatusCode.OK,racePreview.StatusCode);
+ var raceDigest=(await racePreview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("digest").GetString();
+ var allocationResponse=await Post(operatorClient,"COMMIT_ATTESTED_ALLOCATION",new{programId=program2,poolRial=4000,membershipIds=new[]{FixtureMember(buyer),FixtureMember(stranger)},digest=raceDigest});
  Assert.Equal(HttpStatusCode.OK,allocationResponse.StatusCode);var grants=(await allocationResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("grants").EnumerateArray().ToDictionary(g=>g.GetProperty("AccountId").GetGuid(),g=>g.GetProperty("Id").GetGuid());
  var quotes=new Dictionary<Guid,Guid>();foreach(var pair in new[]{(buyer,customer),(stranger,other)}) {
   var address=Guid.NewGuid();Assert.Equal(HttpStatusCode.OK,(await Post(pair.Item2,"SAVE_ADDRESS",new{addressId=address,cityId=city,text="Race CI",latitude=35,longitude=51})).StatusCode);
@@ -1558,7 +1567,7 @@ public sealed class CommerceTests
 
  var tinyProgram=await Command(admin,"CREATE_PROGRAM",new{name="Rounding CI",fundingReference="rounding-approved",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=1,expiresAtUtc=clock.UtcNow.AddDays(1),categoryIds=new[]{category}});
  await AttestUniform(0);
- var tinyAllocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=tinyProgram.GetProperty("Id").GetGuid(),poolRial=1,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=0,hardship=0,age=0,size=0,care=0,education=0}}}});var tinyCredit=tinyAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
+ var tinyAllocation=await CommitFixture(service,tinyProgram.GetProperty("Id").GetGuid(),1,buyer);var tinyCredit=tinyAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
  currentOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1,stock=3,expectedVersion=currentOffer.Version});await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=3});
  q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});order=await Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=tinyCredit,unavailableDisposition="KEEP"});orderId=order.GetProperty("Id").GetGuid();
@@ -2231,7 +2240,7 @@ public sealed class CommerceTests
  await Command(admin,"SET_WORKFORCE_PROFILE_ACCESS",new{accountId=stranger,expectedPermissions=currentManagerPermissions,permissions=new[]{"OPERATIONS"},firstName="مدیر",lastName="نمونه",jobTitle="مدیر عملیات",operationsManager=true,expectedProfileVersion=currentManagerProfileVersion});
  var qualityProgram=await Command(admin,"CREATE_PROGRAM",new{name="CI quality",fundingReference="quality-fixture",organizationId=proofOrg.Id,fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  await AttestUniform();
- var qualityGrantAllocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=qualityProgram.GetProperty("Id").GetGuid(),poolRial=5000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=buyerGeography,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
+ var qualityGrantAllocation=await CommitFixture(service,qualityProgram.GetProperty("Id").GetGuid(),5000,buyer);
  var qualityCreditId=qualityGrantAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
  var currentQualityOffer=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
  await Command(seller,"SAVE_OFFER",new{offerId,productId=product,priceRial=1000,stock=5,expectedVersion=currentQualityOffer.Version});

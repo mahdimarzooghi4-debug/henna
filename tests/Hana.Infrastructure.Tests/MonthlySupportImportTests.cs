@@ -9,8 +9,8 @@ public sealed class MonthlySupportImportTests
  [Fact] public async Task MonthlyCsvRejectsDuplicatesAndInvalidScoresAndReturnsCanonicalRows()
  {
   var member=Guid.NewGuid();var province=Guid.NewGuid();
-  const string header="membershipId,provinceId,cityId,health,hardship,age,size,care,education,evidenceReference,expectedVersion,displayName\r\n";
-  var row=$"{member:D},{province:D},,1,2,3,0,1,2,fixture,0,example\r\n";
+  const string header="membershipId,provinceId,cityId,health,hardship,age,size,care,education,evidenceReference,expectedVersion,displayName,healthDetail,hardshipDetail,ageDetail,sizeDetail,careDetail,educationDetail\r\n";
+  var row=$"{member:D},{province:D},,1,2,3,0,1,2,fixture,0,example,ci,ci,ci,ci,ci,ci\r\n";
   async Task<(System.Text.Json.JsonElement[] Rows,IReadOnlyList<OrganizationRecipientImportError> Errors)> Parse(string text){
    var data=Encoding.UTF8.GetBytes(text);using var stream=new MemoryStream(data);
    return await OrganizationRecipientImportParser.ParseMonthlyAsync(new FormFile(stream,0,data.Length,"file","monthly.csv"),CancellationToken.None);

@@ -3,10 +3,10 @@ import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName
 import {uuid} from "../../../../../../lib/workforce-contract";
 const fail=(status:number)=>NextResponse.json({message:"اطلاعات ماهانه تأیید نشد؛ مجدداً بررسی کنید."},{status,headers:noStore});
 async function send(request:NextRequest,id:string,action?:string){
- if(!uuid(id)||request.nextUrl.searchParams.size)return fail(400);
+ const summary=request.nextUrl.searchParams.get("summary");if(!uuid(id)||(action&&request.nextUrl.searchParams.size)||(!action&&request.nextUrl.searchParams.size&&(request.nextUrl.searchParams.size!==1||summary!=="true")))return fail(400);
  const token=request.cookies.get(sessionCookieName)?.value;if(!token||!accessTokenPattern.test(token))return fail(401);
  if(action&&!isSameOrigin(request))return fail(403);
- const target=hanaAuthApiUrl(action?"/api/v1/commerce/commands/"+action:"/api/v1/organization/"+id+"/monthly-support");
+ const target=hanaAuthApiUrl(action?"/api/v1/commerce/commands/"+action:"/api/v1/organization/"+id+"/monthly-support"+(summary==="true"?"?summary=true":""));
  if(!target)return fail(503);
  try{
   let body:string|undefined;const headers:Record<string,string>={Authorization:"Bearer "+token,Accept:"application/json"};
