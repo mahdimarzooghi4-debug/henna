@@ -1989,9 +1989,9 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,(await Post(operatorClient,"GRANT_ORGANIZATION_MEMBER",new{organizationId,accountId=stranger,role="MANAGER"})).StatusCode);
  // Controlled trusted identity fixture for this specific organization. No user
  // submitted national ID is accepted as evidence.
- var organizationProof=new SupportIdentityProof(Guid.NewGuid(),buyer,organizationId,households[buyer],"CI organization verified evidence",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(2));
+ var organizationProof=new SupportIdentityProof(Guid.NewGuid(),buyer,organizationId,households[buyer],"CI organization verified evidence",DateTimeOffset.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(90));
  db.Documents.Add(new(){Id=organizationProof.Id,OwnerId=buyer,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(organizationProof),Revision=1});await db.SaveChangesAsync();
- await AttestFixture(organizationId,stranger,_=>(province,(Guid?)city,new HouseholdNeedScores(1,1,1,1,1,1)));
+ var priorOrgFixtureClock=clock.UtcNow;clock.UtcNow=DateTimeOffset.UtcNow;await AttestFixture(organizationId,stranger,_=>(province,(Guid?)city,new HouseholdNeedScores(1,1,1,1,1,1)));clock.UtcNow=priorOrgFixtureClock;
  var scopedModelProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{name="CI organization own model",fundingReference="organization-model-test",allocationMode="HANA_MODEL"});
  Assert.Equal(HttpStatusCode.OK,scopedModelProgramResponse.StatusCode);
  var scopedModelProgramId=(await scopedModelProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
@@ -2393,6 +2393,7 @@ public sealed class CommerceTests
  var currentManagerProfileVersion=JsonSerializer.Deserialize<JsonElement>(currentManagerProfile.Body).GetProperty("Version").GetInt32();
  await Command(admin,"SET_WORKFORCE_PROFILE_ACCESS",new{accountId=stranger,expectedPermissions=currentManagerPermissions,permissions=new[]{"OPERATIONS"},firstName="مدیر",lastName="نمونه",jobTitle="مدیر عملیات",operationsManager=true,expectedProfileVersion=currentManagerProfileVersion});
  var qualityProgram=await Command(admin,"CREATE_PROGRAM",new{name="CI quality",fundingReference="quality-fixture",organizationId=proofOrg.Id,fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=5000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
+ await AttestUniform();
  await AttestUniform();
  var qualityGrantAllocation=await CommitFixture(service,qualityProgram.GetProperty("Id").GetGuid(),5000,buyer);
  var qualityCreditId=qualityGrantAllocation.GetProperty("grants")[0].GetProperty("Id").GetGuid();
