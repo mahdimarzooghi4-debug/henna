@@ -670,9 +670,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // No bank transfer or delivery charge is fabricated. Only currently eligible
   // pickup orders can enter this internal preparation with the configured fee.
   var now=cutoff??clock.UtcNow;
+  var bnplHeld=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="BNPL_PAYMENT_EVIDENCE"||d.Kind=="BNPL_FEE_ASSESSMENT").Select(d=>d.OwnerId).ToListAsync(ct)).ToHashSet();
   foreach(var o in orders.Where(o=>!existing.Any(s=>s.OrderId==o.Id))){
    // External funding remains unavailable. Do not pay a partial or unverified BNPL order or omit its seller fee.
-   if((decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||await db.Documents.AnyAsync(d=>d.OwnerId==o.Id&&d.Kind=="BNPL_FEE_ASSESSMENT",ct))continue;
+   if((decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||bnplHeld.Contains(o.Id))continue;
    var cases=incidents.Where(i=>i.OrderId==o.Id).ToList();
    if(SellerSettlementEligibility.Assess(o,cases,true,now)!=SellerSettlementEligibility.AwaitingPreparation)continue;
    long refund=cases.Sum(i=>i.RefundRial),penalty=cases.Where(i=>i.PenaltyApplied).Sum(i=>i.RefundRial);var net=checked(o.TotalRial-refund-penalty-fee.FixedInvoiceFeeRial);

@@ -75,6 +75,8 @@ public sealed class CommerceTests
  clock.UtcNow=clock.UtcNow.AddMinutes(1);var refund=new BnplRefundEvidence(Guid.NewGuid(),order.Id,proof.Id,"CI_REFUND",10000000,1100000,clock.UtcNow);Seed(refund.Id,order.Id,"BNPL_REFUND_EVIDENCE",refund);await db.SaveChangesAsync();
  var reversal=await service.RecordBnplFeeReversalAsync(order.Id,refund.Id,default);Assert.Equal(1100000L,reversal.ReturnedCommissionRial);Assert.Equal(reversal,await service.RecordBnplFeeReversalAsync(order.Id,refund.Id,default));
  var final=JsonSerializer.SerializeToElement(await service.FinanceBnplContractsAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal(2200000L,final.GetProperty("items")[0].GetProperty("netCommissionRial").GetInt64());Assert.False(final.GetProperty("providerAvailable").GetBoolean());
+ clock.UtcNow=clock.UtcNow.AddDays(2);await Command(admin,"SET_FEE_POLICY",new{version="CI-FEE",fixedInvoiceFeeRial=100000,approvalReference="CI"});
+ await Command(admin,"BUILD_SETTLEMENTS",new{});Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="SETTLEMENT"));
  Assert.False(await db.Journal.AnyAsync(j=>j.Event=="MONEY_TRANSFER"));Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Kind=="BNPL_FEE_REVERSAL").ToListAsync());
  }
  [Fact] public void PhysicalRadiusRejectsUnknownAndOutsideWithoutRounding() {
@@ -2146,8 +2148,8 @@ public sealed class CommerceTests
  // A new synthetic collected order uses the existing checkout-generated order
  // shape. Only the payout cycle's independent persistence is exercised here.
  var payoutOrderTemplate=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER").ToListAsync()).Select(d=>JsonSerializer.Deserialize<Order>(d.Body)!).First(o=>o.State=="COLLECTED"&&o.FulfillmentMode=="PICKUP");
- var payoutOrderA=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=1000000,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
- var payoutOrderB=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=2000000,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
+ var payoutOrderA=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=1000000,CashPaidRial=1000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
+ var payoutOrderB=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=2000000,CashPaidRial=2000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
  db.Documents.AddRange(new CommerceDocument{Id=payoutOrderA.Id,OwnerId=payoutOrderA.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderA)},new CommerceDocument{Id=payoutOrderB.Id,OwnerId=payoutOrderB.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderB)});
  await db.SaveChangesAsync();
  clock.UtcNow=cycleCutoff.AddMinutes(-1);
