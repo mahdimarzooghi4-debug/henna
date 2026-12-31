@@ -1868,7 +1868,7 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.OK,scopedModelProgramResponse.StatusCode);
  var scopedModelProgramId=(await scopedModelProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
  var modelInput=new{organizationId,programId=scopedModelProgramId,poolRial=333,membershipIds=new[]{bothGroups.Single(m=>m.AccountId==buyer&&m.MemberGroup=="SUPPORT_RECIPIENT").Id}};
- Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput)).StatusCode);
+ Assert.Equal(HttpStatusCode.NotFound,(await Post(customer,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput)).StatusCode);
  Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput with{programId=hanaProgramId})).StatusCode);
  var modelPreviewResponse=await Post(other,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput);Assert.True(modelPreviewResponse.StatusCode==HttpStatusCode.OK,await modelPreviewResponse.Content.ReadAsStringAsync());
  var modelPreviewResult=await modelPreviewResponse.Content.ReadFromJsonAsync<JsonElement>();
