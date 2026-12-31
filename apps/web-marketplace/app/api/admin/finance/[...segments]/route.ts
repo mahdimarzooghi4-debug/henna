@@ -1,7 +1,8 @@
+import {parseBnplContracts} from "../../../../../../../packages/seller-commerce/bnpl.ts";
 import {NextRequest,NextResponse} from "next/server";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "../../../../../lib/server-auth";
 import {row,uuid} from "../../../../../lib/workforce-contract";
-import {parseOverview,parseUnbatched,parsePayout,parsePayoutDetail,parseCase,parseRefund,parseWithdrawal,parseOrg,parseOrgDetail,parsePolicy,parsePage,financeCommand,financeResult,financeActions,payoutStates,caseStates,orgStates,text} from "../../../../../lib/admin-finance";
+import {parseSponsoredContracts,parseSponsoredBnpl,parseOverview,parseUnbatched,parsePayout,parsePayoutDetail,parseCase,parseRefund,parseWithdrawal,parseOrg,parseOrgDetail,parsePolicy,parseMonoFinance,parsePage,financeCommand,financeResult,financeActions,payoutStates,caseStates,orgStates,text} from "../../../../../lib/admin-finance";
 const fail=(status:number)=>NextResponse.json({message:status===403?"دسترسی لازم را ندارید.":status===409?"اطلاعات مالی تغییر کرده یا نیازمند بررسی است.":"دریافت یا ثبت اطلاعات مالی تأیید نشد."},{status,headers:noStore});
 const status=(s:number)=>[400,401,403,404,409,429].includes(s)?s:503;
 const page=(v:string|null)=>v===null?1:/^[1-9][0-9]{0,4}$/.test(v)&&Number(v)<=10000?Number(v):null;
@@ -15,6 +16,8 @@ async function forward(req:NextRequest,{params}:Params,method:"GET"|"POST"){
  try{
  if(method==="GET"){
   if(kind==="overview"&&!id&&[...q.keys()].every(k=>k==="days")){const days=Number(q.get("days")??"1");if(![1,7,30].includes(days))return fail(400);path="/api/v1/finance/overview?days="+days;parse=v=>parseOverview(v,days);}
+  else if(kind==="sponsored-bnpl-contracts"&&!id&&!q.size){path="/api/v1/finance/sponsored-bnpl-contracts";parse=parseSponsoredContracts;}
+  else if(kind==="sponsored-bnpl"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/sponsored-bnpl?page="+p;parse=v=>parseSponsoredBnpl(v,p);}
   else if(kind==="unbatched-review"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/unbatched-review?page="+p;parse=v=>parsePage(v,p,parseUnbatched);}
   else if(kind==="payouts"&&!id&&[...q.keys()].every(k=>["page","sellerSearch","businessDate","state"].includes(k))){
    const p=page(q.get("page")),sellerSearch=q.get("sellerSearch")??"",businessDate=q.get("businessDate")??"",state=q.get("state")??"ALL";if(!p||!text(sellerSearch,200,true)||businessDate&&!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)||state!=="ALL"&&!Object.hasOwn(payoutStates,state))return fail(400);
@@ -26,6 +29,8 @@ async function forward(req:NextRequest,{params}:Params,method:"GET"|"POST"){
   else if(kind==="organizations"&&!id&&[...q.keys()].every(k=>["page","organizationSearch","kind","state"].includes(k))){const p=page(q.get("page")),organizationSearch=q.get("organizationSearch")??"",requestKind=q.get("kind")??"ALL",state=q.get("state")??"ALL";if(!p||!text(organizationSearch,200,true)||!["ALL","PLAN","ALLOCATION"].includes(requestKind)||state!=="ALL"&&!Object.hasOwn(orgStates,state))return fail(400);
    path="/api/v1/finance/organization-directory?"+new URLSearchParams({page:String(p),organizationSearch,kind:requestKind,state});parse=v=>{const r=parsePage(v,p,parseOrg);return r&&r.items.every(x=>(requestKind==="ALL"||x.kind===requestKind)&&(state==="ALL"||x.state===state))?r:null;};}
   else if(kind==="organizations"&&uuid(id)&&!sub&&!q.size){path="/api/v1/finance/organization-directory/"+id;parse=v=>parseOrgDetail(v,id);}
+  else if(kind==="mono-partnership"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/mono-partnership?page="+p;parse=v=>parseMonoFinance(v,p);}
+  else if(kind==="bnpl-contracts"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/bnpl-contracts?page="+p;parse=v=>parseBnplContracts(v,p,false);}
   else if(kind==="policy"&&!id&&!q.size){path="/api/v1/finance/policy";parse=parsePolicy;}
   else return fail(404);
  }else{

@@ -6,6 +6,7 @@ import directoryStyles from "./organization-directory.module.css";
 import {OrganizationSupportPanel} from "./organization-support-panel";
 import {OrganizationCreditRequestsPanel} from "./organization-credit-requests-panel";
 import {OrganizationSignOut} from "./organization-sign-out";
+import {OrganizationMonthlyReminder} from "./organization-monthly-reminder";
 import {OrganizationMemberUsagePanel} from "./organization-member-usage-panel";
 import {organizationReportXlsx} from "../lib/organization-report-xlsx";
 import {
@@ -182,6 +183,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
         </div>
       </header>
 
+      {data.organizations.filter(o=>o.cooperationType==="SUPPORTIVE").map(o=><OrganizationMonthlyReminder key={o.id} id={o.id} name={o.name}/>)}
       <section className="organization-portal__metrics"
         aria-label="خلاصه واقعی پرتال سازمانی">
         <article>

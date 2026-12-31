@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import {AdminAiHeader} from "../../../components/admin-ai-header";
+import {TrainingModePanel} from "../../../components/allocation-training-mode";
 import {AdminAccess} from "../../../components/admin-shell";
 import { useEffect, useState } from "react";
 import styles from "../allocation-proposals/page.module.css";
@@ -41,12 +42,12 @@ async function requestTraining(intent: AllocationTrainingIntent) {
   if (!data || typeof data !== "object" ||
       !("id" in data) || typeof data.id !== "string" ||
       !("status" in data) ||
-      !["PROPOSED", "NO_IMPROVEMENT"].includes(String(data.status)) ||
+      !["PROPOSED", "NO_IMPROVEMENT", "XGBOOST_CANDIDATE"].includes(String(data.status)) ||
       !("active" in data) || data.active !== false)
     throw new RequestError("پاسخ اجرای آموزش قابل تأیید نیست.", 503);
   return data as {
     id: string;
-    status: "PROPOSED" | "NO_IMPROVEMENT";
+    status: "PROPOSED" | "NO_IMPROVEMENT" | "XGBOOST_CANDIDATE";
     proposalId?: string | null;
     active: false;
   };
@@ -101,7 +102,7 @@ function AllocationTrainingPageBody() {
       setPendingTraining(null);
       setNotice(data.status === "PROPOSED"
         ? "آموزش انجام شد؛ پیشنهاد برای بررسی انسانی ثبت شد."
-        : "بهبود کافی در ارزیابی مشاهده نشد؛ فقط سابقه اجرا ثبت شد.");
+        : data.status==="XGBOOST_CANDIDATE"?"مدل XGBoost آموزش دید؛ نامزد ارزیابی مستقل ثبت شد و بر تخصیص واقعی اثر ندارد.":"بهبود کافی در ارزیابی مشاهده نشد؛ فقط سابقه اجرا ثبت شد.");
       setProposal(data.proposalId ?? null);
     } catch (e) {
       if (e instanceof RequestError && e.status === 503) {
@@ -144,7 +145,7 @@ function AllocationTrainingPageBody() {
   const training = chosen.filter(x => x.partition === 1).length, validation = chosen.filter(x => x.partition === 2).length;
   return <main className={styles.page}>
     <AdminAiHeader active="training" subtitle="انتخاب داده معتبر و آموزش آزمایشی"/>
-    <h1>آموزش آزمایشی تخصیص — شش‌شاخصی</h1>
+    <h1>آموزش آزمایشی تخصیص — شش‌شاخصی</h1><TrainingModePanel/>
     <aside className={styles.note}>آموزش آزمایشی شش شاخص موجود، بدون اجرای عملیاتی. داده پژوهشی منتسب به انسان مستقیماً وارد آموزش نمی‌شود. <p><Link href="/admin/allocation-ai">بازگشت به فضای کاری هوش حنا</Link></p></aside>
     <Link href="/admin/allocation-training-runs">پیگیری سوابق و نتیجه آموزش</Link> · <Link href="/admin/allocation-model-comparison">مقایسه مدل‌ها</Link>
     <Link href="/admin/allocation-assessments">ثبت ارزیابی مستند خانوار</Link>

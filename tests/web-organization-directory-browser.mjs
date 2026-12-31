@@ -18,6 +18,7 @@ const programs = [
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4,months:[{year:1405,month:10,fundedRial:10000,allocatedRial:7000,chargedRial:2500,refundedRial:500}]}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
+let monthlyConfirmed=false,modelTestActive=false,modelAllocationRequest=null,monthlyVersion=1;const monthlyScores={health:1,hardship:2,age:1,size:2,care:1,education:1},monthlyIndicators={health:'نیاز ثبت‌شده',hardship:'معیشت ثبت‌شده',age:'سن ثبت‌شده',size:'خانوار ثبت‌شده',care:'مراقبت ثبت‌شده',education:'تحصیل ثبت‌شده'};
 let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
@@ -39,6 +40,8 @@ try {
   // Browser renders real Next routes and consumes a synthetic bounded dashboard; the isolated HTTPS
   // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
   const orgPlanId="60000000-0000-4000-8000-000000000081",orgAllocId="60000000-0000-4000-8000-000000000082",memberId="60000000-0000-4000-8000-000000000083",categoryId="60000000-0000-4000-8000-000000000084";let planRequest=null,allocationRequest=null;
+  await page.route("**/api/geography/provinces",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:PROGRAM,name:"تهران",slug:"tehran"}]})}));
+  await page.route("**/api/geography/cities?*",route=>{assert.equal(new URL(route.request().url()).searchParams.get("provinceId"),PROGRAM);return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:SECOND,provinceId:PROGRAM,name:"تهران",slug:"tehran-city"}]})});});
   await page.route("**/api/catalog/categories",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:categoryId,name:"مواد غذایی",slug:"food"}]})}));
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
@@ -47,7 +50,8 @@ try {
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       const seg=url.pathname.split("/").filter(Boolean).slice(3),scope=seg[0],org=seg[1],action=seg[2],req=route.request();
       if(req.method()==="POST"){
-        assert.ok(req.headers()["idempotency-key"]);const input=req.postDataJSON();assert.equal(org,OTHER);
+        assert.ok(req.headers()["idempotency-key"]);const input=req.postDataJSON();if(action==="previewModel"){assert.equal(org,ORG);assert.equal(input.programId,PROGRAM);assert.deepEqual(input.membershipIds,[FOREIGN]);assert.equal(input.poolRial,1000);return answer({programId:PROGRAM,poolRial:1000,allocatedRial:1000,unallocatedRial:0,formulaVersion:"baseline",items:[{membershipId:FOREIGN,amountRial:1000}],digest:"c".repeat(64)});}
+        if(action==="allocateModel"){assert.equal(org,ORG);assert.equal(input.digest,"c".repeat(64));modelAllocationRequest={id:"60000000-0000-4000-8000-000000000085",organizationId:ORG,programId:PROGRAM,lines:[{membershipId:FOREIGN,amountRial:1000}],totalRial:1000,state:"SUBMITTED",version:1,createdAtUtc:stamp,updatedAtUtc:stamp,reviewNote:null};return answer(modelAllocationRequest);}assert.equal(org,OTHER);
         if(action==="save"){assert.equal(scope,"manager");assert.equal(input.programKind,"WELFARE");assert.equal(input.fundingOrigin,"ORGANIZATION");assert.equal(input.allocationMode,"ORGANIZATION_DEFINED");planRequest={id:orgPlanId,organizationId:OTHER,name:input.name,programKind:input.programKind,fundingOrigin:input.fundingOrigin,allocationMode:input.allocationMode,requestedRial:input.requestedRial,durationDays:input.durationDays,categoryIds:input.categoryIds,state:"DRAFT",version:1,createdAtUtc:stamp,updatedAtUtc:stamp,expiresAtUtc:null,reviewNote:null,programId:null};return answer(planRequest);}
         if(action==="submit"){assert.equal(input.requestId,orgPlanId);planRequest={...planRequest,state:"SUBMITTED",version:2,expiresAtUtc:"2099-01-01T00:00:00Z"};return answer(planRequest);}
         if(action==="review"){assert.equal(scope,"finance");assert.equal(input.expectedVersion,2);planRequest={...planRequest,state:"APPROVED_PENDING_FUNDING",version:3,reviewNote:input.note};return answer(planRequest);}
@@ -56,7 +60,9 @@ try {
         if(action==="reviewAllocation"){assert.equal(scope,"finance");assert.equal(input.requestId,orgAllocId);allocationRequest={...allocationRequest,state:"ALLOCATED",version:2,reviewNote:input.note};return answer(allocationRequest);}
         throw Error("unexpected credit action "+action);
       }
+      if(action==="candidates"&&org===ORG&&modelTestActive){assert.equal(seg[3],PROGRAM);return answer({organizationId:ORG,programId:PROGRAM,page:1,pageSize:20,hasMore:false,items:[{membershipId:FOREIGN,displayName:"خانوار مدل نمونه",mobileMasked:"091••••9999",memberGroup:"SUPPORT_RECIPIENT",eligible:true}]});}
       if(action==="candidates"){assert.equal(org,OTHER);assert.equal(seg[3],SECOND);return answer({organizationId:OTHER,programId:SECOND,page:1,pageSize:20,hasMore:false,items:[{membershipId:memberId,displayName:"کارمند آزمایشی",mobileMasked:"091••••2345",memberGroup:"EMPLOYEE",eligible:true}]});}
+      if(org===ORG&&modelTestActive)return answer({organizationId:ORG,page:1,pageSize:20,plans:[],allocations:modelAllocationRequest?[{organizationName:"سازمان پایدار",request:modelAllocationRequest,members:[{membershipId:FOREIGN,displayName:"خانوار مدل نمونه",mobileMasked:"091••••9999",amountRial:1000}]}]:[]});
       const visible=scope==="finance"||org===OTHER;
       return answer({organizationId:scope==="finance"?null:org,page:1,pageSize:20,plans:visible&&planRequest&&!(scope==="finance"&&planRequest.state==="DRAFT")?[{organizationName:"سازمان دوم",request:planRequest}]:[],allocations:visible&&allocationRequest?[{organizationName:"سازمان دوم",request:allocationRequest,members:[{membershipId:memberId,displayName:"کارمند آزمایشی",mobileMasked:"091••••2345",amountRial:1000}]}]:[]});
     }
@@ -79,6 +85,12 @@ try {
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
+      if(url.pathname.endsWith("/monthly-support/import")){assert.equal(route.request().method(),"POST");return answer({year:1405,month:10,count:1,rows:[{membershipId:FOREIGN,provinceId:PROGRAM,cityId:SECOND,scores:monthlyScores,indicators:monthlyIndicators,evidenceReference:"سند نمونه",expectedVersion:monthlyVersion}]});}
+      if(url.pathname.endsWith("/monthly-support")){
+        if(route.request().method()==="POST"){const input=route.request().postDataJSON();assert.equal(input.rows.length,1);assert.equal(input.rows[0].membershipId,FOREIGN);assert.equal(input.rows[0].provinceId,PROGRAM);assert.equal(input.rows[0].cityId,SECOND);assert.equal(input.rows[0].expectedVersion,monthlyVersion);assert.deepEqual(input.rows[0].scores,monthlyScores);assert.deepEqual(input.rows[0].indicators,monthlyIndicators);assert.ok(route.request().headers()["idempotency-key"]);monthlyVersion++;monthlyConfirmed=false;return answer({saved:1});}
+        if(route.request().method()==="PUT"){assert.equal(route.request().postDataJSON().digest,"b".repeat(64));monthlyConfirmed=true;return answer({confirmed:true,year:1405,month:10});}
+        return answer({year:1405,month:10,digest:"b".repeat(64),total:1,ready:1,confirmed:monthlyConfirmed,confirmedAtUtc:monthlyConfirmed?stamp:null,rows:[{membershipId:FOREIGN,name:"خانوار نمونه",version:monthlyVersion,ready:true,provinceId:PROGRAM,cityId:SECOND,scores:monthlyScores,indicators:monthlyIndicators,evidenceReference:"سند نمونه"}]});
+      }
       if(url.pathname.endsWith("/enrollments")){const all=url.searchParams.get("all")==="true";return answer({organizationId:ORG,page:1,pageSize:all?enrollmentItems.length:20,...(all?{all:true,total:enrollmentItems.length}:{}),items:enrollmentItems});}
       const req=route.request(),bulk=(req.headers()["content-type"]??"").startsWith("multipart/form-data");
       if(url.pathname.endsWith("/preview")){
@@ -99,7 +111,7 @@ try {
     calls++;
     return route.fulfill({status:accessStatus, contentType:"application/json", body:JSON.stringify(accessStatus !== 200
       ? {message:accessStatus === 401 ? "نشست شما معتبر نیست؛ دوباره وارد شوید." : "عضویت مدیر سازمان برای این حساب فعال نیست."}
-      : {organizations,programs,unreadNotifications:0,openTickets:0})});
+      : {organizations,programs:modelTestActive?[{...programs[0],expiresAtUtc:"2099-01-01T00:00:00Z",programKind:"SUPPORTIVE",fundingOrigin:"ORGANIZATION",allocationMode:"HANA_MODEL"},programs[1]]:programs,unreadNotifications:0,openTickets:0})});
   });
   mkdirSync("artifacts/henna-organization",{recursive:true});
   async function capture(name,focus){
@@ -247,6 +259,23 @@ try {
   await page.getByText("کارمند نمونه",{exact:true}).waitFor();
   assert.equal(enrollmentItems.length,2);
   const rosterDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل فهرست افراد",exact:true}).click();const rosterWorkbook=await rosterDownload;await rosterWorkbook.saveAs("artifacts/henna-organization/roster.xlsx");const rosterBytes=readFileSync("artifacts/henna-organization/roster.xlsx");assert.ok(rosterBytes.includes(Buffer.from("مددجوی نمونه")));assert.ok(rosterBytes.includes(Buffer.from("کارمند نمونه")));assert.ok(!rosterBytes.includes(Buffer.from("0012345679")));await assertResponsivePanel(page);
+  const monthlyHeading=page.getByRole("heading",{name:"بازبینی ماهانه مددجویان"});await monthlyHeading.waitFor();
+  await page.getByLabel("مددجو",{exact:true}).selectOption(FOREIGN);
+  await page.getByLabel("شهر یا منطقه غیرشهری",{exact:true}).selectOption(SECOND);
+  await page.getByRole("button",{name:"ثبت اطلاعات مددجو",exact:true}).waitFor();
+  assert.equal(await page.getByText("استان‌ها دریافت نشدند.",{exact:true}).count(),0);
+  await capture("monthly-support",monthlyHeading);
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/monthly-support")&&r.request().method()==="POST"&&r.ok()),page.getByRole("button",{name:"ثبت اطلاعات مددجو",exact:true}).click()]);
+  await page.getByLabel("مددجو",{exact:true}).waitFor();assert.equal(monthlyVersion,2);
+  await page.getByLabel("فایل XLSX یا CSV",{exact:true}).setInputFiles({name:"monthly-support.csv",mimeType:"text/csv",buffer:Buffer.from("fixture")});
+  await page.getByRole("button",{name:"بررسی فایل",exact:true}).click();
+  await page.getByText("تعداد پرونده‌های معتبر: ۱",{exact:true}).waitFor();
+  await capture("monthly-support-bulk",page.getByRole("heading",{name:"ثبت گروهی از اکسل",exact:true}));
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/monthly-support")&&r.request().method()==="POST"&&r.ok()),page.getByRole("button",{name:"ثبت اطلاعات پیش‌نمایش‌شده",exact:true}).click()]);
+  await page.getByLabel("صحت و به‌روز بودن فهرست همین ماه را تأیید می‌کنم.").check();assert.equal(monthlyVersion,3);
+  await page.getByRole("button",{name:"تأیید نهایی فهرست ماهانه"}).click();
+  await page.getByText("ماه ۱۴۰۵/۱۰ · ۱ از ۱ پرونده آماده · تأیید شده",{exact:true}).waitFor();
+  assert.equal(monthlyConfirmed,true);
   await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).getByRole("link",{name:"پشتیبانی",exact:true}).click();
   await page.getByLabel("موضوع",{exact:true}).fill("درخواست آزمایشی سازمان");
   await page.getByLabel("شرح درخواست",{exact:true}).fill("سوال درباره اعتبار سازمان");
@@ -301,6 +330,7 @@ try {
   await page.getByText("تخصیص انجام شده",{exact:true}).waitFor();
 
 
+  modelTestActive=true;await page.goto(base+"/organization/programs/requests");await page.getByLabel("سازمان طرح",{exact:true}).selectOption(ORG);await page.getByLabel("طرح برای تخصیص",{exact:true}).selectOption(PROGRAM);await page.getByLabel("انتخاب برای مدل حنا").check();await page.getByLabel("بودجه تخصیص مدل (تومان)",{exact:true}).fill("100");await page.getByRole("button",{name:"محاسبه تخصیص هوشمند",exact:true}).click();await page.getByRole("heading",{name:"پیش‌نمایش مدل حنا",exact:true}).waitFor();await capture("organization-model-preview",page.getByRole("heading",{name:"پیش‌نمایش مدل حنا",exact:true}));await page.getByRole("button",{name:"ثبت تخصیص هوشمند برای تأیید مالی",exact:true}).click();await page.getByText("در انتظار بررسی حنا",{exact:true}).waitFor();assert.ok(modelAllocationRequest);modelTestActive=false;
   await page.goto(base+"/organization/reports");await page.getByRole("heading",{name:"گزارش‌های سازمانی"}).waitFor();await capture("reports");
   await page.goto(base+"/organization/account");await page.getByRole("heading",{name:"اطلاعات و دسترسی‌ها",exact:true}).waitFor();await capture("account");
   let signouts=0;await page.route("**/api/auth/session",route=>{if(route.request().method()==="DELETE"){signouts++;return route.fulfill({status:204});}return route.fulfill({status:401,contentType:"application/json",body:"{}"});});

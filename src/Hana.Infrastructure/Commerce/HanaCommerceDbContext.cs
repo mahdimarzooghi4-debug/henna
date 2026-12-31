@@ -123,10 +123,17 @@ public sealed class HanaCommerceDbContext(
     private void ValidateWrites()
     {
         ChangeTracker.DetectChanges();
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>(e.State is EntityState.Modified or EntityState.Deleted)&&(e.Entity.Kind==HanaSponsoredBnpl.ContractKind||e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind))==HanaSponsoredBnpl.ContractKind)))
+            throw new InvalidOperationException("Sponsored BNPL contract versions are immutable.");
         if (ChangeTracker.Entries().Any(e =>
             (e.Entity is CommerceJournal or CommerceCommandReceipt)
             && (e.State is EntityState.Modified or EntityState.Deleted)))
             throw new InvalidOperationException("Commerce journal and receipts are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is "MONO_PARTNERSHIP_HISTORY" or "MONO_FARE_EVIDENCE" or "MONO_DELIVERY_EVIDENCE" or "MONO_FUNDING_EVIDENCE" or "MONO_PARTNERSHIP_INTENT" or "BNPL_POLICY_VERSION" or "BNPL_SELLER_ACCEPTANCE" or "BNPL_PAYMENT_EVIDENCE" or "BNPL_REFUND_EVIDENCE" or "BNPL_FEE_ASSESSMENT" or "BNPL_FEE_REVERSAL" ||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is "MONO_PARTNERSHIP_HISTORY" or "MONO_FARE_EVIDENCE" or "MONO_DELIVERY_EVIDENCE" or "MONO_FUNDING_EVIDENCE" or "MONO_PARTNERSHIP_INTENT" or "BNPL_POLICY_VERSION" or "BNPL_SELLER_ACCEPTANCE" or "BNPL_PAYMENT_EVIDENCE" or "BNPL_REFUND_EVIDENCE" or "BNPL_FEE_ASSESSMENT" or "BNPL_FEE_REVERSAL")))
+            throw new InvalidOperationException("Mono and BNPL financial evidence and prepared intents are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ" ||

@@ -1,3 +1,4 @@
+import {validBnplAcceptance} from "../../../packages/seller-commerce/bnpl.ts";
 import {parseSellerAvailabilityCommand} from "../../../packages/seller-commerce/availability.ts";
 import {validCatalogRequest,catalogRequestBodyLimit,catalogRequestStoredLimit} from "../../../packages/seller-commerce/catalog-request.ts";
 import { commerceId } from "../../../packages/buyer-commerce/contracts.ts";
@@ -45,7 +46,7 @@ function pathArea(path: string): SellerPendingArea | null {
   if (/^orders\/[0-9a-f-]+\/state$/i.test(path) ||
       /^returns\/[0-9a-f-]+\/(contact|visit|replacement)$/i.test(path))
     return "operations";
-  if (path === "availability" || path === "catalog-requests" || path === "offers" || path === "service-listings" ||
+  if (path === "availability" || path === "bnpl-contracts" || path === "catalog-requests" || path === "offers" || path === "service-listings" ||
       (path === "tickets" || /^tickets\/[0-9a-f-]+\/messages$/i.test(path)) || /^notifications\/[0-9a-f-]+\/read$/i.test(path))
     return "business";
   return null;
@@ -76,6 +77,7 @@ export function validSellerCommerceCommand(path: string, body: unknown) {
     return parseMonoPackagingCommand(value) !== null;
 
   if (path === "catalog-requests") return validCatalogRequest(value);
+  if(path==="bnpl-contracts")return validBnplAcceptance(value);
   if(path==="availability")return parseSellerAvailabilityCommand(value)!==null;
   if (path === "offers")
     return exactKeys(value, [

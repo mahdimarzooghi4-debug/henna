@@ -6,6 +6,730 @@
     "description": "Backend contract only; SMS, PSP and external delivery dispatch are not configured. Seller Mono packaging profiles are metadata only and do not create delivery requests. Command and stored resource records retain PascalCase; public typed records use camelCase. Runtime OpenAPI can remain generic for JsonElement endpoints."
   },
   "paths": {
+    "/api/v1/commerce/commands/SAVE_MONTHLY_SUPPORT": {
+      "post": {
+        "description": "Verified exact supportive organization manager; monthly declarations only; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "year": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1300,
+                      "maximum": 1500
+                    },
+                    "month": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  },
+                  "required": [
+                    "saved",
+                    "year",
+                    "month"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAVE_MONTHLY_SUPPORTInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/CONFIRM_MONTHLY_SUPPORT": {
+      "post": {
+        "description": "Verified exact supportive organization manager; explicit attestation of complete current roster; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "confirmed": {
+                      "type": "boolean"
+                    },
+                    "ConfirmedAtUtc": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC timestamp with zero offset."
+                    },
+                    "year": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1300,
+                      "maximum": 1500
+                    },
+                    "month": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 12
+                    }
+                  },
+                  "required": [
+                    "confirmed",
+                    "ConfirmedAtUtc",
+                    "year",
+                    "month"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CONFIRM_MONTHLY_SUPPORTInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/PREVIEW_ATTESTED_ALLOCATION": {
+      "post": {
+        "description": "FINANCE or ADMIN; exact current monthly attested household data, no grant; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "programId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "poolRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "allocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "formulaVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "amountRial": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "membershipId",
+                          "amountRial"
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "digest": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [
+                    "programId",
+                    "poolRial",
+                    "allocatedRial",
+                    "unallocatedRial",
+                    "formulaVersion",
+                    "items",
+                    "digest"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PREVIEW_ATTESTED_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/COMMIT_ATTESTED_ALLOCATION": {
+      "post": {
+        "description": "FINANCE or ADMIN; reviewed exact preview and current monthly attestation; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CreditGrant"
+                      }
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "formulaVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    }
+                  },
+                  "required": [
+                    "grants",
+                    "unallocatedRial",
+                    "formulaVersion"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/COMMIT_ATTESTED_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/PREVIEW_SPONSORED_BNPL_ALLOCATION": {
+      "post": {
+        "description": "ADMIN; exact current attestation and verified ready provider, no grant; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "programId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "poolRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "allocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "formulaVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "amountRial": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "membershipId",
+                          "amountRial"
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "digest": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "contractId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "contractVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "mode": {
+                      "const": "SPONSORED_BNPL"
+                    }
+                  },
+                  "required": [
+                    "programId",
+                    "poolRial",
+                    "allocatedRial",
+                    "unallocatedRial",
+                    "formulaVersion",
+                    "items",
+                    "digest",
+                    "contractId",
+                    "contractVersion",
+                    "mode"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PREVIEW_SPONSORED_BNPL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/COMMIT_SPONSORED_BNPL_ALLOCATION": {
+      "post": {
+        "description": "ADMIN only; exact reviewed plan, verified provider and budget reservation; no live payment; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reservedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reservationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "MembershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "MaximumRial": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                          }
+                        },
+                        "required": [
+                          "reservationId",
+                          "MembershipId",
+                          "MaximumRial"
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "providerOfferSubmitted": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "reservedRial",
+                    "items",
+                    "providerOfferSubmitted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/COMMIT_SPONSORED_BNPL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SET_ALLOCATION_TRAINING_MODE": {
+      "post": {
+        "description": "ADMIN; training mode only, never activates a model; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "MANUAL",
+                        "AUTOMATIC"
+                      ]
+                    },
+                    "version": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_ALLOCATION_TRAINING_MODEInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SET_SELLER_AVAILABILITY": {
       "post": {
         "description": "Own approved active seller only; pauses/resumes new orders, not existing orders or seller activation; persisted idempotency, all monetary values in IRR.",
@@ -1569,6 +2293,196 @@
         }
       }
     },
+    "/api/v1/commerce/commands/PREVIEW_ORGANIZATION_MODEL_ALLOCATION": {
+      "post": {
+        "description": "Exact organization manager; own organization-funded HANA model program; current monthly evidence, no grant; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "programId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "poolRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "allocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "formulaVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "amountRial": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "membershipId",
+                          "amountRial"
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "digest": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [
+                    "programId",
+                    "poolRial",
+                    "allocatedRial",
+                    "unallocatedRial",
+                    "formulaVersion",
+                    "items",
+                    "digest"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PREVIEW_ORGANIZATION_MODEL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SUBMIT_ORGANIZATION_MODEL_ALLOCATION": {
+      "post": {
+        "description": "Exact organization manager; exact current model preview, finance approval required; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationAllocationRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SUBMIT_ORGANIZATION_MODEL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SUBMIT_ORGANIZATION_ALLOCATION": {
       "post": {
         "description": "Exact organization manager; own eligible members, organization-defined program only; no allocation until finance review; persisted idempotency, all monetary values in IRR.",
@@ -1827,7 +2741,7 @@
     },
     "/api/v1/commerce/commands/ALLOCATE_CREDIT": {
       "post": {
-        "description": "FINANCE or ADMIN; HENA_MODEL or legacy model-only; persisted idempotency, all monetary values in IRR.",
+        "description": "FINANCE or ADMIN; retired input for exact historic receipt replay; new calls require attested preview; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -3222,6 +4136,198 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ASSESS_RETURN_SLAInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SET_MONO_PARTNERSHIP_POLICY": {
+      "post": {
+        "description": "ADMIN; versioned Mono partnership rate, not a bank fee; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_MONO_PARTNERSHIP_POLICYInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SET_BNPL_SELLER_POLICY": {
+      "post": {
+        "description": "ADMIN; versioned external BNPL seller commission; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerPolicyRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_BNPL_SELLER_POLICYInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/ACCEPT_BNPL_SELLER_POLICY": {
+      "post": {
+        "description": "Active own seller; explicit current contractual rate acceptance; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerAcceptanceRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ACCEPT_BNPL_SELLER_POLICYInput"
               }
             }
           }
@@ -7256,6 +8362,143 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SellerAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/seller/bnpl-contracts": {
+      "post": {
+        "description": "Active own seller; explicit current contractual rate acceptance; alias of ACCEPT_BNPL_SELLER_POLICY. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerAcceptanceRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "policyId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "accepted": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "policyId",
+                  "expectedVersion",
+                  "accepted"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "Active seller; own provider contract acceptance and verified assessed fee evidence; no provider activation.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplContractsRead"
                 }
               }
             }
@@ -17372,6 +18615,105 @@
         }
       }
     },
+    "/api/v1/finance/sponsored-bnpl-contracts": {
+      "get": {
+        "description": "ADMIN; scoped verified contract readiness without agreement references or secrets.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SponsoredBnplContracts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/sponsored-bnpl": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Hena charity sponsored BNPL reservations and verified obligations; no live provider.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SponsoredBnplPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/finance/overview": {
       "get": {
         "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Tehran reporting range; invoice gross, recorded fees, refunds and prepared/confirmed amounts use their own actual timestamps.",
@@ -18030,6 +19372,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FinanceOrgDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/mono-partnership": {
+      "get": {
+        "description": "ADMIN or FINANCE; prepared Mono settlement intent only, no actual bank transfer or inferred fee.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoPartnershipRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bnpl-contracts": {
+      "get": {
+        "description": "ADMIN or FINANCE; provider policy and assessed fees, not bank settlement.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplContractsRead"
                 }
               }
             }
@@ -19056,6 +20508,349 @@
           },
           "503": {
             "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/{id}/monthly-support": {
+      "get": {
+        "description": "Verified exact supportive organization manager; current Persian month roster and attestation status.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "summary",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MonthlySupportSnapshot"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "year": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1300,
+                          "maximum": 1500
+                        },
+                        "month": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1,
+                          "maximum": 12
+                        },
+                        "total": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "ready": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "confirmed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "year",
+                        "month",
+                        "total",
+                        "ready",
+                        "confirmed"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/{id}/monthly-support/import": {
+      "post": {
+        "description": "Exact supportive organization manager; bounded XLSX or CSV preview, no mutation.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "year": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1300,
+                      "maximum": 1500
+                    },
+                    "month": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 12
+                    },
+                    "count": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "provinceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "cityId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scores": {
+                            "type": "object",
+                            "properties": {
+                              "health": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              },
+                              "hardship": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              },
+                              "age": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              },
+                              "size": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              },
+                              "care": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              },
+                              "education": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "maximum": 3
+                              }
+                            },
+                            "required": [
+                              "health",
+                              "hardship",
+                              "age",
+                              "size",
+                              "care",
+                              "education"
+                            ]
+                          },
+                          "indicators": {
+                            "type": "object",
+                            "properties": {
+                              "health": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "hardship": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "age": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "size": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "care": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              },
+                              "education": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240
+                              }
+                            },
+                            "required": [
+                              "health",
+                              "hardship",
+                              "age",
+                              "size",
+                              "care",
+                              "education"
+                            ]
+                          },
+                          "evidenceReference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 240
+                          },
+                          "expectedVersion": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          }
+                        },
+                        "required": [
+                          "membershipId",
+                          "provinceId",
+                          "cityId",
+                          "scores",
+                          "indicators",
+                          "evidenceReference",
+                          "expectedVersion"
+                        ]
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "year",
+                    "month",
+                    "count",
+                    "rows"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
           }
         }
       }
@@ -23148,6 +24943,362 @@
           "UpdatedAtUtc"
         ]
       },
+      "SAVE_MONTHLY_SUPPORTInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1300,
+            "maximum": 1500
+          },
+          "month": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "membershipId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "provinceId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "cityId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scores": {
+                  "type": "object",
+                  "properties": {
+                    "health": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "hardship": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "age": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "size": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "care": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "education": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0,
+                      "maximum": 3
+                    }
+                  },
+                  "required": [
+                    "health",
+                    "hardship",
+                    "age",
+                    "size",
+                    "care",
+                    "education"
+                  ]
+                },
+                "indicators": {
+                  "type": "object",
+                  "properties": {
+                    "health": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "hardship": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "age": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "size": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "care": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "education": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    }
+                  },
+                  "required": [
+                    "health",
+                    "hardship",
+                    "age",
+                    "size",
+                    "care",
+                    "education"
+                  ]
+                },
+                "evidenceReference": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "expectedVersion": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "membershipId",
+                "provinceId",
+                "cityId",
+                "scores",
+                "indicators",
+                "evidenceReference",
+                "expectedVersion"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "organizationId",
+          "year",
+          "month",
+          "rows"
+        ]
+      },
+      "CONFIRM_MONTHLY_SUPPORTInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1300,
+            "maximum": 1500
+          },
+          "month": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "organizationId",
+          "year",
+          "month",
+          "digest"
+        ]
+      },
+      "PREVIEW_ATTESTED_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "programId",
+          "poolRial",
+          "membershipIds"
+        ]
+      },
+      "COMMIT_ATTESTED_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "programId",
+          "poolRial",
+          "membershipIds",
+          "digest"
+        ]
+      },
+      "PREVIEW_SPONSORED_BNPL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "programId",
+          "poolRial",
+          "membershipIds",
+          "contractId"
+        ]
+      },
+      "COMMIT_SPONSORED_BNPL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "programId",
+          "poolRial",
+          "membershipIds",
+          "contractId",
+          "digest"
+        ]
+      },
+      "SET_ALLOCATION_TRAINING_MODEInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "AUTOMATIC"
+            ]
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "mode",
+          "expectedVersion"
+        ]
+      },
       "SET_SELLER_AVAILABILITYInput": {
         "type": "object",
         "properties": {
@@ -24385,6 +26536,78 @@
           "fundingReference"
         ]
       },
+      "PREVIEW_ORGANIZATION_MODEL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "organizationId",
+          "programId",
+          "poolRial",
+          "membershipIds"
+        ]
+      },
+      "SUBMIT_ORGANIZATION_MODEL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "organizationId",
+          "programId",
+          "poolRial",
+          "membershipIds",
+          "digest"
+        ]
+      },
       "SUBMIT_ORGANIZATION_ALLOCATIONInput": {
         "type": "object",
         "properties": {
@@ -25053,6 +27276,471 @@
         "type": "object",
         "properties": {},
         "required": []
+      },
+      "MonoPartnershipPolicyRead": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "approvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "version",
+          "rateBasisPoints",
+          "approvalReference",
+          "approvedAtUtc"
+        ]
+      },
+      "MonoPartnershipIntentRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "fareRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "buyerRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sellerRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hanaRevenueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "monoPayableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deliveredAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "preparedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "bankFeeRial": {
+            "type": "null"
+          },
+          "bankState": {
+            "type": "string",
+            "enum": [
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "FINANCE_REVIEW_REQUIRED"
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "policyVersion",
+          "rateBasisPoints",
+          "fareRial",
+          "buyerRial",
+          "sellerRial",
+          "hanaRevenueRial",
+          "monoPayableRial",
+          "deliveredAtUtc",
+          "preparedAtUtc",
+          "bankFeeRial",
+          "bankState"
+        ]
+      },
+      "MonoPartnershipRead": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestedRateBasisPoints": {
+            "const": 100
+          },
+          "bankTransferAvailable": {
+            "const": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonoPartnershipIntentRead"
+            }
+          }
+        },
+        "required": [
+          "page",
+          "pageSize",
+          "policy",
+          "suggestedRateBasisPoints",
+          "bankTransferAvailable",
+          "items"
+        ]
+      },
+      "SET_MONO_PARTNERSHIP_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "rateBasisPoints",
+          "approvalReference"
+        ]
+      },
+      "BnplSellerPolicyRead": {
+        "type": "object",
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "approvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policyId",
+          "providerCode",
+          "providerName",
+          "version",
+          "rateBasisPoints",
+          "approvalReference",
+          "approvedAtUtc",
+          "accepted"
+        ]
+      },
+      "BnplSellerAcceptanceRead": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "sellerId",
+          "policyId",
+          "version",
+          "accepted"
+        ]
+      },
+      "BnplSellerFeeRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "principalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "commissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundedPrincipalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "returnedCommissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "netCommissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "AWAITING_EXTERNAL_SETTLEMENT"
+            ]
+          },
+          "assessedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "sellerId",
+          "providerCode",
+          "policyVersion",
+          "rateBasisPoints",
+          "principalRial",
+          "commissionRial",
+          "refundedPrincipalRial",
+          "returnedCommissionRial",
+          "netCommissionRial",
+          "state",
+          "assessedAtUtc"
+        ]
+      },
+      "BnplContractsRead": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "providerAvailable": {
+            "const": false
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BnplSellerPolicyRead"
+            },
+            "maxItems": 100
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BnplSellerFeeRead"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "sellerId",
+          "page",
+          "pageSize",
+          "providerAvailable",
+          "policies",
+          "items"
+        ]
+      },
+      "SET_BNPL_SELLER_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "providerCode",
+          "providerName",
+          "expectedVersion",
+          "rateBasisPoints",
+          "approvalReference"
+        ]
+      },
+      "ACCEPT_BNPL_SELLER_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "policyId",
+          "expectedVersion",
+          "accepted"
+        ]
       },
       "SET_FEE_POLICYInput": {
         "type": "object",
@@ -30989,6 +33677,211 @@
           "messages"
         ]
       },
+      "SponsoredBnplScheduleRow": {
+        "type": "object",
+        "properties": {
+          "dueAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "principalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "remainingRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "dueAtUtc",
+          "principalRial",
+          "paidRial",
+          "remainingRial"
+        ]
+      },
+      "SponsoredBnplRow": {
+        "type": "object",
+        "properties": {
+          "reservationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "householdReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "reservedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "maximumRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unusedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "consumedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "dueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "paidRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "releasedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "overdueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "OFFER_CLOSED",
+              "PURCHASE_CONFIRMED",
+              "RESERVED_ONLY"
+            ]
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplScheduleRow"
+            }
+          }
+        },
+        "required": [
+          "reservationId",
+          "reference",
+          "householdReference",
+          "providerName",
+          "reservedAtUtc",
+          "expiresAtUtc",
+          "maximumRial",
+          "unusedRial",
+          "consumedRial",
+          "dueRial",
+          "paidRial",
+          "releasedRial",
+          "overdueRial",
+          "state",
+          "installments"
+        ]
+      },
+      "SponsoredBnplContractRow": {
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contractId",
+          "providerName",
+          "version",
+          "available"
+        ]
+      },
+      "SponsoredBnplContracts": {
+        "type": "object",
+        "properties": {
+          "providerAvailable": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplContractRow"
+            }
+          }
+        },
+        "required": [
+          "providerAvailable",
+          "items"
+        ]
+      },
+      "SponsoredBnplPage": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "providerAvailable": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsoredBnplRow"
+            }
+          }
+        },
+        "required": [
+          "page",
+          "pageSize",
+          "providerAvailable",
+          "items"
+        ]
+      },
       "FinanceOverview": {
         "type": "object",
         "properties": {
@@ -31042,6 +33935,31 @@
           },
           "bankTransferAvailable": {
             "const": false
+          },
+          "operatingFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityRecognizedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityCollectedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityReservedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityAvailableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         },
         "required": [
@@ -31054,7 +33972,12 @@
           "refundRial",
           "preparedAwaitingBankRial",
           "confirmedBankRial",
-          "bankTransferAvailable"
+          "bankTransferAvailable",
+          "operatingFeeRial",
+          "charityRecognizedRial",
+          "charityCollectedRial",
+          "charityReservedRial",
+          "charityAvailableRial"
         ]
       },
       "FinancePayoutItem": {
@@ -32402,6 +35325,9 @@
                 "type": "null"
               }
             ]
+          },
+          "monthlyReady": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -32602,6 +35528,263 @@
           "role",
           "action",
           "result"
+        ]
+      },
+      "MonthlySupportSnapshot": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1300,
+            "maximum": 1500
+          },
+          "month": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "ready": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "confirmedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmedByName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "membershipId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "ready": {
+                  "type": "boolean"
+                },
+                "provinceId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cityId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scores": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "health": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "hardship": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "age": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "size": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "care": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "education": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "health",
+                        "hardship",
+                        "age",
+                        "size",
+                        "care",
+                        "education"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "indicators": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "health": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "hardship": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "age": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "size": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "care": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        },
+                        "education": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240
+                        }
+                      },
+                      "required": [
+                        "health",
+                        "hardship",
+                        "age",
+                        "size",
+                        "care",
+                        "education"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "evidenceReference": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "membershipId",
+                "name",
+                "version",
+                "ready",
+                "provinceId",
+                "cityId",
+                "scores",
+                "indicators",
+                "evidenceReference"
+              ]
+            },
+            "maxItems": 10000
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "digest",
+          "total",
+          "ready",
+          "confirmed",
+          "confirmedAtUtc",
+          "confirmedByName",
+          "rows"
         ]
       }
     }

@@ -33,12 +33,15 @@ try {
   mkdirSync("artifacts/henna-workforce",{recursive:true});
   const membership="ba000001-0000-4000-8000-000000000001",creditProgram="bc000001-0000-4000-8000-000000000001";
   await page.route("**/api/admin/workforce/capabilities",route=>route.fulfill(json({accountId:id,admin:true,support:true,operations:true,finance:true,displayName:"مدیر نمونه حنا",jobTitle:"مدیر کل حنا"})));
+  const sponsorContract="bc000001-0000-4000-8000-000000000009",sponsorReservation="bc000001-0000-4000-8000-000000000010",sponsorDigest="3".repeat(64);let sponsorReady=false,sponsorCommits=0;
+  await page.route("**/api/admin/finance/sponsored-bnpl-contracts",route=>route.fulfill(json({providerAvailable:sponsorReady,items:sponsorReady?[{contractId:sponsorContract,providerName:"ارائه‌دهنده آزمایشی",version:"v1",available:true}]:[]})));
   await page.route("**/api/admin/credit/**",route=>{
    const u=new URL(route.request().url()),kind=u.pathname.split("/").at(-1);assert.equal(route.request().headers()["x-hana-expected-actor"],id);
    if(kind==="overview")return route.fulfill(json({assessmentCount:10,trainingEligibleCount:4,trainingRunCount:1,active:false}));
    if(kind==="programs")return route.fulfill(json({page:1,pageSize:20,items:[{programId:creditProgram,name:"طرح معیشتی نمونه",organizationName:"سازمان نمونه",fundingOrigin:"HANA",programKind:"SUPPORTIVE",allocationMode:"HANA_MODEL",unallocatedRial:5000000,fundedRial:5000000,expiresAtUtc:"2027-01-30T00:00:00Z",state:"PREVIEW"}]}));
-   if(kind==="candidates")return route.fulfill(json({page:1,pageSize:20,items:[{membershipId:membership,householdKey:id,householdReference:id.slice(0,8).toUpperCase(),organizationName:"سازمان نمونه",state:"DOCUMENTED_RESEARCH",assessmentId:firstPartyId,assessedAtUtc:"2026-10-04T12:00:00Z"}]}));
+   if(kind==="candidates")return route.fulfill(json({page:1,pageSize:20,items:[{membershipId:membership,householdKey:id,householdReference:id.slice(0,8).toUpperCase(),organizationName:"سازمان نمونه",state:"DOCUMENTED_RESEARCH",assessmentId:firstPartyId,assessedAtUtc:"2026-10-04T12:00:00Z",monthlyReady:sponsorReady}]}));
    if(kind==="preview"){assert.equal(u.searchParams.get("programId"),creditProgram);assert.equal(u.searchParams.get("memberships"),membership);assert.equal(u.searchParams.get("poolRial"),"10000");return route.fulfill(json({programId:creditProgram,poolRial:10000,allocatedRial:10000,unallocatedRial:0,formulaVersion:"baseline",active:false,items:[{membershipId:membership,householdReference:id.slice(0,8).toUpperCase(),organizationName:"سازمان نمونه",assessmentId:firstPartyId,amountRial:10000,state:"RESEARCH_ONLY"}]}));}
+   if(kind==="sponsored-preview"||kind==="sponsored-commit"){const body=route.request().postDataJSON();assert.equal(body.programId,creditProgram);assert.equal(body.contractId,sponsorContract);assert.equal(body.poolRial,10000);assert.deepEqual(body.membershipIds,[membership]);assert.ok(sponsorReady);if(kind==="sponsored-preview")return route.fulfill(json({programId:creditProgram,poolRial:10000,allocatedRial:10000,unallocatedRial:0,formulaVersion:"baseline",items:[{membershipId:membership,amountRial:10000}],mode:"SPONSORED_BNPL",contractId:sponsorContract,contractVersion:"v1",digest:sponsorDigest}));assert.equal(body.digest,sponsorDigest);sponsorCommits++;return route.fulfill(json({reservedRial:10000,items:[{reservationId:sponsorReservation,MembershipId:membership,MaximumRial:10000}],providerOfferSubmitted:false}));}
    if(kind==="comparison-sets")return route.fulfill(json({page:1,pageSize:20,items:[]}));
    return route.fulfill(json({},404));
   });
@@ -46,6 +49,7 @@ try {
   await page.route(/\/api\/admin\/allocation-proposals(?:\/|\?|$)/, async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     assert.equal(request.headers().authorization, undefined);
+    if(path.endsWith("/research/training-mode"))return route.fulfill(json({mode:"MANUAL",version:0,scheduledReady:false,engine:"XGBOOST",active:false}));
     if (path.includes("/research/runs")) {
       const run = { id, status: "PROPOSED", datasetVersion: "ui-dataset", modelVersion: "ui-model", proposalId: id, recordedAtUtc: "2026-10-04T00:00:00Z" };
       if (path.endsWith(id)) return route.fulfill(json({ ...run, active: false, cutoffUtc: "2026-10-03T00:00:00Z", poolRial:1000, sourceInstructionReference:"ui-source",rubricVersion:"ui-rubric",trainingCount:30,validationCount:10,learningMetrics:{BaselineValidationMse:.01,CandidateValidationMse:.001} }));
@@ -140,10 +144,8 @@ try {
           key: request.headers()["idempotency-key"],
           body: request.postData(),
         };
-        assert.deepEqual(request.postDataJSON(), {
-          labelIds: trainingLabelIds,
-          poolRial: 1000,
-        });
+        const submitted=request.postDataJSON();assert.equal(new Date(submitted.cutoffUtc).toISOString(),submitted.cutoffUtc);
+        assert.deepEqual(submitted, {labelIds:trainingLabelIds,poolRial:1000,cutoffUtc:submitted.cutoffUtc});
         assert.match(current.key,
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
         if (trainingAttempts === 1) {
@@ -238,6 +240,7 @@ try {
   assert.equal(await page.getByLabel("خانوار از پرونده سازمانی").isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.goto(base + "/admin/allocation-training");
+  await page.getByRole("heading",{name:"مدل یادگیری حنا: XGBoost"}).waitFor();
   await page.getByLabel("نسخه معیار ارزیابی").fill("reviewed-rubric-v1");
   const assessmentSelect = page.getByLabel("ارزیابی خانوار");
   await assessmentSelect.selectOption(firstPartyId);
@@ -340,6 +343,12 @@ try {
   ), true);
 
   await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/allocation-credit");await page.getByText("طرح معیشتی نمونه",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-credit-programs-desktop.png",fullPage:true});await page.getByRole("button",{name:"بررسی",exact:true}).click();await page.getByLabel("بودجه مورد تخصیص (تومان)").fill("۱۰۰۰");await page.getByRole("checkbox").check();await page.getByRole("button",{name:"پیش‌نمایش محاسبه تخصیص"}).click();await page.getByText("مبلغی تخصیص نیافت.",{exact:false}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-credit-preview-desktop.png",fullPage:true});
+  await page.getByText("مسیر اعتبار اقساطی تا تأیید قرارداد و اتصال ارائه‌دهنده در دسترس نیست.").waitFor();assert.equal(await page.getByLabel("مسیر تخصیص").locator('option[value="SPONSORED_BNPL"]').evaluate(option=>option.disabled),true);
+  sponsorReady=true;await page.goto(base+"/admin/allocation-credit");await page.getByRole("button",{name:"بررسی",exact:true}).click();await page.getByText("در مسیر اقساطی، فقط اصل اعتبار رزرو می‌شود؛ تعهد پس از خرید معتبر ثبت می‌شود.").waitFor();
+  await page.getByLabel("مسیر تخصیص").selectOption("SPONSORED_BNPL");await page.getByLabel("ارائه‌دهنده اعتبار اقساطی").selectOption(sponsorContract);await page.getByLabel("بودجه مورد تخصیص (تومان)").fill("۱۰۰۰");await page.getByRole("checkbox").check();
+  await page.getByRole("button",{name:"پیش‌نمایش محاسبه تخصیص"}).click();await page.getByText("نتیجه محاسبه، ارائه‌دهنده و رزرو اصل اعتبار را تأیید می‌کنم.").waitFor();
+  await page.screenshot({path:"artifacts/henna-workforce/admin-ai-sponsored-credit-preview-desktop.png",fullPage:true});await page.getByLabel("نتیجه محاسبه، ارائه‌دهنده و رزرو اصل اعتبار را تأیید می‌کنم.").check();
+  await page.getByRole("button",{name:"ثبت رزرو اعتبار حمایتی اقساطی"}).click();await page.getByText("رزرو اعتبار حمایتی اقساطی ثبت شد؛ ارسال به ارائه‌دهنده هنوز تأیید نشده است.").waitFor();assert.equal(sponsorCommits,1);
   await page.goto(base+"/admin/allocation-outcomes");await page.getByRole("heading",{name:"ثبت مشاهده نتیجه حمایت"}).waitFor();const startBox=await page.locator("#outcome-start").boundingBox(),endBox=await page.locator("#outcome-end").boundingBox();assert.ok(startBox&&endBox&&Math.abs(startBox.y-endBox.y)<3,"desktop date controls aligned");assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:"artifacts/henna-workforce/admin-ai-outcomes-desktop.png",fullPage:true});
   await page.goto(base+"/admin/allocation-model-comparison");await page.getByRole("heading",{name:"مقایسه مدل‌های تخصیص"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-ai-comparison-desktop.png",fullPage:true});
   assert.deepEqual(errors, []);

@@ -15,7 +15,7 @@ namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup,bool Terminal=false);
 public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
- IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null)
+ IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null,ISponsoredBnplProviderReadiness? sponsoredBnplReadiness=null)
 {
  private Guid transactionActor,transactionCommand;
  private InvoiceIssuerOptions? InvoiceIssuerProfile=>invoiceIssuer;
@@ -30,8 +30,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","SAVE_INVOICE_ISSUER","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
-  var finance=new[]{"PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
+  var privileged=new[]{"PREVIEW_SPONSORED_BNPL_ALLOCATION","COMMIT_SPONSORED_BNPL_ALLOCATION","SET_ALLOCATION_TRAINING_MODE","SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","SET_MONO_PARTNERSHIP_POLICY","SET_BNPL_SELLER_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","SAVE_INVOICE_ISSUER","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
+  var finance=new[]{"PREVIEW_ATTESTED_ALLOCATION","COMMIT_ATTESTED_ALLOCATION","PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   await AuthorizeOnboardingCommand(actor,action,input,ct);
   if(action=="REVIEW_CATALOG_REQUEST")await RequireReferenceCatalogEditor(actor,ct);
@@ -43,6 +43,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
+  else if(action=="ACCEPT_BNPL_SELLER_POLICY")await Seller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
   // Pilot correctness boundary: serialize commerce mutations across API processes. Never an in-memory lock.
@@ -60,7 +61,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
-  if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
+  if(action is "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "PREVIEW_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
@@ -68,6 +69,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
+   "SET_ALLOCATION_TRAINING_MODE"=>await SetAllocationTrainingMode(actor,input,ct),
+   "PREVIEW_ATTESTED_ALLOCATION"=>await PreviewAttestedAllocation(actor,input,ct),
+   "COMMIT_ATTESTED_ALLOCATION"=>await CommitAttestedAllocation(actor,input,ct),
+   "PREVIEW_SPONSORED_BNPL_ALLOCATION"=>await PreviewSponsoredBnplAllocation(actor,input,ct),
+   "COMMIT_SPONSORED_BNPL_ALLOCATION"=>await CommitSponsoredBnplAllocation(actor,input,ct),
+   "SAVE_MONTHLY_SUPPORT"=>await SaveMonthlySupport(actor,input,ct),
+   "CONFIRM_MONTHLY_SUPPORT"=>await ConfirmMonthlySupport(actor,input,ct),
    "REVIEW_CATALOG_REQUEST"=>await ReviewCatalogRequest(actor,input,ct),
    "CREATE_MANUAL_ORGANIZATION_ONBOARDING"=>await CreateManualOrganizationOnboarding(actor,input,ct),
    "OPEN_ORGANIZATION_ONBOARDING"=>await OpenOrganizationOnboarding(actor,input,ct),
@@ -92,13 +100,13 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
    "SELLER_ORDER_STATE"=>await SellerState(actor,input,ct), "CONFIRM_PICKUP"=>await ConfirmPickup(actor,input,ct),
-   "SAVE_ORGANIZATION_PLAN"=>await SaveOrganizationPlan(actor,input,ct),"SUBMIT_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,false,ct),"WITHDRAW_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,true,ct),"REVIEW_ORGANIZATION_PLAN"=>await ReviewOrganizationPlan(actor,input,ct),"FUND_ORGANIZATION_PLAN"=>await FundOrganizationPlan(actor,input,ct),"SUBMIT_ORGANIZATION_ALLOCATION"=>await SubmitOrganizationAllocation(actor,input,ct),"WITHDRAW_ORGANIZATION_ALLOCATION"=>await WithdrawOrganizationAllocation(actor,input,ct),"REVIEW_ORGANIZATION_ALLOCATION"=>await ReviewOrganizationAllocation(actor,input,ct),
-   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Allocate(actor,input,ct), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),"ALLOCATE_WELFARE_CREDIT"=>await AllocateWelfareCredit(actor,input,ct),
+   "SAVE_ORGANIZATION_PLAN"=>await SaveOrganizationPlan(actor,input,ct),"SUBMIT_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,false,ct),"WITHDRAW_ORGANIZATION_PLAN"=>await SubmitOrganizationPlan(actor,input,true,ct),"REVIEW_ORGANIZATION_PLAN"=>await ReviewOrganizationPlan(actor,input,ct),"FUND_ORGANIZATION_PLAN"=>await FundOrganizationPlan(actor,input,ct),"PREVIEW_ORGANIZATION_MODEL_ALLOCATION"=>await PreviewOrganizationModelAllocation(actor,input,ct),"SUBMIT_ORGANIZATION_MODEL_ALLOCATION"=>await SubmitOrganizationModelAllocation(actor,input,ct),"SUBMIT_ORGANIZATION_ALLOCATION"=>await SubmitOrganizationAllocation(actor,input,ct),"WITHDRAW_ORGANIZATION_ALLOCATION"=>await WithdrawOrganizationAllocation(actor,input,ct),"REVIEW_ORGANIZATION_ALLOCATION"=>await ReviewOrganizationAllocation(actor,input,ct),
+   "CREATE_PROGRAM"=>await CreateProgram(actor,input,ct), "ALLOCATE_CREDIT"=>await Task.FromException<object>(new CommerceConflict("ATTESTED_PREVIEW_REQUIRED")), "ALLOCATE_ORGANIZATION_CREDIT"=>await AllocateOrganizationDefined(actor,input,ct),"ALLOCATE_WELFARE_CREDIT"=>await AllocateWelfareCredit(actor,input,ct),
    "REPORT_INCIDENT"=>await ReportIncident(actor,input,ct), "DECIDE_INCIDENT"=>await DecideIncident(actor,input,ct),
    "RETURN_CONTACT"=>await ReturnContact(actor,input,ct), "RETURN_VISIT"=>await ReturnVisit(actor,input,ct),
    "CONFIRM_RETURN"=>await ConfirmReturn(actor,input,ct), "VERIFY_UNAVAILABILITY"=>await VerifyUnavailable(actor,input,ct),
    "ASSESS_WITHDRAWAL_SLA"=>await AssessWithdrawals(actor,ct),
-   "ASSESS_RETURN_SLA"=>await AssessReturns(actor,ct), "SET_FEE_POLICY"=>await SetFee(actor,input,ct),
+   "ASSESS_RETURN_SLA"=>await AssessReturns(actor,ct), "SET_FEE_POLICY"=>await SetFee(actor,input,ct), "SET_MONO_PARTNERSHIP_POLICY"=>await SetMonoPartnershipPolicy(actor,input,ct), "SET_BNPL_SELLER_POLICY"=>await SetBnplSellerPolicy(actor,input,ct), "ACCEPT_BNPL_SELLER_POLICY"=>await AcceptBnplSellerPolicy(actor,input,ct),
    "BUILD_SETTLEMENTS"=>await BuildSettlements(actor,ct), "REQUEST_WITHDRAWAL"=>await Withdraw(actor,input,ct), "CANCEL_WITHDRAWAL"=>await CancelWithdrawal(actor,input,ct),
    "SAVE_EVIDENCE"=>await SaveEvidence(actor,input,ct),
    "DELETE_EVIDENCE"=>await DeleteEvidence(actor,input,ct),
@@ -127,7 +135,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   else if(support.Contains(action)||action is "REQUEST_BUYER_RESTRICTION" or "CREATE_SELLER_OVERSIGHT_CASE" or "SUPPORT_CONFIRM_QUALITY_REPLACEMENT" or "RESOLVE_QUALITY_FAILURE")actorRole="SUPPORT";
   else if(action is "DECIDE_BUYER_RESTRICTION" or "DECIDE_SELLER_OVERSIGHT_CASE" or "RESTORE_SELLER_QUALITY_SALES" or "REVIEW_CATALOG_REQUEST")actorRole="OPERATIONS";
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
-  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{actorRole,input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SAVE_INVOICE_ISSUER" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{actorRole,input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SAVE_INVOICE_ISSUER" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
@@ -432,7 +440,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(fundingOrigin=="HANA"&&allocationMode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
   if(fundingOrigin=="ORGANIZATION"&&organization is null)throw new CommerceConflict("FUNDING_ORGANIZATION_REQUIRED");
   var fundingReference=Text(x,"fundingReference");var fundingSelector=JsonSerializer.Serialize(new{FundingReference=fundingReference});if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="PROGRAM"&&EF.Functions.JsonContains(d.Body,fundingSelector),ct))throw new CommerceConflict("PROGRAM_FUNDING_ALREADY_RECORDED");
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),fundingReference,Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),fundingReference,Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);if(fundingOrigin=="HANA")await ReserveHanaCharity(p,ct);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
@@ -443,8 +451,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var beneficiaries=x.GetProperty("beneficiaries").EnumerateArray().ToArray();if(beneficiaries.Length is <1 or >500)throw new ArgumentException("Beneficiaries.");var pool=Money(x,"poolRial");if(pool>program.UnallocatedRial)throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");
   var links=await All<CommerceHouseholdLink>("HOUSEHOLD",ct);
   var householdIds=new HashSet<Guid>();
-  var existingGrants=await All<CreditGrant>("CREDIT",ct);
-  var weights=new List<(Guid Account,Guid Household,decimal Weight)>();foreach(var b in beneficiaries){var account=Id(b,"accountId");var household=Id(b,"householdKey");if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");if(!householdIds.Add(household))throw new ArgumentException("Duplicate household.");if(existingGrants.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");if(program.OrganizationId is Guid orgId && !(await All<OrganizationMembership>("MEMBERSHIP",ct)).Any(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT"))throw new CommerceForbidden();if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();var s=b.GetProperty("scores");var scores=new HouseholdNeedScores(Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3));var g=b.GetProperty("geographicFactor").GetDecimal();if(g<=0)throw new ArgumentException("Geography.");weights.Add((account,household,profile.Factor(scores)*g));}
+  var existingGrants=await All<CreditGrant>("CREDIT",ct);var (sponsoredAllocations,_)=await SponsoredBnplRecords(ct);
+  var weights=new List<(Guid Account,Guid Household,decimal Weight)>();foreach(var b in beneficiaries){var account=Id(b,"accountId");var household=Id(b,"householdKey");if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");if(!householdIds.Add(household))throw new ArgumentException("Duplicate household.");if(existingGrants.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household))||sponsoredAllocations.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");if(program.OrganizationId is Guid orgId && !(await All<OrganizationMembership>("MEMBERSHIP",ct)).Any(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role=="BENEFICIARY"&&m.MemberGroup=="SUPPORT_RECIPIENT"))throw new CommerceForbidden();if(!await identity.Accounts.AnyAsync(a=>a.Id==account,ct))throw new CommerceMissing();var s=b.GetProperty("scores");var scores=new HouseholdNeedScores(Count(s,"health",0,3),Count(s,"hardship",0,3),Count(s,"age",0,3),Count(s,"size",0,3),Count(s,"care",0,3),Count(s,"education",0,3));var g=b.GetProperty("geographicFactor").GetDecimal();var (monthly,attestation)=await RequireMonthlyMember(account,household,program.OrganizationId,ct);if(g!=monthly.GeographicFactor||scores!=new HouseholdNeedScores(monthly.Health,monthly.Hardship,monthly.Age,monthly.Size,monthly.Care,monthly.Education))throw new CommerceConflict("ALLOCATION_EVIDENCE_CHANGED");weights.Add((account,household,profile.Factor(scores)*g));}
   if(weights.Select(w=>w.Account).Distinct().Count()!=weights.Count)throw new ArgumentException("Duplicate beneficiary.");var sum=weights.Sum(w=>w.Weight);long assigned=0;var grants=new List<CreditGrant>();
   foreach(var w in weights){var amount=checked((long)decimal.Floor(pool*w.Weight/sum));assigned=checked(assigned+amount);var grant=new CreditGrant(Guid.NewGuid(),w.Account,program.Id,amount,amount,program.ExpiresAtUtc,program.CategoryIds,w.Household);await Put(grant.Id,w.Account,"CREDIT",grant,ct);Transfer(grant.Id,"PROGRAM_AVAILABLE:"+program.Id,"HOUSEHOLD_CREDIT:"+grant.Id,amount,"SUPPORT");grants.Add(grant);}
   var owner=(await db.Documents.SingleAsync(d=>d.Id==program.Id,ct)).OwnerId;await Put(program.Id,owner,"PROGRAM",program with{UnallocatedRial=program.UnallocatedRial-assigned},ct);
@@ -473,6 +481,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   foreach(var row in rows) {
    var account=Id(row,"accountId");var household=Id(row,"householdKey");var amount=Money(row,"amountRial");
    if(!memberships.Contains(account))throw new CommerceForbidden();
+   _=await RequireMonthlyMember(account,household,organizationId,ct);
    if(!accounts.Add(account)||!households.Add(household))throw new ArgumentException("Duplicate beneficiary.");
    if(!links.Any(l=>l.AccountId==account&&l.HouseholdKey==household))throw new CommerceConflict("HOUSEHOLD_LINK_REQUIRED");
    if(existing.Any(g=>g.ProgramId==program.Id&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");
@@ -669,11 +678,14 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // No bank transfer or delivery charge is fabricated. Only currently eligible
   // pickup orders can enter this internal preparation with the configured fee.
   var now=cutoff??clock.UtcNow;
+  var bnplHeld=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="BNPL_PAYMENT_EVIDENCE"||d.Kind=="BNPL_FEE_ASSESSMENT").Select(d=>d.OwnerId).ToListAsync(ct)).ToHashSet();
   foreach(var o in orders.Where(o=>!existing.Any(s=>s.OrderId==o.Id))){
+   // External funding remains unavailable. Do not pay a partial or unverified BNPL order or omit its seller fee.
+   if((decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||bnplHeld.Contains(o.Id))continue;
    var cases=incidents.Where(i=>i.OrderId==o.Id).ToList();
    if(SellerSettlementEligibility.Assess(o,cases,true,now)!=SellerSettlementEligibility.AwaitingPreparation)continue;
    long refund=cases.Sum(i=>i.RefundRial),penalty=cases.Where(i=>i.PenaltyApplied).Sum(i=>i.RefundRial);var net=checked(o.TotalRial-refund-penalty-fee.FixedInvoiceFeeRial);
-   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);result.Add(s);
+   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);if(s.NetRial>=0&&s.FixedFeeRial>0)AppendHanaFeeRecord(s.Id,HanaFeeAllocation.Recognition,HanaFeeAllocation.Split(s));result.Add(s);
   }return result;
  }
  // The authenticated customer must be the owner of the verified destination.
@@ -1068,6 +1080,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   foreach(var wallet in wallets)
    if(wallet.BalanceRial<0)Bad("WALLET_NEGATIVE","WALLET",wallet.AccountId);
 
+  var (sponsored,sponsoredEvents)=await SponsoredBnplRecords(ct);
+  var sponsoredCommitted=sponsored.GroupBy(x=>x.ProgramId).ToDictionary(g=>g.Key,g=>g.Sum(r=>r.MaximumRial-HanaSponsoredBnpl.Project(r,sponsoredEvents.Where(e=>e.ReservationId==r.Id),clock.UtcNow).ReleasedRial));
   var programsById=programs.ToDictionary(x=>x.Id);
   foreach(var program in programs) {
    if(program.FundedRial<=0||program.UnallocatedRial<0||
@@ -1075,7 +1089,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     Bad("PROGRAM_BALANCE_INVALID","PROGRAM",program.Id);
    var granted=credits.Where(x=>x.ProgramId==program.Id)
     .Aggregate(0m,(sum,x)=>sum+x.GrantedRial);
-   if(granted+program.UnallocatedRial!=program.FundedRial)
+   if(granted+program.UnallocatedRial+sponsoredCommitted.GetValueOrDefault(program.Id)!=program.FundedRial)
     Bad("PROGRAM_ALLOCATION_MISMATCH","PROGRAM",program.Id);
   }
   var householdKeys=households

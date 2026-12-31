@@ -99,8 +99,10 @@ public sealed partial class CommerceService
    """).AsNoTracking().ToListAsync(ct);FinanceLimit(batches.Count,2000);
   long pending=0,confirmed=0;foreach(var row in batches){var b=await ProjectSellerPayoutAsync(row,ct);_ = FinancePayoutRow(b,null);if(b.BankStatus=="CONFIRMED_RECONCILED"&&b.BankConfirmedAtUtc is DateTimeOffset paid&&FinanceInRange(paid,start,end))confirmed=checked(confirmed+b.NetRial);
    if(FinanceInRange(b.PreparedAtUtc,start,end)&&b.BankStatus is "AWAITING_VERIFIED_BANK_DESTINATION" or "AWAITING_BANK_RECONCILIATION")pending=checked(pending+b.NetRial);}
+  var (recognized,collected,reserved)=await HanaFeeRecords(ct);var charity=HanaFeeAllocation.Balance(recognized,collected,reserved);
+  var eligible=recognized.Where(x=>settlements.Any(row=>row.Id==x.SettlementId)).ToArray();
   await tx.CommitAsync(ct);await Permission(actor,"FINANCE",ct);
-  return new{days,startUtc=start,endUtc=now,grossRial=gross,recordedFeeRial=fee,preparedSellerNetRial=sellerNet,refundRial=refunds,preparedAwaitingBankRial=pending,confirmedBankRial=confirmed,bankTransferAvailable=false};
+  return new{days,startUtc=start,endUtc=now,grossRial=gross,recordedFeeRial=fee,preparedSellerNetRial=sellerNet,refundRial=refunds,preparedAwaitingBankRial=pending,confirmedBankRial=confirmed,bankTransferAvailable=false,operatingFeeRial=eligible.Sum(x=>x.OperatingRial),charityRecognizedRial=eligible.Sum(x=>x.CharityRial),charityCollectedRial=charity.CollectedRial,charityReservedRial=charity.ReservedRial,charityAvailableRial=charity.AvailableRial};
  }
  public async Task<object> FinancePayoutsAsync(Guid actor,int page,string? sellerSearch,string? businessDate,string state,CancellationToken ct)
  {
