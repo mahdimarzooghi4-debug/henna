@@ -417,7 +417,7 @@ public sealed class CommerceTests
  await db.SaveChangesAsync();
 
  decimal buyerGeography=GeographicAllocationDatasetV1.ForCity("تهران","تهران").Factor,otherGeography=GeographicAllocationDatasetV1.ForNonCity("سیستان و بلوچستان").Factor;
- async Task AttestFixture(Guid org,Guid manager,Func<Guid,(Guid Province,Guid? City,HouseholdNeedScores Scores)> values){
+ async Task AttestFixture(Guid org,Guid manager,Func<Guid,(Guid Province,Guid? City,HouseholdNeedScores Scores)> values,bool confirm=true){
   var snapshot=JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(manager,org,default));
   var monthlyRows=snapshot.GetProperty("rows").EnumerateArray().Select(row=>{
    var member=row.GetProperty("membershipId").GetGuid();
@@ -429,6 +429,7 @@ public sealed class CommerceTests
   await Command(manager,"SAVE_MONTHLY_SUPPORT",new{organizationId=org,year=yr,month=mo,rows=monthlyRows});
   var preview=JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(manager,org,default));
   Assert.Equal(monthlyRows.Length,preview.GetProperty("ready").GetInt32());
+  if(!confirm){Assert.False(preview.GetProperty("confirmed").GetBoolean());return;}
   await Command(manager,"CONFIRM_MONTHLY_SUPPORT",new{organizationId=org,year=yr,month=mo,digest=preview.GetProperty("digest").GetString()});
   Assert.True(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(manager,org,default)).GetProperty("confirmed").GetBoolean());
  }
@@ -443,6 +444,13 @@ public sealed class CommerceTests
  var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"PREVIEW_ATTESTED_ALLOCATION",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}}))).Message);
  await AttestUniform();
+ var readyInput=new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}};
+ var staleAttestedPreview=await Command(admin,"PREVIEW_ATTESTED_ALLOCATION",readyInput);
+ var beforeAttestationClock=clock.UtcNow;clock.UtcNow=clock.UtcNow.AddDays(32);Assert.False(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(admin,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
+ await AttestFixture(proofOrg.Id,admin,_=>(province,(Guid?)city,new HouseholdNeedScores(2,2,2,2,2,2)),confirm:false);
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"COMMIT_ATTESTED_ALLOCATION",new{readyInput.programId,readyInput.poolRial,readyInput.membershipIds,digest=staleAttestedPreview.GetProperty("digest").GetString()}));
+ await AttestUniform();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"COMMIT_ATTESTED_ALLOCATION",new{readyInput.programId,readyInput.poolRial,readyInput.membershipIds,digest=staleAttestedPreview.GetProperty("digest").GetString()}));
  var allocation=await CommitFixture(service,program.GetProperty("Id").GetGuid(),10000,buyer);
  Assert.Equal(AllocationWeightProfile.Baseline.Version,allocation.GetProperty("formulaVersion").GetString());
  Assert.Equal(JsonValueKind.Null,allocation.GetProperty("runtimeProposalId").ValueKind);
@@ -473,10 +481,10 @@ public sealed class CommerceTests
  var denominator=buyerWeight+otherWeight;
  var expectedBuyer=checked((long)decimal.Floor(10000m*buyerWeight/denominator));
  var expectedOther=checked((long)decimal.Floor(10000m*otherWeight/denominator));
- Assert.Equal(4159L,expectedBuyer);
- Assert.Equal(5840L,expectedOther);
- Assert.Equal(expectedBuyer,promotedGrants[0].GetProperty("GrantedRial").GetInt64());
- Assert.Equal(expectedOther,promotedGrants[1].GetProperty("GrantedRial").GetInt64());
+ Assert.Equal(4637L,expectedBuyer);
+ Assert.Equal(5362L,expectedOther);
+ Assert.Equal(expectedBuyer,promotedGrants.Single(g=>g.GetProperty("AccountId").GetGuid()==buyer).GetProperty("GrantedRial").GetInt64());
+ Assert.Equal(expectedOther,promotedGrants.Single(g=>g.GetProperty("AccountId").GetGuid()==stranger).GetProperty("GrantedRial").GetInt64());
  Assert.Equal(10000L-expectedBuyer-expectedOther,
   promotedAllocation.GetProperty("unallocatedRial").GetInt64());
 
@@ -485,6 +493,7 @@ public sealed class CommerceTests
  await Assert.ThrowsAsync<ArgumentException>(()=>Command(buyer,"SAVE_BUYER_NAME",new{name="CI Buyer",nationalId="not-accepted",expectedVersion=0}));
  foreach(var account in new[]{buyer,stranger})await Command(account,"SAVE_BUYER_NAME",new{name="CI Customer",expectedVersion=0});
  Assert.Equal("BUYER_COMPANY_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="LEGAL",fulfillmentMode="PICKUP"}))).Message);
+ var expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);var originalProof=expiredProof.Body;var originalIdentityProof=JsonSerializer.Deserialize<SupportIdentityProof>(originalProof)!;expiredProof.Body=JsonSerializer.Serialize(originalIdentityProof with{ExpiresAtUtc=clock.UtcNow});expiredProof.Revision++;await db.SaveChangesAsync();
  var initialBuyerProfile=JsonSerializer.SerializeToElement(await service.BuyerProfileAsync(buyer,CancellationToken.None));
  Assert.Equal("VERIFICATION_REQUIRED",initialBuyerProfile.GetProperty("supportiveCreditIdentity").GetString());
  Assert.DoesNotContain("nationalId",initialBuyerProfile.GetRawText());
@@ -526,7 +535,6 @@ public sealed class CommerceTests
  Assert.Single(JsonSerializer.SerializeToElement(await service.PublicOffers(product,1,CancellationToken.None)).GetProperty("items").EnumerateArray());
  q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
  // Client-supplied identity assertions cannot enable a supportive grant after proof expiry.
- var expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);var originalProof=expiredProof.Body;var originalIdentityProof=JsonSerializer.Deserialize<SupportIdentityProof>(originalProof)!;expiredProof.Body=JsonSerializer.Serialize(originalIdentityProof with{ExpiresAtUtc=clock.UtcNow});expiredProof.Revision++;await db.SaveChangesAsync();
  Assert.Equal("SUPPORT_IDENTITY_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=q.GetProperty("Id").GetGuid(),creditGrantId=creditId,unavailableDisposition="KEEP",confirmUnavailable=true,nationalId="not-accepted",verified=true}))).Message);
  Assert.Empty(JsonSerializer.SerializeToElement(await service.ReadAsync(buyer,"CREDIT",null,1,view:"BUYER")).GetProperty("items").EnumerateArray());
  expiredProof=await db.Documents.SingleAsync(d=>d.Kind=="SUPPORT_IDENTITY_PROOF"&&d.OwnerId==buyer);expiredProof.Body=originalProof;expiredProof.Revision++;await db.SaveChangesAsync();

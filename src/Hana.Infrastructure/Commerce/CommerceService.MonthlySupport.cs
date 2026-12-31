@@ -159,7 +159,7 @@ public sealed partial class CommerceService
   if(found.Count!=1)throw new CommerceConflict("MONTHLY_SUPPORT_ATTESTATION_REQUIRED");
   return found[0];
  }
- private async Task<(object Result,JsonElement Command,string Digest)> AttestedAllocationPlan(Guid actor,Guid programId,long pool,Guid[] memberIds,CancellationToken ct,Guid? managerOrganization=null)
+ private async Task<(object Result,JsonElement Command,string Digest,string FormulaVersion,Guid? ProposalId,long Sequence)> AttestedAllocationPlan(Guid actor,Guid programId,long pool,Guid[] memberIds,CancellationToken ct,Guid? managerOrganization=null)
  {
   if(managerOrganization is Guid org)await RequireOrganizationRosterManager(actor,org,ct);else await Permission(actor,"FINANCE",ct);
   if(pool<=0||memberIds.Length is <1 or >500||memberIds.Distinct().Count()!=memberIds.Length)throw new ArgumentException("Allocation.");
@@ -181,7 +181,7 @@ public sealed partial class CommerceService
   var total=items.Sum(x=>x.amountRial);
   var digest=MonthlyDigest(new{programId,pool,p.UnallocatedRial,runtime.Profile.Version,runtime.ProposalId,runtime.Sequence,attestations=rows.Select(r=>new{r.Attestation.Id,r.Attestation.Digest,r.Evidence}),items});
   var command=JsonSerializer.SerializeToElement(new{programId,poolRial=pool,beneficiaries=rows.Select(r=>new{accountId=r.Evidence.AccountId,householdKey=r.Evidence.HouseholdKey,geographicFactor=r.Evidence.GeographicFactor,scores=new{health=r.Evidence.Health,hardship=r.Evidence.Hardship,age=r.Evidence.Age,size=r.Evidence.Size,care=r.Evidence.Care,education=r.Evidence.Education}})});
-  return(new{programId,poolRial=pool,allocatedRial=total,unallocatedRial=pool-total,formulaVersion=runtime.Profile.Version,items,digest},command,digest);
+  return(new{programId,poolRial=pool,allocatedRial=total,unallocatedRial=pool-total,formulaVersion=runtime.Profile.Version,items,digest},command,digest,runtime.Profile.Version,runtime.ProposalId,runtime.Sequence);
  }
  private async Task<object> PreviewAttestedAllocation(Guid actor,JsonElement x,CancellationToken ct)
  {
@@ -194,6 +194,13 @@ public sealed partial class CommerceService
   var plan=await AttestedAllocationPlan(actor,Id(x,"programId"),Money(x,"poolRial"),x.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct);
   if(Text(x,"digest",64)!=plan.Digest)throw new CommerceConflict("ALLOCATION_PREVIEW_CHANGED");
   var result=await Allocate(actor,plan.Command,ct);
+  // A concurrently approved coefficient profile must not change the reviewed grant.
+  // Throw inside the commerce transaction before the journal/receipt is committed.
+  var outcome=JsonSerializer.SerializeToElement(result);
+  var actualProposal=outcome.GetProperty("runtimeProposalId");var actualProposalId=actualProposal.ValueKind==JsonValueKind.Null?(Guid?)null:actualProposal.GetGuid();
+  var expectedAmounts=JsonSerializer.SerializeToElement(plan.Result).GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("amountRial").GetInt64());
+  var actualAmounts=outcome.GetProperty("grants").EnumerateArray().Select(x=>x.GetProperty("GrantedRial").GetInt64());
+  if(outcome.GetProperty("formulaVersion").GetString()!=plan.FormulaVersion||actualProposalId!=plan.ProposalId||outcome.GetProperty("runtimeProfileSequence").GetInt64()!=plan.Sequence||!actualAmounts.SequenceEqual(expectedAmounts))throw new CommerceConflict("ALLOCATION_PREVIEW_CHANGED");
   // The learner consumes the established first-party allocation journal,
   // not caller-supplied scores or provisional preview evidence.
   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=transactionCommand,ResourceId=transactionCommand,Event="ALLOCATE_CREDIT",Body=JsonSerializer.Serialize(new{input=plan.Command,result,attestationDigest=plan.Digest}),CreatedAtUtc=clock.UtcNow});
