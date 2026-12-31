@@ -59,7 +59,7 @@ export default function DownloadAppPage() {
                 </div>
                 <p className={styles.platformHelp}>اندروید: فایل APK آزمایشی | آیفون: نصب نسخه وب از Safari</p>
                 {app.role === "buyer" && (
-                  <p className={styles.buyerHint}>نسخه خریدار PR #239 (حدود ۷۹ مگابایت). در صورت نمایش «Problem parsing package»، ابتدا از کامل بودن دانلود مطمئن شوید؛ دانلود مجدد الزاماً مشکل ناسازگاری گوشی را رفع نمی‌کند.</p>
+                  <p className={styles.buyerHint}>نسخه آزمایشی خریدار از آخرین بسته تأییدشده. در صورت نمایش «Problem parsing package»، ابتدا از کامل بودن دانلود مطمئن شوید؛ دانلود مجدد الزاماً مشکل ناسازگاری گوشی را رفع نمی‌کند.</p>
                 )}
               </article>
             ))}

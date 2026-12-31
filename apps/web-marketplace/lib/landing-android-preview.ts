@@ -1,15 +1,6 @@
-/**
- * Versioned APK links for the main public landing site's download page.
- * Preview-only, CI debug-signed, not Play Store/operational commerce releases.
- * Buyer and seller must remain independently pinned.
- */
-export const buyerAndroidPreview = {
-  apk: "https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-buyer-figma-pr239-1c35e62/hana-buyer-preview.apk",
-  details: "https://github.com/mahdimarzooghi4-debug/henna/releases/tag/hana-buyer-figma-pr239-1c35e62",
-  sha: "1c35e62fc3924a73e1d082e581130698fbce6cc2",
-} as const;
-
-export const sellerAndroidPreview = {
-  apk: "https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-mobile-preview-1783-1/hana-seller-preview.apk",
-  details: "https://github.com/mahdimarzooghi4-debug/henna/releases/tag/hana-mobile-preview-1783-1",
-} as const;
+/** Exact approved main commit preview-only assets (debug-signed, no production access). */
+const tag="hana-review-1ee7945";
+const release="https://github.com/mahdimarzooghi4-debug/henna/releases";
+const sha="1ee7945202b6be9408123fa37df80d8bbdbdfce1";
+export const buyerAndroidPreview={apk:`${release}/download/${tag}/hana-buyer-preview.apk`,details:`${release}/tag/${tag}`,sha} as const;
+export const sellerAndroidPreview={apk:`${release}/download/${tag}/hana-seller-preview.apk`,details:`${release}/tag/${tag}`,sha} as const;

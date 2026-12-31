@@ -4,8 +4,8 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 
 const base="http://127.0.0.1:3023";
-const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-buyer-figma-pr239-1c35e62/hana-buyer-preview.apk";
-const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-mobile-preview-1783-1/hana-seller-preview.apk";
+const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-buyer-preview.apk";
+const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-seller-preview.apk";
 let server, browser, logs="";
 async function startWeb(){
  server=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3023","-H","127.0.0.1"],{
@@ -46,6 +46,17 @@ async function main(){
  for(const width of [320,390,760,1440]){
   await page.setViewportSize({width,height:900});
   await page.goto(base+"/");
+  assert.equal(await page.title(),"حنا","approved homepage browser title");
+  const tabIcon=page.locator('link[rel="icon"]');
+  assert.equal(await tabIcon.count(),1,"one tab icon");
+  assert.equal(await tabIcon.getAttribute("type"),"image/png");
+  assert.match(await tabIcon.getAttribute("href"),/^\/icon\.png(?:\?|$)/);
+  if(width===320){
+   const iconResponse=await page.request.get(base+await tabIcon.getAttribute("href"));
+   assert.equal(iconResponse.status(),200);
+   assert.match(iconResponse.headers()["content-type"],/^image\/png/);
+   assert.equal((await iconResponse.body()).subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  }
   // Recover the owner-approved homepage-only navigation assertions from legacy #203.
   // Destinations reflect the current collection contract, not obsolete landing anchors.
   const navigation=page.getByRole("navigation",{name:"دسته‌بندی اصلی",exact:true});
