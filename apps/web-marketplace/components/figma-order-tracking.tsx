@@ -64,7 +64,7 @@ export function FigmaOrderTracking() {
   return (
     <main className={styles.page} dir="rtl" data-testid="preview-tracking-page">
       <div className={styles.container}>
-        <div className={styles.layout} data-testid="preview-tracking-layout">
+        <div className={styles.layout} data-testid="preview-tracking-layout" data-order-id={order.id}>
           <section className={styles.core} data-testid="preview-tracking-core">
             <div className={styles.heading}>
               <div className={styles.titleBlock}>

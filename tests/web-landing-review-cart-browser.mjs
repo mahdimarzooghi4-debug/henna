@@ -74,7 +74,7 @@ try{
    await page.getByRole("button",{name:"دریافت کد تأیید"}).click();
    await page.getByLabel("کد آزمایشی").fill("000000");
    await page.getByRole("button",{name:"ورود و ادامه"}).click();
-   await page.getByRole("alert").waitFor();
+   await page.getByTestId("auth-ui-preview").getByRole("alert").waitFor();
    await page.getByLabel("کد آزمایشی").fill("۱۲۳۴۵۶");
    await page.getByRole("button",{name:"ورود و ادامه"}).click();
    await page.getByTestId("preview-seller-list").waitFor();
@@ -94,7 +94,9 @@ try{
    await incomplete.locator('[data-original-id="yogurt"]').getByRole("button",{name:"تأیید جایگزینی"}).click();
    assert.equal(await incomplete.getByTestId("preview-missing-item").count(),1);
    assert.equal(await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).isDisabled(),true);
+   assert.equal(await page.locator('[data-seller-id="store-1"]').getByTestId("preview-missing-item").count(),0);
    await incomplete.locator('[data-original-id="rice"]').getByRole("button",{name:"تأیید جایگزینی"}).click();
+   assert.equal(await page.locator('[data-seller-id="store-2"]').getByTestId("preview-missing-item").count(),0);
    assert.equal(await incomplete.getByTestId("preview-missing-item").count(),0);
    await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
    await page.getByRole("link",{name:"ادامه به بازبینی سبد"}).click();
@@ -118,8 +120,11 @@ try{
    if(width===1440||width===390)await page.getByTestId("preview-checkout-layout").screenshot({path:"artifacts/henna-landing-review/checkout-"+width+".png",animations:"disabled"});
    await page.getByRole("button",{name:"ثبت سفارش",exact:true}).click();
    await page.getByRole("heading",{name:"سفارش شما ثبت شد"}).waitFor();
+   const firstSuccess=page.url();const firstId=new URL(firstSuccess).searchParams.get("order");assert.ok(firstId);
+   assert.equal(await page.getByTestId("preview-success-order").getAttribute("data-order-id"),firstId);
    await page.getByRole("link",{name:"مشاهده جزئیات سفارش"}).click();
    await page.getByTestId("preview-tracking-layout").waitFor();
+   assert.equal(new URL(page.url()).searchParams.get("order"),firstId);
    assert.equal(await page.getByTestId("preview-tracking-total").textContent(),"۷۴۵٬۰۰۰ تومان");
    assert.equal(await page.getByTestId("preview-tracking-address").textContent(),"نشانی آزمایشی تهران");
    await page.getByRole("link",{name:"بازگشت به سفارش‌ها"}).click();
@@ -134,6 +139,49 @@ try{
    await page.getByRole("link",{name:"آدرس‌های من",exact:true}).click();
    await page.getByText("خانه نمونه | نشانی آزمایشی تهران").waitFor();
    if(width===1440||width===390)await page.screenshot({path:"artifacts/henna-landing-review/addresses-"+width+".png",animations:"disabled"});
+   if(width===1440||width===390){
+    await page.getByTestId("review-account-link").click();
+    await page.getByRole("link",{name:"ویرایش اطلاعات حساب"}).click();
+    const company=page.getByTestId("preview-company-form");
+    await company.getByLabel("نام شرکت",{exact:true}).fill("شرکت آزمایشی حنا");
+    await company.getByLabel("شناسه ملی شرکت").fill("12345678901");
+    await company.getByLabel("شماره ثبت").fill("12345");
+    await company.getByRole("button",{name:"ذخیره مشخصات شرکت"}).click();
+    await page.getByText("مشخصات شرکت نمونه در این نشست ذخیره شد.").waitFor();
+    await page.goto(base+"/");
+    await page.locator('button[data-product-id="oil"]').click();
+    await page.getByRole("link",{name:"سبد خرید",exact:true}).first().click();
+    await page.getByRole("link",{name:"مشاهده مقایسه فروشگاه‌ها"}).click();
+    await page.locator('[data-seller-id="store-1"]').getByRole("button",{name:"انتخاب این فروشگاه"}).click();
+    await page.getByRole("link",{name:"ادامه به بازبینی سبد"}).click();
+    await page.getByRole("link",{name:"ادامه ثبت سفارش"}).click();
+    await page.getByRole("checkbox",{name:"خرید حقوقی و دریافت فاکتور رسمی"}).check();
+    await page.getByText(/شرکت ثبت‌شده در پیش‌نمایش: شرکت آزمایشی حنا/).waitFor();
+    await page.getByRole("radio",{name:"ارسال با پیک"}).check();
+    await page.getByRole("radio",{name:/خانه نمونه/}).check();
+    await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+    const secondTotal=await page.getByTestId("preview-checkout-total").textContent();
+    await page.getByRole("button",{name:"ثبت سفارش",exact:true}).click();
+    await page.getByTestId("preview-success-order").waitFor();
+    const secondId=new URL(page.url()).searchParams.get("order"); assert.ok(secondId&&secondId!==firstId);
+    assert.match(await page.getByTestId("preview-success-order").textContent(),/شرکت آزمایشی حنا/);
+    await page.getByRole("link",{name:"مشاهده جزئیات سفارش"}).click();
+    await page.getByTestId("preview-tracking-layout").waitFor();
+    assert.equal(await page.getByTestId("preview-tracking-layout").getAttribute("data-order-id"),secondId);
+    assert.equal(await page.getByTestId("preview-tracking-total").textContent(),secondTotal);
+    await page.goto(firstSuccess);await page.getByTestId("preview-success-order").waitFor();
+    assert.equal(await page.getByTestId("preview-success-order").getAttribute("data-order-id"),firstId);
+    assert.match(await page.getByTestId("preview-success-order").textContent(),/حقیقی/);
+    assert.match(await page.getByTestId("preview-success-order").textContent(),/۷۴۵٬۰۰۰ تومان/);
+    await page.getByRole("link",{name:"مشاهده جزئیات سفارش"}).click();
+    await page.getByTestId("preview-tracking-layout").waitFor();
+    assert.equal(await page.getByTestId("preview-tracking-layout").getAttribute("data-order-id"),firstId);
+    assert.equal(await page.getByTestId("preview-tracking-address").textContent(),"نشانی آزمایشی تهران");
+    assert.equal(await page.getByTestId("preview-tracking-legal").count(),0);
+    await page.getByRole("link",{name:"مشاهده فاکتور نمونه"}).click();
+    await page.getByRole("heading",{name:"فاکتور نمونه حنا"}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("order"),firstId);
+   }
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }

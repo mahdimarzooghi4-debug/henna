@@ -91,12 +91,13 @@ export function FigmaCheckoutPreview({review=false}:{review?:boolean}={}) {
       setNotice("برای ثبت سفارش، ابتدا کالا را به سبد اضافه کنید.");
       return;
     }
+    const orderId=review?crypto.randomUUID():undefined;
     try {
       const snapshot={
         total: displayTotal, sellerName: selectedSeller,
         address: delivery==="courier"&&address?address.address:"دریافت حضوری از "+selectedSeller,
         deliveryMethod: delivery, deliveryFee: sampleCourierFee, legal, companyName:legal?readPreviewCompany()?.name:undefined, items,
-        id:crypto.randomUUID(), createdAt:new Date().toISOString(),
+        id:orderId, createdAt:new Date().toISOString(),
       };
       if(review){let list:unknown=JSON.parse(sessionStorage.getItem("henna:review-order-history:v1")??"[]");if(!Array.isArray(list))list=[];sessionStorage.setItem("henna:review-order-history:v1",JSON.stringify([snapshot,...(list as unknown[])].slice(0,50)));}
       window.sessionStorage.setItem("henna:figma-preview-order:v1", JSON.stringify(snapshot));
@@ -109,7 +110,7 @@ export function FigmaCheckoutPreview({review=false}:{review?:boolean}={}) {
       return;
     }
     window.dispatchEvent(new Event(LANDING_PREVIEW_CART_EVENT));
-    router.push("/buyer/success?mode=preview");
+    router.push("/buyer/success?mode=preview"+(orderId?"&order="+encodeURIComponent(orderId):""));
   }
 
   if (!items.length) return <main className={styles.page} dir="rtl" data-testid="preview-checkout-page"><div className={styles.container}><section className={styles.empty}>

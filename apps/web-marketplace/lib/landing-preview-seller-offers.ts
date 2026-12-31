@@ -33,8 +33,8 @@ export function previewSellerOffer(sellerId:string,items:LandingPreviewCartItem[
   const price=available.reduce((sum,i)=>sum+i.quantity*landingPreviewAmount(LANDING_CART_PRODUCTS.find(p=>p.id===i.productId)?.price??"0"),0);
   return {...seller,count,available,missing,alternatives,price,complete:missing.length===0};
 }
-export function sortedPreviewSellerOffers(items:LandingPreviewCartItem[],sort:PreviewSellerSort){
-  const rows=previewSellers.map(s=>previewSellerOffer(s.id,items)!);
+export function sortedPreviewSellerOffers(items:LandingPreviewCartItem[],sort:PreviewSellerSort,drafts:Record<string,LandingPreviewCartItem[]>={}){
+  const rows=previewSellers.map(s=>previewSellerOffer(s.id,drafts[s.id]??items)!);
   return rows.sort((a,b)=>Number(b.complete)-Number(a.complete)||
     (sort==="price"?a.price-b.price:sort==="distance"?a.distance-b.distance:
       sort==="delivery"?a.deliveryMinutes-b.deliveryMinutes:b.count-a.count)||
@@ -43,16 +43,17 @@ export function sortedPreviewSellerOffers(items:LandingPreviewCartItem[],sort:Pr
 
 // The action rechecks the currently stored cart and that the replacement is
 // offered by this exact seller for this exact missing product. No silent swap.
-export function replacePreviewSellerItem(sellerId:string,originalId:string,candidateId:string,expectedQuantity:number){
-  const current=readLandingPreviewCart();
+export function proposedPreviewSellerReplacement(sellerId:string,current:LandingPreviewCartItem[],originalId:string,candidateId:string,expectedQuantity:number):LandingPreviewCartItem[]|null{
   const proposal=previewSellerOffer(sellerId,current)?.alternatives.find(
     a=>a.item.productId===originalId&&a.item.quantity===expectedQuantity&&a.candidate?.id===candidateId);
-  if(!proposal)return false;
+  if(!proposal)return null;
   const existing=current.find(i=>i.productId===candidateId);
-  if((existing?.quantity??0)+expectedQuantity>99)return false;
-  const next=current.filter(i=>i.productId!==originalId);
+  if((existing?.quantity??0)+expectedQuantity>99)return null;
+  const next=current.filter(i=>i.productId!==originalId).map(i=>({...i}));
   const match=next.find(i=>i.productId===candidateId);
   if(match)match.quantity+=expectedQuantity;
   else next.push({productId:candidateId,quantity:expectedQuantity});
-  return saveLandingPreviewCart(next);
+  return next;
 }
+export function replacePreviewSellerItem(sellerId:string,originalId:string,candidateId:string,expectedQuantity:number){const next=proposedPreviewSellerReplacement(sellerId,readLandingPreviewCart(),originalId,candidateId,expectedQuantity);return next!==null&&saveLandingPreviewCart(next);}
+

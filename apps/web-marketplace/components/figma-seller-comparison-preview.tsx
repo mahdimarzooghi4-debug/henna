@@ -5,11 +5,11 @@ import { useEffect, useState } from "react";
 import styles from "./figma-seller-comparison-preview.module.css";
 import {
   LANDING_PREVIEW_CART_EVENT, LANDING_CART_PRODUCTS, readLandingPreviewCart,
-  removeLandingPreviewProduct, type LandingPreviewCartItem,
+  saveLandingPreviewCart, type LandingPreviewCartItem,
 } from "../lib/landing-preview-products";
 import {
   previewSellerKey, previewSellerOffer, sortedPreviewSellerOffers,
-  replacePreviewSellerItem, type PreviewSellerSort,
+  proposedPreviewSellerReplacement, type PreviewSellerSort,
 } from "../lib/landing-preview-seller-offers";
 
 const format = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
@@ -20,10 +20,11 @@ export function FigmaSellerComparisonPreview() {
   const [selected,setSelected]=useState("");
   const [items,setItems]=useState<LandingPreviewCartItem[]>([]);
   const [message,setMessage]=useState("");
+  const [drafts,setDrafts]=useState<Record<string,LandingPreviewCartItem[]>>({});
   useEffect(()=>{
     const sync=()=>{
       const current=readLandingPreviewCart();
-      setItems(current);
+      setItems(current);setDrafts({});
       setSelected(prior=>prior&&current.length&&previewSellerOffer(prior,current)?.complete?prior:"");
     };
     sync();
@@ -35,37 +36,32 @@ export function FigmaSellerComparisonPreview() {
     };
   },[]);
   const itemCount=items.reduce((sum,item)=>sum+item.quantity,0);
-  const visibleSellers=sortedPreviewSellerOffers(items,sort);
+  const visibleSellers=sortedPreviewSellerOffers(items,sort,drafts);
   const completeSellers=visibleSellers.filter(s=>s.complete);
-  const minPrice=Math.min(...completeSellers.map(s=>s.price));
+  const minPrice=Math.min(...completeSellers.filter(s=>(drafts[s.id]??items).reduce((sum,i)=>sum+i.quantity,0)===itemCount).map(s=>s.price));
   const minDistance=Math.min(...visibleSellers.map(s=>s.distance));
 
-  function changed(){
-    setItems(readLandingPreviewCart());
-    setSelected("");
-    try{window.localStorage.removeItem(previewSellerKey);}catch{}
-    window.dispatchEvent(new Event(LANDING_PREVIEW_CART_EVENT));
-  }
+  function unchanged(){if(JSON.stringify(readLandingPreviewCart())===JSON.stringify(items))return true;setItems(readLandingPreviewCart());setDrafts({});setSelected("");setMessage("سبد تغییر کرده است؛ دوباره بررسی کنید.");return false;}
   function replace(sellerId:string,originalId:string,candidateId:string,quantity:number){
-    if(!replacePreviewSellerItem(sellerId,originalId,candidateId,quantity)){
-      setMessage("سبد تغییر کرده یا جایگزین در این فروشگاه موجود نیست؛ دوباره بررسی کنید.");
-      setItems(readLandingPreviewCart());return;
-    }
-    changed();setMessage("جایگزین با تأیید شما به سبد اضافه شد.");
+    if(!unchanged())return;
+    const next=proposedPreviewSellerReplacement(sellerId,drafts[sellerId]??items,originalId,candidateId,quantity);
+    if(!next){setMessage("جایگزین در این فروشگاه موجود نیست؛ دوباره بررسی کنید.");return;}
+    setDrafts(prior=>({...prior,[sellerId]:next}));setSelected("");setMessage("جایگزین فقط برای پیشنهاد همین فروشگاه تأیید شد. پس از انتخاب فروشگاه، سبد به‌روز می‌شود.");
   }
   function remove(sellerId:string,id:string,quantity:number){
-    const now=readLandingPreviewCart();
-    if(!previewSellerOffer(sellerId,now)?.missing.some(i=>i.productId===id&&i.quantity===quantity)||
-      !removeLandingPreviewProduct(id)){setMessage("سبد تغییر کرده است؛ دوباره بررسی کنید.");return;}
-    changed();setMessage("کالای ناموجود با تأیید شما حذف شد.");
+    if(!unchanged())return;
+    const candidate=drafts[sellerId]??items;
+    if(!previewSellerOffer(sellerId,candidate)?.missing.some(i=>i.productId===id&&i.quantity===quantity)){setMessage("سبد تغییر کرده است؛ دوباره بررسی کنید.");return;}
+    const next=candidate.filter(i=>i.productId!==id);
+    if(!next.length){setMessage("حداقل یک کالا باید در سبد باقی بماند.");return;}
+    setDrafts(prior=>({...prior,[sellerId]:next}));setSelected("");setMessage("حذف کالا فقط برای پیشنهاد همین فروشگاه تأیید شد.");
   }
   function choose(sellerId:string){
-    const current=readLandingPreviewCart();
-    if(!current.length||!previewSellerOffer(sellerId,current)?.complete){
-      setMessage("ابتدا کالاهای ناموجود این فروشگاه را جایگزین یا حذف کنید.");return;
-    }
-    try{window.localStorage.setItem(previewSellerKey,sellerId);}catch{setMessage("ذخیره انتخاب فروشگاه ممکن نشد.");return;}
-    setSelected(sellerId);setMessage("");
+    if(!unchanged())return;
+    const current=drafts[sellerId]??items;
+    if(!current.length||!previewSellerOffer(sellerId,current)?.complete){setMessage("ابتدا کالاهای ناموجود این فروشگاه را جایگزین یا حذف کنید.");return;}
+    try{if(!saveLandingPreviewCart(current)){setMessage("ذخیره انتخاب فروشگاه ممکن نشد.");return;}window.localStorage.setItem(previewSellerKey,sellerId);}catch{setMessage("ذخیره انتخاب فروشگاه ممکن نشد.");return;}
+    setItems(current);setDrafts({});window.dispatchEvent(new Event(LANDING_PREVIEW_CART_EVENT));setSelected(sellerId);setMessage("");
   }
 
   return (
@@ -87,9 +83,10 @@ export function FigmaSellerComparisonPreview() {
           {message&&<p role="status" className={styles.selected}>{message}</p>}
           <div className={styles.list} data-testid="preview-seller-list">
             {visibleSellers.map(seller=>{
-              const missing=itemCount-seller.count;
+              const offeredCount=(drafts[seller.id]??items).reduce((sum,i)=>sum+i.quantity,0);
+              const missing=offeredCount-seller.count;
               const tags=[
-                seller.complete&&seller.price===minPrice?"کمترین قیمت سبد کامل":"",
+                seller.complete&&offeredCount===itemCount&&seller.price===minPrice?"کمترین قیمت سبد کامل":"",
                 seller.complete?"کامل‌ترین سبد":"",
                 seller.distance===minDistance?"نزدیک‌ترین":"",
               ].filter(Boolean);
@@ -98,12 +95,12 @@ export function FigmaSellerComparisonPreview() {
                   <h2>{seller.name}</h2><p>فاصله تا شما: {format(seller.distance)} کیلومتر</p>
                 </div>
                 <div className={styles.available} data-testid="preview-seller-availability">
-                  <strong>{format(seller.count)} از {format(itemCount)}{tags.length?" · "+tags.join(" · "):" کالا موجود"}</strong>
+                  <strong>{format(seller.count)} از {format(offeredCount)}{tags.length?" · "+tags.join(" · "):" کالا موجود"}</strong>
                   <span className={missing?styles.missing:undefined}>{format(missing)} کالا ناموجود</span>
                 </div>
                 <div className={styles.offer} data-testid="preview-seller-price">
                   <strong>{format(seller.price)} تومان</strong>
-                  <span>{seller.complete?"قیمت کل سبد نمونه":"قیمت اقلام موجود؛ سبد ناقص"}</span>
+                  <span>{seller.complete?(drafts[seller.id]?"قیمت سبد اصلاح‌شده همین فروشگاه":"قیمت کل سبد نمونه"):"قیمت اقلام موجود؛ سبد ناقص"}</span>
                   <span>هزینه ارسال: هنگام نهایی‌سازی محاسبه می‌شود</span>
                 </div>
                 <div className={styles.action} data-testid="preview-seller-action">
