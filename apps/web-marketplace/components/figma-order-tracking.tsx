@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LANDING_PREVIEW_PRODUCTS, landingPreviewAmount, type LandingPreviewCartItem } from "../lib/landing-preview-products";
+import { LANDING_CART_PRODUCTS, landingPreviewAmount, type LandingPreviewCartItem } from "../lib/landing-preview-products";
 import styles from "./figma-order-tracking.module.css";
 
 type OrderSummary = {
@@ -16,7 +16,7 @@ type OrderSummary = {
 };
 const orderKey = "henna:figma-preview-order:v1";
 const format = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const productIds = new Set(LANDING_PREVIEW_PRODUCTS.map(product => product.id));
+const productIds = new Set(LANDING_CART_PRODUCTS.map(product => product.id));
 
 function readPreviewOrder(): OrderSummary | null {
   try {
@@ -112,7 +112,7 @@ export function FigmaOrderTracking() {
               <h2>اقلام این سفارش</h2>
               <div className={styles.divider} />
               {order.items.map(item => {
-                const product = LANDING_PREVIEW_PRODUCTS.find(entry => entry.id === item.productId);
+                const product = LANDING_CART_PRODUCTS.find(entry => entry.id === item.productId);
                 return product ? <div className={styles.item} key={item.productId} data-testid="preview-tracking-item">
                   <span>{product.title} × {format(item.quantity)}</span>
                   <b data-testid="preview-tracking-line-amount">{format(landingPreviewAmount(product.price) * item.quantity)} تومان</b>

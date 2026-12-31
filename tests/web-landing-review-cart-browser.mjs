@@ -64,6 +64,39 @@ try{
    assert.equal(await page.getByTestId("preview-cart-item").count(),1);
    await page.locator('[data-testid="preview-cart-item"][data-product-id="cheese"]').getByRole("button",{name:/حذف کالا/}).click();
    await page.getByRole("heading",{name:"سبد خرید خالی است"}).waitFor();
+   // Compare using the existing labelled sample cart; no provider or order.
+   await page.goto(base+"/");
+   for(const id of ["cheese","yogurt","rice"])await page.locator('button[data-product-id="'+id+'"]').click();
+   await page.getByRole("link",{name:"سبد خرید",exact:true}).first().click();
+   await page.getByRole("link",{name:"مشاهده مقایسه فروشگاه‌ها"}).click();
+   await page.getByTestId("preview-seller-list").waitFor();
+   const sellers=page.getByTestId("preview-seller-card");
+   assert.equal(await sellers.count(),3);
+   const delivery=page.getByRole("button",{name:"زمان تحویل",exact:true});
+   assert.equal(await delivery.isEnabled(),true);
+   await delivery.click();
+   assert.equal(await delivery.getAttribute("aria-pressed"),"true");
+   assert.equal(await sellers.first().getAttribute("data-seller-id"),"store-2");
+   assert.equal(await sellers.last().getAttribute("data-seller-id"),"store-3");
+   const incomplete=page.locator('[data-seller-id="store-3"]');
+   assert.equal(await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).isDisabled(),true);
+   assert.equal(await incomplete.getByTestId("preview-missing-item").count(),2);
+   if(width===1440||width===390)await page.getByTestId("preview-comparison-content").screenshot({path:"artifacts/henna-landing-review/compare-"+width+".png",animations:"disabled"});
+   await incomplete.locator('[data-original-id="yogurt"]').getByRole("button",{name:"تأیید جایگزینی"}).click();
+   assert.equal(await incomplete.getByTestId("preview-missing-item").count(),1);
+   assert.equal(await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).isDisabled(),true);
+   await incomplete.locator('[data-original-id="rice"]').getByRole("button",{name:"تأیید جایگزینی"}).click();
+   assert.equal(await incomplete.getByTestId("preview-missing-item").count(),0);
+   await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
+   await page.getByRole("link",{name:"ادامه به بازبینی سبد"}).click();
+   await page.getByTestId("preview-review-layout").waitFor();
+   assert.equal(await page.getByTestId("preview-review-item").count(),3);
+   assert.match(await page.getByTestId("preview-review-page").textContent(),/ماست همزده پرچرب \(برند جایگزین\)/);
+   assert.match(await page.getByTestId("preview-review-page").textContent(),/برنج هاشمی \(بسته جایگزین\)/);
+   assert.match(await page.getByTestId("preview-review-page").textContent(),/۷۲۰٬۰۰۰ تومان/);
+   await page.getByRole("link",{name:"ادامه ثبت سفارش"}).click();
+   await page.getByTestId("preview-checkout-layout").waitFor();
+   assert.equal(await page.getByTestId("preview-checkout-total").textContent(),"۷۲۰٬۰۰۰ تومان");
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }

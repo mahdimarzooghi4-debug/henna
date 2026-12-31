@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import styles from "./figma-checkout-preview.module.css";
 import { readPreviewCompany, type PreviewCompany } from "../lib/preview-company";
 import { bnplCheckoutConnected, bnplProviderDirectory } from "../lib/bnpl-provider-directory";
-import { LANDING_PREVIEW_CART_EVENT, LANDING_PREVIEW_PRODUCTS, landingPreviewAmount, readLandingPreviewCart, saveLandingPreviewCart, type LandingPreviewCartItem } from "../lib/landing-preview-products";
+import { LANDING_PREVIEW_CART_EVENT, LANDING_CART_PRODUCTS, landingPreviewAmount, readLandingPreviewCart, saveLandingPreviewCart, type LandingPreviewCartItem } from "../lib/landing-preview-products";
 
-const selectedSellerKey = "henna:figma-preview-selected-seller:v1";
+import { previewSellerOffer, previewSellerKey as selectedSellerKey } from "../lib/landing-preview-seller-offers";
 const sellers: Record<string, string> = {
   "store-3": "فروشگاه نمونه ۳ (محله رسالت)",
   "store-1": "فروشگاه نمونه ۱ (محله رسالت)",
@@ -60,12 +60,14 @@ export function FigmaCheckoutPreview() {
     };
   }, []);
   const subtotal = items.reduce((sum, item) => {
-    const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+    const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
     return sum + (product ? landingPreviewAmount(product.price) * item.quantity : 0);
   }, 0);
   const selectedSeller = sellers[sellerId] ?? sellers["store-1"];
+  const complete=previewSellerOffer(sellerId,items)?.complete===true;
 
   function placePreviewOrder() {
+    if(!previewSellerOffer(sellerId,readLandingPreviewCart())?.complete){setNotice("ابتدا کالاهای ناموجود را در فروشگاه انتخابی جایگزین یا حذف کنید.");return;}
     if (discountCode.trim() || kalabargCode.trim()) {
       setNotice("کدهای واردشده هنوز قابل تأیید نیستند. برای ادامه پیش‌نمایش بدون تخفیف یا کالابرگ، کدها را پاک کنید.");
       return;
@@ -120,8 +122,8 @@ export function FigmaCheckoutPreview() {
           <div><span>اعتبار شخصی:</span><strong>اعتبار شخصی تأمین‌شده توسط کاربر</strong></div>
           <div className={styles.total}><span>مبلغ قابل پرداخت:</span><strong data-testid="preview-checkout-total">{delivery === "pickup" ? format(subtotal) + " تومان" : "پس از تعیین هزینه پیک"}</strong></div>
           {delivery === "courier" && <p className={styles.notice} id="courier-quote-notice">هزینه پیک هنوز مشخص نشده است؛ تا تعیین هزینه، ثبت سفارش با پیک غیرفعال است.</p>}
-          <button type="button" className={styles.primary} onClick={placePreviewOrder} disabled={delivery === "courier" || (legal && !company)} aria-describedby={delivery === "courier" ? "courier-quote-notice" : undefined}>ثبت سفارش</button>
-          {notice && <p className={styles.notice} role="status">{notice}</p>}
+          <button type="button" className={styles.primary} onClick={placePreviewOrder} disabled={!complete || delivery === "courier" || (legal && !company)} aria-describedby={delivery === "courier" ? "courier-quote-notice" : undefined}>ثبت سفارش</button>
+          {!complete&&<p className={styles.notice}>سبد در فروشگاه انتخابی کامل نیست؛ <Link href="/buyer/compare?mode=preview">بازگشت به مقایسه</Link></p>}{notice && <p className={styles.notice} role="status">{notice}</p>}
         </section>
         <section className={styles.hint}><strong>خرید حقوقی و دریافت فاکتور رسمی</strong><p>با فعال‌کردن این گزینه، درخواست صدور فاکتور رسمی به نام شرکت ثبت‌شده در حساب کاربری مشخص می‌شود.</p></section>
       </aside>
