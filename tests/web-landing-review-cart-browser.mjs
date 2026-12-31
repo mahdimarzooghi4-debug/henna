@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 const base="http://127.0.0.1:3031";
 let web,browser,logs="";
 async function start(){
- web=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3031","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"}});
+ web=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3031","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",HANA_BUYER_REVIEW_TEST:"1"}});
  web.stdout.on("data",b=>logs+=b);web.stderr.on("data",b=>logs+=b);
  for(let i=0;i<45;i++){if(web.exitCode!==null)throw Error(logs);try{if((await fetch(base,{signal:AbortSignal.timeout(1000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000));}
  throw Error("Next unavailable: "+logs);
@@ -69,7 +69,16 @@ try{
    for(const id of ["cheese","yogurt","rice"])await page.locator('button[data-product-id="'+id+'"]').click();
    await page.getByRole("link",{name:"سبد خرید",exact:true}).first().click();
    await page.getByRole("link",{name:"مشاهده مقایسه فروشگاه‌ها"}).click();
+   await page.getByTestId("auth-ui-preview").waitFor();
+   await page.getByLabel("شماره موبایل").fill("09120000000");
+   await page.getByRole("button",{name:"دریافت کد تأیید"}).click();
+   await page.getByLabel("کد آزمایشی").fill("000000");
+   await page.getByRole("button",{name:"ورود و ادامه"}).click();
+   await page.getByRole("alert").waitFor();
+   await page.getByLabel("کد آزمایشی").fill("۱۲۳۴۵۶");
+   await page.getByRole("button",{name:"ورود و ادامه"}).click();
    await page.getByTestId("preview-seller-list").waitFor();
+   await page.getByTestId("review-account-link").getByText("کاربر نمونه | حساب من").waitFor();
    const sellers=page.getByTestId("preview-seller-card");
    assert.equal(await sellers.count(),3);
    const delivery=page.getByRole("button",{name:"زمان تحویل",exact:true});
@@ -97,6 +106,34 @@ try{
    await page.getByRole("link",{name:"ادامه ثبت سفارش"}).click();
    await page.getByTestId("preview-checkout-layout").waitFor();
    assert.equal(await page.getByTestId("preview-checkout-total").textContent(),"۷۲۰٬۰۰۰ تومان");
+   await page.getByRole("radio",{name:"ارسال با پیک"}).check();
+   assert.equal(await page.getByRole("button",{name:"ثبت سفارش",exact:true}).isDisabled(),true);
+   await page.getByRole("button",{name:"افزودن آدرس جدید"}).click();
+   await page.getByLabel("عنوان آدرس").fill("خانه نمونه");
+   await page.getByLabel("نشانی کامل").fill("نشانی آزمایشی تهران");
+   await page.getByRole("button",{name:"ذخیره آدرس"}).click();
+   await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+   assert.equal(await page.getByRole("button",{name:"ثبت سفارش",exact:true}).isEnabled(),true);
+   assert.equal(await page.getByTestId("preview-checkout-total").textContent(),"۷۴۵٬۰۰۰ تومان");
+   if(width===1440||width===390)await page.getByTestId("preview-checkout-layout").screenshot({path:"artifacts/henna-landing-review/checkout-"+width+".png",animations:"disabled"});
+   await page.getByRole("button",{name:"ثبت سفارش",exact:true}).click();
+   await page.getByRole("heading",{name:"سفارش شما ثبت شد"}).waitFor();
+   await page.getByRole("link",{name:"مشاهده جزئیات سفارش"}).click();
+   await page.getByTestId("preview-tracking-layout").waitFor();
+   assert.equal(await page.getByTestId("preview-tracking-total").textContent(),"۷۴۵٬۰۰۰ تومان");
+   assert.equal(await page.getByTestId("preview-tracking-address").textContent(),"نشانی آزمایشی تهران");
+   await page.getByRole("link",{name:"بازگشت به سفارش‌ها"}).click();
+   await page.getByTestId("preview-orders").getByRole("link",{name:"فاکتور نمونه",exact:true}).click();
+   await page.getByRole("heading",{name:"فاکتور نمونه حنا"}).waitFor();
+   await page.getByTestId("review-account-link").click();
+   await page.getByTestId("preview-account").waitFor();
+   await page.getByRole("link",{name:"ویرایش اطلاعات حساب"}).click();
+   await page.getByLabel("نام و نام خانوادگی",{exact:true}).fill("خریدار نمونه");
+   await page.getByRole("button",{name:"ذخیره و ثبت نهایی اطلاعات"}).click();
+   await page.getByTestId("review-account-link").getByText("خریدار نمونه | حساب من").waitFor();
+   await page.getByRole("link",{name:"آدرس‌های من",exact:true}).click();
+   await page.getByText("خانه نمونه | نشانی آزمایشی تهران").waitFor();
+   if(width===1440||width===390)await page.screenshot({path:"artifacts/henna-landing-review/addresses-"+width+".png",animations:"disabled"});
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }

@@ -13,16 +13,21 @@ import {
   validPreviewCompany,
   type PreviewCompany,
 } from "../lib/preview-company";
+import { readReviewBuyer,saveReviewBuyerName } from "../lib/review-buyer-session";
 import { toPersianDigits } from "../lib/normalize-digits";
 
 export function FigmaBuyerProfile() {
   const router = useRouter();
+  const [buyer,setBuyer]=useState<ReturnType<typeof readReviewBuyer>>(null);
+  const [name,setName]=useState("کاربر نمونه");
+  const [personalNotice,setPersonalNotice]=useState("");
   const [company, setCompany] = useState<PreviewCompany | null>(null);
   const [draft, setDraft] = useState<PreviewCompany>(emptyPreviewCompany);
   const [companyMode, setCompanyMode] = useState<"closed" | "view" | "edit">("closed");
   const [companyNotice, setCompanyNotice] = useState("");
 
   useEffect(() => {
+    const active=readReviewBuyer();setBuyer(active);if(active)setName(active.name);
     const saved = readPreviewCompany();
     setCompany(saved);
     if (!saved) setCompanyMode("edit");
@@ -37,7 +42,7 @@ export function FigmaBuyerProfile() {
   return (
     <main className={accountStyles.page} dir="rtl" data-testid="preview-profile">
       <div className={accountStyles.layout}>
-        <BuyerAccountNav active="account" />
+        <BuyerAccountNav active="account" preview />
         <section className={accountStyles.content}>
           <header className={accountStyles.summary}>
             <h1>تکمیل اطلاعات حساب</h1>
@@ -49,14 +54,16 @@ export function FigmaBuyerProfile() {
             data-testid="preview-personal-profile"
             onSubmit={(event) => {
               event.preventDefault();
+              if(buyer&&!saveReviewBuyerName(name)){setPersonalNotice("نام نمونه را وارد کنید.");return;}
               router.push("/buyer/account?mode=preview");
             }}
           >
             <h2>اطلاعات شخص حقیقی</h2>
-            <label>نام و نام خانوادگی<input defaultValue="کاربر نمونه" /></label>
-            <label>شماره موبایل<input defaultValue="۰۹۱۲۳۴۵۶۷۸۹" readOnly /><small>غیرقابل تغییر</small></label>
+            <label>نام و نام خانوادگی<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} required /></label>
+            <label>شماره موبایل<input value={buyer?toPersianDigits(buyer.phone):"۰۹۱۲۳۴۵۶۷۸۹"} readOnly /><small>غیرقابل تغییر</small></label>
             <p>کد ملی فقط برای استفاده از اعتبار حمایتی و از مسیر تأیید سازمان مربوط لازم است.</p>
             <p className={styles.notice}>نسخه نمایشی؛ اطلاعات این فرم در حساب واقعی ذخیره نمی‌شود.</p>
+            {personalNotice&&<p role="alert">{personalNotice}</p>}
             <div className={styles.actions}>
               <button type="submit">ذخیره و ثبت نهایی اطلاعات</button>
               <Link href="/buyer/account?mode=preview">انصراف</Link>

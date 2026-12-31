@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { startReviewBuyer } from "../../lib/review-buyer-session";
 import { FormField } from "../../components/form-field";
 import { normalizeDigits, toPersianDigits } from "../../lib/normalize-digits";
 
 // UI preview only. No OTP request, verification, session, account, storage,
 // or protected redirect. The real AuthForm and backend remain unchanged.
-export function AuthPreviewForm() {
+export function AuthPreviewForm({reviewReturn}:{reviewReturn?:string} = {}) {
   const router = useRouter();
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
@@ -25,7 +26,7 @@ export function AuthPreviewForm() {
   return (
     <section className="surface-card auth-card" aria-labelledby="auth-preview-heading" data-testid="auth-ui-preview">
       <h2 id="auth-preview-heading">ورود یا ثبت‌نام در حنا</h2>
-      <p className="form-status">مسیر آزمایشی — پیامک غیرفعال است؛ هیچ حساب یا نشست واقعی ایجاد نمی‌شود.</p>
+      <p className="form-status">مسیر آزمایشی — پیامک غیرفعال است؛ هیچ حساب یا نشست واقعی ایجاد نمی‌شود. لطفاً اطلاعات نمونه وارد کنید.</p>
       {step === "phone" ? (
         <form noValidate onSubmit={(event) => {
           event.preventDefault();
@@ -50,15 +51,16 @@ export function AuthPreviewForm() {
       ) : (
         <form noValidate onSubmit={(event) => {
           event.preventDefault();
-          router.push("/buyer/profile?mode=preview");
+          if(reviewReturn){if(code!=="123456"){setError("کد آزمایشی ۱۲۳۴۵۶ را وارد کنید.");return;}if(!startReviewBuyer(phone)){setError("ایجاد حساب نمونه انجام نشد.");return;}router.push(reviewReturn);}else router.push("/buyer/profile?mode=preview");
         }}>
-          <p className="auth-card__hint">مرحله ورود کد نمایشی است. هیچ پیامکی ارسال نشده است؛ برای بررسی صفحات می‌توانید بدون کد ادامه دهید.</p>
-          <FormField id="auth-code" label="کد نمونه (اختیاری)" type="text"
+          <p className="auth-card__hint">{reviewReturn?"هیچ پیامکی ارسال نشده است؛ برای ورود آزمایشی کد ۱۲۳۴۵۶ را وارد کنید.":"مرحله ورود کد نمایشی است. هیچ پیامکی ارسال نشده است؛ برای بررسی صفحات می‌توانید بدون کد ادامه دهید."}</p>
+          <FormField id="auth-code" label={reviewReturn?"کد آزمایشی":"کد نمونه (اختیاری)"} type="text"
             autoComplete="off" inputMode="numeric" maxLength={6}
             className="field__input--phone auth-card__code-input"
             placeholder="شش رقم نمونه" value={toPersianDigits(code)} inputRef={codeInput}
             onChange={(event) => setCode(normalizeDigits(event.target.value).replace(/\D/g, "").slice(0, 6))} />
           <button className="primary-button" type="submit">ورود و ادامه</button>
+          {error && <p role="alert" className="form-status form-status--error">{error}</p>}
           <button className="auth-card__secondary" type="button" onClick={() => {
             setCode(""); setError(""); setStep("phone");
           }}>ویرایش شماره</button>
