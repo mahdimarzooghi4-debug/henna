@@ -107,6 +107,16 @@ public sealed partial class CommerceService
   }
   return output.ToArray();
  }
+ private async Task<SponsoredBnplContract> ReadySponsoredBnplContract(Guid contractId,CancellationToken ct)
+ {
+  var contract=(await SponsoredContracts(ct)).SingleOrDefault(x=>x.Contract.Id==contractId&&x.Available).Contract;
+  return contract??throw new CommerceConflict("SPONSORED_BNPL_PROVIDER_UNAVAILABLE");
+ }
+ private static string SponsoredBnplPlanDigest(string attestedDigest,SponsoredBnplContract contract)
+ {
+  if(attestedDigest.Length!=64||!attestedDigest.All(char.IsAsciiHexDigit))throw new CommerceConflict("SPONSORED_BNPL_PREVIEW_INVALID");
+  return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{mode="SPONSORED_BNPL",contractId=contract.Id,contractVersion=contract.Version,attestedDigest}))).ToLowerInvariant();
+ }
  public async Task<object> AdminSponsoredBnplContractsAsync(Guid actor,CancellationToken ct)
  {
   await Admin(actor,ct);
@@ -127,8 +137,8 @@ public sealed partial class CommerceService
   await Admin(actor,ct);
   var program=await Get<CreditProgram>(programId,"PROGRAM",ct);
   if(program.FundingOrigin!="HANA"||program.AllocationMode!="HANA_MODEL"||program.ProgramKind!="SUPPORTIVE"||program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("SPONSORED_BNPL_SOURCE_NOT_ALLOWED");
-  var contract=(await SponsoredContracts(ct)).SingleOrDefault(x=>x.Contract.Id==contractId&&x.Available).Contract;
-  if(contract is null)throw new CommerceConflict("SPONSORED_BNPL_PROVIDER_UNAVAILABLE");
+  var contract=await ReadySponsoredBnplContract(contractId,ct);
+  var approvedContractDigest=SponsoredBnplPlanDigest(digest,contract);
   // Pre-#371 HANA programs never obtain the new verified funding reservation.
   var (recognized,collected,programReservations)=await HanaFeeRecords(ct);
   _=HanaFeeAllocation.Balance(recognized,collected,programReservations);
@@ -144,7 +154,7 @@ public sealed partial class CommerceService
    if(!accounts.Add(account)||!households.Add(household)||existing.Any(g=>g.ProgramId==programId&&(g.AccountId==account||g.HouseholdKey==household))||old.Any(g=>g.ProgramId==programId&&(g.AccountId==account||g.HouseholdKey==household)))throw new CommerceConflict("HOUSEHOLD_ALREADY_ALLOCATED");
    amount=checked(amount+max);
    var expiry=program.ExpiresAtUtc<contract.ValidUntilUtc?program.ExpiresAtUtc:contract.ValidUntilUtc;
-   result.Add(new(Guid.NewGuid(),programId,membership,account,household,contract.Id,contract.Version,contract.ProviderName,digest,formulaVersion,max,clock.UtcNow,expiry,program.CategoryIds));
+   result.Add(new(Guid.NewGuid(),programId,membership,account,household,contract.Id,contract.Version,contract.ProviderName,approvedContractDigest,formulaVersion,max,clock.UtcNow,expiry,program.CategoryIds));
   }
   if(amount<=0||amount>program.UnallocatedRial||amount!=planResult.GetProperty("allocatedRial").GetInt64())throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");
   foreach(var r in result){_=HanaSponsoredBnpl.Project(r,Array.Empty<SponsoredBnplEvent>(),clock.UtcNow);AppendHanaFeeRecord(r.Id,HanaSponsoredBnpl.ReservationKind,r);Transfer(r.Id,CreditLedgerAccounts.Program(program.Id,"SUPPORT"),"HANA_BNPL_RESERVED:"+r.Id,r.MaximumRial,"SUPPORT");}
