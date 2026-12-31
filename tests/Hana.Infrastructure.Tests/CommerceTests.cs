@@ -1855,6 +1855,23 @@ public sealed class CommerceTests
  var organizationProof=new SupportIdentityProof(Guid.NewGuid(),buyer,organizationId,households[buyer],"CI organization verified evidence",clock.UtcNow.AddMinutes(-1),clock.UtcNow.AddDays(2));
  db.Documents.Add(new(){Id=organizationProof.Id,OwnerId=buyer,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(organizationProof),Revision=1});await db.SaveChangesAsync();
  await AttestFixture(organizationId,stranger,_=>(province,(Guid?)city,new HouseholdNeedScores(1,1,1,1,1,1)));
+ var scopedModelProgramResponse=await Post(operatorClient,"CREATE_PROGRAM",manualProposal with{name="CI organization own model",fundingReference="organization-model-test",allocationMode="HANA_MODEL"});
+ Assert.Equal(HttpStatusCode.OK,scopedModelProgramResponse.StatusCode);
+ var scopedModelProgramId=(await scopedModelProgramResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("Id").GetGuid();
+ var modelInput=new{organizationId,programId=scopedModelProgramId,poolRial=333,membershipIds=new[]{bothGroups.Single(m=>m.AccountId==buyer&&m.MemberGroup=="SUPPORT_RECIPIENT").Id}};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(customer,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput)).StatusCode);
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput with{programId=hanaProgramId})).StatusCode);
+ var modelPreviewResponse=await Post(other,"PREVIEW_ORGANIZATION_MODEL_ALLOCATION",modelInput);Assert.True(modelPreviewResponse.StatusCode==HttpStatusCode.OK,await modelPreviewResponse.Content.ReadAsStringAsync());
+ var modelPreviewResult=await modelPreviewResponse.Content.ReadFromJsonAsync<JsonElement>();
+ var modelSubmitInput=new{modelInput.organizationId,modelInput.programId,modelInput.poolRial,modelInput.membershipIds,digest=modelPreviewResult.GetProperty("digest").GetString()};
+ Assert.Equal(HttpStatusCode.Conflict,(await Post(other,"SUBMIT_ORGANIZATION_MODEL_ALLOCATION",modelSubmitInput with{digest=new string('0',64)})).StatusCode);
+ var priorModelGrantCount=await db.Documents.CountAsync(d=>d.Kind=="CREDIT");
+ var modelSubmitResponse=await Post(other,"SUBMIT_ORGANIZATION_MODEL_ALLOCATION",modelSubmitInput);Assert.True(modelSubmitResponse.StatusCode==HttpStatusCode.OK,await modelSubmitResponse.Content.ReadAsStringAsync());
+ var modelPending=await modelSubmitResponse.Content.ReadFromJsonAsync<JsonElement>();Assert.Equal("SUBMITTED",modelPending.GetProperty("state").GetString());Assert.Equal(priorModelGrantCount,await db.Documents.CountAsync(d=>d.Kind=="CREDIT"));
+ var modelReview=new{organizationId,requestId=modelPending.GetProperty("id").GetGuid(),expectedVersion=1,approve=true,note="CI model review"};
+ Assert.Equal(HttpStatusCode.Forbidden,(await Post(other,"REVIEW_ORGANIZATION_ALLOCATION",modelReview)).StatusCode);
+ var modelApproved=await Post(operatorClient,"REVIEW_ORGANIZATION_ALLOCATION",modelReview);Assert.True(modelApproved.StatusCode==HttpStatusCode.OK,await modelApproved.Content.ReadAsStringAsync());Assert.Equal(priorModelGrantCount+1,await db.Documents.CountAsync(d=>d.Kind=="CREDIT"));
+
  var manualAllocated=await Post(operatorClient,"ALLOCATE_ORGANIZATION_CREDIT",approvedManual);
  Assert.Equal(HttpStatusCode.OK,manualAllocated.StatusCode);
  var manualResult=await manualAllocated.Content.ReadFromJsonAsync<JsonElement>();

@@ -1827,7 +1827,7 @@
     },
     "/api/v1/commerce/commands/ALLOCATE_CREDIT": {
       "post": {
-        "description": "FINANCE or ADMIN; HENA_MODEL or legacy model-only; persisted idempotency, all monetary values in IRR.",
+        "description": "FINANCE or ADMIN; retired input for exact historic receipt replay; new calls require attested preview; persisted idempotency, all monetary values in IRR.",
         "security": [
           {
             "session": []
@@ -19879,6 +19879,196 @@
           }
         }
       }
+    },
+    "/api/v1/commerce/commands/PREVIEW_ORGANIZATION_MODEL_ALLOCATION": {
+      "post": {
+        "description": "Exact organization manager; own organization-funded HANA model program; current monthly evidence, no grant; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "programId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "poolRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "allocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "unallocatedRial": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "formulaVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "amountRial": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "membershipId",
+                          "amountRial"
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "digest": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [
+                    "programId",
+                    "poolRial",
+                    "allocatedRial",
+                    "unallocatedRial",
+                    "formulaVersion",
+                    "items",
+                    "digest"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PREVIEW_ORGANIZATION_MODEL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SUBMIT_ORGANIZATION_MODEL_ALLOCATION": {
+      "post": {
+        "description": "Exact organization manager; exact current model preview, finance approval required; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationAllocationRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SUBMIT_ORGANIZATION_MODEL_ALLOCATIONInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -33966,6 +34156,78 @@
         "required": [
           "mode",
           "expectedVersion"
+        ]
+      },
+      "PREVIEW_ORGANIZATION_MODEL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "organizationId",
+          "programId",
+          "poolRial",
+          "membershipIds"
+        ]
+      },
+      "SUBMIT_ORGANIZATION_MODEL_ALLOCATIONInput": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poolRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "organizationId",
+          "programId",
+          "poolRial",
+          "membershipIds",
+          "digest"
         ]
       }
     }

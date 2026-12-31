@@ -7,7 +7,7 @@ namespace Hana.Infrastructure.Commerce;
 
 public sealed record OrganizationPlanRequest(Guid Id,Guid OrganizationId,string Name,string ProgramKind,string FundingOrigin,string AllocationMode,long RequestedRial,int DurationDays,List<Guid> CategoryIds,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,DateTimeOffset? ExpiresAtUtc=null,string? ReviewNote=null,Guid? ProgramId=null,string? FundingNote=null);
 public sealed record OrganizationAllocationLine(Guid MembershipId,long AmountRial);
-public sealed record OrganizationAllocationRequest(Guid Id,Guid OrganizationId,Guid ProgramId,List<OrganizationAllocationLine> Lines,long TotalRial,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,string? ReviewNote=null);
+public sealed record OrganizationAllocationRequest(Guid Id,Guid OrganizationId,Guid ProgramId,List<OrganizationAllocationLine> Lines,long TotalRial,string State,int Version,DateTimeOffset CreatedAtUtc,DateTimeOffset UpdatedAtUtc,string? ReviewNote=null,long? ModelPoolRial=null,string? ModelDigest=null);
 public sealed partial class CommerceService
 {
  private const string OrgPlanKind="ORG_PLAN_REQUEST",OrgAllocationKind="ORG_ALLOCATION_REQUEST";
@@ -86,6 +86,26 @@ public sealed partial class CommerceService
   if(link is null||link.AccountId!=m.AccountId||!(await VerifiedSupportIdentities(m.AccountId,ct)).Contains((org,link.HouseholdKey)))throw new CommerceConflict("SUPPORT_IDENTITY_REQUIRED");
   return(m,link.HouseholdKey);
  }
+ private async Task<CreditProgram> ExactOrganizationModelProgram(Guid org,Guid programId,CancellationToken ct){
+  var p=await Get<CreditProgram>(programId,"PROGRAM",ct);
+  if(p.OrganizationId!=org||p.FundingOrigin!="ORGANIZATION"||p.ProgramKind!="SUPPORTIVE"||p.AllocationMode!="HANA_MODEL")throw new CommerceForbidden();return p;
+ }
+ private async Task<object> PreviewOrganizationModelAllocation(Guid actor,JsonElement input,CancellationToken ct){
+  ExactFields(input,"organizationId","programId","poolRial","membershipIds");var org=Id(input,"organizationId");var p=await ExactOrganizationModelProgram(org,Id(input,"programId"),ct);
+  var plan=await AttestedAllocationPlan(actor,p.Id,Money(input,"poolRial"),input.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct,org);return plan.Result;
+ }
+ private async Task<object> SubmitOrganizationModelAllocation(Guid actor,JsonElement input,CancellationToken ct){
+  ExactFields(input,"organizationId","programId","poolRial","membershipIds","digest");var org=Id(input,"organizationId");var p=await ExactOrganizationModelProgram(org,Id(input,"programId"),ct);
+  var pool=Money(input,"poolRial");var ids=input.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray();var plan=await AttestedAllocationPlan(actor,p.Id,pool,ids,ct,org);
+  if(plan.Digest!=Text(input,"digest",64))throw new CommerceConflict("ALLOCATION_PREVIEW_CHANGED");
+  var pendingSelector=JsonSerializer.Serialize(new{ProgramId=p.Id,State="SUBMITTED"});var pending=(await db.Documents.AsNoTracking().Where(d=>d.Kind==OrgAllocationKind&&d.OwnerId==org&&EF.Functions.JsonContains(d.Body,pendingSelector)).ToListAsync(ct)).Select(d=>JsonSerializer.Deserialize<OrganizationAllocationRequest>(d.Body)!).ToArray();
+  if(pending.Any(a=>a.Lines.Any(l=>ids.Contains(l.MembershipId)))||pending.Aggregate(0m,(sum,a)=>sum+(a.ModelPoolRial??a.TotalRial))+pool>p.UnallocatedRial)throw new CommerceConflict("ORGANIZATION_ALLOCATION_ALREADY_REQUESTED");
+  var preview=JsonSerializer.SerializeToElement(plan.Result);
+  var lines=preview.GetProperty("items").EnumerateArray().Select(v=>new OrganizationAllocationLine(v.GetProperty("membershipId").GetGuid(),v.GetProperty("amountRial").GetInt64())).ToList();
+  if(lines.Any(l=>l.AmountRial<=0))throw new CommerceConflict("ALLOCATION_AMOUNT_TOO_SMALL");
+  var request=new OrganizationAllocationRequest(Guid.NewGuid(),org,p.Id,lines,lines.Sum(l=>l.AmountRial),"SUBMITTED",1,clock.UtcNow,clock.UtcNow,ModelPoolRial:pool,ModelDigest:plan.Digest);
+  await Put(request.Id,org,OrgAllocationKind,request,ct);return OrgAllocationPublic(request);
+ }
  private async Task<object> SubmitOrganizationAllocation(Guid actor,JsonElement input,CancellationToken ct){
   ExactFields(input,"organizationId","programId","lines");var org=Id(input,"organizationId");await RequireOrganizationRosterManager(actor,org,ct);
   var p=await ExactManualProgram(org,Id(input,"programId"),ct);if(p.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
@@ -108,7 +128,10 @@ public sealed partial class CommerceService
   var org=Id(input,"organizationId");var a=await ExactOrgAllocation(org,Id(input,"requestId"),ct);
   if(a.State!="SUBMITTED"||a.Version!=Count(input,"expectedVersion",1,int.MaxValue))throw new CommerceConflict("ORGANIZATION_ALLOCATION_CHANGED");
   var approve=input.GetProperty("approve").GetBoolean();var note=Text(input,"note",1000);
-  if(approve){
+  if(approve&&a.ModelPoolRial is long modelPool&&a.ModelDigest is string modelDigest){
+   var p=await ExactOrganizationModelProgram(org,a.ProgramId,ct);
+   await CommitAttestedAllocation(actor,JsonSerializer.SerializeToElement(new{programId=p.Id,poolRial=modelPool,membershipIds=a.Lines.Select(l=>l.MembershipId),digest=modelDigest}),ct);
+  }else if(approve){
    var p=await ExactManualProgram(org,a.ProgramId,ct);var employee=new List<object>();var supportive=new List<object>();
    foreach(var line in a.Lines){var (m,h)=await EligibleAllocationMember(p,line.MembershipId,ct);if(p.ProgramKind=="WELFARE")employee.Add(new{accountId=m.AccountId,amountRial=line.AmountRial});else supportive.Add(new{accountId=m.AccountId,householdKey=h!.Value,amountRial=line.AmountRial});}
    if(p.ProgramKind=="WELFARE")await AllocateWelfareCredit(actor,JsonSerializer.SerializeToElement(new{programId=p.Id,approvalReference=note,beneficiaries=employee}),ct);
@@ -147,7 +170,7 @@ public sealed partial class CommerceService
  }
  public async Task<object> OrganizationAllocationCandidatesAsync(Guid actor,Guid org,Guid programId,int page,CancellationToken ct){
   if(page is <1 or >10000)throw new ArgumentException("Page.");await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
-  await RequireOrganizationRosterManager(actor,org,ct);var p=await ExactManualProgram(org,programId,ct);
+  await RequireOrganizationRosterManager(actor,org,ct);var candidateProgram=await Get<CreditProgram>(programId,"PROGRAM",ct);var p=candidateProgram.AllocationMode=="HANA_MODEL"?await ExactOrganizationModelProgram(org,programId,ct):await ExactManualProgram(org,programId,ct);
   var selector=JsonSerializer.Serialize(new{OrganizationId=org,Role="BENEFICIARY",MemberGroup=p.ProgramKind=="WELFARE"?"EMPLOYEE":"SUPPORT_RECIPIENT"});
   var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&EF.Functions.JsonContains(d.Body,selector)).OrderBy(d=>d.Id).Skip((page-1)*20).Take(21).ToListAsync(ct);
   var items=new List<object>();var hasMore=rows.Count>20;
@@ -158,7 +181,7 @@ public sealed partial class CommerceService
    var linked=await db.Documents.AsNoTracking().Where(d=>d.Kind==EnrollmentKind&&d.OwnerId==org&&EF.Functions.JsonContains(d.Body,enrollmentSelector)).Take(2).ToListAsync(ct);
    if(linked.Count>1)throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");
    var entry=linked.Count==1?JsonSerializer.Deserialize<OrganizationEnrollment>(linked[0].Body):null;if(linked.Count==1&&(entry is null||entry.Id!=linked[0].Id||entry.OrganizationId!=org||entry.LinkedMembershipId!=m.Id))throw new CommerceConflict("ENROLLMENT_LINK_INCONSISTENT");var name=entry?.DisplayName;
-   var eligible=false;try{var (_,household)=await EligibleAllocationMember(p,m.Id,ct);eligible=p.ExpiresAtUtc>clock.UtcNow&&!grants.Any(g=>g.AccountId==m.AccountId||household!=null&&g.HouseholdKey==household);}catch(CommerceForbidden){}catch(CommerceConflict){}
+   var eligible=false;try{var (_,household)=await EligibleAllocationMember(p,m.Id,ct);if(p.ProgramKind=="SUPPORTIVE"&&household is Guid h)_=await RequireMonthlyMember(m.AccountId,h,org,ct);eligible=p.ExpiresAtUtc>clock.UtcNow&&!grants.Any(g=>g.AccountId==m.AccountId||household!=null&&g.HouseholdKey==household);}catch(CommerceForbidden){}catch(CommerceConflict){}
    items.Add(new{membershipId=m.Id,displayName=name,mobileMasked=account.NormalizedPhone[..3]+"••••"+account.NormalizedPhone[^4..],memberGroup=m.MemberGroup,eligible});
   }
   await tx.CommitAsync(ct);await RequireOrganizationRosterManager(actor,org,ct);return new{organizationId=org,programId,page,pageSize=20,hasMore,items};

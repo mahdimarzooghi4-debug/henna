@@ -111,7 +111,7 @@ public sealed partial class CommerceService
   var names=enroll.Select(d=>JsonSerializer.Deserialize<OrganizationEnrollment>(d.Body)).Where(e=>e?.LinkedMembershipId!=null&&e.State=="LINKED").ToDictionary(e=>e!.LinkedMembershipId!.Value,e=>e!.DisplayName);
   return new{year,month,digest=s.Digest,total=s.Roster.Count,ready=s.Rows.Count,confirmed=attained!=null,confirmedAtUtc=attained?.ConfirmedAtUtc,confirmedByName=attained?.ConfirmedByName,rows=s.Roster.Select(m=>{
    var d=s.Drafts.FirstOrDefault(d=>d.MembershipId==m.Id);var e=d?.Evidence;
-   return new{membershipId=m.Id,name=names.GetValueOrDefault(m.Id),version=d?.Version??0,ready=s.Rows.Any(e=>e.MembershipId==m.Id),provinceId=e?.ProvinceId,cityId=e?.CityId,scores=e is null?null:new{health=e.Health,hardship=e.Hardship,age=e.Age,size=e.Size,care=e.Care,education=e.Education},indicators=e is null?null:new{health=e.Indicators.Health,hardship=e.Indicators.Hardship,age=e.Indicators.Age,size=e.Indicators.Size,care=e.Indicators.Care,education=e.Indicators.Education},evidenceReference=e?.EvidenceReference};
+   return new{membershipId=m.Id,name=names.GetValueOrDefault(m.Id),version=d?.Version??0,ready=s.Rows.Any(e=>e.MembershipId==m.Id),provinceId=e?.ProvinceId,cityId=e?.CityId,scores=e is null?null:new{health=e.Health,hardship=e.Hardship,age=e.Age,size=e.Size,care=e.Care,education=e.Education},indicators=e?.Indicators is null?null:new{health=e.Indicators.Health,hardship=e.Indicators.Hardship,age=e.Indicators.Age,size=e.Indicators.Size,care=e.Indicators.Care,education=e.Indicators.Education},evidenceReference=e?.EvidenceReference};
   })};
  }
  private async Task<MonthlySupportAttestation?> CurrentMonthlyAttestation(Guid org,string digest,CancellationToken ct)
@@ -159,11 +159,12 @@ public sealed partial class CommerceService
   if(found.Count!=1)throw new CommerceConflict("MONTHLY_SUPPORT_ATTESTATION_REQUIRED");
   return found[0];
  }
- private async Task<(object Result,JsonElement Command,string Digest)> AttestedAllocationPlan(Guid actor,Guid programId,long pool,Guid[] memberIds,CancellationToken ct)
+ private async Task<(object Result,JsonElement Command,string Digest)> AttestedAllocationPlan(Guid actor,Guid programId,long pool,Guid[] memberIds,CancellationToken ct,Guid? managerOrganization=null)
  {
-  await Permission(actor,"FINANCE",ct);
+  if(managerOrganization is Guid org)await RequireOrganizationRosterManager(actor,org,ct);else await Permission(actor,"FINANCE",ct);
   if(pool<=0||memberIds.Length is <1 or >500||memberIds.Distinct().Count()!=memberIds.Length)throw new ArgumentException("Allocation.");
   var p=await Get<CreditProgram>(programId,"PROGRAM",ct);
+  if(managerOrganization is Guid scoped&&(p.OrganizationId!=scoped||p.FundingOrigin!="ORGANIZATION"))throw new CommerceForbidden();
   if(p.ProgramKind!="SUPPORTIVE"||p.AllocationMode!="HANA_MODEL"||p.FundingOrigin is not("HANA" or "ORGANIZATION")||p.ExpiresAtUtc<=clock.UtcNow||p.UnallocatedRial<pool)throw new CommerceConflict("PROGRAM_NOT_PREVIEWABLE");
   var runtime=await allocationRuntimeProfile.CurrentAsync(ct);
   var rows=new List<(MonthlySupportEvidence Evidence,MonthlySupportAttestation Attestation,decimal Weight)>();
