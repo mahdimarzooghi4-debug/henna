@@ -11,7 +11,7 @@ export const HEADER_SESSION_EVENT="hana-auth-form-session-state";
 
 // This control is presentation only. Account pages and every protected API
 // still independently authorize the current HttpOnly cookie on the server.
-export function HeaderAccountLink({authFormOwnsSession=false}:{authFormOwnsSession?:boolean}){
+export function HeaderAccountLink({authFormOwnsSession=false,className=styles.login}:{authFormOwnsSession?:boolean;className?:string}){
  const [status,setStatus]=useState<Status>("unknown");
  const pathname=usePathname();
  useEffect(()=>{
@@ -44,7 +44,7 @@ export function HeaderAccountLink({authFormOwnsSession=false}:{authFormOwnsSessi
   return()=>{abort?.abort();window.removeEventListener(HEADER_SESSION_EVENT,formState);document.removeEventListener("visibilitychange",visible);window.removeEventListener("pageshow",visible);};
  },[pathname,authFormOwnsSession]);
  const active=status==="authenticated";
- return <Link className={styles.login} data-testid="landing-account-link" data-account-state={status} href={active?"/account":"/auth"}>
+ return <Link className={className} data-testid="landing-account-link" data-account-state={status} href={active?"/account":"/auth"}>
   <svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 21c.5-4 2.8-6 7-6s6.5 2 7 6"/></svg>
   <span>{active?"حساب کاربری":status==="anonymous"?"ورود یا ثبت‌نام":"بررسی حساب"}</span>
  </Link>;

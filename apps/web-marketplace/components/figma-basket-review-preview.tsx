@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import styles from "./figma-basket-review-preview.module.css";
 import {
-  LANDING_PREVIEW_CART_EVENT, LANDING_PREVIEW_PRODUCTS, readLandingPreviewCart,
+  LANDING_PREVIEW_CART_EVENT, LANDING_CART_PRODUCTS, readLandingPreviewCart,
   saveLandingPreviewCart, type LandingPreviewCartItem,
 } from "../lib/landing-preview-products";
 
-const selectedSellerKey = "henna:figma-preview-selected-seller:v1";
+import { previewSellerOffer, previewSellerKey as selectedSellerKey } from "../lib/landing-preview-seller-offers";
 const sellers: Record<string, { name: string; distance: string }> = {
   "store-3": { name: "فروشگاه نمونه ۳ (محله رسالت)", distance: "۲.۴ کیلومتر" },
   "store-1": { name: "فروشگاه نمونه ۱ (محله رسالت)", distance: "۱.۲ کیلومتر" },
@@ -49,14 +49,16 @@ export function FigmaBasketReviewPreview() {
 
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => {
-    const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+    const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
     return sum + (product ? amount(product.price) * item.quantity : 0);
   }, 0);
   const discount = items.reduce((sum, item) => {
-    const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+    const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
     return sum + (product?.oldPrice ? (amount(product.oldPrice) - amount(product.price)) * item.quantity : 0);
   }, 0);
   const seller = sellers[sellerId] ?? sellers["store-1"];
+  const offer = previewSellerOffer(sellerId,items);
+  const complete=offer?.complete===true;
 
   return <main className={styles.page} dir="rtl" data-testid="preview-review-page">
     <div className={styles.container} data-testid="preview-review-content">
@@ -72,7 +74,7 @@ export function FigmaBasketReviewPreview() {
         </div>
         <h1>اقلام سبد خرید شما</h1>
         <ul className={styles.list}>{items.map((item) => {
-          const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+          const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
           if (!product) return null;
           return <li className={styles.item} key={item.productId} data-testid="preview-review-item">
             <div className={styles.product}>
@@ -81,7 +83,7 @@ export function FigmaBasketReviewPreview() {
             </div>
             <span className={styles.quantity}>تعداد: {format(item.quantity)} عدد</span>
             <div className={styles.priceStatus}>
-              <span className={styles.available}>موجود در انبار فروشگاه</span>
+              <span className={styles.available}>{offer?.available.some(i=>i.productId===item.productId)?"موجود در انبار فروشگاه":"ناموجود در فروشگاه انتخابی"}</span>
               <strong className={styles.price}>{product.price} تومان</strong>
             </div>
           </li>;
@@ -102,7 +104,7 @@ export function FigmaBasketReviewPreview() {
         </div>
         <div className={styles.divider} />
         <div className={styles.reviewActions}>
-          <Link className={styles.checkout} href="/buyer/checkout?mode=preview">ادامه ثبت سفارش</Link>
+          {complete?<Link className={styles.checkout} href="/buyer/checkout?mode=preview">ادامه ثبت سفارش</Link>:<p role="status">ابتدا کالاهای ناموجود را در همین فروشگاه جایگزین یا حذف کنید.</p>}
           <Link className={styles.compare} href="/buyer/compare?mode=preview">بازگشت به مقایسه فروشگاه‌ها</Link>
         </div>
         {checkoutNotice && <p role="status">{checkoutNotice}</p>}

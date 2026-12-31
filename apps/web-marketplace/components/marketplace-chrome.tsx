@@ -2,6 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import styles from "./marketplace-chrome.module.css";
 import { LandingCartCount } from "./landing-demo-cart";
+import { HeaderAccountLink } from "./header-account-link";
+import { ReviewAccountLink } from "./review-account-link";
+import { canShowReviewBuyerFlow } from "../lib/server-buyer-panel-preview";
 import { LandingFooter } from "./landing-chrome";
 import { catalogCollectionHref, type CatalogCollectionSelection } from "../lib/buyer-catalog-collections";
 
@@ -32,7 +35,7 @@ function UserIcon() {
   );
 }
 
-export function MarketplaceChrome({ footerOnly = false, initialSearch = "", basket = false, activeCollection = null }: {
+export async function MarketplaceChrome({ footerOnly = false, initialSearch = "", basket = false, activeCollection = null }: {
   footerOnly?: boolean; initialSearch?: string; basket?: boolean;
   activeCollection?: CatalogCollectionSelection;
 }) {
@@ -52,10 +55,7 @@ export function MarketplaceChrome({ footerOnly = false, initialSearch = "", bask
               <strong>سبد خرید</strong>
               <i><CartIcon /></i>
             </Link>
-            <Link className={styles.login} href="/auth">
-              <strong>ورود یا ثبت‌نام</strong>
-              <i><UserIcon /></i>
-            </Link>
+            {await canShowReviewBuyerFlow()?<ReviewAccountLink className={styles.login}><i><UserIcon /></i></ReviewAccountLink>:<HeaderAccountLink className={styles.login}/>}
             <span className={styles.divider} aria-hidden="true" />
             <Link className={styles.seller} href="/seller/register">ثبت‌نام فروشگاه‌ها</Link>
           </div>

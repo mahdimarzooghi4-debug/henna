@@ -59,3 +59,13 @@
   .filters{gap:10px;padding:12px}
   .filter,.activeFilter{font-size:12px}
 }
+.action button:disabled{opacity:.55;cursor:not-allowed}
+.substitutions{grid-column:1/-1;display:grid;gap:12px;border-top:1px solid #eae6e1;padding-top:16px}
+.substitution{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:16px;padding:12px 16px;border-radius:12px;background:#faf8f5;min-width:0}
+.substitution>div:not(.substitutionActions){display:grid;gap:4px;min-width:0}
+.substitution strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.substitution span{font-size:12px;color:#706963;line-height:1.5;overflow-wrap:anywhere}
+.substitutionActions{display:flex;flex-wrap:wrap;gap:8px}
+.substitutionActions button{border:1px solid #b5523b;border-radius:10px;background:#fff;color:#b5523b;font:inherit;font-size:13px;padding:8px 12px;cursor:pointer;min-height:40px;white-space:nowrap}
+.substitutionActions button:first-child{background:#1c3f3a;border-color:#1c3f3a;color:#fff}
+@media(max-width:800px){.substitution{grid-template-columns:minmax(0,1fr);gap:10px}.substitutionActions button{flex:1 1 auto}}

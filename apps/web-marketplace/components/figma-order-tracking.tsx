@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LANDING_PREVIEW_PRODUCTS, landingPreviewAmount, type LandingPreviewCartItem } from "../lib/landing-preview-products";
+import { LANDING_CART_PRODUCTS, landingPreviewAmount, type LandingPreviewCartItem } from "../lib/landing-preview-products";
 import styles from "./figma-order-tracking.module.css";
 
-type OrderSummary = {
+export type OrderSummary = {
+  id?:string; createdAt?:string; companyName?:string;
   total: number;
   sellerName: string;
   address: string;
@@ -16,13 +17,10 @@ type OrderSummary = {
 };
 const orderKey = "henna:figma-preview-order:v1";
 const format = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const productIds = new Set(LANDING_PREVIEW_PRODUCTS.map(product => product.id));
+const productIds = new Set(LANDING_CART_PRODUCTS.map(product => product.id));
 
-function readPreviewOrder(): OrderSummary | null {
+function parsePreviewOrder(parsed:Partial<OrderSummary>|null):OrderSummary|null{
   try {
-    const raw = window.sessionStorage.getItem(orderKey);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<OrderSummary> | null;
     if (!parsed || typeof parsed.total !== "number" || !Number.isFinite(parsed.total) ||
         parsed.total < 0 || typeof parsed.sellerName !== "string" || !parsed.sellerName.trim() ||
         typeof parsed.address !== "string" || !Array.isArray(parsed.items) || !parsed.items.length) return null;
@@ -30,6 +28,7 @@ function readPreviewOrder(): OrderSummary | null {
       productIds.has(item.productId) && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 99);
     if (items.length !== parsed.items.length) return null;
     return {
+      id:typeof parsed.id==="string"?parsed.id:undefined,createdAt:typeof parsed.createdAt==="string"?parsed.createdAt:undefined,companyName:typeof parsed.companyName==="string"?parsed.companyName:undefined,
       total: parsed.total, sellerName: parsed.sellerName, address: parsed.address,
       deliveryMethod: parsed.deliveryMethod === "pickup" || parsed.deliveryMethod === "courier" ? parsed.deliveryMethod : undefined,
       deliveryFee: typeof parsed.deliveryFee === "number" && Number.isFinite(parsed.deliveryFee) && parsed.deliveryFee >= 0 ? parsed.deliveryFee : undefined,
@@ -38,6 +37,8 @@ function readPreviewOrder(): OrderSummary | null {
   } catch { return null; }
 }
 
+export function readPreviewOrders():OrderSummary[]{try{const raw=JSON.parse(sessionStorage.getItem("henna:review-order-history:v1")??"[]");return Array.isArray(raw)?raw.map(x=>parsePreviewOrder(x)).filter((x):x is OrderSummary=>!!x):[];}catch{return [];}}
+export function readPreviewOrder():OrderSummary|null{try{const id=new URLSearchParams(window.location.search).get("order");if(id)return readPreviewOrders().find(x=>x.id===id)??null;return parsePreviewOrder(JSON.parse(sessionStorage.getItem(orderKey)??"null"));}catch{return null;}}
 export function FigmaOrderTracking() {
   const [order, setOrder] = useState<OrderSummary | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -63,7 +64,7 @@ export function FigmaOrderTracking() {
   return (
     <main className={styles.page} dir="rtl" data-testid="preview-tracking-page">
       <div className={styles.container}>
-        <div className={styles.layout} data-testid="preview-tracking-layout">
+        <div className={styles.layout} data-testid="preview-tracking-layout" data-order-id={order.id}>
           <section className={styles.core} data-testid="preview-tracking-core">
             <div className={styles.heading}>
               <div className={styles.titleBlock}>
@@ -76,7 +77,7 @@ export function FigmaOrderTracking() {
                 </div>
                 <p>کد پیگیری سفارش: نمونه</p>
               </div>
-              <Link href="/buyer/orders?mode=preview" className={styles.back}>بازگشت به سفارش‌ها</Link>
+              <div><Link href="/buyer/orders?mode=preview" className={styles.back}>بازگشت به سفارش‌ها</Link> <Link href={"/buyer/invoice?mode=preview"+(order.id?"&order="+encodeURIComponent(order.id):"")} className={styles.back}>مشاهده فاکتور نمونه</Link></div>
             </div>
             <section className={styles.timeline} aria-label="مراحل سفارش">
               {stages.map((stage, index) => (
@@ -94,7 +95,7 @@ export function FigmaOrderTracking() {
               <dl className={styles.recipient}>
                 <div><dt>روش تحویل:</dt><dd data-testid="preview-tracking-delivery">{pickup ? "تحویل حضوری از فروشگاه" : order.deliveryMethod === "courier" ? "ارسال با پیک" : "مشخص نشده"}</dd></div>
                 <div><dt>{pickup ? "محل دریافت:" : "نشانی تحویل:"}</dt><dd data-testid="preview-tracking-address">{order.address}</dd></div>
-                {pickup && <div><dt>هزینه پیک:</dt><dd>۰ تومان</dd></div>}
+                {typeof order.deliveryFee==="number"&&<div><dt>هزینه پیک نمونه:</dt><dd>{format(order.deliveryFee)} تومان</dd></div>}
                 {!pickup && <div><dt>اطلاعات تحویل‌گیرنده:</dt><dd>در نسخه نمونه تأیید نشده است</dd></div>}
               </dl>
             </section>
@@ -112,7 +113,7 @@ export function FigmaOrderTracking() {
               <h2>اقلام این سفارش</h2>
               <div className={styles.divider} />
               {order.items.map(item => {
-                const product = LANDING_PREVIEW_PRODUCTS.find(entry => entry.id === item.productId);
+                const product = LANDING_CART_PRODUCTS.find(entry => entry.id === item.productId);
                 return product ? <div className={styles.item} key={item.productId} data-testid="preview-tracking-item">
                   <span>{product.title} × {format(item.quantity)}</span>
                   <b data-testid="preview-tracking-line-amount">{format(landingPreviewAmount(product.price) * item.quantity)} تومان</b>

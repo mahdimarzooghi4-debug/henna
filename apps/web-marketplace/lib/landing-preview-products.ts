@@ -23,6 +23,19 @@ export const LANDING_PREVIEW_PRODUCTS: LandingPreviewProduct[] = [
 // Keep the full preview catalog above for existing preview-cart compatibility.
 export const LANDING_TODAY_PRODUCTS: LandingPreviewProduct[] = LANDING_PREVIEW_PRODUCTS.slice(0, 5);
 
+// Additional review-only alternatives are not added to the approved eight
+// browsing cards. They can appear in a basket only after explicit selection.
+const alternativeDetails: Record<string, {title:string; detail:string; price:string}> = {
+  yogurt: {title:"ماست همزده پرچرب (برند جایگزین)",detail:"۹۰۰ گرم - گزینه نمونه",price:"۴۶٬۰۰۰"},
+  rice: {title:"برنج هاشمی (بسته جایگزین)",detail:"۵ کیلوگرم - گزینه نمونه",price:"۶۲۰٬۰۰۰"},
+  honey: {title:"عسل طبیعی چند گیاه (برند جایگزین)",detail:"۵۰۰ گرم - گزینه نمونه",price:"۲۳۵٬۰۰۰"},
+  eggs: {title:"تخم‌مرغ محلی (برند جایگزین)",detail:"۱۵ عدد - گزینه نمونه",price:"۶۲٬۰۰۰"},
+  walnut: {title:"مغز گردو (بسته جایگزین)",detail:"۱ کیلوگرم - گزینه نمونه",price:"۴۷۰٬۰۰۰"},
+};
+export const LANDING_PREVIEW_ALTERNATIVES = LANDING_PREVIEW_PRODUCTS.filter(p=>alternativeDetails[p.id])
+  .map(p=>({...alternativeDetails[p.id],id:"alternative-"+p.id,image:p.image}));
+export const LANDING_CART_PRODUCTS: LandingPreviewProduct[] = [...LANDING_PREVIEW_PRODUCTS,...LANDING_PREVIEW_ALTERNATIVES];
+
 export type LandingPreviewCartItem = {
   productId: string;
   quantity: number;
@@ -31,7 +44,7 @@ export type LandingPreviewCartItem = {
 export const LANDING_PREVIEW_CART_EVENT = "henna:landing-preview-cart-changed";
 
 const storageKey = "henna:landing-preview-cart:v1";
-const validProductIds = new Set(LANDING_PREVIEW_PRODUCTS.map((product) => product.id));
+const validProductIds = new Set(LANDING_CART_PRODUCTS.map((product) => product.id));
 
 export function landingPreviewAmount(value: string) {
   return Number(value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٬,]/g, "")) || 0;

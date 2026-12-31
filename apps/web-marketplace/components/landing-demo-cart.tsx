@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import styles from "./landing-demo-cart.module.css";
 import {
   LANDING_PREVIEW_CART_EVENT,
-  LANDING_PREVIEW_PRODUCTS,
+  LANDING_CART_PRODUCTS,
   readLandingPreviewCart,
   removeLandingPreviewProduct,
   saveLandingPreviewCart,
@@ -61,11 +61,11 @@ export function LandingDemoCartPage() {
     (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٬,]/g, "")) || 0;
   const format = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
   const subtotal = items.reduce((total, item) => {
-    const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+    const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
     return total + (product ? amount(product.price) * item.quantity : 0);
   }, 0);
   const discount = items.reduce((total, item) => {
-    const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+    const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
     return total + (product?.oldPrice
       ? (amount(product.oldPrice) - amount(product.price)) * item.quantity : 0);
   }, 0);
@@ -86,7 +86,7 @@ export function LandingDemoCartPage() {
             <h1 id="landing-cart-items-title" className={styles.title}>اقلام سبد خرید شما</h1>
             <ul className={styles.list}>
               {items.map((item) => {
-                const product = LANDING_PREVIEW_PRODUCTS.find((entry) => entry.id === item.productId);
+                const product = LANDING_CART_PRODUCTS.find((entry) => entry.id === item.productId);
                 if (!product) return null;
                 return <li className={styles.item} key={item.productId} data-testid="preview-cart-item" data-product-id={item.productId}>
                   <div className={styles.product}>
