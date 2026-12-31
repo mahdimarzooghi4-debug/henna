@@ -82,6 +82,27 @@ public sealed partial class CommerceService
   if(docs.Count>10000)throw new CommerceConflict("MONTHLY_ROSTER_LIMIT");
   var drafts=docs.Select(d=>JsonSerializer.Deserialize<MonthlySupportDraft>(d.Body)??throw new CommerceConflict("MONTHLY_DRAFT_CHANGED")).Where(d=>roster.Any(m=>m.Id==d.MembershipId&&m.AccountId==d.Evidence.AccountId)).OrderBy(d=>d.MembershipId).ToList();
   if(drafts.Select(d=>d.MembershipId).Distinct().Count()!=drafts.Count)throw new CommerceConflict("MONTHLY_DRAFT_CHANGED");
+  // Carry forward only the immediately preceding month's last explicit attestation.
+  // This is a read-only draft, version zero until the organization edits it in
+  // the current month. No prior attestation authorizes new credit this month.
+  Guid? inheritedAttestationId=null;
+  var priorYear=month==1?year-1:year;var priorMonth=month==1?12:month-1;
+  if(drafts.Count<roster.Count){
+   var previousSelector=JsonSerializer.Serialize(new{OrganizationId=org,Year=priorYear,Month=priorMonth});
+   var previousDocs=await db.Documents.AsNoTracking().Where(d=>d.Kind==MonthlyAttestationKind&&d.OwnerId==org&&EF.Functions.JsonContains(d.Body,previousSelector)).Take(1001).ToListAsync(ct);
+   if(previousDocs.Count>1000)throw new CommerceConflict("MONTHLY_ATTESTATION_LIMIT");
+   var previous=previousDocs.Select(d=>JsonSerializer.Deserialize<MonthlySupportAttestation>(d.Body)??throw new CommerceConflict("MONTHLY_ATTESTATION_INCONSISTENT")).OrderByDescending(a=>a.ConfirmedAtUtc).ThenByDescending(a=>a.Id).FirstOrDefault();
+   if(previous is not null){
+    if(previous.Rows.Select(e=>e.MembershipId).Distinct().Count()!=previous.Rows.Count)throw new CommerceConflict("MONTHLY_ATTESTATION_INCONSISTENT");
+    var previousRows=previous.Rows.ToDictionary(e=>e.MembershipId);var currentIds=drafts.Select(d=>d.MembershipId).ToHashSet();
+    foreach(var m in roster){
+     if(currentIds.Contains(m.Id)||!previousRows.TryGetValue(m.Id,out var prior)||prior.AccountId!=m.AccountId)continue;
+     inheritedAttestationId=previous.Id;
+     drafts.Add(new(MonthlyId(MonthlyDraftKind,org,m.Id,year,month),org,m.Id,year,month,prior,previous.ConfirmedBy,previous.ConfirmedAtUtc,0));
+    }
+    drafts=drafts.OrderBy(d=>d.MembershipId).ToList();
+   }
+  }
   // Verify each saved declaration against current identity linkage and canonical geography, so edits invalidate it.
   var valid=new List<MonthlySupportEvidence>();
   foreach(var draft in drafts){
@@ -96,7 +117,7 @@ public sealed partial class CommerceService
    if(geo.DatasetVersion!=e.GeographicVersion||geo.Factor!=e.GeographicFactor)continue;
    valid.Add(e);
   }
-  var digest=MonthlyDigest(new{org,year,month,roster=roster.Select(m=>new{m.Id,m.AccountId}),drafts=drafts.Select(d=>new{d.MembershipId,d.Version}),rows=valid});
+  var digest=MonthlyDigest(new{org,year,month,inheritedAttestationId,roster=roster.Select(m=>new{m.Id,m.AccountId}),drafts=drafts.Select(d=>new{d.MembershipId,d.Version}),rows=valid});
   return(digest,valid,drafts,roster);
  }
  public async Task<object> MonthlySupportAsync(Guid actor,Guid org,CancellationToken ct,bool summary=false)

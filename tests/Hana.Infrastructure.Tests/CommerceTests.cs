@@ -575,7 +575,13 @@ public sealed class CommerceTests
  Assert.Equal(1000L,sponsorPlanRead.GetProperty("unusedRial").GetInt64());Assert.Equal(0L,sponsorPlanRead.GetProperty("dueRial").GetInt64());
  var readyInput=new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}};
  var staleAttestedPreview=await Command(admin,"PREVIEW_ATTESTED_ALLOCATION",readyInput);
- var beforeAttestationClock=clock.UtcNow;clock.UtcNow=clock.UtcNow.AddDays(32);Assert.False(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(proofManagerAccount,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
+ var beforeAttestationClock=clock.UtcNow;clock.UtcNow=new DateTimeOffset(new System.Globalization.PersianCalendar().AddMonths(clock.UtcNow.UtcDateTime,1),TimeSpan.Zero);
+ var nextMonth=JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(proofManagerAccount,proofOrg.Id,default));
+ Assert.False(nextMonth.GetProperty("confirmed").GetBoolean());
+ Assert.Equal(nextMonth.GetProperty("total").GetInt32(),nextMonth.GetProperty("ready").GetInt32());
+ Assert.All(nextMonth.GetProperty("rows").EnumerateArray(),r=>Assert.Equal(0,r.GetProperty("version").GetInt32()));
+ await Command(proofManagerAccount,"CONFIRM_MONTHLY_SUPPORT",new{organizationId=proofOrg.Id,year=nextMonth.GetProperty("year").GetInt32(),month=nextMonth.GetProperty("month").GetInt32(),digest=nextMonth.GetProperty("digest").GetString()});
+ Assert.True(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(proofManagerAccount,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
  await AttestFixture(proofOrg.Id,proofManagerAccount,_=>(province,(Guid?)city,new HouseholdNeedScores(2,2,2,2,2,2)),confirm:false);
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"COMMIT_ATTESTED_ALLOCATION",new{readyInput.programId,readyInput.poolRial,readyInput.membershipIds,digest=staleAttestedPreview.GetProperty("digest").GetString()}));
  await AttestUniform();
