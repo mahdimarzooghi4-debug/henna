@@ -18,7 +18,7 @@ const programs = [
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4,months:[{year:1405,month:10,fundedRial:10000,allocatedRial:7000,chargedRial:2500,refundedRial:500}]}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
-let monthlyConfirmed=false,modelTestActive=false,modelAllocationRequest=null;
+let monthlyConfirmed=false,modelTestActive=false,modelAllocationRequest=null,monthlyVersion=1;const monthlyScores={health:1,hardship:2,age:1,size:2,care:1,education:1},monthlyIndicators={health:'نیاز ثبت‌شده',hardship:'معیشت ثبت‌شده',age:'سن ثبت‌شده',size:'خانوار ثبت‌شده',care:'مراقبت ثبت‌شده',education:'تحصیل ثبت‌شده'};
 let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
@@ -40,6 +40,8 @@ try {
   // Browser renders real Next routes and consumes a synthetic bounded dashboard; the isolated HTTPS
   // gateway and PostgreSQL tenant-authorization tests already verify the unmocked access boundary.
   const orgPlanId="60000000-0000-4000-8000-000000000081",orgAllocId="60000000-0000-4000-8000-000000000082",memberId="60000000-0000-4000-8000-000000000083",categoryId="60000000-0000-4000-8000-000000000084";let planRequest=null,allocationRequest=null;
+  await page.route("**/api/geography/provinces",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:PROGRAM,name:"تهران",slug:"tehran"}]})}));
+  await page.route("**/api/geography/cities?*",route=>{assert.equal(new URL(route.request().url()).searchParams.get("provinceId"),PROGRAM);return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:SECOND,provinceId:PROGRAM,name:"تهران",slug:"tehran-city"}]})});});
   await page.route("**/api/catalog/categories",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({items:[{id:categoryId,name:"مواد غذایی",slug:"food"}]})}));
   await page.route("**/api/organization/**", async route => {
     const url = new URL(route.request().url());
@@ -83,9 +85,11 @@ try {
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
+      if(url.pathname.endsWith("/monthly-support/import")){assert.equal(route.request().method(),"POST");return answer({year:1405,month:10,count:1,rows:[{membershipId:FOREIGN,provinceId:PROGRAM,cityId:SECOND,scores:monthlyScores,indicators:monthlyIndicators,evidenceReference:"سند نمونه",expectedVersion:monthlyVersion}]});}
       if(url.pathname.endsWith("/monthly-support")){
+        if(route.request().method()==="POST"){const input=route.request().postDataJSON();assert.equal(input.rows.length,1);assert.equal(input.rows[0].membershipId,FOREIGN);assert.equal(input.rows[0].provinceId,PROGRAM);assert.equal(input.rows[0].cityId,SECOND);assert.equal(input.rows[0].expectedVersion,monthlyVersion);assert.deepEqual(input.rows[0].scores,monthlyScores);assert.deepEqual(input.rows[0].indicators,monthlyIndicators);assert.ok(route.request().headers()["idempotency-key"]);monthlyVersion++;monthlyConfirmed=false;return answer({saved:1});}
         if(route.request().method()==="PUT"){assert.equal(route.request().postDataJSON().digest,"b".repeat(64));monthlyConfirmed=true;return answer({confirmed:true,year:1405,month:10});}
-        return answer({year:1405,month:10,digest:"b".repeat(64),total:1,ready:1,confirmed:monthlyConfirmed,confirmedAtUtc:monthlyConfirmed?stamp:null,rows:[{membershipId:FOREIGN,name:"خانوار نمونه",version:1,ready:true,provinceId:PROGRAM,cityId:null,scores:{health:1,hardship:2,age:1,size:2,care:1,education:1},evidenceReference:"سند نمونه"}]});
+        return answer({year:1405,month:10,digest:"b".repeat(64),total:1,ready:1,confirmed:monthlyConfirmed,confirmedAtUtc:monthlyConfirmed?stamp:null,rows:[{membershipId:FOREIGN,name:"خانوار نمونه",version:monthlyVersion,ready:true,provinceId:PROGRAM,cityId:SECOND,scores:monthlyScores,indicators:monthlyIndicators,evidenceReference:"سند نمونه"}]});
       }
       if(url.pathname.endsWith("/enrollments")){const all=url.searchParams.get("all")==="true";return answer({organizationId:ORG,page:1,pageSize:all?enrollmentItems.length:20,...(all?{all:true,total:enrollmentItems.length}:{}),items:enrollmentItems});}
       const req=route.request(),bulk=(req.headers()["content-type"]??"").startsWith("multipart/form-data");
@@ -256,8 +260,19 @@ try {
   assert.equal(enrollmentItems.length,2);
   const rosterDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل فهرست افراد",exact:true}).click();const rosterWorkbook=await rosterDownload;await rosterWorkbook.saveAs("artifacts/henna-organization/roster.xlsx");const rosterBytes=readFileSync("artifacts/henna-organization/roster.xlsx");assert.ok(rosterBytes.includes(Buffer.from("مددجوی نمونه")));assert.ok(rosterBytes.includes(Buffer.from("کارمند نمونه")));assert.ok(!rosterBytes.includes(Buffer.from("0012345679")));await assertResponsivePanel(page);
   const monthlyHeading=page.getByRole("heading",{name:"بازبینی ماهانه مددجویان"});await monthlyHeading.waitFor();
-  await page.getByLabel("صحت و به‌روز بودن فهرست همین ماه را تأیید می‌کنم.").check();
+  await page.getByLabel("مددجو",{exact:true}).selectOption(FOREIGN);
+  await page.getByLabel("شهر یا منطقه غیرشهری",{exact:true}).selectOption(SECOND);
+  await page.getByRole("button",{name:"ثبت اطلاعات مددجو",exact:true}).waitFor();
+  assert.equal(await page.getByText("استان‌ها دریافت نشدند.",{exact:true}).count(),0);
   await capture("monthly-support",monthlyHeading);
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/monthly-support")&&r.request().method()==="POST"&&r.ok()),page.getByRole("button",{name:"ثبت اطلاعات مددجو",exact:true}).click()]);
+  await page.getByLabel("مددجو",{exact:true}).waitFor();assert.equal(monthlyVersion,2);
+  await page.getByLabel("فایل XLSX یا CSV",{exact:true}).setInputFiles({name:"monthly-support.csv",mimeType:"text/csv",buffer:Buffer.from("fixture")});
+  await page.getByRole("button",{name:"بررسی فایل",exact:true}).click();
+  await page.getByText("تعداد پرونده‌های معتبر: ۱",{exact:true}).waitFor();
+  await capture("monthly-support-bulk",page.getByRole("heading",{name:"ثبت گروهی از اکسل",exact:true}));
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/monthly-support")&&r.request().method()==="POST"&&r.ok()),page.getByRole("button",{name:"ثبت اطلاعات پیش‌نمایش‌شده",exact:true}).click()]);
+  await page.getByLabel("صحت و به‌روز بودن فهرست همین ماه را تأیید می‌کنم.").check();assert.equal(monthlyVersion,3);
   await page.getByRole("button",{name:"تأیید نهایی فهرست ماهانه"}).click();
   await page.getByText("ماه ۱۴۰۵/۱۰ · ۱ از ۱ پرونده آماده · تأیید شده",{exact:true}).waitFor();
   assert.equal(monthlyConfirmed,true);
