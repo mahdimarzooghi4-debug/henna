@@ -1,4 +1,4 @@
-import Image from "./landing-image";
+import Image from "next/image";
 import Link from "./landing-link";
 import styles from "./henna-homepage.module.css";
 import { HeaderAccountLink } from "./header-account-link";
