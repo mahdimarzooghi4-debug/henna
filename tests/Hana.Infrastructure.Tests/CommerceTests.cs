@@ -2350,7 +2350,7 @@ public sealed class CommerceTests
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ExecuteAsync(plainOps,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",monoInput));
  var monoSaved=await service.ExecuteAsync(admin,monoKey,"SET_MONO_PARTNERSHIP_POLICY",monoInput);
  Assert.Equal(1,monoSaved.GetProperty("version").GetInt32());Assert.Equal(100,monoSaved.GetProperty("rateBasisPoints").GetInt32());
- Assert.Equal(monoSaved.GetRawText(),(await service.ExecuteAsync(admin,monoKey,"SET_MONO_PARTNERSHIP_POLICY",monoInput)).GetRawText());
+ Assert.True(JsonElement.DeepEquals(monoSaved,await service.ExecuteAsync(admin,monoKey,"SET_MONO_PARTNERSHIP_POLICY",monoInput)));
  await Assert.ThrowsAsync<CommerceConflict>(()=>service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",monoInput));
  var monoChanged=await service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",JsonSerializer.SerializeToElement(new{expectedVersion=1,rateBasisPoints=50,approvalReference="CI version two"}));
  Assert.Equal(2,monoChanged.GetProperty("version").GetInt32());
