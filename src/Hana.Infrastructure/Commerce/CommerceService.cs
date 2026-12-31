@@ -15,7 +15,7 @@ namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup,bool Terminal=false);
 public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
- IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null)
+ IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null,ISponsoredBnplProviderReadiness? sponsoredBnplReadiness=null)
 {
  private Guid transactionActor,transactionCommand;
  private InvoiceIssuerOptions? InvoiceIssuerProfile=>invoiceIssuer;

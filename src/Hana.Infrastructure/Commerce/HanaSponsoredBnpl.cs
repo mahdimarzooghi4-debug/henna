@@ -5,6 +5,12 @@ namespace Hana.Infrastructure.Commerce;
 
 // These are internal proof contracts, not client inputs. No live provider or
 // bank adapter is installed, and no public route creates provider evidence.
+// Implemented only by an approved server-side provider adapter. This
+// configuration readiness check must not make a remote financial request.
+public interface ISponsoredBnplProviderReadiness
+{
+ bool IsReady(SponsoredBnplContract contract);
+}
 public sealed record SponsoredBnplContract(Guid Id,string ProviderName,string Version,string AgreementReference,
  DateTimeOffset ValidUntilUtc,bool BeneficiaryPrincipalLiability,bool DirectProviderSettlement);
 public sealed record SponsoredBnplReservation(Guid Id,Guid ProgramId,Guid MembershipId,Guid AccountId,
@@ -87,6 +93,27 @@ public sealed partial class CommerceService
   if(reservations.Select(x=>x.Id).Distinct().Count()!=reservations.Length||events.Any(x=>!reservations.Any(r=>r.Id==x.ReservationId)))throw new CommerceConflict("SPONSORED_BNPL_EVIDENCE_INVALID");
   return(reservations,events);
  }
+ private async Task<(SponsoredBnplContract Contract,bool Available)[]> SponsoredContracts(CancellationToken ct)
+ {
+  var rows=await db.Documents.AsNoTracking().Where(x=>x.Kind==HanaSponsoredBnpl.ContractKind&&x.OwnerId==Guid.Empty).OrderBy(x=>x.Id).Take(101).ToListAsync(ct);
+  if(rows.Count>100)throw new CommerceConflict("SPONSORED_BNPL_CONTRACT_CAPACITY");
+  var output=new List<(SponsoredBnplContract Contract,bool Available)>();
+  foreach(var row in rows){
+   var c=JsonSerializer.Deserialize<SponsoredBnplContract>(row.Body);
+   if(c is null||c.Id!=row.Id)throw new CommerceConflict("SPONSORED_BNPL_PROVIDER_UNAVAILABLE");
+   if(!HanaSponsoredBnpl.ValidContract(c,clock.UtcNow))continue;
+   bool ready=false;try{ready=sponsoredBnplReadiness?.IsReady(c)==true;}catch{ready=false;}
+   output.Add((c,ready));
+  }
+  return output.ToArray();
+ }
+ public async Task<object> AdminSponsoredBnplContractsAsync(Guid actor,CancellationToken ct)
+ {
+  await Admin(actor,ct);
+  var contracts=await SponsoredContracts(ct);
+  await Admin(actor,ct);
+  return new{providerAvailable=contracts.Any(x=>x.Available),items=contracts.Select(x=>new{contractId=x.Contract.Id,providerName=x.Contract.ProviderName,version=x.Contract.Version,available=x.Available}).ToArray()};
+ }
  private async Task<bool> SponsoredAlreadyAllocated(Guid program,Guid account,Guid household,CancellationToken ct)
  {
   var (r,_)=await SponsoredBnplRecords(ct);
@@ -100,8 +127,8 @@ public sealed partial class CommerceService
   await Admin(actor,ct);
   var program=await Get<CreditProgram>(programId,"PROGRAM",ct);
   if(program.FundingOrigin!="HANA"||program.AllocationMode!="HANA_MODEL"||program.ProgramKind!="SUPPORTIVE"||program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("SPONSORED_BNPL_SOURCE_NOT_ALLOWED");
-  var contract=await Get<SponsoredBnplContract>(contractId,HanaSponsoredBnpl.ContractKind,ct);
-  if(contract.Id!=contractId||!HanaSponsoredBnpl.ValidContract(contract,clock.UtcNow))throw new CommerceConflict("SPONSORED_BNPL_PROVIDER_UNAVAILABLE");
+  var contract=(await SponsoredContracts(ct)).SingleOrDefault(x=>x.Contract.Id==contractId&&x.Available).Contract;
+  if(contract is null)throw new CommerceConflict("SPONSORED_BNPL_PROVIDER_UNAVAILABLE");
   // Pre-#371 HANA programs never obtain the new verified funding reservation.
   var (recognized,collected,programReservations)=await HanaFeeRecords(ct);
   _=HanaFeeAllocation.Balance(recognized,collected,programReservations);
@@ -187,6 +214,6 @@ public sealed partial class CommerceService
    var v=HanaSponsoredBnpl.Project(r,events.Where(e=>e.ReservationId==r.Id),now);
    return new{reservationId=r.Id,reference=FinanceReference(r.Id),householdReference=FinanceReference(r.HouseholdKey),providerName=r.ProviderName,r.ReservedAtUtc,r.ExpiresAtUtc,maximumRial=v.MaximumRial,unusedRial=v.UnusedRial,consumedRial=v.ConsumedRial,dueRial=v.DueRial,paidRial=v.PaidRial,releasedRial=v.ReleasedRial,overdueRial=v.OverdueRial,state=v.Closed?"OFFER_CLOSED":v.ConsumedRial>0?"PURCHASE_CONFIRMED":"RESERVED_ONLY",installments=v.Schedule.Select(x=>new{x.DueAtUtc,x.PrincipalRial,x.PaidRial,x.RemainingRial}).Select(x=>new{dueAtUtc=x.DueAtUtc,principalRial=x.PrincipalRial,paidRial=x.PaidRial,remainingRial=x.RemainingRial}).ToArray()};
   }).ToArray();
-  await Permission(actor,"FINANCE",ct);return new{page,pageSize=20,providerAvailable=false,items=rows};
+  var contracts=await SponsoredContracts(ct);await Permission(actor,"FINANCE",ct);return new{page,pageSize=20,providerAvailable=contracts.Any(x=>x.Available),items=rows};
  }
 }
