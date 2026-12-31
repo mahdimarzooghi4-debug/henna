@@ -254,6 +254,15 @@ internal static class CommerceEndpoints
  rest.MapGet("/support/organization-tickets/{id:guid}/{ticketId:guid}/messages",(Guid id,Guid ticketId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationTicketMessagesAsync((Guid)http.Items["CommerceActor"]!,id,ticketId,page??1,true,ct));
  rest.MapGet("/organization/{id:guid}/credit-requests",(Guid id,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationCreditRequestsAsync((Guid)http.Items["CommerceActor"]!,id,page??1,ct));
  rest.MapGet("/finance/organization-credit-requests",(int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationCreditRequestsAsync((Guid)http.Items["CommerceActor"]!,null,page??1,ct));
+ rest.MapPost("/organization/{id:guid}/monthly-support/import",async(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  var service=services.GetRequiredService<CommerceService>();var actor=(Guid)http.Items["CommerceActor"]!;
+  await service.EnsureOrganizationEnrollmentAccessAsync(actor,id,ct);
+  if(!http.Request.HasFormContentType||http.Request.ContentLength>2162688)return Results.BadRequest();
+  var form=await http.Request.ReadFormAsync(ct);if(form.Files.Count!=1||form.Keys.Count!=0)return Results.BadRequest();
+  var parsed=await OrganizationRecipientImportParser.ParseMonthlyAsync(form.Files[0],ct);
+  if(parsed.Errors.Count>0)return Results.BadRequest(new{errors=parsed.Errors});
+  return Results.Ok(await service.PreviewMonthlySupportImportAsync(actor,id,parsed.Rows,ct));
+ }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2162688)).DisableAntiforgery();
  rest.MapGet("/organization/{id:guid}/monthly-support",(Guid id,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().MonthlySupportAsync((Guid)http.Items["CommerceActor"]!,id,ct));
  rest.MapGet("/organization/{id:guid}/allocation-candidates",(Guid id,Guid programId,int? page,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationAllocationCandidatesAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,ct));
  rest.MapGet("/organization/{id:guid}/member-usage/{programId:guid}",(Guid id,Guid programId,int? page,bool? all,HttpContext http,IServiceProvider services,CancellationToken ct)=>services.GetRequiredService<CommerceService>().OrganizationMemberUsageAsync((Guid)http.Items["CommerceActor"]!,id,programId,page??1,all??false,ct));

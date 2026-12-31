@@ -131,4 +131,81 @@ public sealed partial class CommerceService
   await Put(a.Id,org,MonthlyAttestationKind,a,ct);
   return new{confirmed=true,a.ConfirmedAtUtc,year,month};
  }
+
+ // New money decisions require a current, unchanged organization attestation.
+ private async Task<(MonthlySupportEvidence Evidence,MonthlySupportAttestation Attestation)> RequireMonthlyMember(Guid account,Guid household,Guid? organization,CancellationToken ct)
+ {
+  var selector=JsonSerializer.Serialize(new{AccountId=account,Role="BENEFICIARY",MemberGroup="SUPPORT_RECIPIENT"});
+  var docs=await db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==account&&EF.Functions.JsonContains(d.Body,selector)).Take(101).ToListAsync(ct);
+  if(docs.Count>100)throw new CommerceConflict("MONTHLY_ROSTER_LIMIT");
+  var found=new List<(MonthlySupportEvidence,MonthlySupportAttestation)>();
+  foreach(var d in docs){
+   var m=JsonSerializer.Deserialize<OrganizationMembership>(d.Body);
+   if(m is null||m.Id!=d.Id||m.AccountId!=account||m.Role!="BENEFICIARY"||m.MemberGroup!="SUPPORT_RECIPIENT")throw new CommerceConflict("MONTHLY_ROSTER_CHANGED");
+   if(organization is Guid org&&m.OrganizationId!=org)continue;
+   if((await Get<CommerceOrganization>(m.OrganizationId,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")continue;
+   var snapshot=await MonthlySnapshot(m.OrganizationId,ct);
+   var attestation=await CurrentMonthlyAttestation(m.OrganizationId,snapshot.Digest,ct);
+   var evidence=snapshot.Rows.SingleOrDefault(e=>e.MembershipId==m.Id&&e.AccountId==account&&e.HouseholdKey==household);
+   if(attestation is null||evidence is null||snapshot.Roster.Count!=snapshot.Rows.Count||!attestation.Rows.Contains(evidence))continue;
+   found.Add((evidence,attestation));
+  }
+  if(found.Count!=1)throw new CommerceConflict("MONTHLY_SUPPORT_ATTESTATION_REQUIRED");
+  return found[0];
+ }
+ private async Task<(object Result,JsonElement Command,string Digest)> AttestedAllocationPlan(Guid actor,Guid programId,long pool,Guid[] memberIds,CancellationToken ct)
+ {
+  await Permission(actor,"FINANCE",ct);
+  if(pool<=0||memberIds.Length is <1 or >500||memberIds.Distinct().Count()!=memberIds.Length)throw new ArgumentException("Allocation.");
+  var p=await Get<CreditProgram>(programId,"PROGRAM",ct);
+  if(p.ProgramKind!="SUPPORTIVE"||p.AllocationMode!="HANA_MODEL"||p.FundingOrigin is not("HANA" or "ORGANIZATION")||p.ExpiresAtUtc<=clock.UtcNow||p.UnallocatedRial<pool)throw new CommerceConflict("PROGRAM_NOT_PREVIEWABLE");
+  var runtime=await allocationRuntimeProfile.CurrentAsync(ct);
+  var rows=new List<(MonthlySupportEvidence Evidence,MonthlySupportAttestation Attestation,decimal Weight)>();
+  var households=new HashSet<Guid>();var accounts=new HashSet<Guid>();
+  foreach(var id in memberIds.OrderBy(x=>x)){
+   var m=await CreditMember(id,ct);
+   if(m.Household is null||!households.Add(m.Household.HouseholdKey)||!accounts.Add(m.Member.AccountId)||await AlreadyAllocatedForPreview(programId,m.Member.AccountId,m.Household.HouseholdKey,ct))throw new CommerceConflict("PREVIEW_HOUSEHOLD_NOT_ELIGIBLE");
+   var (e,a)=await RequireMonthlyMember(m.Member.AccountId,m.Household.HouseholdKey,p.OrganizationId,ct);
+   if(e.MembershipId!=id)throw new CommerceForbidden();
+   rows.Add((e,a,runtime.Profile.Factor(new HouseholdNeedScores(e.Health,e.Hardship,e.Age,e.Size,e.Care,e.Education))*e.GeographicFactor));
+  }
+  var sum=rows.Sum(r=>r.Weight);if(sum<=0)throw new CommerceConflict("PREVIEW_EVIDENCE_REQUIRED");
+  var items=rows.Select(r=>new{membershipId=r.Evidence.MembershipId,amountRial=checked((long)decimal.Floor(pool*r.Weight/sum))}).ToArray();
+  var total=items.Sum(x=>x.amountRial);
+  var digest=MonthlyDigest(new{programId,pool,p.UnallocatedRial,runtime.Profile.Version,runtime.ProposalId,runtime.Sequence,attestations=rows.Select(r=>new{r.Attestation.Id,r.Attestation.Digest,r.Evidence}),items});
+  var command=JsonSerializer.SerializeToElement(new{programId,poolRial=pool,beneficiaries=rows.Select(r=>new{accountId=r.Evidence.AccountId,householdKey=r.Evidence.HouseholdKey,geographicFactor=r.Evidence.GeographicFactor,scores=new{health=r.Evidence.Health,hardship=r.Evidence.Hardship,age=r.Evidence.Age,size=r.Evidence.Size,care=r.Evidence.Care,education=r.Evidence.Education}})});
+  return(new{programId,poolRial=pool,allocatedRial=total,unallocatedRial=pool-total,formulaVersion=runtime.Profile.Version,items,digest},command,digest);
+ }
+ private async Task<object> PreviewAttestedAllocation(Guid actor,JsonElement x,CancellationToken ct)
+ {
+  ExactFields(x,"programId","poolRial","membershipIds");
+  var plan=await AttestedAllocationPlan(actor,Id(x,"programId"),Money(x,"poolRial"),x.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct);return plan.Result;
+ }
+ private async Task<object> CommitAttestedAllocation(Guid actor,JsonElement x,CancellationToken ct)
+ {
+  ExactFields(x,"programId","poolRial","membershipIds","digest");
+  var plan=await AttestedAllocationPlan(actor,Id(x,"programId"),Money(x,"poolRial"),x.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct);
+  if(Text(x,"digest",64)!=plan.Digest)throw new CommerceConflict("ALLOCATION_PREVIEW_CHANGED");
+  var result=await Allocate(actor,plan.Command,ct);
+  // The learner consumes the established first-party allocation journal,
+  // not caller-supplied scores or provisional preview evidence.
+  db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=transactionCommand,ResourceId=transactionCommand,Event="ALLOCATE_CREDIT",Body=JsonSerializer.Serialize(new{input=plan.Command,result,attestationDigest=plan.Digest}),CreatedAtUtc=clock.UtcNow});
+  return result;
+ }
+
+ public async Task<object> PreviewMonthlySupportImportAsync(Guid actor,Guid org,JsonElement[] input,CancellationToken ct)
+ {
+  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  var (year,month)=CurrentSupportMonth();var seen=new HashSet<Guid>();var rows=new List<JsonElement>();
+  foreach(var row in input){
+   var evidence=await BuildMonthlyEvidence(org,row,ct);
+   if(!seen.Add(evidence.MembershipId))throw new ArgumentException("Duplicate member.");
+   var id=MonthlyId(MonthlyDraftKind,org,evidence.MembershipId,year,month);
+   var draft=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==id&&d.Kind==MonthlyDraftKind&&d.OwnerId==org,ct);
+   var version=draft is null?0:JsonSerializer.Deserialize<MonthlySupportDraft>(draft.Body)?.Version??throw new CommerceConflict("MONTHLY_DRAFT_CHANGED");
+   if(version!=Count(row,"expectedVersion",0,int.MaxValue))throw new CommerceConflict("MONTHLY_DRAFT_CHANGED");
+   rows.Add(row);
+  }
+  return new{year,month,count=rows.Count,rows};
+ }
 }

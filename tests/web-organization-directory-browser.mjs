@@ -18,6 +18,7 @@ const programs = [
     expiresAtUtc:"2099-01-01T00:00:00Z", categoryCount:2,programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",usage:{allocatedRial:7000,availableRial:5000,consumedRial:2000,chargedRial:2500,refundedRial:500,grantCount:5,orderCount:4,months:[{year:1405,month:10,fundedRial:10000,allocatedRial:7000,chargedRial:2500,refundedRial:500}]}},
 ];
 let web, browser, logs = "", accessStatus = 200, calls = 0;let enrollmentItems=[],previewGroup="EMPLOYEE",previewBulk=false;
+let monthlyConfirmed=false;
 let supportTicket=null,supportMessages=[],notices=[];const supportTicketId="60000000-0000-4000-8000-000000000091",noticeId="60000000-0000-4000-8000-000000000092",stamp="2026-12-30T12:00:00Z";
 try {
   web = spawn("npm", ["run","start","--workspace","@hana/web-marketplace","--","-p","3032","-H","127.0.0.1"], {
@@ -79,6 +80,10 @@ try {
     if(url.pathname.startsWith("/api/organization/roster/"+ORG)){
       const answer=value=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});
       if(url.pathname==="/api/organization/roster/"+ORG)return answer({organizationId:ORG,page:1,pageSize:20,items:[]});
+      if(url.pathname.endsWith("/monthly-support")){
+        if(route.request().method()==="PUT"){assert.equal(route.request().postDataJSON().digest,"b".repeat(64));monthlyConfirmed=true;return answer({confirmed:true,year:1405,month:10});}
+        return answer({year:1405,month:10,digest:"b".repeat(64),total:1,ready:1,confirmed:monthlyConfirmed,confirmedAtUtc:monthlyConfirmed?stamp:null,rows:[{membershipId:FOREIGN,name:"خانوار نمونه",version:1,ready:true,provinceId:PROGRAM,cityId:null,scores:{health:1,hardship:2,age:1,size:2,care:1,education:1},evidenceReference:"سند نمونه"}]});
+      }
       if(url.pathname.endsWith("/enrollments")){const all=url.searchParams.get("all")==="true";return answer({organizationId:ORG,page:1,pageSize:all?enrollmentItems.length:20,...(all?{all:true,total:enrollmentItems.length}:{}),items:enrollmentItems});}
       const req=route.request(),bulk=(req.headers()["content-type"]??"").startsWith("multipart/form-data");
       if(url.pathname.endsWith("/preview")){
@@ -247,6 +252,12 @@ try {
   await page.getByText("کارمند نمونه",{exact:true}).waitFor();
   assert.equal(enrollmentItems.length,2);
   const rosterDownload=page.waitForEvent("download");await page.getByRole("button",{name:"خروجی اکسل فهرست افراد",exact:true}).click();const rosterWorkbook=await rosterDownload;await rosterWorkbook.saveAs("artifacts/henna-organization/roster.xlsx");const rosterBytes=readFileSync("artifacts/henna-organization/roster.xlsx");assert.ok(rosterBytes.includes(Buffer.from("مددجوی نمونه")));assert.ok(rosterBytes.includes(Buffer.from("کارمند نمونه")));assert.ok(!rosterBytes.includes(Buffer.from("0012345679")));await assertResponsivePanel(page);
+  const monthlyHeading=page.getByRole("heading",{name:"بازبینی ماهانه مددجویان"});await monthlyHeading.waitFor();
+  await page.getByLabel("صحت و به‌روز بودن فهرست همین ماه را تأیید می‌کنم.").check();
+  await capture("monthly-support",monthlyHeading);
+  await page.getByRole("button",{name:"تأیید نهایی فهرست ماهانه"}).click();
+  await page.getByText("ماه ۱۴۰۵/۱۰ · ۱ از ۱ پرونده آماده · تأیید شده",{exact:true}).waitFor();
+  assert.equal(monthlyConfirmed,true);
   await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).getByRole("link",{name:"پشتیبانی",exact:true}).click();
   await page.getByLabel("موضوع",{exact:true}).fill("درخواست آزمایشی سازمان");
   await page.getByLabel("شرح درخواست",{exact:true}).fill("سوال درباره اعتبار سازمان");
