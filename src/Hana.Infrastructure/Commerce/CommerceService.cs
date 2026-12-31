@@ -30,7 +30,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  {
   db.ChangeTracker.Clear();
   if(actor==Guid.Empty || command==Guid.Empty || input.ValueKind!=JsonValueKind.Object) throw new ArgumentException("Command required.");
-  var privileged=new[]{"PREVIEW_SPONSORED_BNPL_ALLOCATION","COMMIT_SPONSORED_BNPL_ALLOCATION","SET_ALLOCATION_TRAINING_MODE","SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","SET_MONO_PARTNERSHIP_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","SAVE_INVOICE_ISSUER","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
+  var privileged=new[]{"PREVIEW_SPONSORED_BNPL_ALLOCATION","COMMIT_SPONSORED_BNPL_ALLOCATION","SET_ALLOCATION_TRAINING_MODE","SAVE_SUBSTITUTION_GROUP","CREATE_PROGRAM","ALLOCATE_CREDIT","DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","SET_FEE_POLICY","SET_MONO_PARTNERSHIP_POLICY","SET_BNPL_SELLER_POLICY","BUILD_SETTLEMENTS","REPLY_TICKET","SAVE_CONTENT","PUBLISH_CONTENT","SAVE_INVOICE_ISSUER","CREATE_ORGANIZATION","GRANT_ORGANIZATION_MEMBER","REVOKE_ORGANIZATION_MEMBER","SET_WORKFORCE_ACCESS","SET_WORKFORCE_PROFILE_ACCESS","CREATE_ORGANIZATION_FROM_LEAD","CLASSIFY_ORGANIZATION"};
   var finance=new[]{"PREVIEW_ATTESTED_ALLOCATION","COMMIT_ATTESTED_ALLOCATION","PUBLISH_MONTHLY_REPORT","CREATE_PROGRAM","ALLOCATE_CREDIT","ALLOCATE_ORGANIZATION_CREDIT","ALLOCATE_WELFARE_CREDIT","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION","LINK_HOUSEHOLD","SET_FEE_POLICY","BUILD_SETTLEMENTS","ASSESS_WITHDRAWAL_SLA"};
   var support=new[]{"DECIDE_INCIDENT","VERIFY_UNAVAILABILITY","ASSESS_RETURN_SLA","REPLY_TICKET","UPDATE_ORGANIZATION_LEAD","REPLY_ORGANIZATION_TICKET"};
   await AuthorizeOnboardingCommand(actor,action,input,ct);
@@ -43,6 +43,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(action is "SAVE_OFFER" or "SAVE_MONO_PACKAGING_PROFILE" or "SELLER_CATALOG_REQUEST")await SellerOffering(actor,"GOOD",ct);
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
+  else if(action=="ACCEPT_BNPL_SELLER_POLICY")await Seller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
   transactionActor=actor;transactionCommand=command;
   // Pilot correctness boundary: serialize commerce mutations across API processes. Never an in-memory lock.
@@ -105,7 +106,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "RETURN_CONTACT"=>await ReturnContact(actor,input,ct), "RETURN_VISIT"=>await ReturnVisit(actor,input,ct),
    "CONFIRM_RETURN"=>await ConfirmReturn(actor,input,ct), "VERIFY_UNAVAILABILITY"=>await VerifyUnavailable(actor,input,ct),
    "ASSESS_WITHDRAWAL_SLA"=>await AssessWithdrawals(actor,ct),
-   "ASSESS_RETURN_SLA"=>await AssessReturns(actor,ct), "SET_FEE_POLICY"=>await SetFee(actor,input,ct), "SET_MONO_PARTNERSHIP_POLICY"=>await SetMonoPartnershipPolicy(actor,input,ct),
+   "ASSESS_RETURN_SLA"=>await AssessReturns(actor,ct), "SET_FEE_POLICY"=>await SetFee(actor,input,ct), "SET_MONO_PARTNERSHIP_POLICY"=>await SetMonoPartnershipPolicy(actor,input,ct), "SET_BNPL_SELLER_POLICY"=>await SetBnplSellerPolicy(actor,input,ct), "ACCEPT_BNPL_SELLER_POLICY"=>await AcceptBnplSellerPolicy(actor,input,ct),
    "BUILD_SETTLEMENTS"=>await BuildSettlements(actor,ct), "REQUEST_WITHDRAWAL"=>await Withdraw(actor,input,ct), "CANCEL_WITHDRAWAL"=>await CancelWithdrawal(actor,input,ct),
    "SAVE_EVIDENCE"=>await SaveEvidence(actor,input,ct),
    "DELETE_EVIDENCE"=>await DeleteEvidence(actor,input,ct),
@@ -677,7 +678,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // No bank transfer or delivery charge is fabricated. Only currently eligible
   // pickup orders can enter this internal preparation with the configured fee.
   var now=cutoff??clock.UtcNow;
+  var bnplHeld=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="BNPL_PAYMENT_EVIDENCE"||d.Kind=="BNPL_FEE_ASSESSMENT").Select(d=>d.OwnerId).ToListAsync(ct)).ToHashSet();
   foreach(var o in orders.Where(o=>!existing.Any(s=>s.OrderId==o.Id))){
+   // External funding remains unavailable. Do not pay a partial or unverified BNPL order or omit its seller fee.
+   if((decimal)o.CashPaidRial+o.CreditPaidRial!=o.TotalRial||bnplHeld.Contains(o.Id))continue;
    var cases=incidents.Where(i=>i.OrderId==o.Id).ToList();
    if(SellerSettlementEligibility.Assess(o,cases,true,now)!=SellerSettlementEligibility.AwaitingPreparation)continue;
    long refund=cases.Sum(i=>i.RefundRial),penalty=cases.Where(i=>i.PenaltyApplied).Sum(i=>i.RefundRial);var net=checked(o.TotalRial-refund-penalty-fee.FixedInvoiceFeeRial);

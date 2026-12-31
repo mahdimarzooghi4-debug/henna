@@ -1,6 +1,6 @@
 "use client";
 import {availabilityAcknowledged,ownAvailability,type SellerAvailability} from "../../../../packages/seller-commerce/availability";
-import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList,SellerBnplContracts} from "./seller-financial-view";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {CatalogRequestForm} from "./catalog-request-form";
 import {SellerTicketThread} from "./ticket-thread";
@@ -261,6 +261,7 @@ export function SellerBusinessOperations({
   const [notice, setNotice] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [storageFailure, setStorageFailure] = useState<string | null>(null);
+  const [bnplRevision,setBnplRevision]=useState(0);
   const [pendingIntent, setPendingIntent] = useState<StaffIntent | null>(null);
 
   const loadReport = useCallback(async (signal?: AbortSignal) => {
@@ -441,6 +442,7 @@ export function SellerBusinessOperations({
   }, [activated, actor, loadNotifications, notificationsPage]);
 
   const refreshBusinessPath = useCallback(async (path: string) => {
+    if(path==="bnpl-contracts"){setBnplRevision(v=>v+1);return;}
     if(path==="availability"){await loadAvailability();return;}
     if (path === "offers") {
       setSelectedProduct(null);
@@ -1034,7 +1036,7 @@ export function SellerBusinessOperations({
 
       {settlementsEnabled && (!focus||focus==="settlements") && (
         <section id={focus==="settlements"?undefined:"seller-settlements"} tabIndex={-1} className="seller-commerce__section">
-          {focus==="settlements"&&<SellerDailyPayoutList key={actor} actor={actor}/>}
+          {focus==="settlements"&&<><SellerDailyPayoutList key={actor} actor={actor}/><SellerBnplContracts actor={actor} revision={bnplRevision} locked={mutationFrozen||busyPath!==null} accept={input=>void mutate("bnpl-contracts",input,()=>setBnplRevision(v=>v+1),"شرایط قرارداد تأیید شد.")}/></>}
           <div className="seller-commerce__section-title">
             <div>
               <h3>ریز تسویه فاکتورها</h3>

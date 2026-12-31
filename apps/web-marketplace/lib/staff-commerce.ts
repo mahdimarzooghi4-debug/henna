@@ -1,3 +1,4 @@
+import {parseBnplContracts,parseBnplAcceptance} from "../../../packages/seller-commerce/bnpl.ts";
 import {readinessLabels,validSettlementAmounts,type SellerSettlementReadiness,type DailyPayout,type DailyPayoutLine} from "../../../packages/seller-commerce/finance.ts";
 import {availabilityFromUpstream} from "../../../packages/seller-commerce/availability.ts";
 import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
@@ -379,6 +380,7 @@ export function parseStaffCommerce(
 ): unknown | null {
   return attempt(() => {
     if(scope==="seller"&&path==="availability")return availabilityFromUpstream(value);
+    if(scope==="seller"&&path==="bnpl-contracts")return method==="GET"?parseBnplContracts(value,expectedPage,true):parseBnplAcceptance(value);
     if (scope === "seller" && /^orders\/[^/]+\/invoice$/.test(path) && method === "GET")
       return parsePurchaseInvoice(value,path.split("/")[1]);
     if (scope === "seller" && path === "orders" && method === "GET")

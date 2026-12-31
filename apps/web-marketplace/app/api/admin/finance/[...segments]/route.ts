@@ -1,3 +1,4 @@
+import {parseBnplContracts} from "../../../../../../../packages/seller-commerce/bnpl.ts";
 import {NextRequest,NextResponse} from "next/server";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "../../../../../lib/server-auth";
 import {row,uuid} from "../../../../../lib/workforce-contract";
@@ -29,6 +30,7 @@ async function forward(req:NextRequest,{params}:Params,method:"GET"|"POST"){
    path="/api/v1/finance/organization-directory?"+new URLSearchParams({page:String(p),organizationSearch,kind:requestKind,state});parse=v=>{const r=parsePage(v,p,parseOrg);return r&&r.items.every(x=>(requestKind==="ALL"||x.kind===requestKind)&&(state==="ALL"||x.state===state))?r:null;};}
   else if(kind==="organizations"&&uuid(id)&&!sub&&!q.size){path="/api/v1/finance/organization-directory/"+id;parse=v=>parseOrgDetail(v,id);}
   else if(kind==="mono-partnership"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/mono-partnership?page="+p;parse=v=>parseMonoFinance(v,p);}
+  else if(kind==="bnpl-contracts"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/bnpl-contracts?page="+p;parse=v=>parseBnplContracts(v,p,false);}
   else if(kind==="policy"&&!id&&!q.size){path="/api/v1/finance/policy";parse=parsePolicy;}
   else return fail(404);
  }else{

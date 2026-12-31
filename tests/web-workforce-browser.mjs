@@ -296,13 +296,14 @@ try{
  const withdrawCase={caseId:FW,caseReference:"70000000",kind:"WITHDRAWAL",buyerName:"علی رضایی",amountRial:2000000,state:"FINANCE_REVIEW_PENDING",atUtc:now};
  let planSummary={requestId:FPLAN,organizationId:FORG,organizationName:"شرکت بهار",kind:"PLAN",name:"طرح رفاه کارکنان",programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",amountRial:800000000,state:"SUBMITTED",version:1,updatedAtUtc:now};
  let allocationSummary={...planSummary,requestId:FALLOC,kind:"ALLOCATION",amountRial:50000000,state:"SUBMITTED",version:1};
- let feePolicy={version:"نسخه ۱",fixedInvoiceFeeRial:50000,approvalReference:"مرجع نمونه"};let monoPolicy=null;
+ let feePolicy={version:"نسخه ۱",fixedInvoiceFeeRial:50000,approvalReference:"مرجع نمونه"};let monoPolicy=null;let bnplPolicies=[];
  await page.route("**/api/admin/finance/**",async route=>{
   const req=route.request(),u=new URL(req.url()),parts=u.pathname.split("/"),kind=parts[4],id=parts[5],sub=parts[6];
   if(req.method()==="GET"){
    if(kind==="sponsored-bnpl")return route.fulfill(json({page:1,pageSize:20,providerAvailable:false,items:[{reservationId:FW,reference:"70000000",householdReference:"70000001",providerName:"تأمین‌کننده نمونه",reservedAtUtc:now,expiresAtUtc:"2027-01-30T12:00:00Z",maximumRial:40000000,unusedRial:10000000,consumedRial:30000000,dueRial:25000000,paidRial:5000000,releasedRial:0,overdueRial:5000000,state:"PURCHASE_CONFIRMED",installments:[{dueAtUtc:now,principalRial:10000000,paidRial:5000000,remainingRial:5000000},{dueAtUtc:"2027-01-30T12:00:00Z",principalRial:20000000,paidRial:0,remainingRial:20000000}]}]}));
    if(kind==="overview")return route.fulfill(json({...ffixture,days:Number(u.searchParams.get("days"))}));
    if(kind==="mono-partnership")return route.fulfill(json({...paged([]),policy:monoPolicy,suggestedRateBasisPoints:100,bankTransferAvailable:false}));
+   if(kind==="bnpl-contracts")return route.fulfill(json({...paged([]),sellerId:null,providerAvailable:false,policies:bnplPolicies}));
    if(kind==="payouts")return route.fulfill(json(id?{batch:fpayout,...paged([fline])}:paged([fpayout])));
    if(kind==="unbatched-review")return route.fulfill(json(paged([])));
    if(kind==="cases"&&!id)return route.fulfill(json(paged([withdrawCase,refundCase])));
@@ -318,6 +319,7 @@ try{
    if(id==="FUND_ORGANIZATION_PLAN"){assert.equal(x.requestId,FPLAN);assert.equal(x.expectedVersion,2);assert.equal(x.fundingReference,"مرجع تأمین نمونه");assert.equal(x.fundingNote,"تأمین منابع مستند");planSummary={...planSummary,state:"FUNDED_RECORDED",version:3};return route.fulfill(json({requestId:FPLAN,version:3,state:planSummary.state}));}
    if(id==="REVIEW_ORGANIZATION_ALLOCATION"){assert.equal(x.requestId,FALLOC);assert.equal(x.expectedVersion,1);assert.ok(x.approve);allocationSummary={...allocationSummary,state:"ALLOCATED",version:2};return route.fulfill(json({requestId:FALLOC,version:2,state:"ALLOCATED"}));}
    if(id==="SET_MONO_PARTNERSHIP_POLICY"){assert.equal(x.rateBasisPoints,50);assert.equal(x.expectedVersion,0);monoPolicy={version:1,rateBasisPoints:50,approvalReference:x.approvalReference,approvedAtUtc:now};return route.fulfill(json(monoPolicy));}
+   if(id==="SET_BNPL_SELLER_POLICY"){assert.equal(x.rateBasisPoints,1100);assert.equal(x.expectedVersion,0);const p={policyId:FP,providerCode:x.providerCode,providerName:x.providerName,version:1,rateBasisPoints:x.rateBasisPoints,approvalReference:x.approvalReference,approvedAtUtc:now,accepted:false};bnplPolicies=[p];return route.fulfill(json(p));}
    if(id==="SET_FEE_POLICY"){assert.equal(x.fixedInvoiceFeeRial,70000);feePolicy={...x};return route.fulfill(json(feePolicy));}
   }
   throw Error("Unexpected finance route "+kind+"/"+id+"/"+sub);
@@ -338,6 +340,7 @@ try{
  await page.getByRole("button",{name:"بازگشت به فهرست ←",exact:true}).click();await page.getByRole("row").filter({hasText:"تخصیص افراد"}).getByRole("button",{name:"بررسی",exact:true}).click();await page.getByRole("cell",{name:"علی رضایی",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-org-allocation-desktop.png",fullPage:true});
  await page.getByLabel("مرجع و توضیح بررسی مالی *").fill("مبلغ تأیید شد");await page.getByRole("button",{name:"تأیید مبالغ مصوب"}).click();await page.getByText("تخصیص انجام‌شده",{exact:true}).waitFor();
  await page.getByRole("link",{name:"کارمزد و فاکتور",exact:true}).click();await page.getByText("نام حقوقی نمونه حنا",{exact:true}).waitFor();await page.getByLabel("درصد سهم همکاری حنا").fill("۰٫۵");await page.getByLabel("مرجع قرارداد مصوب").fill("قرارداد نمونه مونو");await page.getByRole("button",{name:"ثبت نرخ همکاری مونو"}).click();await page.getByText("نرخ قرارداد همکاری ثبت شد.").waitFor();await page.getByText("۰٫۵٪",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-mono-partnership-desktop.png",fullPage:true});await page.screenshot({path:"artifacts/henna-workforce/admin-finance-policy-desktop.png",fullPage:true});
+await page.getByLabel("شناسه قراردادی تأمین‌کننده").fill("ci-provider");await page.getByLabel("نام تأمین‌کننده مالی").fill("تأمین‌کننده اقساطی نمونه");await page.getByLabel("درصد کارمزد فروشنده").fill("۱۱");await page.getByLabel("مرجع قرارداد تأمین مالی").fill("مرجع مصوب نمونه");await page.getByRole("button",{name:"ثبت قرارداد اقساطی"}).click();await page.getByText("شرایط قرارداد ثبت شد.").waitFor();await page.getByRole("cell",{name:"تأمین‌کننده اقساطی نمونه",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-bnpl-desktop.png",fullPage:true});await page.screenshot({path:"artifacts/henna-workforce/admin-finance-policy-desktop.png",fullPage:true});
  await page.getByLabel("نسخه سیاست *").fill("نسخه ۲");await page.getByLabel("کارمزد ثابت (تومان) *").fill("۷۰۰۰");await page.getByLabel("مرجع تصویب *").fill("تصویب نمونه");await page.getByRole("button",{name:"ثبت سیاست کارمزد"}).click();await page.getByText("سیاست کارمزد ثبت شد.",{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:900});await assertResponsivePanel(page);await page.screenshot({path:"artifacts/henna-workforce/admin-finance-policy-mobile.png",fullPage:true});
 

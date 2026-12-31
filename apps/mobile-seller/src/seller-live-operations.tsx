@@ -1,6 +1,6 @@
 import {ownAvailability,type SellerAvailability} from "../../../packages/seller-commerce/availability.ts";
 import {sellerPersianDate} from "../../../packages/seller-commerce/finance.ts";
-import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList} from "./seller-financial-view.tsx";
+import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList,SellerBnplContracts} from "./seller-financial-view.tsx";
 import {useEffect,useRef,useState} from "react";
 import {SvgXml} from "react-native-svg";
 import {figmaIcons} from "./figma-icons";
@@ -144,7 +144,7 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
  </View>}
  </>}
- {section==="settlements"&&seller.capabilities.settlements&&<SellerDailyPayoutList key={actor} client={client} actor={actor} onDenied={onDenied}/>}
+ {section==="settlements"&&seller.capabilities.settlements&&<><SellerDailyPayoutList key={actor} client={client} actor={actor} onDenied={onDenied}/><SellerBnplContracts client={client} actor={actor} revision={revision} locked={locked} mutate={mutate} onDenied={onDenied}/></>}
  {list&&mode==="settlements"&&list.length===0&&info("ریز تسویه مستقل در این صفحه ثبت نشده است.")}
  {list&&mode==="settlements"&&(list as StaffSettlement[]).map(r=><SellerFinancialSettlementCard key={r.id} item={r} client={client} actor={actor}/>)}
  {list&&mode==="notifications"&&(list as StaffNotification[]).map(r=><View key={r.id} style={styles.card}><Text style={styles.title}>{noticeLabel[r.code]??"اعلان فروشگاه"}</Text>{r.code.startsWith("MONO_COURIER_")&&info("سفارش "+r.resourceId)}{info(time(r.createdAtUtc))}{info(r.read?"خوانده شده":"خوانده نشده")}{!r.read&&button("علامت‌گذاری به عنوان خوانده شده",()=>mutate("notifications/"+r.id+"/read",{}),locked)}</View>)}

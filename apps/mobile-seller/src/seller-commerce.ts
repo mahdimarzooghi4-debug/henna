@@ -1,3 +1,4 @@
+import {bnplAcceptanceAcknowledged,parseBnplContracts} from "../../../packages/seller-commerce/bnpl.ts";
 import {availabilityAcknowledged,ownAvailability} from "../../../packages/seller-commerce/availability.ts";
 import {parseSellerCourier,isCourierOrderId} from "../../../packages/seller-commerce/courier.ts";
 import {validCatalogRequest,catalogRequestAcknowledged,catalogRequestBodyLimit,catalogRequestStoredLimit} from "../../../packages/seller-commerce/catalog-request.ts";
@@ -10,8 +11,8 @@ import {validSellerCommerceCommand} from "../../web-marketplace/lib/web-pending-
 import {parseBuyerPage,parseBuyerProduct,validCatalogImageUrl,type BuyerProduct} from "../../web-marketplace/lib/buyer-catalog.ts";
 import {matchesMonoPackagingCommand,parseMonoPackagingCommand,parseMonoPackagingProjection} from "../../web-marketplace/lib/mono-packaging-contract.ts";
 
-export type SellerRead = "availability"|"orders"|"returns"|"offers"|"service-listings"|"settlements"|"payout-batches"|"notifications"|"tickets"|"report"|"mono-packaging-profiles";
-const upstream:Record<SellerRead,string>={availability:"/seller/availability",orders:"/seller/orders",returns:"/seller/incidents",offers:"/seller/offers","service-listings":"/seller/service-listings",settlements:"/seller/settlements","payout-batches":"/seller/payout-batches",notifications:"/seller/notifications",tickets:"/me/tickets",report:"/seller/report","mono-packaging-profiles":"/seller/mono-packaging-profiles"};
+export type SellerRead = "bnpl-contracts"|"availability"|"orders"|"returns"|"offers"|"service-listings"|"settlements"|"payout-batches"|"notifications"|"tickets"|"report"|"mono-packaging-profiles";
+const upstream:Record<SellerRead,string>={"bnpl-contracts":"/seller/bnpl-contracts",availability:"/seller/availability",orders:"/seller/orders",returns:"/seller/incidents",offers:"/seller/offers","service-listings":"/seller/service-listings",settlements:"/seller/settlements","payout-batches":"/seller/payout-batches",notifications:"/seller/notifications",tickets:"/me/tickets",report:"/seller/report","mono-packaging-profiles":"/seller/mono-packaging-profiles"};
 const pattern=/^hn1_[A-Za-z0-9_-]{43}$/;
 const obj=(x:unknown):Record<string,unknown>|null=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:null;
 const eq=(a:unknown,b:unknown)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
@@ -27,7 +28,7 @@ export function parseSellerPending(raw:string|null):SellerCommand|null {
 function writePath(path:string){
  if(path==="tickets")return "/seller/tickets";
  if(/^tickets\/[0-9a-f-]+\/messages$/i.test(path)&&commerceId(path.split("/")[1]))return "/me/"+path;
- if(path==="availability"||path==="catalog-requests"||path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
+ if(path==="bnpl-contracts"||path==="availability"||path==="catalog-requests"||path==="offers"||path==="service-listings"||path==="mono-packaging-profiles")return "/seller/"+path;
  const match=/^(orders|returns|notifications)\/([^/]+)\/(state|contact|visit|replacement|read)$/.exec(path);
  if(!match||!commerceId(match[2]))throw new StaffCommerceError(400);
  const [,kind,id,action]=match;
@@ -39,6 +40,7 @@ function writePath(path:string){
 export function sellerAcknowledges(command:SellerCommand,value:unknown):boolean{
  const p=obj(value),body=obj(JSON.parse(command.body));if(!p||!body)return false;
  const path=command.path;
+ if(path==="bnpl-contracts")return bnplAcceptanceAcknowledged(p,body,command.accountId);
  if(path==="availability")return availabilityAcknowledged(p,body,command.accountId);
  if(path==="offers")return eq(p.id,body.offerId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.stock===body.stock&&typeof p.version==="number"&&p.version===Number(body.expectedVersion)+1;
  if(path==="service-listings")return eq(p.id,body.listingId)&&eq(p.productId,body.productId)&&p.priceRial===body.priceRial&&p.availabilityNote===body.availabilityNote&&p.version===Number(body.expectedVersion)+1;
@@ -61,7 +63,7 @@ export class SellerCommerceClient{
   if(!this.base)throw new StaffCommerceError(503);
   const target=this.base+"/api/v1"+path,c=new AbortController(),timeout=setTimeout(()=>c.abort(),15000);
   try{
-   const r=await this.fetchFn(target,{method,headers:{Accept:"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(command?{"Content-Type":"application/json","Idempotency-Key":command.key,...(command.path==="availability"?{"X-Hana-Expected-Actor":command.accountId}:{})}:{})},...(command?{body:command.body}:{}),cache:"no-store",redirect:"error",signal:c.signal});
+   const r=await this.fetchFn(target,{method,headers:{Accept:"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(command?{"Content-Type":"application/json","Idempotency-Key":command.key,...((command.path==="availability"||command.path==="bnpl-contracts")?{"X-Hana-Expected-Actor":command.accountId}:{})}:{})},...(command?{body:command.body}:{}),cache:"no-store",redirect:"error",signal:c.signal});
    if(r.redirected||r.url&&r.url!==target)throw new StaffCommerceError(503);
    if(token&&await this.store.read()!==token)throw new StaffCommerceError(503,"PACKAGING_ACCOUNT_CHANGED");
    if(r.status===401){if(token&&await this.store.read()===token)await this.store.remove();throw new StaffCommerceError(401);}
@@ -84,6 +86,7 @@ export class SellerCommerceClient{
   const token=await this.tokenFor(accountId);
   const value=await this.request(upstream[path]+(path==="report"||path==="availability"?"":"?page="+page),token);
   const parsed=parseStaffCommerce("seller",path,"GET",value,page);if(parsed===null||(path==="availability"&&!ownAvailability(parsed,accountId)))throw new StaffCommerceError(503);
+  if(path==="bnpl-contracts"&&(parseBnplContracts(parsed,page,true)?.sellerId?.toLowerCase()!==accountId.toLowerCase()||await this.store.read()!==token))throw new StaffCommerceError(503);
   if(path==="payout-batches"&&(!Array.isArray(parsed)||parsed.some(v=>!v||typeof v!=="object"||!("sellerId" in v)||String(v.sellerId).toLowerCase()!==accountId.toLowerCase())||await this.store.read()!==token))throw new StaffCommerceError(503);
   return parsed as T;
  }

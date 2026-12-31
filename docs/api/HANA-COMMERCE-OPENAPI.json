@@ -4206,6 +4206,134 @@
         }
       }
     },
+    "/api/v1/commerce/commands/SET_BNPL_SELLER_POLICY": {
+      "post": {
+        "description": "ADMIN; versioned external BNPL seller commission; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerPolicyRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_BNPL_SELLER_POLICYInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/ACCEPT_BNPL_SELLER_POLICY": {
+      "post": {
+        "description": "Active own seller; explicit current contractual rate acceptance; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerAcceptanceRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ACCEPT_BNPL_SELLER_POLICYInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SET_FEE_POLICY": {
       "post": {
         "description": "FINANCE or ADMIN; persisted idempotency, all monetary values in IRR.",
@@ -8234,6 +8362,143 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SellerAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/seller/bnpl-contracts": {
+      "post": {
+        "description": "Active own seller; explicit current contractual rate acceptance; alias of ACCEPT_BNPL_SELLER_POLICY. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplSellerAcceptanceRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "policyId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "accepted": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "policyId",
+                  "expectedVersion",
+                  "accepted"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "Active seller; own provider contract acceptance and verified assessed fee evidence; no provider activation.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplContractsRead"
                 }
               }
             }
@@ -19190,6 +19455,61 @@
         }
       }
     },
+    "/api/v1/finance/bnpl-contracts": {
+      "get": {
+        "description": "ADMIN or FINANCE; provider policy and assessed fees, not bank settlement.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BnplContractsRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/finance/policy": {
       "get": {
         "description": "ADMIN; current fee and actual server issuer readiness, not a taxpayer-system registration.",
@@ -27144,6 +27464,282 @@
           "expectedVersion",
           "rateBasisPoints",
           "approvalReference"
+        ]
+      },
+      "BnplSellerPolicyRead": {
+        "type": "object",
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "approvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policyId",
+          "providerCode",
+          "providerName",
+          "version",
+          "rateBasisPoints",
+          "approvalReference",
+          "approvedAtUtc",
+          "accepted"
+        ]
+      },
+      "BnplSellerAcceptanceRead": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "sellerId",
+          "policyId",
+          "version",
+          "accepted"
+        ]
+      },
+      "BnplSellerFeeRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "principalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "commissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "refundedPrincipalRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "returnedCommissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "netCommissionRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "AWAITING_EXTERNAL_SETTLEMENT"
+            ]
+          },
+          "assessedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "sellerId",
+          "providerCode",
+          "policyVersion",
+          "rateBasisPoints",
+          "principalRial",
+          "commissionRial",
+          "refundedPrincipalRial",
+          "returnedCommissionRial",
+          "netCommissionRial",
+          "state",
+          "assessedAtUtc"
+        ]
+      },
+      "BnplContractsRead": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "providerAvailable": {
+            "const": false
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BnplSellerPolicyRead"
+            },
+            "maxItems": 100
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BnplSellerFeeRead"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "sellerId",
+          "page",
+          "pageSize",
+          "providerAvailable",
+          "policies",
+          "items"
+        ]
+      },
+      "SET_BNPL_SELLER_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "providerCode": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"
+          },
+          "providerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "providerCode",
+          "providerName",
+          "expectedVersion",
+          "rateBasisPoints",
+          "approvalReference"
+        ]
+      },
+      "ACCEPT_BNPL_SELLER_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "policyId",
+          "expectedVersion",
+          "accepted"
         ]
       },
       "SET_FEE_POLICYInput": {
