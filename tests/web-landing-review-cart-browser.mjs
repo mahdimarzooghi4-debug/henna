@@ -14,7 +14,7 @@ async function start(){
 try{
  await start();browser=await chromium.launch({headless:true,...(process.env.HANA_TEST_CHROMIUM_PATH?{executablePath:process.env.HANA_TEST_CHROMIUM_PATH}:{})});
  await mkdir("artifacts/henna-landing-review",{recursive:true});
- for(const width of [1440,390,320]){
+ for(const width of [1440,1024,390,320]){
   const context=await browser.newContext({locale:"fa-IR",viewport:{width,height:900}});
   try{
    const page=await context.newPage();const mutations=[];const errors=[];
@@ -42,6 +42,12 @@ try{
    await page.getByTestId("preview-cart-layout").waitFor();
    assert.equal(new URL(page.url()).searchParams.get("mode"),"preview");
    assert.equal(await page.getByTestId("preview-cart-item").count(),2);
+   const summaryBox=await page.getByRole("complementary",{name:"خلاصه سبد خرید"}).boundingBox();
+   const firstBox=await page.getByTestId("preview-cart-item").first().boundingBox();
+   const lastBox=await page.getByTestId("preview-cart-item").last().boundingBox();
+   assert.ok(summaryBox&&firstBox&&lastBox);
+   if(width>800)assert.ok(Math.abs(summaryBox.y-firstBox.y)<=1,"summary aligns to first item at "+width);
+   else assert.ok(summaryBox.y>=lastBox.y+lastBox.height,"mobile summary follows items at "+width);
    const milk=page.locator('[data-testid="preview-cart-item"][data-product-id="cheese"]');
    assert.match(await milk.textContent(),/۲/);
    assert.match(await page.getByTestId("preview-cart-page").textContent(),/۲۱۹٬۰۰۰ تومان/);

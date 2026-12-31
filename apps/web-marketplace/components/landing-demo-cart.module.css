@@ -2,9 +2,9 @@
  * and dynamic preview-cart data; the frame's example items are not inventory. */
 .page{width:100%;margin:0;padding:48px 0 64px;background:#faf8f5;color:#1c3f3a}
 .container{width:min(1280px,calc(100% - 160px));margin-inline:auto}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start}
+.layout{--cart-title-size:22px;--cart-title-line-height:1.4;--cart-title-gap:16px;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start}
 .items{min-width:0}
-.title{margin:0 0 16px;font-size:22px;font-weight:800;line-height:1.4;color:#1c3f3a}
+.title{margin:0 0 var(--cart-title-gap);font-size:var(--cart-title-size);font-weight:800;line-height:var(--cart-title-line-height);color:#1c3f3a}
 .list{display:grid;gap:16px;margin:0;padding:0;list-style:none}
 .item{min-width:0;min-height:122px;display:grid;grid-template-columns:minmax(0,320px) 69px minmax(150px,1fr);gap:20px;align-items:center;padding:20px;border:1px solid #eae6e1;border-radius:16px;background:#fff}
 .product{display:flex;align-items:center;gap:20px;min-width:0}
@@ -70,3 +70,6 @@
   .summary .line{font-size:14px}
   .summary .line strong{font-size:15px}
 }
+
+/* Align the summary card to the first item, not the heading above it. */
+@media(min-width:801px){.summary{margin-block-start:calc(var(--cart-title-size) * var(--cart-title-line-height) + var(--cart-title-gap))}}
