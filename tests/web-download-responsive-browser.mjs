@@ -4,13 +4,13 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 
 const base="http://127.0.0.1:3023";
-const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-buyer-figma-pr239-1c35e62/hana-buyer-preview.apk";
-const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-mobile-preview-1783-1/hana-seller-preview.apk";
+const buyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-buyer-preview.apk";
+const seller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-seller-preview.apk";
 let server, browser, logs="";
 async function startWeb(){
  server=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3023","-H","127.0.0.1"],{
   detached:true,stdio:["ignore","pipe","pipe"],
-  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"},
+  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",HANA_AUTH_UI_PREVIEW:"1"},
  });
  server.stdout.on("data",b=>{logs+=b.toString();});
  server.stderr.on("data",b=>{logs+=b.toString();});
@@ -86,6 +86,16 @@ async function main(){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,
     "horizontal overflow on homepage at "+width);
  }
+ await page.setViewportSize({width:390,height:900});
+ await page.route("**/releases/download/hana-review-1ee7945/*.png",r=>r.abort());
+ await page.goto(base+"/review");
+ await page.getByRole("heading",{name:"بازبینی تصویری حنا",exact:true}).waitFor();
+ assert.equal(await page.getByText("این صفحه فقط برای بررسی ظاهر است.",{exact:false}).isVisible(),true);
+ assert.equal(await page.locator("details").count(),45);
+ await page.getByText("تخصیص حمایتی اقساطی",{exact:true}).click();
+ const shown=page.locator("details[open] img");
+ assert.equal(await shown.getAttribute("src"),"https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/ai-admin-ai-sponsored-credit-preview-desktop.png");
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log("Buyer/seller APK links and 320/360/390/560/768/900/1440px responsive layouts passed");
 }

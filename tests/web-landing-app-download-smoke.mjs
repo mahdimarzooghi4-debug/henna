@@ -9,14 +9,15 @@ const page=readFileSync("apps/web-marketplace/app/download/page.tsx","utf8");
 const footer=readFileSync("apps/web-marketplace/components/landing-chrome.tsx","utf8");
 const downloadCss=readFileSync("apps/web-marketplace/app/download/download.module.css","utf8");
 const chromeCss=readFileSync("apps/web-marketplace/components/henna-homepage.module.css","utf8");
-const expectedBuyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-buyer-figma-pr239-1c35e62/hana-buyer-preview.apk";
-const expectedSeller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-mobile-preview-1783-1/hana-seller-preview.apk";
+const expectedBuyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-buyer-preview.apk";
+const expectedSeller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-1ee7945/hana-seller-preview.apk";
 test("landing footer routes phone visitors to /download, with separately pinned buyer and seller APKs",()=>{
  assert.match(footer,/<Link href="\/download">دریافت اپلیکیشن حنا<\/Link>/);
  assert.equal(buyerAndroidPreview.apk,expectedBuyer);
  assert.equal(sellerAndroidPreview.apk,expectedSeller);
- assert.equal(buyerAndroidPreview.sha,"1c35e62fc3924a73e1d082e581130698fbce6cc2");
+ assert.equal(buyerAndroidPreview.sha,"1ee7945202b6be9408123fa37df80d8bbdbdfce1");
  assert.notEqual(buyerAndroidPreview.apk,sellerAndroidPreview.apk);
+ assert.equal(sellerAndroidPreview.sha,buyerAndroidPreview.sha);
  for(const app of [buyerAndroidPreview,sellerAndroidPreview]){
   const parsed=new URL(app.apk);
   assert.equal(parsed.protocol,"https:");
@@ -50,3 +51,6 @@ test("download and shared site chrome remain usable at phone widths",()=>{
  assert.match(chromeCss,/\.chrome \.headerTop\{grid-template-columns:minmax\(0,1fr\) 88px/);
  assert.match(chromeCss,/\.page \.finalCta\{height:auto;min-height:300px;aspect-ratio:auto\}/);
 });
+
+const review=readFileSync("apps/web-marketplace/app/review/page.tsx","utf8");
+test("renders gallery only on explicit preview deployment without protected data or mutations",()=>{assert.match(review,/process\.env\.HANA_AUTH_UI_PREVIEW!=="1"\)notFound\(\)/);assert.match(review,/force-dynamic/);assert.doesNotMatch(review,/fetch\(|method:\s*["']POST/);assert.match(review,/داده‌ نمونه/);});

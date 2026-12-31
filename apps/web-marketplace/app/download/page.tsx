@@ -59,7 +59,7 @@ export default function DownloadAppPage() {
                 </div>
                 <p className={styles.platformHelp}>اندروید: فایل APK آزمایشی | آیفون: نصب نسخه وب از Safari</p>
                 {app.role === "buyer" && (
-                  <p className={styles.buyerHint}>نسخه خریدار PR #239 (حدود ۷۹ مگابایت). در صورت نمایش «Problem parsing package»، ابتدا از کامل بودن دانلود مطمئن شوید؛ دانلود مجدد الزاماً مشکل ناسازگاری گوشی را رفع نمی‌کند.</p>
+                  <p className={styles.buyerHint}>نسخه آزمایشی خریدار از آخرین بسته تأییدشده. در صورت نمایش «Problem parsing package»، ابتدا از کامل بودن دانلود مطمئن شوید؛ دانلود مجدد الزاماً مشکل ناسازگاری گوشی را رفع نمی‌کند.</p>
                 )}
               </article>
             ))}
@@ -68,6 +68,7 @@ export default function DownloadAppPage() {
             <strong>وضعیت دسترسی</strong>
             <p>فایل‌های اندروید نسخه آزمایشی و امضاشده برای بررسی هستند، نه نسخه نهایی بازارگاه. دانلود APK از GitHub Releases انجام می‌شود؛ این فایل روی سرور hennamarket.ir میزبانی نمی‌شود. امکانات پرداخت یا فروش واقعی هنوز آماده نیستند. نسخه آیفون از نوع PWA است و به اینترنت نیاز دارد.</p>
             <div className={styles.releaseLinks}>
+              {process.env.HANA_AUTH_UI_PREVIEW === "1" && <a href="/review">بازبینی تصویری پنل‌های همین نسخه</a>}
               <a href={buyerAndroidPreview.details}
                 target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
                 مشخصات نسخه خریدار و اصالت فایل
