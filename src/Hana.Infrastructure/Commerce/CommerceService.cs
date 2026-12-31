@@ -60,7 +60,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   else if(action=="SAVE_SERVICE_LISTING")await SellerOffering(actor,"SERVICE",ct);
   else if(action=="SET_SELLER_AVAILABILITY")await EnsureApprovedSeller(actor,ct);
   else if(new[]{"SELLER_ORDER_STATE","RETURN_CONTACT","RETURN_VISIT","RECORD_QUALITY_REPLACEMENT"}.Contains(action))await Seller(actor,ct);
-  if(action is "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
+  if(action is "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
   if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
@@ -68,6 +68,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
+   "SAVE_MONTHLY_SUPPORT"=>await SaveMonthlySupport(actor,input,ct),
+   "CONFIRM_MONTHLY_SUPPORT"=>await ConfirmMonthlySupport(actor,input,ct),
    "REVIEW_CATALOG_REQUEST"=>await ReviewCatalogRequest(actor,input,ct),
    "CREATE_MANUAL_ORGANIZATION_ONBOARDING"=>await CreateManualOrganizationOnboarding(actor,input,ct),
    "OPEN_ORGANIZATION_ONBOARDING"=>await OpenOrganizationOnboarding(actor,input,ct),
