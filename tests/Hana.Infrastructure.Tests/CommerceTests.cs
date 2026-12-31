@@ -36,6 +36,43 @@ public sealed class CommerceTests
   var largest=MonoPartnershipAmounts.Calculate(long.MaxValue,10000);Assert.Equal(long.MaxValue,largest.HanaRevenueRial);Assert.Equal(0L,largest.MonoPayableRial);
   Assert.Throws<ArgumentException>(()=>MonoPartnershipAmounts.Calculate(0,100));Assert.Throws<ArgumentException>(()=>MonoPartnershipAmounts.Calculate(1,-1));
  }
+ [Fact] public async Task MonoIntentRequiresExactFrozenFareDeliveryAndFundsAndNeverPaysBank(){
+ var connection=Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb");if(string.IsNullOrWhiteSpace(connection))return;
+ var database="mono_finance_test_"+Guid.NewGuid().ToString("N");
+ await using(var c=new NpgsqlConnection(connection)){await c.OpenAsync();await using var sql=new NpgsqlCommand("CREATE DATABASE "+database,c);await sql.ExecuteNonQueryAsync();}
+ connection=new NpgsqlConnectionStringBuilder(connection){Database=database}.ConnectionString;
+ await using var db=Context(connection);await db.Database.MigrateAsync();
+ await using var identity=new HanaIdentityDbContext(new DbContextOptionsBuilder<HanaIdentityDbContext>().UseNpgsql(connection).Options);
+ await using var catalog=new HanaCatalogDbContext(new DbContextOptionsBuilder<HanaCatalogDbContext>().UseNpgsql(connection).Options);
+ await using var sellers=new HanaSellerDbContext(new DbContextOptionsBuilder<HanaSellerDbContext>().UseNpgsql(connection).Options);
+ await using var geo=new HanaGeographyDbContext(new DbContextOptionsBuilder<HanaGeographyDbContext>().UseNpgsql(connection).Options);
+ await identity.Database.MigrateAsync();
+ var clock=new Clock{UtcNow=DateTimeOffset.UtcNow};var admin=Guid.NewGuid();var buyer=Guid.NewGuid();var seller=Guid.NewGuid();
+ identity.Accounts.Add(new(){Id=admin,NormalizedPhone="09123456789",CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});identity.RoleAssignments.Add(new(){AccountId=admin,Role=HanaRoles.Admin,GrantedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ var service=new CommerceService(db,catalog,sellers,geo,identity,new RoleAuthorizationService(identity,new AuthSessionService(identity,clock)),clock,new BaselineAllocationRuntimeProfileProvider());
+ await service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",JsonSerializer.SerializeToElement(new{expectedVersion=0,rateBasisPoints=100,approvalReference="CI contract"}));
+ clock.UtcNow=clock.UtcNow.AddMinutes(1);var accepted=clock.UtcNow;var address=new BuyerAddress(Guid.NewGuid(),buyer,Guid.NewGuid(),"CI",35m,51m);
+ var quote=new Quote(Guid.NewGuid(),buyer,seller,address.Id,"PERSONAL","DELIVERY",new(),new(),1000000,accepted.AddMinutes(5),true,address);
+ var deliveryAt=accepted.AddMinutes(3);var order=new Order(Guid.NewGuid(),buyer,seller,"PERSONAL","DELIVERY",address,new(),1000000,1000000,0,null,"COLLECTED","NONE",1,accepted,deliveryAt,accepted.AddMinutes(1));
+ clock.UtcNow=deliveryAt.AddMinutes(1);
+ void Seed(Guid id,Guid owner,string kind,object value)=>db.Documents.Add(new(){Id=id,OwnerId=owner,Kind=kind,Body=JsonSerializer.Serialize(value),Revision=1});
+ Seed(quote.Id,buyer,"QUOTE",quote);Seed(order.Id,buyer,"ORDER",order);await db.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>service.PrepareMonoPartnershipIntentAsync(order.Id,default));
+ const string request="drq_2e23456789abcdef0123456789abcdef",mission="mis_2e23456789abcdef0123456789abcdef";
+ Seed(Guid.NewGuid(),order.Id,"MONO_FARE_EVIDENCE",new MonoFareEvidence(order.Id,quote.Id,seller,buyer,request,500000,1,100,accepted));
+ Seed(Guid.NewGuid(),order.Id,"MONO_DELIVERY_EVIDENCE",new MonoDeliveryEvidence(order.Id,request,mission,"CI delivered",deliveryAt));
+ await db.SaveChangesAsync();await Assert.ThrowsAsync<CommerceConflict>(()=>service.PrepareMonoPartnershipIntentAsync(order.Id,default));
+ Seed(Guid.NewGuid(),order.Id,"MONO_FUNDING_EVIDENCE",new MonoFundingEvidence(order.Id,request,250000,250000,accepted));
+ db.MonoDeliveryCorrelations.Add(new(){OrderId=order.Id,IdempotencyKey=MonoDeliveryCorrelationStore.CreateIdempotencyKey(order.Id),State=MonoDeliveryCorrelationStates.MissionLinked,DeliveryRequestId=request,MissionId=mission,RequestFingerprint=new string('a',64),PreparedAtUtc=accepted,UpdatedAtUtc=deliveryAt,Revision=3});await db.SaveChangesAsync();
+ await service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",JsonSerializer.SerializeToElement(new{expectedVersion=1,rateBasisPoints=200,approvalReference="CI changed contract"}));
+ var intent=await service.PrepareMonoPartnershipIntentAsync(order.Id,default);Assert.Equal(1,intent.PolicyVersion);Assert.Equal(5000L,intent.Amounts.HanaRevenueRial);Assert.Equal(495000L,intent.Amounts.MonoPayableRial);
+ Assert.Equal(intent,await service.PrepareMonoPartnershipIntentAsync(order.Id,default));
+ Assert.Single(await db.Documents.AsNoTracking().Where(x=>x.Kind=="MONO_PARTNERSHIP_INTENT").ToListAsync());Assert.False(await db.Journal.AnyAsync(x=>x.Event=="MONEY_TRANSFER"));
+ var report=JsonSerializer.SerializeToElement(await service.FinanceMonoPartnershipAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));var row=Assert.Single(report.GetProperty("items").EnumerateArray());Assert.Equal(JsonValueKind.Null,row.GetProperty("bankFeeRial").ValueKind);
+ var persisted=await db.Documents.SingleAsync(x=>x.Id==order.Id);persisted.Body=JsonSerializer.Serialize(order with{RefundState="REFUNDED"});persisted.Revision++;await db.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>service.PrepareMonoPartnershipIntentAsync(order.Id,default));
+ var after=JsonSerializer.SerializeToElement(await service.FinanceMonoPartnershipAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal("FINANCE_REVIEW_REQUIRED",after.GetProperty("items")[0].GetProperty("bankState").GetString());
+ }
  [Fact] public void PhysicalRadiusRejectsUnknownAndOutsideWithoutRounding() {
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,null,51m));
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35m,null));

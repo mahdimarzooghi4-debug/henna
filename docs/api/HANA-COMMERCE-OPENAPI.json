@@ -32821,7 +32821,8 @@
           "bankState": {
             "type": "string",
             "enum": [
-              "AWAITING_VERIFIED_BANK_DESTINATION"
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "FINANCE_REVIEW_REQUIRED"
             ]
           }
         },

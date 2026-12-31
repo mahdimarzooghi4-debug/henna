@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hana.Infrastructure.Commerce;
@@ -18,7 +19,7 @@ public sealed record MonoPartnershipAmounts(long FareRial,long BuyerRial,long Se
  }
 }
 internal sealed record MonoFareEvidence(Guid OrderId,Guid QuoteId,Guid SellerId,Guid BuyerId,string MonoOrderReference,long FareRial,int PolicyVersion,int RateBasisPoints,DateTimeOffset AcceptedAtUtc);
-internal sealed record MonoDeliveryEvidence(Guid OrderId,string MonoOrderReference,string DeliveryReference,DateTimeOffset DeliveredAtUtc);
+internal sealed record MonoDeliveryEvidence(Guid OrderId,string MonoOrderReference,string MissionReference,string DeliveryReference,DateTimeOffset DeliveredAtUtc);
 internal sealed record MonoFundingEvidence(Guid OrderId,string MonoOrderReference,long BuyerCollectedRial,long SellerReservedRial,DateTimeOffset RecordedAtUtc);
 internal sealed record MonoPartnershipIntent(Guid Id,Guid OrderId,Guid SellerId,string MonoOrderReference,int PolicyVersion,int RateBasisPoints,MonoPartnershipAmounts Amounts,DateTimeOffset DeliveredAtUtc,DateTimeOffset PreparedAtUtc);
 public sealed partial class CommerceService
@@ -55,8 +56,12 @@ public sealed partial class CommerceService
      string.IsNullOrWhiteSpace(fare.MonoOrderReference)||string.IsNullOrWhiteSpace(delivery.DeliveryReference)||fare.MonoOrderReference!=delivery.MonoOrderReference||fare.MonoOrderReference!=funding.MonoOrderReference||
      fare.AcceptedAtUtc>order.CreatedAtUtc||delivery.DeliveredAtUtc<order.CreatedAtUtc||delivery.DeliveredAtUtc!=order.ReceivedAtUtc||delivery.DeliveredAtUtc>clock.UtcNow||funding.RecordedAtUtc>clock.UtcNow)
    throw new CommerceConflict("MONO_EVIDENCE_INCONSISTENT");
-  var frozen=(await All<MonoPartnershipPolicy>(MonoPolicyHistoryKind,ct)).SingleOrDefault(p=>p.Version==fare.PolicyVersion);
-  if(frozen is null||frozen.RateBasisPoints!=fare.RateBasisPoints||frozen.ApprovedAtUtc>fare.AcceptedAtUtc)
+  var correlation=await db.MonoDeliveryCorrelations.AsNoTracking().SingleOrDefaultAsync(c=>c.OrderId==orderId,ct);
+  if(correlation is null||correlation.State!=MonoDeliveryCorrelationStates.MissionLinked||correlation.DeliveryRequestId!=fare.MonoOrderReference||correlation.MissionId!=delivery.MissionReference)throw new CommerceConflict("MONO_DELIVERY_CORRELATION_MISMATCH");
+  var quote=await Get<Quote>(fare.QuoteId,"QUOTE",ct);
+  if(!quote.Used||quote.FulfillmentMode!="DELIVERY"||quote.BuyerId!=order.BuyerId||quote.SellerId!=order.SellerId||quote.AddressId!=order.Address.Id||quote.ExpiresAtUtc<fare.AcceptedAtUtc)throw new CommerceConflict("MONO_QUOTE_CORRELATION_MISMATCH");
+  var frozen=(await All<MonoPartnershipPolicy>(MonoPolicyHistoryKind,ct)).Where(p=>p.ApprovedAtUtc<=fare.AcceptedAtUtc).OrderByDescending(p=>p.Version).FirstOrDefault();
+  if(frozen is null||frozen.Version!=fare.PolicyVersion||frozen.RateBasisPoints!=fare.RateBasisPoints||frozen.ApprovedAtUtc>fare.AcceptedAtUtc)
    throw new CommerceConflict("MONO_FROZEN_POLICY_MISSING");
   var amounts=MonoPartnershipAmounts.Calculate(fare.FareRial,fare.RateBasisPoints);
   if(funding.BuyerCollectedRial!=amounts.BuyerRial||funding.SellerReservedRial!=amounts.SellerRial)
@@ -74,10 +79,16 @@ public sealed partial class CommerceService
   await Permission(actor,"FINANCE",ct);FinancePage(page);
   var policy=await Owned<MonoPartnershipPolicy>(Guid.Empty,MonoPolicyKind,ct);
   var records=await db.Documents.AsNoTracking().Where(x=>x.Kind=="MONO_PARTNERSHIP_INTENT").OrderBy(x=>x.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+  var intents=records.Select(FinanceDocument<MonoPartnershipIntent>).ToArray();
+  var ids=intents.Select(i=>i.OrderId).ToArray();
+  var orders=await db.Documents.AsNoTracking().Where(x=>x.Kind=="ORDER"&&ids.Contains(x.Id)).ToListAsync(ct);
+  var orderById=orders.ToDictionary(x=>x.Id,x=>FinanceDocument<Order>(x));
   var items=records.Select(x=>{
     var item=FinanceDocument<MonoPartnershipIntent>(x);var a=item.Amounts;
     if(item.Id!=x.Id||item.OrderId!=x.OwnerId||a!=MonoPartnershipAmounts.Calculate(a.FareRial,item.RateBasisPoints))throw new CommerceConflict("MONO_INTENT_INCONSISTENT");
-    return new{orderId=item.OrderId,orderReference=FinanceReference(item.OrderId),item.PolicyVersion,item.RateBasisPoints,a.FareRial,a.BuyerRial,a.SellerRial,a.HanaRevenueRial,a.MonoPayableRial,item.DeliveredAtUtc,item.PreparedAtUtc,bankFeeRial=(long?)null,bankState="AWAITING_VERIFIED_BANK_DESTINATION"};
+    var order=orderById.GetValueOrDefault(item.OrderId);
+    var ready=order is not null&&order.Id==item.OrderId&&order.SellerId==item.SellerId&&order.FulfillmentMode=="DELIVERY"&&order.State=="COLLECTED"&&order.RefundState=="NONE"&&order.DeliveryResolution is null&&order.ReceivedAtUtc==item.DeliveredAtUtc;
+    return new{orderId=item.OrderId,orderReference=FinanceReference(item.OrderId),item.PolicyVersion,item.RateBasisPoints,a.FareRial,a.BuyerRial,a.SellerRial,a.HanaRevenueRial,a.MonoPayableRial,item.DeliveredAtUtc,item.PreparedAtUtc,bankFeeRial=(long?)null,bankState=ready?"AWAITING_VERIFIED_BANK_DESTINATION":"FINANCE_REVIEW_REQUIRED"};
   }).ToArray();
   await Permission(actor,"FINANCE",ct);
   return new{page,pageSize=20,policy=policy is null?null:new{policy.Version,policy.RateBasisPoints,policy.ApprovalReference,policy.ApprovedAtUtc},suggestedRateBasisPoints=100,bankTransferAvailable=false,items};
