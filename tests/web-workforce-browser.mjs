@@ -291,7 +291,7 @@ try{
  const FP="70000000-0000-4000-8000-000000000130",FR="70000000-0000-4000-8000-000000000131",FW="70000000-0000-4000-8000-000000000132",FPLAN="70000000-0000-4000-8000-000000000133",FALLOC="70000000-0000-4000-8000-000000000134",FORG="70000000-0000-4000-8000-000000000135";
  const fpayout={payoutId:FP,sellerName:"فروشگاه بهار",businessDate:"2026-12-30",preparedAtUtc:now,grossRial:40000000,refundRial:500000,penaltyRial:0,fixedFeeRial:500000,netRial:39000000,invoiceCount:1,bankStatus:"AWAITING_VERIFIED_BANK_DESTINATION",bankConfirmedAtUtc:null};
  const fline={orderId:FR,orderReference:"70000000",invoiceNumber:123,grossRial:40000000,refundRial:500000,penaltyRial:0,fixedFeeRial:500000,netRial:39000000,feeVersion:"CI"};
- const ffixture={days:1,startUtc:"2026-12-30T00:00:00Z",endUtc:now,grossRial:125000000,recordedFeeRial:2500000,preparedSellerNetRial:118500000,refundRial:4000000,preparedAwaitingBankRial:80000000,confirmedBankRial:38500000,bankTransferAvailable:false};
+ const ffixture={days:1,startUtc:"2026-12-30T00:00:00Z",endUtc:now,grossRial:125000000,recordedFeeRial:2500000,operatingFeeRial:1250000,charityRecognizedRial:1250000,charityCollectedRial:700000,charityReservedRial:200000,charityAvailableRial:500000,preparedSellerNetRial:118500000,refundRial:4000000,preparedAwaitingBankRial:80000000,confirmedBankRial:38500000,bankTransferAvailable:false};
  const refundCase={caseId:FR,caseReference:"70000000",kind:"REFUND",buyerName:"سارا احمدی",amountRial:1200000,state:"REFUNDED",atUtc:now};
  const withdrawCase={caseId:FW,caseReference:"70000000",kind:"WITHDRAWAL",buyerName:"علی رضایی",amountRial:2000000,state:"FINANCE_REVIEW_PENDING",atUtc:now};
  let planSummary={requestId:FPLAN,organizationId:FORG,organizationName:"شرکت بهار",kind:"PLAN",name:"طرح رفاه کارکنان",programKind:"WELFARE",fundingOrigin:"ORGANIZATION",allocationMode:"ORGANIZATION_DEFINED",amountRial:800000000,state:"SUBMITTED",version:1,updatedAtUtc:now};
@@ -321,7 +321,7 @@ try{
  });
  await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/finance");
  await page.getByRole("heading",{name:"خلاصه مالی",exact:true}).waitFor();await page.getByText("۱۲٬۵۰۰٬۰۰۰ تومان",{exact:true}).waitFor();assert.equal(await page.getByRole("navigation",{name:"بخش‌های امور مالی"}).getByRole("link").count(),5);
- await page.screenshot({path:"artifacts/henna-workforce/admin-finance-overview-desktop.png",fullPage:true});
+ await page.getByRole("heading",{name:"سهم نیکوکاری از کارمزد فاکتور (۵۰٪)"}).waitFor();await page.getByText("مانده قابل تخصیص",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-overview-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"تسویه فروشندگان",exact:true}).click();await page.getByRole("row").filter({hasText:"فروشگاه بهار"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-payouts-desktop.png",fullPage:true});
  await page.getByRole("row").filter({hasText:"فروشگاه بهار"}).getByRole("button",{name:"جزئیات",exact:true}).click();await page.getByRole("heading",{name:"ریز فاکتورهای تسویه (تومان)"}).waitFor();await page.getByRole("link",{name:"مشاهده",exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-payout-detail-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"برداشت و بازپرداخت",exact:true}).click();await page.getByRole("row").filter({hasText:"سارا احمدی"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-cases-desktop.png"});

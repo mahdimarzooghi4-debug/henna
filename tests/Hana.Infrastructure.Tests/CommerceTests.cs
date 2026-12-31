@@ -404,6 +404,12 @@ public sealed class CommerceTests
  Assert.Single(await db.Journal.AsNoTracking().Where(j=>j.ResourceId==publishedKey&&j.Event=="CUSTOMER_SMS_INTENT").ToListAsync());
  var households=new Dictionary<Guid,Guid>{{buyer,Guid.NewGuid()},{stranger,Guid.NewGuid()}};
  foreach(var pair in households)await Command(admin,"LINK_HOUSEHOLD",new{accountId=pair.Key,householdKey=pair.Value,evidenceReference="CI verified household mapping"});
+ // Synthetic trusted collection records are confined to this disposable DB fixture.
+ var feeProofSettlement=Guid.NewGuid();var feeProofOrder=Guid.NewGuid();
+ var proofTime=clock.UtcNow.AddDays(-30);
+ db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=admin,CommandId=Guid.NewGuid(),ResourceId=feeProofSettlement,Event=HanaFeeAllocation.Recognition,Body=JsonSerializer.Serialize(new HanaFeeRecognition(feeProofSettlement,feeProofOrder,"ci-historical-fee",100000,50000,50000)),CreatedAtUtc=proofTime});
+ db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=admin,CommandId=Guid.NewGuid(),ResourceId=feeProofSettlement,Event=HanaFeeAllocation.Collection,Body=JsonSerializer.Serialize(new VerifiedHanaFeeCollection(feeProofSettlement,"ci-historical-fee",100000,"ci-verified-collection",proofTime)),CreatedAtUtc=proofTime});
+ await db.SaveChangesAsync();
  var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  var allocation=await Command(admin,"ALLOCATE_CREDIT",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}});
  Assert.Equal(AllocationWeightProfile.Baseline.Version,allocation.GetProperty("formulaVersion").GetString());
