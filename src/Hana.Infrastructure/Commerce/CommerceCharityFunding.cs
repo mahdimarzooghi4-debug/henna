@@ -54,9 +54,10 @@ public sealed partial class CommerceService
   var rows=await db.Journal.AsNoTracking().Where(j=>j.Event==HanaFeeAllocation.Recognition||j.Event==HanaFeeAllocation.Collection||j.Event==HanaFeeAllocation.Reservation).Take(100001).ToListAsync(ct);
   if(rows.Count>100000)throw new CommerceConflict("HANA_CHARITY_LEDGER_CAPACITY");
   T Parse<T>(CommerceJournal r) where T:class=>JsonSerializer.Deserialize<T>(r.Body)??throw new CommerceConflict("HANA_CHARITY_EVIDENCE_INVALID");
-  return(rows.Where(x=>x.Event==HanaFeeAllocation.Recognition).Select(Parse<HanaFeeRecognition>).ToArray(),
-   rows.Where(x=>x.Event==HanaFeeAllocation.Collection).Select(Parse<VerifiedHanaFeeCollection>).ToArray(),
-   rows.Where(x=>x.Event==HanaFeeAllocation.Reservation).Select(Parse<HanaCharityReservation>).ToArray());
+  var r=rows.Where(x=>x.Event==HanaFeeAllocation.Recognition).Select(x=>{var v=Parse<HanaFeeRecognition>(x);if(v.SettlementId!=x.ResourceId)throw new CommerceConflict("HANA_CHARITY_EVIDENCE_INVALID");return v;}).ToArray();
+  var c=rows.Where(x=>x.Event==HanaFeeAllocation.Collection).Select(x=>{var v=Parse<VerifiedHanaFeeCollection>(x);if(v.SettlementId!=x.ResourceId)throw new CommerceConflict("HANA_CHARITY_EVIDENCE_INVALID");return v;}).ToArray();
+  var s=rows.Where(x=>x.Event==HanaFeeAllocation.Reservation).Select(x=>{var v=Parse<HanaCharityReservation>(x);if(v.ProgramId!=x.ResourceId)throw new CommerceConflict("HANA_CHARITY_EVIDENCE_INVALID");return v;}).ToArray();
+  return(r,c,s);
  }
  private async Task ReserveHanaCharity(CreditProgram program,CancellationToken ct)
  {
