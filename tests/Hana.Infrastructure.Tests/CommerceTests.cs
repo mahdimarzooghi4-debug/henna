@@ -413,7 +413,8 @@ public sealed class CommerceTests
   db.Documents.Add(new(){Id=membership.Id,OwnerId=pair.Key,Kind="MEMBERSHIP",Body=JsonSerializer.Serialize(membership),Revision=1});
   db.Documents.Add(new(){Id=proof.Id,OwnerId=pair.Key,Kind="SUPPORT_IDENTITY_PROOF",Body=JsonSerializer.Serialize(proof),Revision=1});
  }
- var proofManager=new OrganizationMembership(Guid.NewGuid(),proofOrg.Id,admin,"MANAGER");db.Documents.Add(new(){Id=proofManager.Id,OwnerId=admin,Kind="MEMBERSHIP",Body=JsonSerializer.Serialize(proofManager),Revision=1});
+ var proofManagerAccount=Guid.NewGuid();identity.Accounts.Add(new(){Id=proofManagerAccount,NormalizedPhone="09"+RandomNumberGenerator.GetInt32(1000000000).ToString("D9"),CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ var proofManager=new OrganizationMembership(Guid.NewGuid(),proofOrg.Id,proofManagerAccount,"MANAGER");db.Documents.Add(new(){Id=proofManager.Id,OwnerId=proofManagerAccount,Kind="MEMBERSHIP",Body=JsonSerializer.Serialize(proofManager),Revision=1});
  await db.SaveChangesAsync();
 
  decimal buyerGeography=GeographicAllocationDatasetV1.ForCity("تهران","تهران").Factor,otherGeography=GeographicAllocationDatasetV1.ForNonCity("سیستان و بلوچستان").Factor;
@@ -433,7 +434,7 @@ public sealed class CommerceTests
   await Command(manager,"CONFIRM_MONTHLY_SUPPORT",new{organizationId=org,year=yr,month=mo,digest=preview.GetProperty("digest").GetString()});
   Assert.True(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(manager,org,default)).GetProperty("confirmed").GetBoolean());
  }
- Task AttestUniform(int score=1)=>AttestFixture(proofOrg.Id,admin,_=>(province,(Guid?)city,new HouseholdNeedScores(score,score,score,score,score,score)));
+ Task AttestUniform(int score=1)=>AttestFixture(proofOrg.Id,proofManagerAccount,_=>(province,(Guid?)city,new HouseholdNeedScores(score,score,score,score,score,score)));
 
  Guid FixtureMember(Guid account)=>db.Documents.AsNoTracking().Where(d=>d.Kind=="MEMBERSHIP"&&d.OwnerId==account).ToList().Select(d=>JsonSerializer.Deserialize<OrganizationMembership>(d.Body)!).Single(m=>m.OrganizationId==proofOrg.Id&&m.Role=="BENEFICIARY").Id;
  async Task<JsonElement> CommitFixture(CommerceService target,Guid programId,long poolRial,params Guid[] accounts){
@@ -446,8 +447,8 @@ public sealed class CommerceTests
  await AttestUniform();
  var readyInput=new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}};
  var staleAttestedPreview=await Command(admin,"PREVIEW_ATTESTED_ALLOCATION",readyInput);
- var beforeAttestationClock=clock.UtcNow;clock.UtcNow=clock.UtcNow.AddDays(32);Assert.False(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(admin,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
- await AttestFixture(proofOrg.Id,admin,_=>(province,(Guid?)city,new HouseholdNeedScores(2,2,2,2,2,2)),confirm:false);
+ var beforeAttestationClock=clock.UtcNow;clock.UtcNow=clock.UtcNow.AddDays(32);Assert.False(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(proofManagerAccount,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
+ await AttestFixture(proofOrg.Id,proofManagerAccount,_=>(province,(Guid?)city,new HouseholdNeedScores(2,2,2,2,2,2)),confirm:false);
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"COMMIT_ATTESTED_ALLOCATION",new{readyInput.programId,readyInput.poolRial,readyInput.membershipIds,digest=staleAttestedPreview.GetProperty("digest").GetString()}));
  await AttestUniform();
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"COMMIT_ATTESTED_ALLOCATION",new{readyInput.programId,readyInput.poolRial,readyInput.membershipIds,digest=staleAttestedPreview.GetProperty("digest").GetString()}));
@@ -468,7 +469,7 @@ public sealed class CommerceTests
 
  var buyerNeed=new HouseholdNeedScores(3,0,0,0,0,0);
  var otherNeed=new HouseholdNeedScores(0,3,0,0,0,0);
- await AttestFixture(proofOrg.Id,admin,account=>account==buyer?(province,(Guid?)city,buyerNeed):(otherProvince,(Guid?)null,otherNeed));
+ await AttestFixture(proofOrg.Id,proofManagerAccount,account=>account==buyer?(province,(Guid?)city,buyerNeed):(otherProvince,(Guid?)null,otherNeed));
  var promotedAllocation=await CommitFixture(promotedService,promotedProgram.GetProperty("Id").GetGuid(),10000,buyer,stranger);
 
 
