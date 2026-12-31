@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import HeroCarousel from "./hero-carousel";
 import { LandingFooter, LandingHeader } from "./landing-chrome";
 import { LANDING_TODAY_PRODUCTS } from "../lib/landing-preview-products";
+import { LandingAddButton } from "./landing-add-button";
 import styles from "./henna-homepage.module.css";
 import { LANDING_CATEGORIES, landingCategoryHref } from "../lib/landing-category-pages";
 import { catalogCollectionHref } from "../lib/buyer-catalog-collections";
@@ -20,10 +21,21 @@ const accountFeatures = [
   ["دریافت اعتبار حمایتی", "اعتبار حمایتی تأییدشده را برای اقلام واجد شرایط استفاده کنید.", "award"],
 ] as const;
 
+const homepageOfferBadges: Readonly<Record<string, string>> = {
+  cheese: "ویژه کالابرگ",
+  yogurt: "تخفیف ویژه",
+  rice: "طرح حمایتی",
+  tea: "تخفیف ویژه",
+};
+
 export default function HennaHomepage() {
+  // Build-time opt-in on the visual review service only. Never show sample
+  // offers or write the sample cart when a real commerce backend is configured.
+  const previewCart = process.env.NEXT_PUBLIC_HANA_LANDING_CART_PREVIEW === "true" &&
+    !process.env.HANA_API_BASE_URL;
   return (
     <main className={styles.page} dir="rtl">
-      <LandingHeader />
+      <LandingHeader previewCart={previewCart} />
 
       <div className={styles.shoppingArea}>
         <section className={`${styles.container} ${styles.hero}`} aria-labelledby="home-title">
@@ -42,24 +54,33 @@ export default function HennaHomepage() {
         </section>
 
         <section className={`${styles.container} ${styles.offers}`} id="offers">
-          <div className={styles.sectionHeading}><h2>نمونه کالاها</h2><Link href="/products">مشاهده همه محصولات</Link></div>
-          <p className={styles.previewNotice}>برای دیدن قیمت و موجودی واقعی به فهرست کالاها مراجعه کنید.</p>
+          <div className={styles.sectionHeading}><h2>{previewCart ? "پیشنهادهای امروز" : "نمونه کالاها"}</h2><Link href="/products">مشاهده همه محصولات</Link></div>
+          {previewCart
+            ? <p className={styles.reviewPriceNotice}>قیمت‌ها و پیشنهادها نمونه‌اند؛ سفارش واقعی ثبت نمی‌شود.</p>
+            : <p className={styles.previewNotice}>برای دیدن قیمت و موجودی واقعی به فهرست کالاها مراجعه کنید.</p>}
           <div className={styles.productGrid}>
             {LANDING_TODAY_PRODUCTS.map((product) => (
               <article className={styles.productCard} key={product.id}>
                 <div className={styles.productImage}>
                   <Image unoptimized src={`/landing/${product.image}`} alt={product.title} width={400} height={300} />
-
+                  {previewCart && homepageOfferBadges[product.id] && <span>{homepageOfferBadges[product.id]}</span>}
                 </div>
                 <div className={styles.productInfo}>
                   <h3>{product.title}</h3>
                   <p>{product.detail}</p>
                 </div>
                 <div className={styles.productAction}>
-                  <Link href="/products" className={styles.addButton}>مشاهده کالاها</Link>
-                  <div className={styles.productPrice}>
-                    <strong>قیمت از فروشگاه</strong>
-                  </div>
+                  {previewCart ? <>
+                    <LandingAddButton productId={product.id} className={styles.addButton}
+                      messageClassName={styles.addMessage} stayOnPage />
+                    <div className={styles.productPrice}>
+                      {product.oldPrice && <del>{product.oldPrice.replaceAll(",", "٬")}</del>}
+                      <strong><span>{product.price.replaceAll(",", "٬")}</span><small>تومان</small></strong>
+                    </div>
+                  </> : <>
+                    <Link href="/products" className={styles.addButton}>مشاهده کالاها</Link>
+                    <div className={styles.productPrice}><strong>قیمت از فروشگاه</strong></div>
+                  </>}
                 </div>
               </article>
             ))}

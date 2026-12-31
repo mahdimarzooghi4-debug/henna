@@ -2,16 +2,17 @@ import Image from "next/image";
 import Link from "next/link";
 import styles from "./henna-homepage.module.css";
 import { HeaderAccountLink } from "./header-account-link";
+import { LandingCartCount } from "./landing-demo-cart";
 import { catalogCollectionHref } from "../lib/buyer-catalog-collections";
 
-export function LandingHeader({ referencePage = false, authFormOwnsSession = false }: { referencePage?: boolean; authFormOwnsSession?: boolean }) {
+export function LandingHeader({ referencePage = false, authFormOwnsSession = false, previewCart = false }: { referencePage?: boolean; authFormOwnsSession?: boolean; previewCart?: boolean }) {
   return (
     <div className={referencePage ? `${styles.chrome} ${styles.referenceChrome}` : styles.chrome}>
       <div className={styles.announcement}>حنا؛ خریدی هوشمندانه با هدف حمایت اجتماعی</div>
       <header className={styles.header}>
         <div className={styles.headerTop} data-testid="landing-header-top">
           <div className={styles.actions}>
-            <Link className={styles.cart} href="/cart"><svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 4h2l2.2 11h10.7L20 8H6"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/></svg><span>سبد خرید</span></Link>
+            <Link className={styles.cart} href={previewCart ? "/buyer/cart?mode=preview" : "/cart"} aria-label="سبد خرید"><svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 4h2l2.2 11h10.7L20 8H6"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/></svg><span>سبد خرید</span>{previewCart && <span className={styles.cartCount} data-testid="landing-preview-cart-count" aria-hidden="true"><LandingCartCount /></span>}</Link>
             <HeaderAccountLink authFormOwnsSession={authFormOwnsSession}/>
             <span className={styles.divider} />
             <Link className={styles.sellerLink} href="/seller/register">ثبت‌نام فروشگاه‌ها</Link>

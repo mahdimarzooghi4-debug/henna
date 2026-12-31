@@ -739,6 +739,20 @@ jobs:
           path: artifacts/mono-seller-packaging/*.png
           if-no-files-found: warn
 
+      - name: Build and verify isolated owner-review homepage and cart
+        env:
+          NEXT_PUBLIC_HANA_LANDING_CART_PREVIEW: 'true'
+        run: |
+          npm run web:build
+          node tests/web-landing-review-cart-browser.mjs
+      - name: Retain owner-review homepage and cart visuals
+        uses: actions/upload-artifact@v4
+        with:
+          name: hana-landing-review-cart-visuals
+          path: artifacts/henna-landing-review/*.png
+          if-no-files-found: error
+          retention-days: 7
+
   mobile:
     # Keep Expo's Playwright 1.55 Chromium browser smoke on a supported host.
     runs-on: ubuntu-24.04

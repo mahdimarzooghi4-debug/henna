@@ -568,3 +568,8 @@
  .chrome .actions{gap:4px}
  .chrome .cart,.chrome .login{min-width:0;flex:1 1 0;white-space:normal;min-height:42px;height:auto;padding:5px 4px;font-size:10px;gap:4px;text-align:center}
 }
+
+/* Review-only prices are visibly identified; preserve the approved card geometry. */
+.reviewPriceNotice{color:#706963;text-align:right;font-size:12px;margin:-8px 0 12px;line-height:1.55}
+.reviewPriceNotice + .productGrid .productAction:has(.addMessage){flex-wrap:wrap}
+@media(max-width:640px){.reviewPriceNotice{font-size:10px}.reviewPriceNotice + .productGrid .productAction .addButton{padding-inline:7px}.reviewPriceNotice + .productGrid .productPrice{min-width:0}.reviewPriceNotice + .productGrid .productPrice strong{gap:2px}}
