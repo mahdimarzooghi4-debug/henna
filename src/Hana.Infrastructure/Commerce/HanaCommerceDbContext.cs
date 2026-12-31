@@ -123,6 +123,8 @@ public sealed class HanaCommerceDbContext(
     private void ValidateWrites()
     {
         ChangeTracker.DetectChanges();
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>(e.State is EntityState.Modified or EntityState.Deleted)&&(e.Entity.Kind==HanaSponsoredBnpl.ContractKind||e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind))==HanaSponsoredBnpl.ContractKind)))
+            throw new InvalidOperationException("Sponsored BNPL contract versions are immutable.");
         if (ChangeTracker.Entries().Any(e =>
             (e.Entity is CommerceJournal or CommerceCommandReceipt)
             && (e.State is EntityState.Modified or EntityState.Deleted)))

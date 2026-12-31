@@ -499,6 +499,28 @@ public sealed class CommerceTests
  var program=await Command(admin,"CREATE_PROGRAM",new{name="CI funded source",fundingReference="approved-ci-instruction",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=10000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
  Assert.Equal("MONTHLY_SUPPORT_ATTESTATION_REQUIRED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"PREVIEW_ATTESTED_ALLOCATION",new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}}))).Message);
  await AttestUniform();
+ // Integrated proof test: collected charity money, exact organization month,
+ // administrator-selected sponsored path and one reservation. No provider calls.
+ var sponsorPlanProgram=await Command(admin,"CREATE_PROGRAM",new{name="CI day-one sponsor plan",fundingReference="ci-sponsored-attested-exact",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=2000,expiresAtUtc=clock.UtcNow.AddDays(10),categoryIds=new[]{category}});
+ var sponsorPlanProgramId=sponsorPlanProgram.GetProperty("Id").GetGuid();
+ var sponsorPlanContract=new SponsoredBnplContract(Guid.NewGuid(),"CI contract","v1","CI synthetic contract",clock.UtcNow.AddDays(30),false,true);
+ db.Documents.Add(new(){Id=sponsorPlanContract.Id,OwnerId=Guid.Empty,Kind=HanaSponsoredBnpl.ContractKind,Body=JsonSerializer.Serialize(sponsorPlanContract),Revision=1});await db.SaveChangesAsync();
+ var sponsorPlanInput=new{programId=sponsorPlanProgramId,poolRial=1000L,membershipIds=new[]{FixtureMember(buyer)},contractId=sponsorPlanContract.Id};
+ Assert.False(JsonSerializer.SerializeToElement(await service.AdminSponsoredBnplContractsAsync(admin,default)).GetProperty("providerAvailable").GetBoolean());
+ Assert.Equal("SPONSORED_BNPL_PROVIDER_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"PREVIEW_SPONSORED_BNPL_ALLOCATION",sponsorPlanInput))).Message);
+ var sponsorReadyService=new CommerceService(db,catalog,sellers,geo,identity,roles,clock,new BaselineAllocationRuntimeProfileProvider(),sponsoredBnplReadiness:new CiSponsoredReadiness(sponsorPlanContract.Id));
+ Assert.True(JsonSerializer.SerializeToElement(await sponsorReadyService.AdminSponsoredBnplContractsAsync(admin,default)).GetProperty("providerAvailable").GetBoolean());
+ var sponsorPreview=await sponsorReadyService.ExecuteAsync(admin,Guid.NewGuid(),"PREVIEW_SPONSORED_BNPL_ALLOCATION",JsonSerializer.SerializeToElement(sponsorPlanInput));
+ var sponsorCommit=JsonSerializer.SerializeToElement(new{sponsorPlanInput.programId,sponsorPlanInput.poolRial,sponsorPlanInput.membershipIds,sponsorPlanInput.contractId,digest=sponsorPreview.GetProperty("digest").GetString()});var sponsorKey=Guid.NewGuid();
+ var sponsorOutcome=await sponsorReadyService.ExecuteAsync(admin,sponsorKey,"COMMIT_SPONSORED_BNPL_ALLOCATION",sponsorCommit);
+ Assert.Equal(1000L,sponsorOutcome.GetProperty("reservedRial").GetInt64());Assert.False(sponsorOutcome.GetProperty("providerOfferSubmitted").GetBoolean());
+ Assert.True(JsonElement.DeepEquals(sponsorOutcome,await sponsorReadyService.ExecuteAsync(admin,sponsorKey,"COMMIT_SPONSORED_BNPL_ALLOCATION",sponsorCommit)));
+ Assert.Equal("PREVIEW_HOUSEHOLD_NOT_ELIGIBLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"PREVIEW_ATTESTED_ALLOCATION",new{programId=sponsorPlanProgramId,poolRial=1L,membershipIds=new[]{FixtureMember(buyer)}}))).Message);
+ var sponsorProgramDoc=await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==sponsorPlanProgramId);Assert.Equal(1000L,JsonSerializer.Deserialize<CreditProgram>(sponsorProgramDoc.Body)!.UnallocatedRial);
+ // No customer grant or payable installment until a real purchase proof.
+ var sponsorPlanReservationId=sponsorOutcome.GetProperty("items")[0].GetProperty("reservationId").GetGuid();
+ var sponsorPlanRead=JsonSerializer.SerializeToElement(await service.FinanceSponsoredBnplAsync(admin,1,default)).GetProperty("items").EnumerateArray().Single(r=>r.GetProperty("reservationId").GetGuid()==sponsorPlanReservationId);
+ Assert.Equal(1000L,sponsorPlanRead.GetProperty("unusedRial").GetInt64());Assert.Equal(0L,sponsorPlanRead.GetProperty("dueRial").GetInt64());
  var readyInput=new{programId=program.GetProperty("Id").GetGuid(),poolRial=10000,membershipIds=new[]{FixtureMember(buyer)}};
  var staleAttestedPreview=await Command(admin,"PREVIEW_ATTESTED_ALLOCATION",readyInput);
  var beforeAttestationClock=clock.UtcNow;clock.UtcNow=clock.UtcNow.AddDays(32);Assert.False(JsonSerializer.SerializeToElement(await service.MonthlySupportAsync(proofManagerAccount,proofOrg.Id,default)).GetProperty("confirmed").GetBoolean());clock.UtcNow=beforeAttestationClock;
@@ -2481,6 +2503,45 @@ public sealed class CommerceTests
   var learningAuditRows=JsonSerializer.SerializeToElement(await service.AdminAuditDirectoryAsync(admin,1,30,null,"UNKNOWN","RECORD_RESEARCH_ASSESSMENT",default,auditLearningDb));
   Assert.True(learningAuditRows.GetProperty("learningAuditAvailable").GetBoolean());Assert.NotEmpty(learningAuditRows.GetProperty("items").EnumerateArray());
  }
+ // The provider adapter is not installed. Seed only synthetic authoritative
+ // checkout and contract evidence in this disposable PostgreSQL fixture.
+ var sponsoredProgramJson=await Command(admin,"CREATE_PROGRAM",new{name="CI sponsored BNPL",fundingReference="sponsored-ci-pool",fundingOrigin="HANA",allocationMode="HANA_MODEL",fundedRial=4000L,expiresAtUtc=clock.UtcNow.AddDays(30),categoryIds=new[]{category}});
+ var sponsoredProgramId=sponsoredProgramJson.GetProperty("Id").GetGuid();
+ var sponsoredProgramDoc=await db.Documents.SingleAsync(x=>x.Id==sponsoredProgramId);
+ var sponsoredProgram=JsonSerializer.Deserialize<CreditProgram>(sponsoredProgramDoc.Body)!;
+ var sponsorContract=new SponsoredBnplContract(Guid.NewGuid(),"CI provider","v1","verified-ci-contract",clock.UtcNow.AddDays(30),false,true);
+ db.Documents.Add(new(){Id=sponsorContract.Id,OwnerId=Guid.Empty,Kind=HanaSponsoredBnpl.ContractKind,Body=JsonSerializer.Serialize(sponsorContract),Revision=1});
+ var sponsoredReservation=new SponsoredBnplReservation(Guid.NewGuid(),sponsoredProgramId,Guid.NewGuid(),buyer,households[buyer],sponsorContract.Id,sponsorContract.Version,sponsorContract.ProviderName,new string('a',64),"v1",2000L,clock.UtcNow.AddHours(-1),clock.UtcNow.AddDays(20),new(){category});
+ sponsoredProgramDoc.Body=JsonSerializer.Serialize(sponsoredProgram with{UnallocatedRial=2000L});sponsoredProgramDoc.Revision++;
+ db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=admin,CommandId=Guid.NewGuid(),ResourceId=sponsoredReservation.Id,Event=HanaSponsoredBnpl.ReservationKind,Body=JsonSerializer.Serialize(sponsoredReservation),CreatedAtUtc=clock.UtcNow});
+ var sponsoredOrderId=settingsOrder.GetProperty("Id").GetGuid();
+ var sponsoredPrincipal=Math.Min(1000L,settingsOrder.GetProperty("TotalRial").GetInt64());Assert.True(sponsoredPrincipal>=4);
+ var firstPrincipal=sponsoredPrincipal/2;var refundPrincipal=firstPrincipal/2;
+ var authorization=new SponsoredBnplCheckoutAuthorization(sponsoredReservation.Id,sponsorContract.Id,sponsoredOrderId,buyer,sponsoredPrincipal,new(){category},"ci-checkout-authorized","ci-provider-purchase",clock.UtcNow,false);
+ db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=admin,CommandId=Guid.NewGuid(),ResourceId=sponsoredOrderId,Event=HanaSponsoredBnpl.CheckoutAuthorizationKind,Body=JsonSerializer.Serialize(authorization),CreatedAtUtc=clock.UtcNow});
+ await db.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(admin,"ALLOCATE_CREDIT",new{programId=sponsoredProgramId,poolRial=1L,beneficiaries=new[]{new{accountId=buyer,householdKey=households[buyer],geographicFactor=1m,scores=new{health=1,hardship=1,age=1,size=1,care=1,education=1}}}}));
+ SponsoredBnplEvent SponsoredProof(int seq,string kind,object body)=>new(sponsoredReservation.Id,seq,kind,JsonSerializer.SerializeToElement(body));
+ var sponsoredPurchase=SponsoredProof(1,"PURCHASE",new SponsoredBnplPurchase("ci-purchase-proof","ci-provider-purchase",sponsoredPrincipal,clock.UtcNow,new(){new("1",firstPrincipal,clock.UtcNow),new("2",sponsoredPrincipal-firstPrincipal,clock.UtcNow.AddDays(30))},sponsoredOrderId,buyer,"ci-checkout-authorized",false));
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.RecordSponsoredBnplProofAsync(admin,Guid.NewGuid(),sponsoredPurchase,default));
+ await service.RecordSponsoredBnplProofAsync(admin,sponsorContract.Id,sponsoredPurchase,default);
+ await service.RecordSponsoredBnplProofAsync(admin,sponsorContract.Id,sponsoredPurchase,default); // exact replay
+ var sponsoredPayment=SponsoredProof(2,"PAYMENT",new SponsoredBnplPayment("ci-payment-proof","ci-provider-purchase","1",firstPrincipal,clock.UtcNow,"ci-bank-payment"));
+ await service.RecordSponsoredBnplProofAsync(admin,sponsorContract.Id,sponsoredPayment,default);
+ var sponsoredRefund=SponsoredProof(3,"REFUND",new SponsoredBnplRefund("ci-refund-proof","ci-provider-purchase","1",refundPrincipal,refundPrincipal,clock.UtcNow,"ci-bank-refund"));
+ await service.RecordSponsoredBnplProofAsync(admin,sponsorContract.Id,sponsoredRefund,default);
+ var releaseRial=2000L-sponsoredPrincipal+refundPrincipal;
+ await service.RecordSponsoredBnplProofAsync(admin,sponsorContract.Id,SponsoredProof(4,"RELEASE",new SponsoredBnplRelease("ci-release-proof",releaseRial,clock.UtcNow)),default);
+ var sponsoredRead=JsonSerializer.SerializeToElement(await service.FinanceSponsoredBnplAsync(admin,1,default));
+ var sponsoredRow=sponsoredRead.GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("reservationId").GetGuid()==sponsoredReservation.Id);
+ Assert.Equal(0L,sponsoredRow.GetProperty("unusedRial").GetInt64());
+ Assert.Equal(releaseRial,sponsoredRow.GetProperty("releasedRial").GetInt64());
+ Assert.Equal(firstPrincipal-refundPrincipal,sponsoredRow.GetProperty("paidRial").GetInt64());
+ Assert.Equal(4,await db.Journal.AsNoTracking().CountAsync(x=>x.Event==HanaSponsoredBnpl.EventKind&&x.ResourceId==sponsoredReservation.Id));
+ var sponsoredIntegrity=JsonSerializer.SerializeToElement(await service.IntegrityAsync(admin,default));
+ Assert.DoesNotContain(sponsoredIntegrity.GetProperty("violations").EnumerateArray(),x=>x.GetProperty("resourceId").GetGuid()==sponsoredProgramId);
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinanceSponsoredBnplAsync(buyer,1,default));
+
 
 
 
@@ -2513,6 +2574,7 @@ public sealed class CommerceTests
   public Task<SellerBankPayoutEvidence?> LookupAsync(Guid payoutId,CancellationToken ct){Lookups++;return Task.FromResult(Evidence);}
  }
  private sealed class Clock:IClock {public DateTimeOffset UtcNow{get;set;}}
+ private sealed class CiSponsoredReadiness(Guid contractId):ISponsoredBnplProviderReadiness {public bool IsReady(SponsoredBnplContract contract)=>contract.Id==contractId;}
  private sealed class FixedRuntimeProfileProvider(Guid proposalId,AllocationWeightProfile profile)
   : IAllocationRuntimeProfileProvider
  {

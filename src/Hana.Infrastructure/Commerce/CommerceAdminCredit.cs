@@ -83,9 +83,9 @@ public sealed partial class CommerceService
   }
   await Admin(actor,ct);return new{items,page,pageSize=20};
  }
- private Task<bool> AlreadyAllocatedForPreview(Guid program,Guid account,Guid household,CancellationToken ct){
+ private async Task<bool> AlreadyAllocatedForPreview(Guid program,Guid account,Guid household,CancellationToken ct){
   var a=JsonSerializer.Serialize(new{ProgramId=program,AccountId=account});var h=JsonSerializer.Serialize(new{ProgramId=program,HouseholdKey=household});
-  return db.Documents.AnyAsync(d=>d.Kind=="CREDIT"&&(EF.Functions.JsonContains(d.Body,a)||EF.Functions.JsonContains(d.Body,h)),ct);
+  return await db.Documents.AnyAsync(d=>d.Kind=="CREDIT"&&(EF.Functions.JsonContains(d.Body,a)||EF.Functions.JsonContains(d.Body,h)),ct)||await SponsoredAlreadyAllocated(program,account,household,ct);
  }
  public async Task<object> AdminCreditPreviewAsync(Guid actor,Guid programId,long poolRial,Guid[] membershipIds,HanaAllocationLearningDbContext learning,CancellationToken ct){
   await Admin(actor,ct);

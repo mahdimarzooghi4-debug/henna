@@ -207,6 +207,27 @@ public sealed partial class CommerceService
   return result;
  }
 
+ private async Task<object> PreviewSponsoredBnplAllocation(Guid actor,JsonElement x,CancellationToken ct)
+ {
+  await Admin(actor,ct);ExactFields(x,"programId","poolRial","membershipIds","contractId");
+  var programId=Id(x,"programId");var p=await Get<CreditProgram>(programId,"PROGRAM",ct);
+  if(p.FundingOrigin!="HANA")throw new CommerceConflict("SPONSORED_BNPL_SOURCE_NOT_ALLOWED");
+  var contract=await ReadySponsoredBnplContract(Id(x,"contractId"),ct);
+  var plan=await AttestedAllocationPlan(actor,programId,Money(x,"poolRial"),x.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct);
+  var result=JsonSerializer.SerializeToElement(plan.Result);
+  return new{programId,poolRial=result.GetProperty("poolRial").GetInt64(),allocatedRial=result.GetProperty("allocatedRial").GetInt64(),unallocatedRial=result.GetProperty("unallocatedRial").GetInt64(),formulaVersion=plan.FormulaVersion,items=result.GetProperty("items"),contractId=contract.Id,contractVersion=contract.Version,digest=SponsoredBnplPlanDigest(plan.Digest,contract),mode="SPONSORED_BNPL"};
+ }
+ private async Task<object> CommitSponsoredBnplAllocation(Guid actor,JsonElement x,CancellationToken ct)
+ {
+  await Admin(actor,ct);ExactFields(x,"programId","poolRial","membershipIds","contractId","digest");
+  var programId=Id(x,"programId");var p=await Get<CreditProgram>(programId,"PROGRAM",ct);
+  if(p.FundingOrigin!="HANA")throw new CommerceConflict("SPONSORED_BNPL_SOURCE_NOT_ALLOWED");
+  var contract=await ReadySponsoredBnplContract(Id(x,"contractId"),ct);
+  var plan=await AttestedAllocationPlan(actor,programId,Money(x,"poolRial"),x.GetProperty("membershipIds").EnumerateArray().Select(v=>v.GetGuid()).ToArray(),ct);
+  if(Text(x,"digest",64)!=SponsoredBnplPlanDigest(plan.Digest,contract))throw new CommerceConflict("ALLOCATION_PREVIEW_CHANGED");
+  return await ReserveSponsoredBnplFromAttestedPlan(actor,programId,contract.Id,JsonSerializer.SerializeToElement(plan.Result),plan.Command,plan.Digest,plan.FormulaVersion,ct);
+ }
+
  public async Task<object> PreviewMonthlySupportImportAsync(Guid actor,Guid org,JsonElement[] input,CancellationToken ct)
  {
   if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
