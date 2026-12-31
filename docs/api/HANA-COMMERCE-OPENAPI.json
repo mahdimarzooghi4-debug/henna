@@ -3228,6 +3228,70 @@
         }
       }
     },
+    "/api/v1/commerce/commands/SET_MONO_PARTNERSHIP_POLICY": {
+      "post": {
+        "description": "ADMIN; versioned Mono partnership rate, not a bank fee; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SET_MONO_PARTNERSHIP_POLICYInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SET_FEE_POLICY": {
       "post": {
         "description": "FINANCE or ADMIN; persisted idempotency, all monetary values in IRR.",
@@ -12903,24 +12967,6 @@
           }
         ],
         "responses": {
-          "202": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "accepted": {
-                      "const": true
-                    }
-                  },
-                  "required": [
-                    "accepted"
-                  ]
-                }
-              }
-            }
-          },
           "400": {
             "description": "Invalid input or missing UUID Idempotency-Key"
           },
@@ -12941,6 +12987,24 @@
           },
           "503": {
             "description": "Backend/integration unconfigured or temporarily unavailable"
+          },
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -18058,6 +18122,61 @@
         }
       }
     },
+    "/api/v1/finance/mono-partnership": {
+      "get": {
+        "description": "ADMIN or FINANCE; prepared Mono settlement intent only, no actual bank transfer or inferred fee.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonoPartnershipRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/finance/policy": {
       "get": {
         "description": "ADMIN; current fee and actual server issuer readiness, not a taxpayer-system registration.",
@@ -19032,125 +19151,6 @@
                     "page",
                     "pageSize"
                   ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        }
-      }
-    },
-    "/api/v1/commerce/commands/SET_MONO_PARTNERSHIP_POLICY": {
-      "post": {
-        "description": "ADMIN; versioned Mono partnership rate, not a bank fee; persisted idempotency, all monetary values in IRR.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing UUID Idempotency-Key"
-          },
-          "401": {
-            "description": "Missing/invalid/expired session"
-          },
-          "403": {
-            "description": "Current role or ownership denied"
-          },
-          "404": {
-            "description": "Missing or concealed resource"
-          },
-          "409": {
-            "description": "State, balance, inventory, version or idempotency conflict"
-          },
-          "429": {
-            "description": "New command limit exceeded"
-          },
-          "503": {
-            "description": "Backend/integration unconfigured or temporarily unavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SET_MONO_PARTNERSHIP_POLICYInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/finance/mono-partnership": {
-      "get": {
-        "description": "ADMIN or FINANCE; prepared Mono settlement intent only, no actual bank transfer or inferred fee.",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1,
-              "maximum": 10000
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MonoPartnershipRead"
                 }
               }
             }
@@ -25173,6 +25173,195 @@
         "properties": {},
         "required": []
       },
+      "MonoPartnershipPolicyRead": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "approvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "version",
+          "rateBasisPoints",
+          "approvalReference",
+          "approvedAtUtc"
+        ]
+      },
+      "MonoPartnershipIntentRead": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "policyVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "fareRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "buyerRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sellerRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hanaRevenueRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "monoPayableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deliveredAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "preparedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "bankFeeRial": {
+            "type": "null"
+          },
+          "bankState": {
+            "type": "string",
+            "enum": [
+              "AWAITING_VERIFIED_BANK_DESTINATION",
+              "FINANCE_REVIEW_REQUIRED"
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderReference",
+          "policyVersion",
+          "rateBasisPoints",
+          "fareRial",
+          "buyerRial",
+          "sellerRial",
+          "hanaRevenueRial",
+          "monoPayableRial",
+          "deliveredAtUtc",
+          "preparedAtUtc",
+          "bankFeeRial",
+          "bankState"
+        ]
+      },
+      "MonoPartnershipRead": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "pageSize": {
+            "const": 20
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestedRateBasisPoints": {
+            "const": 100
+          },
+          "bankTransferAvailable": {
+            "const": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonoPartnershipIntentRead"
+            }
+          }
+        },
+        "required": [
+          "page",
+          "pageSize",
+          "policy",
+          "suggestedRateBasisPoints",
+          "bankTransferAvailable",
+          "items"
+        ]
+      },
+      "SET_MONO_PARTNERSHIP_POLICYInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "rateBasisPoints": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "rateBasisPoints",
+          "approvalReference"
+        ]
+      },
       "SET_FEE_POLICYInput": {
         "type": "object",
         "properties": {
@@ -31161,6 +31350,31 @@
           },
           "bankTransferAvailable": {
             "const": false
+          },
+          "operatingFeeRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityRecognizedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityCollectedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityReservedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "charityAvailableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         },
         "required": [
@@ -31173,7 +31387,12 @@
           "refundRial",
           "preparedAwaitingBankRial",
           "confirmedBankRial",
-          "bankTransferAvailable"
+          "bankTransferAvailable",
+          "operatingFeeRial",
+          "charityRecognizedRial",
+          "charityCollectedRial",
+          "charityReservedRial",
+          "charityAvailableRial"
         ]
       },
       "FinancePayoutItem": {
@@ -32721,195 +32940,6 @@
           "role",
           "action",
           "result"
-        ]
-      },
-      "MonoPartnershipPolicyRead": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "rateBasisPoints": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 10000
-          },
-          "approvalReference": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 240
-          },
-          "approvedAtUtc": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp with zero offset."
-          }
-        },
-        "required": [
-          "version",
-          "rateBasisPoints",
-          "approvalReference",
-          "approvedAtUtc"
-        ]
-      },
-      "MonoPartnershipIntentRead": {
-        "type": "object",
-        "properties": {
-          "orderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "orderReference": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 8
-          },
-          "policyVersion": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "rateBasisPoints": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 10000
-          },
-          "fareRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "buyerRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "sellerRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "hanaRevenueRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "monoPayableRial": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "deliveredAtUtc": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp with zero offset."
-          },
-          "preparedAtUtc": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp with zero offset."
-          },
-          "bankFeeRial": {
-            "type": "null"
-          },
-          "bankState": {
-            "type": "string",
-            "enum": [
-              "AWAITING_VERIFIED_BANK_DESTINATION",
-              "FINANCE_REVIEW_REQUIRED"
-            ]
-          }
-        },
-        "required": [
-          "orderId",
-          "orderReference",
-          "policyVersion",
-          "rateBasisPoints",
-          "fareRial",
-          "buyerRial",
-          "sellerRial",
-          "hanaRevenueRial",
-          "monoPayableRial",
-          "deliveredAtUtc",
-          "preparedAtUtc",
-          "bankFeeRial",
-          "bankState"
-        ]
-      },
-      "MonoPartnershipRead": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "pageSize": {
-            "const": 20
-          },
-          "policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonoPartnershipPolicyRead"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "suggestedRateBasisPoints": {
-            "const": 100
-          },
-          "bankTransferAvailable": {
-            "const": false
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MonoPartnershipIntentRead"
-            }
-          }
-        },
-        "required": [
-          "page",
-          "pageSize",
-          "policy",
-          "suggestedRateBasisPoints",
-          "bankTransferAvailable",
-          "items"
-        ]
-      },
-      "SET_MONO_PARTNERSHIP_POLICYInput": {
-        "type": "object",
-        "properties": {
-          "expectedVersion": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 2147483646
-          },
-          "rateBasisPoints": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 10000
-          },
-          "approvalReference": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 240
-          }
-        },
-        "required": [
-          "expectedVersion",
-          "rateBasisPoints",
-          "approvalReference"
         ]
       }
     }

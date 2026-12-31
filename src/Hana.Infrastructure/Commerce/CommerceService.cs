@@ -432,7 +432,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(fundingOrigin=="HANA"&&allocationMode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
   if(fundingOrigin=="ORGANIZATION"&&organization is null)throw new CommerceConflict("FUNDING_ORGANIZATION_REQUIRED");
   var fundingReference=Text(x,"fundingReference");var fundingSelector=JsonSerializer.Serialize(new{FundingReference=fundingReference});if(await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="PROGRAM"&&EF.Functions.JsonContains(d.Body,fundingSelector),ct))throw new CommerceConflict("PROGRAM_FUNDING_ALREADY_RECORDED");
-  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),fundingReference,Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
+  var p=new CreditProgram(Guid.NewGuid(),Text(x,"name",120),fundingReference,Money(x,"fundedRial"),Money(x,"fundedRial"),expiry,categories,organization,programKind,fundingOrigin,allocationMode);if(fundingOrigin=="HANA")await ReserveHanaCharity(p,ct);await Put(p.Id,actor,"PROGRAM",p,ct);var fund=CreditLedgerAccounts.ProgramKind(p);Transfer(p.Id,"APPROVED_SOURCE:"+p.FundingReference,CreditLedgerAccounts.Program(p.Id,fund),p.FundedRial,fund);return p;
  }
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
@@ -673,7 +673,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    var cases=incidents.Where(i=>i.OrderId==o.Id).ToList();
    if(SellerSettlementEligibility.Assess(o,cases,true,now)!=SellerSettlementEligibility.AwaitingPreparation)continue;
    long refund=cases.Sum(i=>i.RefundRial),penalty=cases.Where(i=>i.PenaltyApplied).Sum(i=>i.RefundRial);var net=checked(o.TotalRial-refund-penalty-fee.FixedInvoiceFeeRial);
-   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);result.Add(s);
+   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);if(s.NetRial>=0&&s.FixedFeeRial>0)AppendHanaFeeRecord(s.Id,HanaFeeAllocation.Recognition,HanaFeeAllocation.Split(s));result.Add(s);
   }return result;
  }
  // The authenticated customer must be the owner of the verified destination.
