@@ -164,6 +164,10 @@ command('DECIDE_SELLER_OVERSIGHT_CASE',{'caseId':uuid,'expectedVersion':version,
 command('RESTORE_SELLER_QUALITY_SALES',{'sellerId':uuid,'expectedHoldVersion':version,'reason':text(1000)},obj({'sellerId':uuid,'state':enum('CLEAR'),'version':version}),permission='Explicit operations manager; pending oversight and unresolved quality cases block restoration')
 command('VERIFY_UNAVAILABILITY',{'incidentId':uuid,'reason':text(1000)},review,permission='SUPPORT or ADMIN')
 command('ASSESS_RETURN_SLA',{},obj({'assessed':integer()}),permission='SUPPORT or ADMIN')
+S['MonoPartnershipPolicyRead']=obj({'version':version,'rateBasisPoints':integer(0,10000),'approvalReference':text(240),'approvedAtUtc':utc})
+S['MonoPartnershipIntentRead']=obj({'orderId':uuid,'orderReference':text(8),'policyVersion':version,'rateBasisPoints':integer(0,10000),'fareRial':integer(1),'buyerRial':integer(),'sellerRial':integer(),'hanaRevenueRial':integer(),'monoPayableRial':integer(),'deliveredAtUtc':utc,'preparedAtUtc':utc,'bankFeeRial':{'type':'null'},'bankState':enum('AWAITING_VERIFIED_BANK_DESTINATION')})
+S['MonoPartnershipRead']=obj({'page':integer(1),'pageSize':{'const':20},'policy':{'anyOf':[ref('MonoPartnershipPolicyRead'),{'type':'null'}]},'suggestedRateBasisPoints':{'const':100},'bankTransferAvailable':{'const':False},'items':arr(ref('MonoPartnershipIntentRead'))})
+command('SET_MONO_PARTNERSHIP_POLICY',{'expectedVersion':integer(0,2147483646),'rateBasisPoints':integer(0,10000),'approvalReference':text(240)},ref('MonoPartnershipPolicyRead'),permission='ADMIN; versioned Mono partnership rate, not a bank fee')
 command('SET_FEE_POLICY',{'version':text(120),'fixedInvoiceFeeRial':integer(),'approvalReference':text()},ref('FeePolicy'),permission='FINANCE or ADMIN')
 command('BUILD_SETTLEMENTS',{},arr(ref('Settlement')),permission='FINANCE or ADMIN')
 command('REQUEST_WITHDRAWAL',{'amountRial':integer(1),'verifiedDestinationId':uuid},ref('Withdrawal'),permission='Authenticated verified owner; fresh trusted IBAN evidence required before cash-only hold for finance; no bank transfer')
@@ -447,6 +451,7 @@ paths['/api/v1/finance/cases/{id}/refund']={'get':operation('get',ref('FinanceRe
 paths['/api/v1/finance/cases/{id}/withdrawal']={'get':operation('get',ref('FinanceWithdrawalDetail'),finance_access+' No full bank account or unverified payout.',parameters=[finance_id])}
 paths['/api/v1/finance/organization-directory']={'get':operation('get',envelope('FinanceOrgRow'),finance_access,parameters=[page,{'name':'organizationSearch','in':'query','schema':{'type':'string','maxLength':200}},{'name':'kind','in':'query','schema':enum('ALL','PLAN','ALLOCATION')},{'name':'state','in':'query','schema':enum('ALL',*finance_org_states['enum'])}])}
 paths['/api/v1/finance/organization-directory/{id}']={'get':operation('get',ref('FinanceOrgDetail'),finance_access+' Current authorized plan and exact roster review, never raw national ID.',parameters=[finance_id])}
+paths['/api/v1/finance/mono-partnership']={'get':operation('get',ref('MonoPartnershipRead'),'ADMIN or FINANCE; prepared Mono settlement intent only, no actual bank transfer or inferred fee.',parameters=[page])}
 paths['/api/v1/finance/policy']={'get':operation('get',ref('FinancePolicy'),'ADMIN; current fee and actual server issuer readiness, not a taxpayer-system registration.')}
 # Scoped support administration; route provenance does not change idempotency.
 for route,description in (('/api/v1/me/tickets','Buyer-origin ticket with exact linked order ownership.'),('/api/v1/seller/tickets','Seller-origin ticket, assigned and activated seller only; no buyer order link.')):

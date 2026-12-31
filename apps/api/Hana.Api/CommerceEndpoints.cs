@@ -175,6 +175,7 @@ internal static class CommerceEndpoints
  rest.MapGet("/finance/cases/{id:guid}/refund",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceRefundDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
  rest.MapGet("/finance/organization-directory",(int? page,string? organizationSearch,string? kind,string? state,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOrganizationListAsync((Guid)http.Items["CommerceActor"]!,page??1,organizationSearch,kind??"ALL",state??"ALL",ct));
  rest.MapGet("/finance/organization-directory/{id:guid}",(Guid id,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOrganizationDetailAsync((Guid)http.Items["CommerceActor"]!,id,ct));
+ rest.MapGet("/finance/mono-partnership",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceMonoPartnershipAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/finance/policy",(HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinancePolicyReadAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/workforce/catalog/requests",(int? page,string? state,HttpContext http,IServiceProvider s,CancellationToken ct)=>
   s.GetRequiredService<CommerceService>().AdminCatalogRequestsAsync((Guid)http.Items["CommerceActor"]!,page??1,state??"ALL",ct));

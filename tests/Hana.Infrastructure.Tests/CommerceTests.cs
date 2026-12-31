@@ -27,6 +27,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Hana.Infrastructure.Tests;
 public sealed class CommerceTests
 {
+ [Fact] public void MonoPartnershipRevenueAndTransportSharesReconcileInRial(){
+  var a=MonoPartnershipAmounts.Calculate(500000,100);
+  Assert.Equal(250000L,a.BuyerRial);Assert.Equal(250000L,a.SellerRial);Assert.Equal(5000L,a.HanaRevenueRial);Assert.Equal(495000L,a.MonoPayableRial);
+  Assert.Equal(2500L,MonoPartnershipAmounts.Calculate(500000,50).HanaRevenueRial);
+  Assert.Equal(10000L,MonoPartnershipAmounts.Calculate(500000,200).HanaRevenueRial);
+  var odd=MonoPartnershipAmounts.Calculate(101,100);Assert.Equal(50L,odd.BuyerRial);Assert.Equal(51L,odd.SellerRial);Assert.Equal(1L,odd.HanaRevenueRial);Assert.Equal(100L,odd.MonoPayableRial);
+  var largest=MonoPartnershipAmounts.Calculate(long.MaxValue,10000);Assert.Equal(long.MaxValue,largest.HanaRevenueRial);Assert.Equal(0L,largest.MonoPayableRial);
+  Assert.Throws<ArgumentException>(()=>MonoPartnershipAmounts.Calculate(0,100));Assert.Throws<ArgumentException>(()=>MonoPartnershipAmounts.Calculate(1,-1));
+ }
  [Fact] public void PhysicalRadiusRejectsUnknownAndOutsideWithoutRounding() {
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,null,51m));
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35m,null));
@@ -2297,6 +2306,19 @@ public sealed class CommerceTests
  Assert.False(financeOverview.GetProperty("bankTransferAvailable").GetBoolean());Assert.True(financeOverview.GetProperty("grossRial").GetInt64()>0);Assert.True(financeOverview.GetProperty("refundRial").GetInt64()>=sellerCancelOrder.GetProperty("TotalRial").GetInt64());
  var financePolicy=JsonSerializer.SerializeToElement(await service.FinancePolicyReadAsync(admin,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal("CI Hana legal issuer",financePolicy.GetProperty("issuer").GetProperty("legalName").GetString());
  await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinancePolicyReadAsync(plainOps,default));
+ var monoInitial=JsonSerializer.SerializeToElement(await service.FinanceMonoPartnershipAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+ Assert.Equal(100,monoInitial.GetProperty("suggestedRateBasisPoints").GetInt32());Assert.False(monoInitial.GetProperty("bankTransferAvailable").GetBoolean());Assert.Empty(monoInitial.GetProperty("items").EnumerateArray());
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.FinanceMonoPartnershipAsync(plainOps,1,default));
+ var monoKey=Guid.NewGuid();var monoInput=JsonSerializer.SerializeToElement(new{expectedVersion=0,rateBasisPoints=100,approvalReference="CI partnership contract"});
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>service.ExecuteAsync(plainOps,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",monoInput));
+ var monoSaved=await service.ExecuteAsync(admin,monoKey,"SET_MONO_PARTNERSHIP_POLICY",monoInput);
+ Assert.Equal(1,monoSaved.GetProperty("version").GetInt32());Assert.Equal(100,monoSaved.GetProperty("rateBasisPoints").GetInt32());
+ Assert.Equal(monoSaved.GetRawText(),(await service.ExecuteAsync(admin,monoKey,"SET_MONO_PARTNERSHIP_POLICY",monoInput)).GetRawText());
+ await Assert.ThrowsAsync<CommerceConflict>(()=>service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",monoInput));
+ var monoChanged=await service.ExecuteAsync(admin,Guid.NewGuid(),"SET_MONO_PARTNERSHIP_POLICY",JsonSerializer.SerializeToElement(new{expectedVersion=1,rateBasisPoints=50,approvalReference="CI version two"}));
+ Assert.Equal(2,monoChanged.GetProperty("version").GetInt32());
+ var monoCurrent=JsonSerializer.SerializeToElement(await service.FinanceMonoPartnershipAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+ Assert.Equal(50,monoCurrent.GetProperty("policy").GetProperty("rateBasisPoints").GetInt32());Assert.Empty(monoCurrent.GetProperty("items").EnumerateArray());
  await service.FinanceUnbatchedReviewAsync(admin,1,default);
  var supportIncidentList=JsonSerializer.SerializeToElement(await service.AdminSupportIncidentsAsync(admin,1,null,"ALL","ALL",false,default));
  Assert.NotEmpty(supportIncidentList.GetProperty("items").EnumerateArray());
