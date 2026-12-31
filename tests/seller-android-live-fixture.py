@@ -60,6 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/v1/seller/access":return self.send(200,SELLER)
             if path=="/api/v1/seller/availability":return self.send(200,INTAKE_ROW)
             if path=="/api/v1/seller/report":return self.send(200,report())
+            if path=="/api/v1/seller/bnpl-contracts":return self.send(200,{"sellerId":ACTOR,"page":1,"pageSize":20,"providerAvailable":False,"policies":[{"policyId":OFFER,"providerCode":"ci-bnpl","providerName":"تأمین‌کننده نمونه","version":1,"rateBasisPoints":1100,"approvalReference":"قرارداد نمونه","approvedAtUtc":NOW,"accepted":False}],"items":[]})
             if path=="/api/v1/seller/orders":return self.send(200,page([ORDER_ROW]))
             if path=="/api/v1/seller/offers":return self.send(200,page([OFFER_ROW]))
             if path=="/api/v1/seller/orders/"+ORDER+"/invoice":

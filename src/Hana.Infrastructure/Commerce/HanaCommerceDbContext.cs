@@ -129,6 +129,11 @@ public sealed class HanaCommerceDbContext(
             throw new InvalidOperationException("Commerce journal and receipts are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is "BNPL_POLICY_VERSION" or "BNPL_SELLER_ACCEPTANCE" or "BNPL_PAYMENT_EVIDENCE" or "BNPL_REFUND_EVIDENCE" or "BNPL_FEE_ASSESSMENT" or "BNPL_FEE_REVERSAL" ||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is "BNPL_POLICY_VERSION" or "BNPL_SELLER_ACCEPTANCE" or "BNPL_PAYMENT_EVIDENCE" or "BNPL_REFUND_EVIDENCE" or "BNPL_FEE_ASSESSMENT" or "BNPL_FEE_REVERSAL")))
+            throw new InvalidOperationException("BNPL contract, acceptance and provider evidence are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ" ||
              e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is "ORG_TICKET_MESSAGE" or "ORG_NOTIFICATION" or "ORG_NOTIFICATION_READ")))
             throw new InvalidOperationException("Organization messages and notification history are append-only.");

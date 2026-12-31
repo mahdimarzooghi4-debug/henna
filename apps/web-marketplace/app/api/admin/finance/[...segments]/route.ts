@@ -1,3 +1,4 @@
+import {parseBnplContracts} from "../../../../../../../packages/seller-commerce/bnpl.ts";
 import {NextRequest,NextResponse} from "next/server";
 import {accessTokenPattern,hanaAuthApiUrl,isSameOrigin,noStore,sessionCookieName} from "../../../../../lib/server-auth";
 import {row,uuid} from "../../../../../lib/workforce-contract";
@@ -26,6 +27,7 @@ async function forward(req:NextRequest,{params}:Params,method:"GET"|"POST"){
   else if(kind==="organizations"&&!id&&[...q.keys()].every(k=>["page","organizationSearch","kind","state"].includes(k))){const p=page(q.get("page")),organizationSearch=q.get("organizationSearch")??"",requestKind=q.get("kind")??"ALL",state=q.get("state")??"ALL";if(!p||!text(organizationSearch,200,true)||!["ALL","PLAN","ALLOCATION"].includes(requestKind)||state!=="ALL"&&!Object.hasOwn(orgStates,state))return fail(400);
    path="/api/v1/finance/organization-directory?"+new URLSearchParams({page:String(p),organizationSearch,kind:requestKind,state});parse=v=>{const r=parsePage(v,p,parseOrg);return r&&r.items.every(x=>(requestKind==="ALL"||x.kind===requestKind)&&(state==="ALL"||x.state===state))?r:null;};}
   else if(kind==="organizations"&&uuid(id)&&!sub&&!q.size){path="/api/v1/finance/organization-directory/"+id;parse=v=>parseOrgDetail(v,id);}
+  else if(kind==="bnpl-contracts"&&!id&&[...q.keys()].every(k=>k==="page")){const p=page(q.get("page"));if(!p)return fail(400);path="/api/v1/finance/bnpl-contracts?page="+p;parse=v=>parseBnplContracts(v,p,false);}
   else if(kind==="policy"&&!id&&!q.size){path="/api/v1/finance/policy";parse=parsePolicy;}
   else return fail(404);
  }else{

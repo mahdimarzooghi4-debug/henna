@@ -31,7 +31,7 @@ let firstTicketReply = null, ticketReplyAttempts = 0;
 let firstSellerState = null, sellerStateAttempts = 0;
 let firstOfferMutation = null, offerMutationAttempts = 0;
 let packagingAttempts=0, packagingRequest=null, packagingVersion=1, actorId=ORDER;
-let catalogAttempts=0,catalogRequest=null;
+let catalogAttempts=0,catalogRequest=null,bnplAccepted=false;
 const profile=()=>({id:EVIDENCE,productId:PRODUCT,version:packagingVersion,updatedAtUtc:"2026-12-11T12:00:00Z",shipmentModel:"BAG_BASED",bagCount:packagingVersion===1?2:3,loadClass:"M",estimatedWeightKg:1.25,estimatedVolumeM3:0.02,packageCount:null,fragile:null,liquid:false,keepUpright:true,temperatureClass:null});
 
 function json(data, status = 200) {
@@ -173,6 +173,10 @@ async function main() {
       return route.fulfill(json([offer()]));
     if (path === "/api/seller/commerce/settlements" && request.method() === "GET")
       return route.fulfill(json([settlement()]));
+    if(path==="/api/seller/commerce/bnpl-contracts"){
+      if(request.method()==="POST"){const x=request.postDataJSON();assert.deepEqual(x,{policyId:EVIDENCE,expectedVersion:1,accepted:true});assert.equal(request.headers()["x-hana-expected-account"],actorId);bnplAccepted=true;return route.fulfill(json({sellerId:actorId,policyId:EVIDENCE,version:1,accepted:true}));}
+      return route.fulfill(json({sellerId:actorId,page:1,pageSize:20,providerAvailable:false,policies:[{policyId:EVIDENCE,providerCode:"ci-bnpl",providerName:"تأمین‌کننده نمونه",version:1,rateBasisPoints:1100,approvalReference:"قرارداد نمونه",approvedAtUtc:"2026-10-05T03:00:00Z",accepted:bnplAccepted}],items:[]}));
+    }
     if(path==="/api/seller/commerce/payout-batches"&&request.method()==="GET"){
       assert.equal(request.headers()["x-hana-expected-account"],actorId);
       const a={grossRial:1800,refundRial:0,penaltyRial:0,fixedFeeRial:100,netRial:1700};
@@ -531,6 +535,7 @@ async function main() {
       await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).waitFor();
       await daily.getByText("۶۰۰۰۰۰۰۰",{exact:true}).waitFor();
       assert.equal(await daily.getByRole("link",{name:"مشاهده فاکتور سفارش"}).getAttribute("href"),"/seller/orders/"+ORDER+"/invoice");
+      const bnpl=page.locator("[aria-label=\"کارمزد خرید اقساطی\"]");await bnpl.getByRole("button",{name:"تأیید شرایط و نرخ قرارداد"}).click();await bnpl.getByText("این نسخه قرارداد تأیید شده است.",{exact:true}).waitFor();await page.screenshot({path:"artifacts/seller-web-pages/seller-bnpl-contracts.png",fullPage:true,animations:"disabled"});
     }
     if(target==="seller-support")await page.getByRole("navigation",{name:"صفحه‌بندی تیکت‌ها"}).waitFor();
     if(target==="seller-notifications")await page.getByRole("navigation",{name:"صفحه‌بندی اعلان‌ها"}).waitFor();

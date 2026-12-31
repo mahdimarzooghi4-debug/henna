@@ -1,3 +1,4 @@
+import {validBnplAcceptance,bnplAcceptanceAcknowledged,parseBnplContracts} from "../../../packages/seller-commerce/bnpl.ts";
 import {availabilityAcknowledged,ownAvailability,parseSellerAvailabilityCommand} from "../../../packages/seller-commerce/availability.ts";
 import {validCatalogRequest,catalogRequestAcknowledged} from "../../../packages/seller-commerce/catalog-request.ts";
 import { NextRequest, NextResponse } from "next/server";
@@ -94,6 +95,7 @@ function routeFor(
   method: "GET" | "POST",
 ): { upstream: string; parsePath: string; page: number } | null {
   const path = segments.join("/");
+  if(scope==="seller"&&path==="bnpl-contracts")return {upstream:"/seller/bnpl-contracts",parsePath:path,page:1};
   if(scope==="seller"&&path==="availability")return {upstream:"/seller/availability",parsePath:path,page:1};
   if (method === "GET") {
     if(scope==="seller" && segments.length===3 && segments[0]==="orders" && commerceId(segments[1]) && segments[2]==="invoice")
@@ -254,7 +256,8 @@ export async function forwardStaffCommerce(
   const boundTicket=scope==="seller"&&segments[0]==="tickets"&&segments[2]==="messages";
   const catalogRequest=scope==="seller"&&route.parsePath==="catalog-requests";
   const availability=scope==="seller"&&route.parsePath==="availability";
-  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest||availability||boundPayoutRead);
+  const bnpl=scope==="seller"&&route.parsePath==="bnpl-contracts";
+  const boundSeller=scope==="seller"&&(expectedAccount!==null||catalogRequest||availability||boundPayoutRead||bnpl);
   if ((packaging || boundOfferRead || boundTicket || boundSeller) && !commerceId(expectedAccount)) return failure(400);
   let body: string | undefined;
   let key: string | undefined;
@@ -271,6 +274,7 @@ export async function forwardStaffCommerce(
         return failure(400);
       if(catalogRequest&&!validCatalogRequest(parsed))return failure(400);
       if(availability&&!parseSellerAvailabilityCommand(parsed))return failure(400);
+      if(bnpl&&!validBnplAcceptance(parsed))return failure(400);
       const command=parsed as Record<string,unknown>;
       if(boundTicket&&(Object.keys(command).join(",")!=="message"||typeof command.message!=="string"||!command.message.trim()||command.message.length>2000))return failure(400);
       if(scope==="seller"&&segments[0]==="orders"&&segments[2]==="state"&&command.state==="CANCELLED"){
@@ -322,7 +326,7 @@ export async function forwardStaffCommerce(
       headers: {
         Accept: binaryEvidence ? "image/*" : "application/json",
         Authorization: `Bearer ${token}`,
-        ...(availability?{"X-Hana-Expected-Actor":expectedAccount!}:{}),
+        ...((availability||bnpl)?{"X-Hana-Expected-Actor":expectedAccount!}:{}),
         ...(key ? {
           "Content-Type": "application/json",
           "Idempotency-Key": key,
@@ -381,6 +385,7 @@ export async function forwardStaffCommerce(
     const result = parseStaffCommerce(
       scope, route.parsePath, method, parsed, page);
     if (result === null) return failure(503);
+    if(bnpl&&(method==="GET"?parseBnplContracts(result,page,true)?.sellerId?.toLowerCase()!==expectedAccount!.toLowerCase():!bnplAcceptanceAcknowledged(result,JSON.parse(body??""),expectedAccount!)))return failure(503);
     if(availability&&(!ownAvailability(result,expectedAccount!)||(method==="POST"&&!availabilityAcknowledged(result,JSON.parse(body??""),expectedAccount!))))return failure(503);
     if(catalogRequest){const command=JSON.parse(body??"");if(!validCatalogRequest(command)||!catalogRequestAcknowledged(command,result))return failure(503);}
     if (scope === "seller" && method === "POST" &&

@@ -27,6 +27,56 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Hana.Infrastructure.Tests;
 public sealed class CommerceTests
 {
+ [Fact] public void BnplSellerCommissionUsesOnlyExternalPrincipalAndKeepsAllFeesSeparate(){
+  var fee=BnplSellerFeeAmounts.Calculate(30000000,1100);
+  Assert.Equal(3300000L,fee.CommissionRial);
+  Assert.Equal(26350000L,BnplSellerFeeAmounts.SellerNet(30000000,0,0,100000,250000,fee.CommissionRial));
+  Assert.Equal(0L,BnplSellerFeeAmounts.Calculate(0,1100).CommissionRial);
+  Assert.Equal(11000L,BnplSellerFeeAmounts.Calculate(100000,1100).CommissionRial);
+  Assert.Equal(1L,BnplSellerFeeAmounts.Calculate(101,100).CommissionRial);
+  Assert.Throws<ArgumentException>(()=>BnplSellerFeeAmounts.Calculate(-1,1100));
+ }
+ [Fact] public async Task BnplExternalFeeRequiresSellerContractAndExactProviderEvidence(){
+ var connection=Environment.GetEnvironmentVariable("ConnectionStrings__IdentityDb");if(string.IsNullOrWhiteSpace(connection))return;
+ var database="bnpl_fee_test_"+Guid.NewGuid().ToString("N");
+ await using(var c=new NpgsqlConnection(connection)){await c.OpenAsync();await using var sql=new NpgsqlCommand("CREATE DATABASE "+database,c);await sql.ExecuteNonQueryAsync();}
+ connection=new NpgsqlConnectionStringBuilder(connection){Database=database}.ConnectionString;
+ await using var db=Context(connection);await db.Database.MigrateAsync();
+ await using var identity=new HanaIdentityDbContext(new DbContextOptionsBuilder<HanaIdentityDbContext>().UseNpgsql(connection).Options);
+ await using var catalog=new HanaCatalogDbContext(new DbContextOptionsBuilder<HanaCatalogDbContext>().UseNpgsql(connection).Options);
+ await using var sellers=new HanaSellerDbContext(new DbContextOptionsBuilder<HanaSellerDbContext>().UseNpgsql(connection).Options);
+ await using var geo=new HanaGeographyDbContext(new DbContextOptionsBuilder<HanaGeographyDbContext>().UseNpgsql(connection).Options);
+ await identity.Database.MigrateAsync();await sellers.Database.MigrateAsync();
+ var clock=new Clock{UtcNow=DateTimeOffset.UtcNow};var admin=Guid.NewGuid();var seller=Guid.NewGuid();var other=Guid.NewGuid();var buyer=Guid.NewGuid();
+ foreach(var (account,phone) in new[]{(admin,"09123456789"),(seller,"09123456780"),(other,"09123456781"),(buyer,"09123456782")})
+  identity.Accounts.Add(new(){Id=account,NormalizedPhone=phone,CreatedAtUtc=clock.UtcNow,PhoneVerifiedAtUtc=clock.UtcNow});
+ identity.RoleAssignments.Add(new(){AccountId=admin,Role=HanaRoles.Admin,GrantedAtUtc=clock.UtcNow});foreach(var account in new[]{seller,other})identity.RoleAssignments.Add(new(){AccountId=account,Role=HanaRoles.Seller,GrantedAtUtc=clock.UtcNow});await identity.SaveChangesAsync();
+ foreach(var account in new[]{seller,other}){sellers.RegistrationDrafts.Add(new(){AccountId=account,StoreName="CI",OwnerName="CI",Phone=identity.Accounts.Local.Single(a=>a.Id==account).NormalizedPhone,City="CI",Address="CI",PostalCode="1234567890",UpdatedAtUtc=clock.UtcNow});sellers.SellerActivations.Add(new(){Id=Guid.NewGuid(),ApplicationAccountId=account,ActivatedByAccountId=admin,ActivationKey=Guid.NewGuid(),ExpectedRevision=1,CreatedAtUtc=clock.UtcNow});}await sellers.SaveChangesAsync();
+ var service=new CommerceService(db,catalog,sellers,geo,identity,new RoleAuthorizationService(identity,new AuthSessionService(identity,clock)),clock,new BaselineAllocationRuntimeProfileProvider());
+ Task<JsonElement> Command(Guid actor,string action,object input,Guid? key=null)=>service.ExecuteAsync(actor,key??Guid.NewGuid(),action,JsonSerializer.SerializeToElement(input));
+ var config=new{providerCode="ci-provider",providerName="CI provider",expectedVersion=0,rateBasisPoints=1100,approvalReference="CI contract"};
+ await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(seller,"SET_BNPL_SELLER_POLICY",config));
+ var p=await Command(admin,"SET_BNPL_SELLER_POLICY",config);var policyId=p.GetProperty("policyId").GetGuid();
+ var accept=new{policyId,expectedVersion=1,accepted=true};await Assert.ThrowsAsync<CommerceForbidden>(()=>Command(buyer,"ACCEPT_BNPL_SELLER_POLICY",accept));
+ var key=Guid.NewGuid();var accepted=await Command(seller,"ACCEPT_BNPL_SELLER_POLICY",accept,key);Assert.True(JsonElement.DeepEquals(accepted,await Command(seller,"ACCEPT_BNPL_SELLER_POLICY",accept,key)));
+ clock.UtcNow=clock.UtcNow.AddMinutes(1);var created=clock.UtcNow;
+ var address=new BuyerAddress(Guid.NewGuid(),buyer,Guid.NewGuid(),"CI",35m,51m);var quote=new Quote(Guid.NewGuid(),buyer,seller,address.Id,"PERSONAL","PICKUP",new(),new(),40000000,created.AddMinutes(5),true,address);
+ var order=new Order(Guid.NewGuid(),buyer,seller,"PERSONAL","PICKUP",address,new(),40000000,1000000,9000000,Guid.NewGuid(),"COLLECTED","NONE",1,created,created.AddMinutes(2),null);
+ clock.UtcNow=created.AddMinutes(3);
+ void Seed(Guid id,Guid owner,string kind,object value)=>db.Documents.Add(new(){Id=id,OwnerId=owner,Kind=kind,Body=JsonSerializer.Serialize(value),Revision=1});
+ Seed(quote.Id,buyer,"QUOTE",quote);Seed(order.Id,buyer,"ORDER",order);await db.SaveChangesAsync();
+ await Assert.ThrowsAsync<CommerceConflict>(()=>service.AssessBnplSellerFeeAsync(order.Id,default));
+ var proof=new BnplPaymentEvidence(Guid.NewGuid(),order.Id,quote.Id,seller,buyer,policyId,"ci-provider","CI_PAYMENT",30000000,3300000,clock.UtcNow);Seed(proof.Id,order.Id,"BNPL_PAYMENT_EVIDENCE",proof);await db.SaveChangesAsync();
+ await Command(admin,"SET_BNPL_SELLER_POLICY",new{providerCode="ci-provider",providerName="CI provider",expectedVersion=1,rateBasisPoints=1200,approvalReference="CI amended"});
+ var fee=await service.AssessBnplSellerFeeAsync(order.Id,default);Assert.Equal(3300000L,fee.CommissionRial);Assert.Equal(1,fee.PolicyVersion);Assert.Equal(fee,await service.AssessBnplSellerFeeAsync(order.Id,default));
+ await Assert.ThrowsAsync<CommerceConflict>(()=>Command(other,"ACCEPT_BNPL_SELLER_POLICY",accept));
+ var report=JsonSerializer.SerializeToElement(await service.SellerBnplContractsAsync(seller,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Single(report.GetProperty("items").EnumerateArray());Assert.False(report.GetProperty("policies")[0].GetProperty("accepted").GetBoolean());
+ var foreign=JsonSerializer.SerializeToElement(await service.SellerBnplContractsAsync(other,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Empty(foreign.GetProperty("items").EnumerateArray());
+ clock.UtcNow=clock.UtcNow.AddMinutes(1);var refund=new BnplRefundEvidence(Guid.NewGuid(),order.Id,proof.Id,"CI_REFUND",10000000,1100000,clock.UtcNow);Seed(refund.Id,order.Id,"BNPL_REFUND_EVIDENCE",refund);await db.SaveChangesAsync();
+ var reversal=await service.RecordBnplFeeReversalAsync(order.Id,refund.Id,default);Assert.Equal(1100000L,reversal.ReturnedCommissionRial);Assert.Equal(reversal,await service.RecordBnplFeeReversalAsync(order.Id,refund.Id,default));
+ var final=JsonSerializer.SerializeToElement(await service.FinanceBnplContractsAsync(admin,1,default),new JsonSerializerOptions(JsonSerializerDefaults.Web));Assert.Equal(2200000L,final.GetProperty("items")[0].GetProperty("netCommissionRial").GetInt64());Assert.False(final.GetProperty("providerAvailable").GetBoolean());
+ Assert.False(await db.Journal.AnyAsync(j=>j.Event=="MONEY_TRANSFER"));Assert.Single(await db.Documents.AsNoTracking().Where(d=>d.Kind=="BNPL_FEE_REVERSAL").ToListAsync());
+ }
  [Fact] public void PhysicalRadiusRejectsUnknownAndOutsideWithoutRounding() {
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,null,51m));
   Assert.Null(BuyerNearbyStores.DistanceMeters(35m,51m,35m,null));

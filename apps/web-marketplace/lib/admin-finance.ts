@@ -1,3 +1,4 @@
+import {parseBnplPolicy,validBnplPolicyCommand} from "../../../packages/seller-commerce/bnpl.ts";
 import {row,uuid,exact} from "./workforce-contract";
 import {parsePlan,parseAllocation,creditRequestPayload} from "./organization-credit-requests";
 import {validSettlementAmounts} from "../../../packages/seller-commerce/finance.ts";
@@ -45,12 +46,14 @@ export function parseOrgDetail(v:unknown,id:string):OrgDetail|null{
  return {...r,summary} as OrgDetail;
 }
 export function parsePolicy(v:unknown):Policy|null{const r=row(v),fee=row(r?.fee),issuer=row(r?.issuer);return r&&(r.fee===null||fee&&text(fee.version,120)&&safeInt(fee.fixedInvoiceFeeRial)&&text(fee.approvalReference,240))&&(r.issuer===null||issuer&&text(issuer.legalName,240)&&typeof issuer.stampConfigured==="boolean")?r as Policy:null;}
-export const financeActions=["SET_FEE_POLICY","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION"];
-export function financeCommand(action:string,raw:unknown){const r=row(raw);if(!r)return false;if(action==="SET_FEE_POLICY")return exact(r,["version","fixedInvoiceFeeRial","approvalReference"])&&text(r.version,120)&&safeInt(r.fixedInvoiceFeeRial)&&text(r.approvalReference,240);
+export const financeActions=["SET_BNPL_SELLER_POLICY","SET_FEE_POLICY","REVIEW_ORGANIZATION_PLAN","FUND_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION"];
+export function financeCommand(action:string,raw:unknown){const r=row(raw);if(!r)return false;if(action==="SET_BNPL_SELLER_POLICY")return validBnplPolicyCommand(r);
+ if(action==="SET_FEE_POLICY")return exact(r,["version","fixedInvoiceFeeRial","approvalReference"])&&text(r.version,120)&&safeInt(r.fixedInvoiceFeeRial)&&text(r.approvalReference,240);
  if(!uuid(r.organizationId)||!uuid(r.requestId)||!safeInt(r.expectedVersion,1,2147483646))return false;
  if(action==="FUND_ORGANIZATION_PLAN")return exact(r,["organizationId","requestId","expectedVersion","fundingReference","fundingNote"])&&text(r.fundingReference,240)&&(r.fundingNote===null||text(r.fundingNote,1000));
  return ["REVIEW_ORGANIZATION_PLAN","REVIEW_ORGANIZATION_ALLOCATION"].includes(action)&&exact(r,["organizationId","requestId","expectedVersion","approve","note"])&&typeof r.approve==="boolean"&&text(r.note,1000);}
 export function financeResult(action:string,input:unknown,result:unknown){const x=row(input),r=row(result);if(!x||!r)return null;
+ if(action==="SET_BNPL_SELLER_POLICY"){const p=parseBnplPolicy(r);return p&&p.providerCode===x.providerCode&&p.providerName===x.providerName&&p.version===Number(x.expectedVersion)+1&&p.rateBasisPoints===x.rateBasisPoints&&p.approvalReference===x.approvalReference&&!p.accepted?p:null;}
  if(action==="SET_FEE_POLICY")return uuid(r.Id)&&r.Version===x.version&&r.FixedInvoiceFeeRial===x.fixedInvoiceFeeRial&&r.ApprovalReference===x.approvalReference?{version:r.Version,fixedInvoiceFeeRial:r.FixedInvoiceFeeRial,approvalReference:r.ApprovalReference}:null;
  const p=action==="REVIEW_ORGANIZATION_ALLOCATION"?parseAllocation(r,String(x.organizationId)):parsePlan(r,String(x.organizationId));const expected=action==="FUND_ORGANIZATION_PLAN"?"FUNDED_RECORDED":x.approve===false?"REJECTED":action==="REVIEW_ORGANIZATION_PLAN"?"APPROVED_PENDING_FUNDING":"ALLOCATED";
  return p&&p.id===x.requestId&&p.version===Number(x.expectedVersion)+1&&p.state===expected&&(action!=="FUND_ORGANIZATION_PLAN"||r.fundingNote===x.fundingNote)?{requestId:p.id,version:p.version,state:p.state}:null;
