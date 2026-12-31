@@ -414,6 +414,38 @@ async function main() {
   page.on("pageerror", err => { pageErrors.push(err.message); });
 
   // Buyer footer → real seller OTP login, not a preview or account-free registration.
+  // A single failed public image must recover once; a failed alternate slide
+  // must never replace the current visible slide with a blank image.
+  const networkPage = await context.newPage();
+  let attempts = 0;
+  let speculativeRoutes = 0;
+  networkPage.on("request", request => {
+    const headers = request.headers();
+    if (headers["next-router-prefetch"] || headers["purpose"] === "prefetch") speculativeRoutes++;
+  });
+  await networkPage.route("**/landing/optimized/category-bread-*.webp*", route => {
+    attempts++;
+    return attempts === 1 ? route.abort("failed") : route.continue();
+  });
+  await networkPage.route("**/landing/optimized/hero-slide-2-*.webp*", route => route.abort("failed"));
+  await networkPage.goto(base + "/");
+  const bread = networkPage.locator('img[src*="category-bread-"]');
+  await bread.scrollIntoViewIfNeeded();
+  await networkPage.waitForFunction(() => {
+    const image = document.querySelector('img[src*="category-bread-"]');
+    return image?.complete && image.naturalWidth > 0 && image.src.includes("retry=1");
+  });
+  assert.equal(attempts, 2, "retry a failed same-origin image only once");
+  const first = networkPage.getByRole("button", {name:"رفتن به اسلاید 1"});
+  await first.click();
+  await networkPage.waitForFunction(() => document.querySelector('img[alt*="اسلاید اول"]')?.naturalWidth > 0);
+  await networkPage.getByRole("button", {name:"رفتن به اسلاید 2"}).click();
+  await networkPage.waitForTimeout(400);
+  assert.equal(await first.getAttribute("aria-current"), "true");
+  assert.ok(await networkPage.locator('img[alt*="اسلاید اول"]').evaluate(img => img.complete && img.naturalWidth > 0));
+  assert.equal(speculativeRoutes, 0, "landing should not compete with images by prefetching navigation routes");
+  await networkPage.close();
+
   await page.goto(base + "/");
   for (const width of [320, 390, 768, 1365]) {
     await page.setViewportSize({ width, height: 900 });

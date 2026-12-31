@@ -1,5 +1,5 @@
-import Image from "next/image";
-import Link from "next/link";
+import Image from "./landing-image";
+import Link from "./landing-link";
 import styles from "./henna-homepage.module.css";
 import { HeaderAccountLink } from "./header-account-link";
 import { catalogCollectionHref } from "../lib/buyer-catalog-collections";

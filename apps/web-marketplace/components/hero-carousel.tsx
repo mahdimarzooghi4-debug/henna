@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "./landing-image";
+import Link from "./landing-link";
 import styles from "./henna-homepage.module.css";
 
 const slides = [
@@ -32,35 +32,67 @@ const slides = [
   },
 ] as const;
 
+function prepareImage(src: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const image = new window.Image();
+    let finished = false;
+    const finish = (ready: boolean) => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timeout);
+      image.onload = null;
+      image.onerror = null;
+      resolve(ready);
+    };
+    const timeout = window.setTimeout(() => finish(false), 12000);
+    image.onload = () => {
+      if (typeof image.decode === "function") image.decode().then(() => finish(true), () => finish(false));
+      else finish(image.naturalWidth > 0);
+    };
+    image.onerror = () => finish(false);
+    image.src = src;
+  });
+}
+
 export default function HeroCarousel() {
   const [active, setActive] = useState(0);
+  const activeRef = useRef(0);
+  const requestId = useRef(0);
+  const busy = useRef(false);
+  const automaticCursor = useRef(0);
   const slide = slides[active];
-  const move = (direction: number) => setActive((current) => (current + direction + slides.length) % slides.length);
+
+  const select = useCallback(async (index: number, manual = false) => {
+    if (!manual && busy.current) return;
+    const id = ++requestId.current;
+    if (index === activeRef.current) { busy.current = false; return; }
+    busy.current = true;
+    // Keep both the current image and text on screen until the next image
+    // actually downloads and decodes. Don't request all hero images at once.
+    const ready = await prepareImage(slides[index].src);
+    if (id !== requestId.current) return;
+    busy.current = false;
+    if (!ready) return;
+    activeRef.current = index;
+    automaticCursor.current = index;
+    setActive(index);
+  }, []);
+
+  const move = (direction: number) => {
+    void select((activeRef.current + direction + slides.length) % slides.length, true);
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    let timer = 0;
-    const preload = slides.map(({ src }) => {
-      const image = new window.Image();
-      image.src = src;
-      return image.decode ? image.decode().catch(() => undefined) : new Promise<void>((resolve) => {
-        image.onload = () => resolve();
-        image.onerror = () => resolve();
-      });
-    });
-
-    Promise.all(preload).then(() => {
-      if (cancelled) return;
-      timer = window.setInterval(() => {
-        setActive((current) => (current + 1) % slides.length);
-      }, 5000);
-    });
-
+    const timer = window.setInterval(() => {
+      if (busy.current) return;
+      automaticCursor.current = (automaticCursor.current + 1) % slides.length;
+      void select(automaticCursor.current);
+    }, 5000);
     return () => {
-      cancelled = true;
+      requestId.current++;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [select]);
 
   return (
     <>
@@ -79,7 +111,7 @@ export default function HeroCarousel() {
           <button type="button" onClick={() => move(1)} aria-label="اسلاید بعدی">›</button>
         </div>
         <div className={styles.carouselDots} role="group" aria-label="انتخاب اسلاید">
-          {slides.map((item, index) => <button key={item.src} type="button" aria-label={`رفتن به اسلاید ${index + 1}`} aria-current={active === index ? "true" : undefined} onClick={() => setActive(index)} />)}
+          {slides.map((item, index) => <button key={item.src} type="button" aria-label={`رفتن به اسلاید ${index + 1}`} aria-current={active === index ? "true" : undefined} onClick={() => { void select(index, true); }} />)}
         </div>
       </div>
     </>
