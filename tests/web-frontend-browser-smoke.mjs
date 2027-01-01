@@ -559,6 +559,14 @@ async function main() {
   await page.getByRole("button", {
     name: "ترکیب انتخاب‌های هر فیلد در فرم",
   }).click();
+  // The reconciled canonical values are then projected into split name/place
+  // controls by React effects. Wait for the exact visible projection before
+  // checking it; the next assertions still require every selected value.
+  await page.waitForFunction(() =>
+    document.querySelector("#store-name")?.value === "فروشگاه پنجره اول" &&
+    document.querySelector("#owner-name")?.value === "مسئول" &&
+    document.querySelector("#owner-family-name")?.value === "پنجره دوم" &&
+    document.querySelector("#city")?.value === "شهر پنجره اول");
   assert.equal(writes, 3, "reconciliation must not auto-POST a draft");
   assert.equal(await page.locator("#store-name").inputValue(),
     "فروشگاه پنجره اول");
