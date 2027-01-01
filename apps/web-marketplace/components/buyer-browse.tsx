@@ -58,7 +58,7 @@ export function BuyerBrowse({
   initialQuery = "", initialCategoryName = "", initialCollection = null,
   initialMultiCategoryIds = null, invalidMultiCategoryIds = false,
   initialFeatures = [], invalidFeatures = false,
-  isolatedDesignPreview = false,
+  isolatedDesignPreview = false, allProductsLayout = false,
 }: {
   initialQuery?: string; initialCategoryName?: string;
   initialCollection?: CatalogCollectionSelection;
@@ -66,6 +66,7 @@ export function BuyerBrowse({
   initialFeatures?: CatalogCollection[]; invalidFeatures?: boolean;
   /** Legacy visual fixture, never enabled by public production routes. */
   isolatedDesignPreview?: boolean;
+  allProductsLayout?: boolean;
 }) {
   // Parse server-provided URL before the first paint or catalog request:
   // a directly shared /?page=2&search=... must not flash page 1 results.
@@ -95,7 +96,7 @@ export function BuyerBrowse({
   const [invalidFeatureSelection, setInvalidFeatureSelection] = useState(invalidFeatures);
   const [localMode,setLocalMode]=useState(false);
   const [localSort,setLocalSort]=useState<"name"|"cheapest"|"expensive">("name");
-  const visualCategories = categories.status === "ok" ? publishedCategoryVisuals(categories.data) : [];
+  const visualCategories = !allProductsLayout && categories.status === "ok" ? publishedCategoryVisuals(categories.data) : [];
   const openLocal = (sort: "name"|"cheapest"|"expensive" = "name") => { setLocalSort(sort); setLocalMode(true); };
   const [previewSort, setPreviewSort] = useState<PreviewSort>(null);
   const [products, setProducts] = useState<Load<BuyerPage>>({
@@ -434,7 +435,7 @@ export function BuyerBrowse({
 
   return (
     <main dir="rtl" className={catalogStyles.page} data-testid="published-catalog">
-      <div className={catalogStyles.container}>
+      <div className={allProductsLayout ? catalogStyles.container + " " + catalogStyles.allProductsContainer : catalogStyles.container}>
       <div className={catalogStyles.intro} data-testid={initialCategoryName?"landing-category-intro":undefined}><div><h1>{initialCategoryName||"همه کالاها"}</h1><p>کالاهای منتشرشده در حنا</p></div></div>
       {categories.status==="ok" && visualCategories.length>0 && <section className={catalogStyles.categoryCard} aria-labelledby="published-categories-heading">
         <div className={catalogStyles.headingRow}><h2 id="published-categories-heading">دسته‌بندی‌ها</h2>

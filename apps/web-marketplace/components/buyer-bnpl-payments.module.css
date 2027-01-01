@@ -33,6 +33,6 @@
 .checkoutGate h3{font-size:14px;margin:0}
 .checkoutGate p{font-size:12px;line-height:1.9;color:#706963;margin:0}
 .checkoutNames{display:flex;gap:8px;flex-wrap:wrap}
-.checkoutNames span{padding:6px 10px;border-radius:8px;border:1px solid #eae6e1;background:#fff;color:#706963;font-size:11px}
+.checkoutNames>span{padding:6px 10px;border-radius:8px;border:1px solid #eae6e1;background:#fff;color:#706963;font-size:11px}
 .checkoutGate a{font-size:12px;font-weight:800;color:#b5523b;text-decoration:none;justify-self:start}
 @media(max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}.intro{padding:24px}.intro h2{font-size:19px}.steps{padding:18px}}

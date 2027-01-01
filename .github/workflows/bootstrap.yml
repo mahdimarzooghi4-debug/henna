@@ -745,8 +745,10 @@ jobs:
         run: |
           npm run web:build
           node tests/web-landing-review-cart-browser.mjs
+          node tests/web-buyer-header-account-browser.mjs
           node tests/web-preview-comparison-ranking.mjs
           node tests/review-checkout-local.mjs
+          node tests/review-checkout-address.mjs
           node tests/review-catalog-projection.mjs
           node tests/published-catalog-presentation.mjs
           node tests/web-review-catalog-browser.mjs
@@ -757,7 +759,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hana-landing-review-cart-visuals
-          path: artifacts/henna-landing-review/*.png
+          path: |
+            artifacts/henna-landing-review/*.png
+            artifacts/henna-header-account/*.png
           if-no-files-found: error
           retention-days: 7
 
