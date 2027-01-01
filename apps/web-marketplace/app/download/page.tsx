@@ -10,6 +10,7 @@ const entries = [
     title: "اپلیکیشن خریدار حنا",
     description: "دسترسی به بازارگاه و بخش‌های خرید حنا از تلفن همراه.",
     android: buyerAndroidPreview.apk,
+    version: buyerAndroidPreview.version,
     details: buyerAndroidPreview.details,
     ios: "/install/buyer",
   },
@@ -19,6 +20,7 @@ const entries = [
     title: "اپلیکیشن فروشنده حنا",
     description: "دسترسی به پیشخوان و امکانات فروشندگی حنا از تلفن همراه.",
     android: sellerAndroidPreview.apk,
+    version: sellerAndroidPreview.version,
     details: sellerAndroidPreview.details,
     ios: "/install/seller",
   },
@@ -57,7 +59,7 @@ export default function DownloadAppPage() {
                     نصب برای آیفون (PWA)
                   </a>
                 </div>
-                <p className={styles.platformHelp}>اندروید: فایل APK آزمایشی | آیفون: نصب نسخه وب از Safari</p>
+                <p className={styles.platformHelp}>اندروید: نسخه آزمایشی {app.version.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])} | آیفون: نصب نسخه وب از Safari</p>
                 {app.role === "buyer" && (
                   <p className={styles.buyerHint}>نسخه آزمایشی خریدار از آخرین بسته تأییدشده. در صورت نمایش «Problem parsing package»، ابتدا از کامل بودن دانلود مطمئن شوید؛ دانلود مجدد الزاماً مشکل ناسازگاری گوشی را رفع نمی‌کند.</p>
                 )}

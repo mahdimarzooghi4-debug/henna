@@ -436,19 +436,19 @@ export function BuyerBrowse({
     <main dir="rtl" className={catalogStyles.page} data-testid="published-catalog">
       <div className={catalogStyles.container}>
       <div className={catalogStyles.intro} data-testid={initialCategoryName?"landing-category-intro":undefined}><div><h1>{initialCategoryName||"همه کالاها"}</h1><p>کالاهای منتشرشده در حنا</p></div></div>
-      <section className={catalogStyles.categoryCard} aria-labelledby="published-categories-heading">
+      {categories.status==="ok" && visualCategories.length>0 && <section className={catalogStyles.categoryCard} aria-labelledby="published-categories-heading">
         <div className={catalogStyles.headingRow}><h2 id="published-categories-heading">دسته‌بندی‌ها</h2>
           <button className={catalogStyles.textAction} type="button" disabled={categories.status!=="ok"} onClick={()=>chooseCategory(null)}>همه دسته‌بندی‌ها</button>
         </div>
-        {categories.status === "ok" && visualCategories.length > 0 ? <div className={catalogStyles.categories} data-testid="published-category-visuals">
+        <div className={catalogStyles.categories} data-testid="published-category-visuals">
           {visualCategories.map(({category,image})=><button key={category.id} type="button" className={catalogStyles.category}
             data-category-id={category.id} aria-pressed={selected===category.id||additionalCategories.includes(category.id)}
             onClick={()=>chooseCategory(selected===category.id&&!additionalCategories.length?null:category.id)}>
             {image&&<span className={catalogStyles.categoryImage}><Image src={"/landing/"+image} alt="" width={100} height={100} unoptimized /></span>}
             <strong>{category.name}</strong>
           </button>)}
-        </div>:<p className={catalogStyles.disclosure} role="status">{categories.status==="loading"?"در حال دریافت دسته‌بندی‌ها…":categories.status==="unavailable"?"دریافت دسته‌بندی‌ها تأیید نشد.":"هنوز دسته‌بندی قابل نمایش در حنا ثبت نشده است."}</p>}
-      </section>
+        </div>
+      </section>}
       <div className={styles.layout}>
         <aside className={styles.filters} aria-labelledby="buyer-filter-title">
           <div className={catalogStyles.headingRow}><h2 id="buyer-filter-title">فیلترها</h2><Link className={catalogStyles.textAction} href="/products">پاک‌کردن فیلترها</Link></div>
