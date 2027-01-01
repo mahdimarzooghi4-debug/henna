@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { FormField } from "../../../components/form-field";
 import { normalizeDigits, toPersianDigits } from "../../../lib/normalize-digits";
 import { RegistrationProgress } from "./registration-progress";
@@ -141,6 +142,7 @@ export function RegistrationPreview() {
             {stage === 8 && <div className="seller-review__card" role="status">
               <h3>درخواست نمونه ثبت شد</h3>
               <p>این صرفاً نمایش وضعیت است؛ هیچ درخواست واقعی برای فروشندگی ارسال نشده و هیچ حسابی فعال نشده است.</p>
+              <Link href="/seller?mode=preview" className="primary-button">مشاهده پنل فروشگاه نمونه (نمایشی)</Link>
             </div>}
           </div>
           {error && <p role="alert" className="form-status form-status--error">{error}</p>}

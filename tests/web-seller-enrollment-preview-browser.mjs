@@ -56,6 +56,7 @@ try {
     assert.equal(await page.locator("[aria-current=step]").count(), 1);
   }
   await page.getByRole("heading", { name: "درخواست نمونه ثبت شد" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "مشاهده پنل فروشگاه نمونه (نمایشی)" }).getAttribute("href"), "/seller?mode=preview");
   assert.equal(apiCount, 0, "preview must never use real APIs");
   assert.deepEqual(errors, []);
   const storage = await page.evaluate(() => ({ session: sessionStorage.length, local: localStorage.length }));
