@@ -91,6 +91,24 @@ public sealed class SellerRegistrationApiTests
             (await anon.PutAsJsonAsync(url, draft)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await first.GetAsync(url)).StatusCode);
 
+        // Enrollment can display the signed-in account's verified mobile before
+        // a draft exists, but there is no caller-controlled account selector.
+        var contactUrl = url + "/verified-contact";
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anon.GetAsync(contactUrl)).StatusCode);
+        foreach (var (client, phone) in new[] { (first, firstPhone), (second, secondPhone) })
+        {
+            using var contact = await client.GetAsync(contactUrl);
+            Assert.Equal(HttpStatusCode.OK, contact.StatusCode);
+            Assert.Equal("no-store", contact.Headers.GetValues("Cache-Control").Single());
+            using var contactBody = JsonDocument.Parse(await contact.Content.ReadAsStringAsync());
+            Assert.Equal(phone, contactBody.RootElement.GetProperty("phone").GetString());
+            Assert.Single(contactBody.RootElement.EnumerateObject());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await second.GetAsync(contactUrl + "?accountId=" + firstId)).StatusCode);
+
+
         Assert.Equal(HttpStatusCode.BadRequest,
             (await first.PutAsJsonAsync(url, new
             {

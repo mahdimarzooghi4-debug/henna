@@ -9,6 +9,7 @@ import { sellerPanelRedirectForStatus } from "../../lib/seller-panel-access-redi
 import { SellerCommerceOperations } from "./commerce-operations";
 import { SellerBusinessOperations } from "./business-operations";
 import { SellerMonoPackaging } from "./mono-packaging-operations";
+import { ReviewSellerSections, reviewSellerReport } from "./review-seller-sections";
 
 type SellerAccess = {
   sellerAccess: true;
@@ -76,13 +77,21 @@ function offeringLabel(value: SellerAccess["offeringType"]) {
   return "کالا و خدمت";
 }
 
-export function SellerDashboardView() {
+const reviewSeller: SellerAccess = {
+  sellerAccess:true, sellerPanelEnabled:true, trackingCode:"نمونه آزمایشی",
+  activatedAtUtc:"2026-12-01T08:00:00Z", storeName:"فروشگاه نمونه حنا",
+  businessName:"کسب‌وکار نمونه حنا", displayName:"مدیر نمونه", jobTitle:"مدیر فروشگاه",
+  offeringType:"BOTH",capabilities:{dashboard:true,orders:true,listings:true,serviceListings:true,
+    inventory:true,pricing:true,settlements:true,reports:true},
+};
+
+export function SellerDashboardView({review=false}:{review?:boolean}) {
   const [state, setState] = useState<
     | { kind: "loading" }
     | { kind: "ready"; value: SellerAccess; actor:string }
     | { kind: "denied"; message: string }
-  >({ kind: "loading" });
-  const [summary,setSummary]=useState<StaffReport|null>(null);
+  >(review?{kind:"ready",value:reviewSeller,actor:"review-only"}:{ kind: "loading" });
+  const [summary,setSummary]=useState<StaffReport|null>(review?reviewSellerReport:null);
   const [activeNav,setActiveNav]=useState<SellerNavLabel>("داشبورد");
   const [navExpanded,setNavExpanded]=useState(false);
   useEffect(()=>{
@@ -106,9 +115,10 @@ export function SellerDashboardView() {
     return()=>cancelAnimationFrame(frame);
   },[activeNav,state.kind]);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
-  async function logout(){if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
+  async function logout(){if(review){window.location.assign("/");return;}if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
   useEffect(() => {
+    if(review)return;
     const controller = new AbortController();
     void (async()=>{
       const actor=await resolveBuyerAccount(controller.signal);
@@ -143,21 +153,21 @@ export function SellerDashboardView() {
         });
     });
     return () => controller.abort();
-  }, []);
+  }, [review]);
 
   useEffect(()=>{
-    if(state.kind!=="ready")return;
+    if(review||state.kind!=="ready")return;
     const actor=state.actor;let active=true;
     const verify=()=>{if(document.visibilityState!=="visible")return;void resolveBuyerAccount().then(id=>{if(active&&id!==actor)setState({kind:"denied",message:"حساب کاربری تغییر کرده است؛ دوباره وارد پنل شوید."});}).catch(()=>{if(active)setState({kind:"denied",message:"نشست قابل تأیید نیست؛ دوباره تلاش کنید."});});};
     document.addEventListener("visibilitychange",verify);window.addEventListener("focus",verify);
     return()=>{active=false;document.removeEventListener("visibilitychange",verify);window.removeEventListener("focus",verify);};
-  },[state]);
+  },[state,review]);
   useEffect(()=>{
-    if(state.kind!=="ready"||!state.value.capabilities.reports)return;
+    if(review||state.kind!=="ready"||!state.value.capabilities.reports)return;
     const abort=new AbortController();setSummary(null);
     void staffGet<StaffReport>("seller","report",abort.signal,state.actor).then(v=>{if(!abort.signal.aborted)setSummary(v);}).catch(()=>{});
     return()=>abort.abort();
-  },[state]);
+  },[state,review]);
   if (state.kind === "loading") {
     return (
       <main className="seller-panel-gate">
@@ -199,7 +209,7 @@ export function SellerDashboardView() {
     return [label, connected, group, icon] as const;
   });
   return (
-    <main className="seller-panel">
+    <main className="seller-panel" data-testid={review?"review-seller-panel":undefined}>
       <aside className="seller-panel__sidebar seller-panel__sidebar--polished">
         <div className="seller-panel__identity">
           <div className="seller-panel__brand">
@@ -218,7 +228,7 @@ export function SellerDashboardView() {
             </div>
             <div className="seller-panel__store-text">
               <strong title={seller.businessName}>{seller.businessName}</strong>
-              <p>{seller.storeName} <span className="seller-panel__live-dot" aria-label="فعال"/></p>
+              <p>{seller.storeName} <span className="seller-panel__live-dot" aria-label={review?"نمونه":"فعال"}/></p>
             </div>
           </div>
         </div>
@@ -252,7 +262,7 @@ export function SellerDashboardView() {
                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M10 17l-5-5 5-5M5 12h12M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4"/>
               </svg>
-              <span>{logoutBusy?"در حال خروج…":"خروج از حساب"}</span>
+              <span>{review?"خروج از پیش‌نمایش":logoutBusy?"در حال خروج…":"خروج از حساب"}</span>
             </button>
             {logoutError&&<p role="alert">{logoutError}</p>}
           </div>
@@ -271,14 +281,18 @@ export function SellerDashboardView() {
             </p>
           </div>
           <Link className="auth-card__secondary"
-            href="/seller/register/status">
+            href={review?"/seller/register?mode=preview":"/seller/register/status"}>
             وضعیت ثبت‌نام
           </Link>
         </header>
 
+        {review&&<section className="seller-panel__notice" role="status" data-testid="review-seller-disclosure">
+          <strong>حساب فروشنده نمونه — پیش‌نمایش آزمایشی و فقط‌خواندنی</strong>
+          <p>تمام اطلاعات و مبالغ این صفحه ساختگی‌اند؛ هیچ حساب، سفارش، ثبت کالا، تسویه یا تغییر واقعی انجام نمی‌شود.</p>
+        </section>}
         <section className="seller-panel__business-card">
           <div>
-            <span>کسب‌وکار فعال</span>
+            <span>{review?"کسب‌وکار نمونه":"کسب‌وکار فعال"}</span>
             <h2>{seller.businessName}</h2>
             <p>{seller.storeName}</p>
           </div>
@@ -289,7 +303,7 @@ export function SellerDashboardView() {
             </div>
             <div>
               <dt>وضعیت فروشندگی</dt>
-              <dd className="seller-panel__active">فعال</dd>
+              <dd className="seller-panel__active">{review?"نمونه":"فعال"}</dd>
             </div>
             <div>
               <dt>کد پیگیری</dt>
@@ -302,6 +316,7 @@ export function SellerDashboardView() {
                   {new Intl.DateTimeFormat("fa-IR", {
                     dateStyle: "medium",
                     timeStyle: "short",
+                    ...(review?{timeZone:"Asia/Tehran"}:{})
                   }).format(new Date(seller.activatedAtUtc))}
                 </time>
               </dd>
@@ -312,8 +327,9 @@ export function SellerDashboardView() {
         {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__summary">
           {([["سفارش‌های جدید",summary?.paid],["در حال آماده‌سازی",summary?.preparing],["نیازمند رسیدگی",summary?.openIncidents],["سفارش‌های تحویل‌شده",summary?.collected]] as const).map(([label,count])=><article className="seller-panel__capability" key={label}><p>{label}</p><strong style={{fontSize:24,color:"#1C3F3A"}}>{typeof count==="number"?new Intl.NumberFormat("fa-IR").format(count):"—"}</strong></article>)}
         </section>}
-        {seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} autoActivate={activeNav==="سفارش‌ها"} />}
-        {seller.capabilities.orders && (
+        {review&&<ReviewSellerSections/>}
+        {!review&&seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} autoActivate={activeNav==="سفارش‌ها"} />}
+        {!review&&seller.capabilities.orders && (
           <SellerBusinessOperations
             actor={state.actor}
             focus={activeNav==="کالاها و خدمات"?"catalog":activeNav==="موجودی و دسترس‌پذیری"?"inventory":activeNav==="قیمت‌گذاری"?"pricing":activeNav==="تسویه‌حساب‌ها"?"settlements":activeNav==="گزارش‌ها"?"reports":activeNav==="اعلان‌ها"?"notifications":activeNav==="پشتیبانی"?"support":null}
@@ -324,9 +340,9 @@ export function SellerDashboardView() {
           />
         )}
 
-        {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && (activeNav==="داشبورد"||activeNav==="کالاها و خدمات") && <SellerMonoPackaging />}
+        {!review&&seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && (activeNav==="داشبورد"||activeNav==="کالاها و خدمات") && <SellerMonoPackaging />}
 
-        <SellerProfileDetails actor={state.actor} supportEnabled={seller.capabilities.orders}/>
+        {!review&&<SellerProfileDetails actor={state.actor} supportEnabled={seller.capabilities.orders}/>}
 
         <section className="seller-panel__capabilities"
           aria-labelledby="seller-capabilities-heading">
@@ -352,13 +368,13 @@ export function SellerDashboardView() {
                   <span className={ready
                     ? "seller-panel__capability-state seller-panel__capability-state--ready"
                     : "seller-panel__capability-state"}>
-                    {ready ? "فعال" : "هنوز متصل نشده"}
+                    {ready ? (review?"نمونه":"فعال") : "هنوز متصل نشده"}
                   </span>
                   <p>
                     {serviceOnlyAvailability
                       ? "برای خدمات، زمان و شرایط دسترس‌پذیری را مشخص کنید."
                       : ready
-                        ? "آماده استفاده"
+                        ? (review?"قابل مشاهده در پیش‌نمایش":"آماده استفاده")
                         : "این بخش فعلاً در دسترس نیست."}
                   </p>
                 </article>
@@ -367,7 +383,7 @@ export function SellerDashboardView() {
         </section>
 
         <section className="seller-panel__notice">
-          <strong>دسترسی فروشندگی فعال است.</strong>
+          <strong>{review?"پیش‌نمایش فروشندگی؛ دسترسی واقعی فعال نشده است.":"دسترسی فروشندگی فعال است."}</strong>
           <p>
             
             {seller.capabilities.orders

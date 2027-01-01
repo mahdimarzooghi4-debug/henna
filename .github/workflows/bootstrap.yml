@@ -638,6 +638,8 @@ jobs:
         run: node --experimental-strip-types --test tests/web-seller-field-merge-smoke.mjs
       - name: Test seller input error recovery and unsaved draft guard
         run: node --experimental-strip-types --test tests/web-seller-edit-safety-smoke.mjs
+      - name: Test authenticated seller enrollment contact and split-form compatibility
+        run: node --experimental-strip-types --test tests/web-seller-enrollment-contact.mjs
       - name: Test optional seller city reference via genuine public geography gateway
         run: node --experimental-strip-types --test tests/web-seller-location-reference-smoke.mjs
       - name: Verify public geography Next gateway over isolated CI HTTPS
@@ -744,9 +746,13 @@ jobs:
           NEXT_PUBLIC_HANA_LANDING_CART_PREVIEW: 'true'
         run: |
           npm run web:build
+          node tests/web-seller-enrollment-preview-browser.mjs
+          node tests/web-seller-review-browser.mjs
           node tests/web-landing-review-cart-browser.mjs
+          node tests/web-buyer-header-account-browser.mjs
           node tests/web-preview-comparison-ranking.mjs
           node tests/review-checkout-local.mjs
+          node tests/review-checkout-address.mjs
           node tests/review-catalog-projection.mjs
           node tests/published-catalog-presentation.mjs
           node tests/web-review-catalog-browser.mjs
@@ -757,7 +763,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hana-landing-review-cart-visuals
-          path: artifacts/henna-landing-review/*.png
+          path: |
+            artifacts/henna-landing-review/*.png
+            artifacts/henna-header-account/*.png
+            artifacts/seller-web-pages/enrollment-preview-*.png
+            artifacts/henna-seller-review/*.png
           if-no-files-found: error
           retention-days: 7
 
@@ -1088,10 +1098,10 @@ jobs:
             --notes "Experimental Android preview APKs built and emulator-tested by CI. Both APKs are CI-only debug-signed and are NOT production/store releases. SHA-256 checksums are attached. Do not use for real commerce or production operations." \
             --prerelease
 
-  publish-owner-review-preview-20270101:
+  publish-owner-review-preview-20270101-v2:
     # The owner explicitly requested both new APKs on the existing review website.
     # Only this exact first-party PR can publish; no production release or credentials.
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 381 && github.event.pull_request.head.ref == 'feat/henna-owner-review-unified-20270101' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 382 && github.event.pull_request.head.ref == 'feat/owner-review-integrated-20270101' && github.event.pull_request.head.repo.full_name == github.repository }}
     needs: [backend, web, mobile, android-native-links]
     runs-on: ubuntu-latest
     permissions:
@@ -1112,7 +1122,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=hana-review-20270101-v1
+          tag=hana-review-20270101-v2
           # Never overwrite an existing review release.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Pinned preview release already exists; refusing overwrite"
@@ -1131,7 +1141,7 @@ jobs:
           printf '%s\n' "$HEAD_SHA" > dist/SOURCE_COMMIT.txt
           gh release create "$tag" dist/hana-buyer-preview.apk dist/hana-seller-preview.apk dist/SHA256SUMS.txt dist/SOURCE_COMMIT.txt \
             --repo "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --prerelease \
-            --title "Henna Android owner review 0.1.1 (Debug)" \
+            --title "Henna Android owner review 0.1.1 — v2 (Debug)" \
             --notes "Buyer and seller Android preview APKs built and installed-tested by CI at $HEAD_SHA (run $GITHUB_RUN_ID). Debug-signed for owner review only, not production/store releases. SHA-256 checksums and exact source commit attached. No real payments or commerce."
 
   publish-buyer-figma-android-preview:

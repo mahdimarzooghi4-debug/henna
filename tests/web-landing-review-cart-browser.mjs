@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 const base="http://127.0.0.1:3031";
+const mapTile=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=","base64");
 let web,browser,logs="";
 async function start(){
  web=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3031","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",HANA_BUYER_REVIEW_TEST:"1"}});
@@ -17,6 +18,7 @@ try{
  for(const width of [1440,1024,390,320]){
   const context=await browser.newContext({locale:"fa-IR",viewport:{width,height:900}});
   try{
+   await context.route("https://tile.openstreetmap.org/**",route=>route.fulfill({status:200,contentType:"image/png",body:mapTile}));
    const page=await context.newPage();const mutations=[];const errors=[];
    page.on("pageerror",e=>errors.push(e.message));
    page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&!["GET","HEAD","OPTIONS"].includes(r.method()))mutations.push(r.url())});
@@ -108,6 +110,19 @@ try{
    await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
    await page.getByTestId("preview-checkout-layout").waitFor();
    assert.equal(new URL(page.url()).pathname,"/buyer/checkout");
+   // Provider identity is complete, readable and uniform at every checkout viewport.
+   // The logos are local artwork; visual branding must not enable a payment method.
+   const identities=page.getByTestId("bnpl-provider-identity");
+   assert.equal(await identities.count(),3);
+   for(const [name,asset] of [["اسنپ‌پی","snapppay.webp"],["دیجی‌پی","digipay.png"],["تارا","tara.png"]]){
+    const identity=identities.filter({hasText:name});
+    assert.equal(await identity.getByText(name,{exact:true}).isVisible(),true);
+    const logo=identity.locator("img");
+    const rendered=await logo.evaluate(async img=>{await img.decode();const box=img.getBoundingClientRect();return {src:new URL(img.currentSrc).pathname,width:box.width,height:box.height,natural:img.naturalWidth};});
+    assert.equal(rendered.src,"/landing/providers/"+asset);
+    assert.equal(rendered.width,48);assert.equal(rendered.height,32);assert.ok(rendered.natural>0);
+    assert.equal(await page.getByRole("checkbox",{name:"پرداخت با "+name,exact:true}).isDisabled(),true);
+   }
    await page.getByRole("button",{name:"مشاهده فاکتور",exact:true}).click();
    const invoicePanel=page.getByTestId("preview-checkout-invoice");
    await invoicePanel.waitFor();
@@ -129,10 +144,18 @@ try{
    await page.getByRole("radio",{name:"ارسال با پیک"}).check();
    assert.equal(await page.getByRole("button",{name:"ثبت سفارش",exact:true}).isDisabled(),true);
    await page.getByRole("button",{name:"افزودن آدرس جدید"}).click();
-   await page.getByLabel("عنوان آدرس").fill("خانه نمونه");
+   await page.getByLabel("عنوان آدرس",{exact:true}).fill("خانه نمونه");
    await page.getByLabel("نشانی کامل").fill("نشانی آزمایشی تهران");
    await page.getByRole("button",{name:"ذخیره آدرس"}).click();
+   await page.getByText("نام آدرس، نشانی کامل، نام گیرنده، شماره همراه نمونه و موقعیت روی نقشه را کامل کنید.").waitFor();
+   await page.getByRole("button",{name:"باز کردن نقشه"}).click();
+   const sampleMap=page.getByRole("application",{name:"انتخاب موقعیت نمونه روی نقشه"});await sampleMap.waitFor();await sampleMap.evaluate(el=>Promise.all([...el.querySelectorAll("img")].map(image=>image.decode())));
+   const sampleMapBox=await sampleMap.boundingBox();assert.ok(sampleMapBox);await sampleMap.click({position:{x:sampleMapBox.width*.58,y:sampleMapBox.height*.45}});
+   await page.getByRole("button",{name:"ذخیره آدرس"}).click();
    await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+   assert.equal(await page.getByRole("button",{name:"ویرایش یا تغییر آدرس"}).isVisible(),true);
+   assert.equal(await page.getByRole("button",{name:"افزودن آدرس جدید"}).isVisible(),false);
+   const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("henna:review-addresses:v1")));assert.equal(saved[0].isDefault,true);assert.equal(typeof saved[0].latitude,"number");assert.equal(typeof saved[0].longitude,"number");
    assert.equal(await page.getByRole("button",{name:"ثبت سفارش",exact:true}).isEnabled(),true);
    assert.equal(await page.getByTestId("preview-checkout-total").textContent(),"۷۴۵٬۰۰۰ تومان");
    if(width===1440||width===390)await page.getByTestId("preview-checkout-layout").screenshot({path:"artifacts/henna-landing-review/checkout-"+width+".png",animations:"disabled"});
@@ -185,8 +208,10 @@ try{
     await page.getByRole("checkbox",{name:"مشتری حقوقی"}).check();
     await page.getByText(/شرکت ثبت‌شده در پیش‌نمایش: شرکت آزمایشی حنا/).waitFor();
     await page.getByRole("radio",{name:"ارسال با پیک"}).check();
-    await page.getByRole("radio",{name:/خانه نمونه/}).check();
     await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+    assert.equal(await page.getByRole("radio",{name:/خانه نمونه/}).isVisible(),false);
+    await page.getByRole("button",{name:"ویرایش یا تغییر آدرس"}).click();
+    assert.equal(await page.getByRole("radio",{name:/خانه نمونه/}).isChecked(),true);
     await page.getByRole("radio",{name:"تحویل حضوری از فروشگاه"}).check();
     assert.equal(await page.getByTestId("preview-pickup-info").isVisible(),true);
     assert.equal(await page.getByTestId("preview-courier-fields").count(),0);

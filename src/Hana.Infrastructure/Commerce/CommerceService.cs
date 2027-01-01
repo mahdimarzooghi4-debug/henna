@@ -154,6 +154,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     template=purpose switch {"PURCHASE_THANK_YOU"=>"ممنون که از حنا خرید کردید. با همراهی شما برای حمایت اجتماعی تلاش می‌کنیم.",
      "SUPPORT_OUTCOME"=>"نتیجه رسیدگی به درخواست شما در حساب حنا ثبت شد.",
      "MONTHLY_REPORT_PUBLISHED"=>"گزارش ماهانه حنا منتشر شد. گزارش را در حساب خود مشاهده کنید.",
+     "ORGANIZATION_ONBOARDING_APPROVED"=>"درخواست همکاری سازمان شما تأیید اولیه شد. برای تکمیل مدارک، با همان شماره موبایل تأییدشده وارد پنل حنا شوید: https://hennamarket.ir/organization/onboarding",
      _=>throw new ArgumentException("SMS purpose.")}}),CreatedAtUtc=clock.UtcNow});
  }
  private void Transfer(Guid resource,string debit,string credit,long amount,string fundKind) {
@@ -497,7 +498,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await Permission(actor,"FINANCE",ct);var expiry=Utc(x,"expiresAtUtc");if(expiry<=clock.UtcNow)throw new ArgumentException("Expiry.");var categories=x.GetProperty("categoryIds").EnumerateArray().Select(p=>p.GetGuid()).Distinct().ToList();if(categories.Count is <1 or >100)throw new ArgumentException("Categories.");
   if(await catalog.Categories.CountAsync(c=>categories.Contains(c.Id)&&c.State==PublicationStates.Published,ct)!=categories.Count)throw new ArgumentException("Categories.");
   var programKind=OptionalText(x,"programKind")??"SUPPORTIVE";if(programKind is not("SUPPORTIVE" or "WELFARE"))throw new ArgumentException("Program kind.");
-  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType is not("SUPPORTIVE" or "COMMERCIAL"))throw new CommerceConflict("ORGANIZATION_TYPE_REQUIRED");if(programKind=="SUPPORTIVE"&&record.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
+  Guid? organization=null;if(x.TryGetProperty("organizationId",out var org)&&org.ValueKind!=JsonValueKind.Null){organization=org.GetGuid();var record=await Get<CommerceOrganization>(organization.Value,"ORGANIZATION",ct);if(record.CooperationType is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH"))throw new CommerceConflict("ORGANIZATION_TYPE_REQUIRED");if(programKind=="SUPPORTIVE"&&record.CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");}
   var fundingOrigin=Text(x,"fundingOrigin");var allocationMode=Text(x,"allocationMode");
   if(fundingOrigin is not("HANA" or "ORGANIZATION")||allocationMode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Allocation policy.");
   if(programKind=="WELFARE"&&(organization is null||fundingOrigin!="ORGANIZATION"||allocationMode!="ORGANIZATION_DEFINED"))throw new CommerceConflict("WELFARE_ORGANIZATION_FUNDING_REQUIRED");
@@ -509,7 +510,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  private async Task<object> Allocate(Guid actor,JsonElement x,CancellationToken ct) {
   await Permission(actor,"FINANCE",ct);var program=await Get<CreditProgram>(Id(x,"programId"),"PROGRAM",ct);if(program.ExpiresAtUtc<=clock.UtcNow)throw new CommerceConflict("PROGRAM_EXPIRED");
   if(program.ProgramKind is not(null or "SUPPORTIVE"))throw new CommerceConflict("WELFARE_FUNDING_NOT_CONFIGURED");
-  if(program.OrganizationId is Guid scopedOrg&&(await Get<CommerceOrganization>(scopedOrg,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(program.OrganizationId is Guid scopedOrg&&(await Get<CommerceOrganization>(scopedOrg,"ORGANIZATION",ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   if(program.AllocationMode is not(null or "HANA_MODEL")||program.FundingOrigin is not(null or "HANA" or "ORGANIZATION"))throw new CommerceConflict("ALLOCATION_MODE_MISMATCH");
   var runtime=await allocationRuntimeProfile.CurrentAsync(ct);var profile=runtime.Profile;
   var beneficiaries=x.GetProperty("beneficiaries").EnumerateArray().ToArray();if(beneficiaries.Length is <1 or >500)throw new ArgumentException("Beneficiaries.");var pool=Money(x,"poolRial");if(pool>program.UnallocatedRial)throw new CommerceConflict("PROGRAM_FUNDS_INSUFFICIENT");
@@ -532,7 +533,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(program.ProgramKind!="SUPPORTIVE"||program.FundingOrigin!="ORGANIZATION"||
      program.AllocationMode!="ORGANIZATION_DEFINED"||program.OrganizationId is not Guid organizationId)
    throw new CommerceConflict("ORGANIZATION_DEFINED_ALLOCATION_NOT_AUTHORIZED");
-  if((await Get<CommerceOrganization>(organizationId,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")
+  if((await Get<CommerceOrganization>(organizationId,"ORGANIZATION",ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))
    throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   var approvalReference=Text(x,"approvalReference",1000);
   var rows=x.GetProperty("beneficiaries").EnumerateArray().ToArray();
@@ -927,7 +928,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
  }
  private async Task<object> ClassifyOrganization(Guid actor,JsonElement x,CancellationToken ct) {
   await Admin(actor,ct);var current=await Get<CommerceOrganization>(Id(x,"organizationId"),"ORGANIZATION",ct);var type=Text(x,"cooperationType");
-  if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");
+  if(type is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH"))throw new ArgumentException("Organization type.");
   // Historical classifications and funding provenance require separate audited review, not a toggle.
   if(current.CooperationType!=null&&current.CooperationType!=type)throw new CommerceConflict("ORGANIZATION_TYPE_ALREADY_CLASSIFIED");
   if(type=="COMMERCIAL"&&(await All<CreditProgram>("PROGRAM",ct)).Any(p=>p.OrganizationId==current.Id))throw new CommerceConflict("ORGANIZATION_LEGACY_PROGRAM_REVIEW_REQUIRED");
@@ -939,7 +940,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var role=Text(x,"role");if(role is not("MANAGER" or "BENEFICIARY"))throw new ArgumentException("Organization role.");
   var group=OptionalText(x,"memberGroup");
   if(role=="MANAGER"&&group!=null||role=="BENEFICIARY"&&group is not("EMPLOYEE" or "SUPPORT_RECIPIENT"))throw new ArgumentException("Member group.");
-  if(group=="SUPPORT_RECIPIENT"&&organization.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(group=="SUPPORT_RECIPIENT"&&organization.CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   if(role=="MANAGER"&&!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==account&&a.PhoneVerifiedAtUtc!=null,ct))throw new CommerceConflict("MANAGER_PHONE_NOT_VERIFIED");var old=(await All<OrganizationMembership>("MEMBERSHIP",ct)).SingleOrDefault(m=>m.OrganizationId==orgId&&m.AccountId==account&&m.Role==role);
   if(old?.MemberGroup!=null&&old.MemberGroup!=group)throw new CommerceConflict("MEMBER_GROUP_ALREADY_CLASSIFIED");var entry=await EnrollmentForMembership(actor,orgId,account,role,group,x,ct);if(entry is not null&&old!=null)throw new CommerceConflict("ENROLLMENT_MEMBER_ALREADY_LINKED");var m=new OrganizationMembership(old?.Id??Guid.NewGuid(),orgId,account,role,group);await Put(m.Id,account,"MEMBERSHIP",m,ct);if(entry!=null)await UpdateEnrollmentMembership(entry,m,ct);return m;
  }

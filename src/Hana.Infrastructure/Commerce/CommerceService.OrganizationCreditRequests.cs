@@ -22,8 +22,8 @@ public sealed partial class CommerceService
  private static object OrgPlanPublic(OrganizationPlanRequest p)=>new{id=p.Id,organizationId=p.OrganizationId,name=p.Name,programKind=p.ProgramKind,fundingOrigin=p.FundingOrigin,allocationMode=p.AllocationMode,requestedRial=p.RequestedRial,durationDays=p.DurationDays,categoryIds=p.CategoryIds,state=p.State,version=p.Version,createdAtUtc=p.CreatedAtUtc,updatedAtUtc=p.UpdatedAtUtc,expiresAtUtc=p.ExpiresAtUtc,reviewNote=p.ReviewNote,programId=p.ProgramId,fundingNote=p.FundingNote};
  private static object OrgAllocationPublic(OrganizationAllocationRequest a)=>new{id=a.Id,organizationId=a.OrganizationId,programId=a.ProgramId,lines=a.Lines.Select(l=>new{membershipId=l.MembershipId,amountRial=l.AmountRial}),totalRial=a.TotalRial,state=a.State,version=a.Version,createdAtUtc=a.CreatedAtUtc,updatedAtUtc=a.UpdatedAtUtc,reviewNote=a.ReviewNote};
  private static void EnsureRequestedPolicy(CommerceOrganization org,string kind,string origin,string mode){
-  if(org.CooperationType is not("SUPPORTIVE" or "COMMERCIAL")||kind is not("SUPPORTIVE" or "WELFARE")||origin is not("HANA" or "ORGANIZATION")||mode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Plan policy.");
-  if(kind=="SUPPORTIVE"&&org.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(org.CooperationType is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH")||kind is not("SUPPORTIVE" or "WELFARE")||origin is not("HANA" or "ORGANIZATION")||mode is not("HANA_MODEL" or "ORGANIZATION_DEFINED"))throw new ArgumentException("Plan policy.");
+  if(kind=="SUPPORTIVE"&&org.CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   if(origin=="HANA"&&mode!="HANA_MODEL")throw new CommerceConflict("HANA_MODEL_REQUIRED");
   if(kind=="WELFARE"&&(origin!="ORGANIZATION"||mode!="ORGANIZATION_DEFINED"))throw new CommerceConflict("WELFARE_ORGANIZATION_FUNDING_REQUIRED");
  }
