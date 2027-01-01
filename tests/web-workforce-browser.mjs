@@ -258,10 +258,11 @@ try{
  await page.getByRole("heading",{name:"سازمان‌های حنا",exact:true}).waitFor();await page.getByText("سازمان نیکوکاری فعال",{exact:true}).waitFor();
  assert.ok(await page.getByRole("row").filter({hasText:"سازمان نیکوکاری فعال"}).getByText("هر دو",{exact:true}).count());
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-directory-desktop.png"});
- await page.getByLabel("نوع همکاری",{exact:true}).selectOption("BOTH");
+ const directoryTypeFilter=page.locator("select").filter({has:page.locator("option[value=UNCLASSIFIED]")});
+ await directoryTypeFilter.selectOption("BOTH");
  await page.getByText("شرکت بهار",{exact:true}).waitFor({state:"hidden"});
  assert.equal(await page.getByText("سازمان نیکوکاری فعال",{exact:true}).count(),1);
- await page.getByLabel("نوع همکاری",{exact:true}).selectOption("ALL");
+ await directoryTypeFilter.selectOption("ALL");
  await page.getByText("شرکت بهار",{exact:true}).waitFor();
  await page.getByRole("button",{name:"تعریف سازمان جدید",exact:true}).click();await page.getByLabel("نام سازمان *",{exact:true}).fill("شرکت تازه");await page.getByLabel("نام و نام خانوادگی نماینده *").fill("سارا احمدی");await page.getByLabel("موبایل احراز‌شده نماینده *").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی نماینده",exact:true}).click();await page.getByText("حساب احراز‌شده نماینده",{exact:false}).waitFor();await page.getByLabel("تعداد افراد",{exact:true}).fill("۲۵۰");await page.getByLabel("مرجع توافق اولیه *").fill("توافق نمونه");
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-register-desktop.png"});await page.getByRole("button",{name:"ثبت اولیه سازمان",exact:true}).click();await page.getByText("تأیید اولیه ثبت شد.",{exact:false}).waitFor();
