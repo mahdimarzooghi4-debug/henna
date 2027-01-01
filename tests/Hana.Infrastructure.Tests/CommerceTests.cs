@@ -1017,7 +1017,7 @@ public sealed class CommerceTests
  // synthetic handler. No dispatch, provider credential or external network.
  var deliveryId=Guid.NewGuid();
  var original=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==orderId)).Body)!;
- var trackingOrder=original with{Id=deliveryId,FulfillmentMode="DELIVERY",State="PAID",RefundState="NONE",Version=1,ReceivedAtUtc=null,HandoffAtUtc=null};
+ var trackingOrder=original with{Id=deliveryId,FulfillmentMode="DELIVERY",State="PAID",RefundState="NONE",Version=1,ReceivedAtUtc=null,HandoffAtUtc=null,TrackingCode=null,InvoiceNumber=null};
  var trackingDoc=new CommerceDocument{Id=deliveryId,OwnerId=buyer,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(trackingOrder)};
  const string trackingRequest="drq_2e23456789abcdef0123456789abcdef";
  const string trackingMission="mis_2e23456789abcdef0123456789abcdef";
@@ -2298,8 +2298,8 @@ public sealed class CommerceTests
  // A new synthetic collected order uses the existing checkout-generated order
  // shape. Only the payout cycle's independent persistence is exercised here.
  var payoutOrderTemplate=(await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER").ToListAsync()).Select(d=>JsonSerializer.Deserialize<Order>(d.Body)!).First(o=>o.State=="COLLECTED"&&o.FulfillmentMode=="PICKUP");
- var payoutOrderA=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=1000000,CashPaidRial=1000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
- var payoutOrderB=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=2000000,CashPaidRial=2000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2)};
+ var payoutOrderA=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=1000000,CashPaidRial=1000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2),TrackingCode=null,InvoiceNumber=null};
+ var payoutOrderB=payoutOrderTemplate with{Id=Guid.NewGuid(),TotalRial=2000000,CashPaidRial=2000000-payoutOrderTemplate.CreditPaidRial,ReceivedAtUtc=cycleCutoff.AddHours(-2),TrackingCode=null,InvoiceNumber=null};
  db.Documents.AddRange(new CommerceDocument{Id=payoutOrderA.Id,OwnerId=payoutOrderA.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderA)},new CommerceDocument{Id=payoutOrderB.Id,OwnerId=payoutOrderB.BuyerId,Kind="ORDER",Revision=1,Body=JsonSerializer.Serialize(payoutOrderB)});
  await db.SaveChangesAsync();
  clock.UtcNow=cycleCutoff.AddMinutes(-1);
