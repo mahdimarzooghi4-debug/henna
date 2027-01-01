@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {toPersianDigits} from "../lib/normalize-digits";
 import {
   IRAN_MAP_OVERVIEW,
   MAP_MAX_ZOOM,
@@ -25,13 +26,14 @@ export function CoordinateMapPicker({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [zoom, setZoom] = useState(6);
-  const [width, setWidth] = useState(640);
+  const [zoom, setZoom] = useState(validMapPoint(value)?15:6);
+  const [mapNotice,setMapNotice]=useState("");
+  const [size,setSize]=useState({width:640,height:300});
+  const {width,height}=size;
   const [center, setCenter] = useState<MapPoint>(
     validMapPoint(value) ? value : IRAN_MAP_OVERVIEW,
   );
   const viewport = useRef<HTMLDivElement>(null);
-  const height = 300;
 
   useEffect(() => {
     if (validMapPoint(value)) setCenter(value);
@@ -40,7 +42,7 @@ export function CoordinateMapPicker({
   useEffect(() => {
     if (!open || !viewport.current) return;
     const element = viewport.current;
-    const update = () => setWidth(Math.max(280, element.clientWidth));
+    const update = () => setSize({width:Math.max(1,element.clientWidth),height:Math.max(1,element.clientHeight)});
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
@@ -52,26 +54,40 @@ export function CoordinateMapPicker({
     [center, height, open, width, zoom],
   );
 
-  function choose(event: React.MouseEvent<HTMLDivElement>) {
-    if (disabled) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const point = mapPointFromPixel(
-      center, zoom, box.width, box.height,
-      event.clientX - box.left, event.clientY - box.top,
-    );
-    const normalized = {
-      latitude: Number(point.latitude.toFixed(6)),
-      longitude: Number(point.longitude.toFixed(6)),
-    };
-    setCenter(normalized);
-    onChange(normalized);
+  function choosePoint(element:HTMLDivElement,x:number,y:number){
+    if(disabled)return;
+    // A blank/failed tile does not establish a meaningful map selection.
+    // The selected screen pixel must be covered by an actually decoded tile.
+    const loaded=Array.from(element.querySelectorAll("img")).some(img=>
+      img.complete&&img.naturalWidth>0&&x>=img.offsetLeft&&x<img.offsetLeft+img.offsetWidth&&
+      y>=img.offsetTop&&y<img.offsetTop+img.offsetHeight);
+    if(!loaded){setMapNotice("نقشه در این نقطه بارگیری نشده؛ پس از بارگیری دوباره انتخاب کنید.");return;}
+    const point=mapPointFromPixel(center,zoom,element.clientWidth,element.clientHeight,x,y);
+    const normalized={latitude:Number(point.latitude.toFixed(6)),longitude:Number(point.longitude.toFixed(6))};
+    if(!validMapPoint(normalized))return;
+    setMapNotice("");setCenter(normalized);onChange(normalized);
+  }
+  function choose(event:React.MouseEvent<HTMLDivElement>){
+    const element=event.currentTarget,box=element.getBoundingClientRect();
+    choosePoint(element,event.clientX-box.left-element.clientLeft,event.clientY-box.top-element.clientTop);
+  }
+  function navigate(event:React.KeyboardEvent<HTMLDivElement>){
+    if(disabled)return;
+    const element=event.currentTarget;
+    if(event.key==="Enter"||event.key===" "){event.preventDefault();choosePoint(element,element.clientWidth/2,element.clientHeight/2);return;}
+    const offsets:Record<string,[number,number]>={ArrowUp:[0,-70],ArrowDown:[0,70],ArrowLeft:[-70,0],ArrowRight:[70,0]};
+    const delta=offsets[event.key];if(!delta)return;
+    event.preventDefault();setMapNotice("");
+    const next=mapPointFromPixel(center,zoom,element.clientWidth,element.clientHeight,
+      element.clientWidth/2+delta[0],element.clientHeight/2+delta[1]);
+    if(validMapPoint(next))setCenter(next);
   }
 
   if (!open) {
     return (
       <div className="coordinate-map-picker coordinate-map-picker--closed">
         <button type="button" className="commerce-button commerce-button--secondary"
-          disabled={disabled} onClick={() => setOpen(true)}>
+          disabled={disabled} onClick={() => {setMapNotice("");setOpen(true);}}>
           باز کردن نقشه
         </button>
         <p>
@@ -105,10 +121,10 @@ export function CoordinateMapPicker({
         role="application"
         aria-label={label}
         aria-disabled={disabled}
-        onClick={choose}>
+        tabIndex={disabled?-1:0} onKeyDown={navigate} onClick={choose}>
         {tiles.map(tile => (
           <img key={tile.key} src={osmTileUrl(tile)} alt=""
-            draggable={false} referrerPolicy="no-referrer"
+            draggable={false} referrerPolicy="no-referrer" onError={()=>setMapNotice("بخشی از نقشه بارگیری نشد؛ دوباره بزرگ‌نمایی یا باز کردن نقشه را امتحان کنید.")}
             width={MAP_TILE_SIZE} height={MAP_TILE_SIZE}
             style={{
               position: "absolute",
@@ -120,11 +136,12 @@ export function CoordinateMapPicker({
         ))}
         <span className="coordinate-map-picker__pin" aria-hidden="true">⌖</span>
       </div>
+      {mapNotice&&<p role="status">{mapNotice}</p>}
       <div className="coordinate-map-picker__footer">
         <span>
           {validMapPoint(value)
-            ? `مختصات انتخاب‌شده: ${value.latitude.toFixed(6)}، ${value.longitude.toFixed(6)}`
-            : "برای ثبت مختصات روی نقشه کلیک کنید."}
+            ? `مختصات انتخاب‌شده: ${toPersianDigits(value.latitude.toFixed(6))}، ${toPersianDigits(value.longitude.toFixed(6))}`
+            : "برای ثبت مختصات روی نقشه کلیک کنید؛ با صفحه‌کلید جهت‌ها و سپس Enter را فشار دهید."}
         </span>
         <a href="https://www.openstreetmap.org/copyright"
           target="_blank" rel="noreferrer">

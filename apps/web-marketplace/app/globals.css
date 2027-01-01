@@ -5406,3 +5406,107 @@ html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
  .seller-panel__person strong{font-size:12px}
  .seller-panel__person span{font-size:10px}
 }
+
+/* Seller enrollment: one RTL stage per marker, independent of legacy grouped nav. */
+.seller-registration-progress {
+  width: min(1280px, calc(100% - 160px));
+  margin: 24px auto 0;
+  border: 1px solid var(--hana-border);
+  border-radius: 16px;
+  background: #fff;
+  padding: 16px 12px;
+}
+.seller-registration-progress ol {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 12px 0;
+  margin: 0;
+  padding: 0;
+}
+.seller-registration-progress__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #706963;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.seller-registration-progress__step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  inset-inline-start: calc(50% + 17px);
+  width: calc(100% - 34px);
+  height: 2px;
+  background: #e5dfd9;
+}
+.seller-registration-progress__step--complete:not(:last-child)::after {
+  background: var(--hana-teal);
+}
+.seller-registration-progress__marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border: 1px solid #bdb4ab;
+  border-radius: 50%;
+  background: #fff;
+  color: #706963;
+  font-size: 14px;
+  font-weight: 700;
+}
+.seller-registration-progress__step--complete .seller-registration-progress__marker {
+  border-color: var(--hana-teal);
+  background: var(--hana-teal);
+  color: #fff;
+}
+.seller-registration-progress__step--current .seller-registration-progress__marker {
+  border-color: #a8442d;
+  background: #a8442d;
+  color: #fff;
+  box-shadow: 0 0 0 3px #f5ded6;
+}
+.seller-registration-progress__step--current {
+  color: #a8442d;
+  font-weight: 800;
+}
+.seller-registration-progress__step--complete { color: var(--hana-teal); font-weight: 700; }
+.seller-registration-progress__label { max-width: 100%; padding-inline: 3px; overflow-wrap: anywhere; }
+.seller-registration-progress__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .seller-registration-progress { width: calc(100% - 48px); }
+  .seller-registration-progress ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .seller-registration-progress__step:nth-child(4n)::after { display: none; }
+}
+@media (max-width: 700px) {
+  .seller-registration-progress { width: calc(100% - 28px); padding: 14px 6px; }
+  .seller-registration-progress__step { font-size: 11px; gap: 6px; }
+}
+
+.seller-registration-preview-banner {
+  width: min(1280px, calc(100% - 28px));
+  margin: 16px auto;
+  border: 1px solid #e8c6b4;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff1e9;
+  color: #713721;
+  text-align: center;
+}
+.seller-registration-preview .primary-button,
+.seller-registration-preview .auth-card__secondary { margin-top: 16px; }
+.seller-registration-preview fieldset { border: 1px solid var(--hana-border); border-radius: 8px; padding: 12px; }
+.seller-registration-preview fieldset label { display: block; margin: 6px 0; }

@@ -27,7 +27,7 @@ export default async function ProductsPage({
     const preview = parseReviewCatalogQuery(reviewCatalogParamsFromRecord(params));
     return <>
       <MarketplaceChrome initialSearch={preview.search} activeCollection={!preview.invalid&&preview.features.length===1?preview.features[0]:null} />
-      <ReviewCatalog key={reviewCatalogHref(preview)+(preview.invalid?"#invalid":"")} initialQuery={preview} />
+      <ReviewCatalog key={reviewCatalogHref(preview)+(preview.invalid?"#invalid":"")} initialQuery={preview} allProductsLayout />
       <MarketplaceChrome footerOnly />
     </>;
   }
@@ -47,7 +47,7 @@ export default async function ProductsPage({
       <MarketplaceChrome initialSearch={browseState.search} activeCollection={collection} />
       <BuyerBrowse initialQuery={query} initialCategoryName={categoryName} initialCollection={collection}
         initialMultiCategoryIds={multiCategoryIds} invalidMultiCategoryIds={invalidMultiCategoryIds}
-        initialFeatures={selectedFeatures ?? []} invalidFeatures={selectedFeatures === null} />
+        initialFeatures={selectedFeatures ?? []} invalidFeatures={selectedFeatures === null} allProductsLayout />
       <MarketplaceChrome footerOnly />
     </>
   );

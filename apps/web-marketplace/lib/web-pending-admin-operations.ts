@@ -102,9 +102,9 @@ function validActionBody(action: string, body: unknown) {
 
   if (action === "CREATE_ORGANIZATION")
     return exactKeys(value, ["name", "registrationReference","cooperationType"]) &&
-      text(value.name) && text(value.registrationReference) && ["SUPPORTIVE","COMMERCIAL"].includes(String(value.cooperationType));
+      text(value.name) && text(value.registrationReference) && ["SUPPORTIVE","COMMERCIAL","BOTH"].includes(String(value.cooperationType));
 
-  if(action==="CLASSIFY_ORGANIZATION") return exactKeys(value,["organizationId","cooperationType"])&&adminOperationId(value.organizationId)&&["SUPPORTIVE","COMMERCIAL"].includes(String(value.cooperationType));
+  if(action==="CLASSIFY_ORGANIZATION") return exactKeys(value,["organizationId","cooperationType"])&&adminOperationId(value.organizationId)&&["SUPPORTIVE","COMMERCIAL","BOTH"].includes(String(value.cooperationType));
 
   if (action === "GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(value.organizationId)&&adminOperationId(value.accountId)&&

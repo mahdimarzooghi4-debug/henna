@@ -41,10 +41,17 @@ function validBody(scope: WebPendingScope, path: string, value: unknown, legacyC
   if(scope==="checkout"&&path==="select-store")return validBuyerStoreSelectionInput(x);
   if(scope==="checkout"&&path==="substitution")return exactKeys(x,["sellerId","addressId","originalProductId","offerId","expectedVersion","expectedPriceRial","expectedOfferVersion","expectedPackLabel"])&&
   commerceId(x.sellerId)&&commerceId(x.addressId)&&commerceId(x.originalProductId)&&commerceId(x.offerId)&&int(x.expectedVersion,0,2147483647)&&int(x.expectedPriceRial,1,Number.MAX_SAFE_INTEGER)&&int(x.expectedOfferVersion,1,2147483647)&&text(x.expectedPackLabel,120);
-  if (scope === "checkout" && path === "addresses")
-    return exactKeys(x,["addressId","cityId","text","latitude","longitude"]) &&
+  if (scope === "checkout" && path === "addresses") {
+    // Keep previously persisted legacy address commands replayable; versioned
+    // creates/edits must retain both label and expected version as one intent.
+    const base=["addressId","cityId","text","latitude","longitude"];
+    const versioned=exactKeys(x,[...base,"label","expectedVersion"]) &&
+      typeof x.label==="string" && x.label.length<=80 && !/[\u0000-\u001f\u007f]/.test(x.label) &&
+      int(x.expectedVersion,0,2147483646);
+    return (exactKeys(x,base)||versioned) &&
       commerceId(x.addressId) && commerceId(x.cityId) && text(x.text,1000) &&
       number(x.latitude,-90,90) && number(x.longitude,-180,180);
+  }
 
   if (scope === "checkout" && path === "quotes")
     return exactKeys(x,["sellerId","addressId","purchaseType","fulfillmentMode"]) &&

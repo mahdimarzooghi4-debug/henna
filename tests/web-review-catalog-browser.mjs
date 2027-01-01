@@ -29,7 +29,7 @@ try{
  const outside=await new Promise((resolve,reject)=>{http.get(base+"/products",{headers:{Host:"untrusted.example"}},res=>{let html="";res.on("data",chunk=>html+=chunk);res.on("end",()=>resolve({status:res.statusCode,html}));}).on("error",reject);});
  assert.equal(outside.status,200);
  assert.doesNotMatch(outside.html,/data-testid="review-catalog-preview"/);
- for(const width of [1440,390,320]){
+ for(const width of [1920,1440,1024,390,320]){
   const context=await browser.newContext({locale:"fa-IR",viewport:{width,height:900}});
   try{
    const page=await context.newPage();
@@ -52,19 +52,22 @@ try{
    await page.goto(base+"/products");
    await catalog.waitFor();
    await page.getByTestId("marketplace-category-nav").waitFor();
-   assert.equal(await categories.getByRole("button").count(),7);
+   assert.equal(await categories.count(),0,"/products must not duplicate category filters with a visual ribbon");
+   assert.equal(await filters.getByRole("checkbox").count(),11);
+   const contentBounds=await catalog.locator(":scope > div").boundingBox();
+   const headerBounds=await page.getByTestId("marketplace-header-top").boundingBox();
+   assert.ok(Math.abs(contentBounds.x-headerBounds.x)<1 && Math.abs(contentBounds.width-headerBounds.width)<1,
+     "catalog edges must match the shared header at "+width+"px");
    await expectIds(["cheese","yogurt","rice","oil","tea"]);
    for(const label of ["کالابرگ","طرح ویژه حنا","تخفیف طلایی"])
     assert.ok(await products.getByText(label,{exact:true}).count()>0);
-   await categories.locator("img").evaluateAll(async ns=>Promise.all(ns.map(n=>n.decode())));
    await products.locator("img").evaluateAll(async ns=>Promise.all(ns.map(n=>n.decode())));
-   assert.equal(await categories.locator("img").evaluateAll(ns=>ns.every(n=>n.naturalWidth>0)),true);
    assert.equal(await products.locator("img").evaluateAll(ns=>ns.every(n=>n.naturalWidth>0)),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    if(width!==320)await catalog.screenshot({path:"artifacts/henna-landing-review/catalog-"+width+".png",animations:"disabled"});
    await catalog.getByRole("button",{name:"مشاهده همه پیشنهادها"}).click();
    await expectIds(["cheese","yogurt","rice","oil","tea","honey","eggs","walnut"]);
-   await categories.getByRole("button",{name:"لبنیات محلی",exact:true}).click();
+   await filters.getByRole("checkbox",{name:"لبنیات محلی",exact:true}).check();
    await expectIds(["cheese","yogurt","eggs"]);
    await catalog.getByRole("button",{name:"گران‌ترین",exact:true}).click();
    await expectIds(["eggs","cheese","yogurt"]);
@@ -90,6 +93,10 @@ try{
    await page.getByRole("searchbox",{name:"جست‌وجو در کالاها"}).press("Enter");
    await expectIds(["oil"]);
    await page.goto(base+"/categories/local-dairy");
+   await categories.waitFor();
+   assert.equal(await categories.getByRole("button").count(),7,"dedicated category landing remains unchanged");
+   await categories.locator("img").evaluateAll(async ns=>Promise.all(ns.map(n=>n.decode())));
+   assert.equal(await categories.locator("img").evaluateAll(ns=>ns.every(n=>n.naturalWidth>0)),true);
    await expectIds(["cheese","yogurt","eggs"]);
    await page.getByTestId("preview-product-quantity").getByRole("button",{name:/کاهش تعداد پنیر/}).click();
    await page.locator('[data-testid="preview-product-add"][data-product-id="cheese"]').waitFor();

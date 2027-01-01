@@ -63,7 +63,7 @@ public sealed partial class CommerceService
   ExactFields(input,"organizationName","cooperationType","coveredPeople","representativeName","representativeMobile");
   var name=LeadText(input,"organizationName",200);
   var type=LeadText(input,"cooperationType",16);
-  if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Cooperation type.");
+  if(type is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH"))throw new ArgumentException("Cooperation type.");
   var count=Count(input,"coveredPeople",1,100000000);
   var representative=LeadText(input,"representativeName",120);
   if(!IranianMobileNumber.TryParse(LeadText(input,"representativeMobile",32),out var phone)||phone is null)
@@ -296,7 +296,7 @@ public sealed partial class CommerceService
  public async Task<object> OrganizationLeadsAsync(Guid actor,int page,CancellationToken ct,string? search=null,string type="ALL",string status="ALL")
  {
   await Permission(actor,"SUPPORT",ct);
-  if(page is <1 or >10000||type is not("ALL" or "SUPPORTIVE" or "COMMERCIAL")||!(status=="ALL"||LeadStatuses.Contains(status)))throw new ArgumentException("Filters.");
+  if(page is <1 or >10000||type is not("ALL" or "SUPPORTIVE" or "COMMERCIAL" or "BOTH")||!(status=="ALL"||LeadStatuses.Contains(status)))throw new ArgumentException("Filters.");
   var term=AdminOrgSearch(search);var pattern="%"+term+"%";
   var rows=await db.Documents.FromSqlInterpolated($"""
    SELECT * FROM commerce.documents WHERE "Kind"={LeadKind} AND "OwnerId"={Guid.Empty}

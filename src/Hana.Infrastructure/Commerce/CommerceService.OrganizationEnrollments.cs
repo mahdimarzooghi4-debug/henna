@@ -35,8 +35,8 @@ public sealed partial class CommerceService
  private (List<PreparedEnrollment> Rows,List<OrganizationEnrollmentError> Errors,string? Token) PrepareEnrollment(CommerceOrganization org,Guid actor,string group,IReadOnlyList<OrganizationEnrollmentInput> inputs)
  {
   if(group is not("EMPLOYEE" or "SUPPORT_RECIPIENT")||inputs.Count is <1 or >500)throw new ArgumentException("Enrollment.");
-  if(group=="SUPPORT_RECIPIENT"&&org.CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
-  if(org.CooperationType is not("SUPPORTIVE" or "COMMERCIAL"))throw new CommerceConflict("ORGANIZATION_TYPE_REQUIRED");
+  if(group=="SUPPORT_RECIPIENT"&&org.CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(org.CooperationType is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH"))throw new CommerceConflict("ORGANIZATION_TYPE_REQUIRED");
   var crypto=recipientCrypto??throw new CommerceConflict("ORGANIZATION_ROSTER_KEY_NOT_CONFIGURED");
   var rows=new List<PreparedEnrollment>();var errors=new List<OrganizationEnrollmentError>();
   var phoneSet=new HashSet<string>();var refSet=new HashSet<string>();var rowSet=new HashSet<int>();

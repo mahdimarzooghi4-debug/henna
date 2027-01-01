@@ -93,6 +93,23 @@ test("address recovery validates coordinates and bounded text",()=>{
   },ACTOR));
 });
 
+test("versioned address edit and create intents preserve the exact label, version and key",()=>{
+  install();
+  const body={addressId:ADDRESS,cityId:SELLER,text:"نشانی ویرایش‌شده",label:"خانه",latitude:35.7,longitude:51.4,expectedVersion:2};
+  const intent={path:"addresses",body:JSON.stringify(body),key:KEY};
+  persistWebCommerceIntent("checkout",intent,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("checkout",ACTOR),intent);
+  assert.throws(()=>persistWebCommerceIntent("checkout",{...intent,body:JSON.stringify({...body,expectedVersion:3})},ACTOR));
+  assert.equal(clearWebCommerceIntent(KEY,ACTOR),true);
+  const create={...intent,key:KEY2,body:JSON.stringify({...body,label:"",expectedVersion:0})};
+  persistWebCommerceIntent("checkout",create,ACTOR);
+  assert.deepEqual(restoreWebCommerceIntent("checkout",ACTOR),create);
+  assert.equal(clearWebCommerceIntent(KEY2,ACTOR),true);
+  for(const invalid of [{...body,expectedVersion:-1},{...body,expectedVersion:2147483647},{...body,label:"x".repeat(81)},{...body,label:undefined},{...body,unexpected:true}]){
+    assert.throws(()=>persistWebCommerceIntent("checkout",{...intent,body:JSON.stringify(invalid)},ACTOR));
+  }
+});
+
 test("buyer support retry survives reload but rejects changed ticket text",()=>{
   install();
   const ticket={path:"tickets",body:JSON.stringify({

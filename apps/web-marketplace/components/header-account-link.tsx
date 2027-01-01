@@ -46,6 +46,6 @@ export function HeaderAccountLink({authFormOwnsSession=false,className=styles.lo
  const active=status==="authenticated";
  return <Link className={className} data-testid="landing-account-link" data-account-state={status} href={active?"/account":"/auth"}>
   <svg className={styles.actionIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 21c.5-4 2.8-6 7-6s6.5 2 7 6"/></svg>
-  <span>{active?"حساب کاربری":status==="anonymous"?"ورود یا ثبت‌نام":"بررسی حساب"}</span>
+  <span data-account-label dir="rtl">{active?"حساب کاربری":status==="anonymous"?"ورود یا ثبت‌نام":"بررسی حساب"}</span>
  </Link>;
 }

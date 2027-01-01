@@ -75,7 +75,7 @@ export type AdminOrganization = {
   id: string;
   name: string;
   registrationReference: string;
-  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|null;
+  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|"BOTH"|null;
 };
 export type AdminMembership = {
   id: string;
@@ -229,7 +229,7 @@ const parseOrganization = (value: unknown): AdminOrganization | null => {
   const x = row(value);
   return x && adminOperationId(x.Id) && text(x.Name,200) &&
     text(x.RegistrationReference,1000)
-    ? { id:x.Id, name:x.Name, registrationReference:x.RegistrationReference, ...(x.CooperationType==="SUPPORTIVE"||x.CooperationType==="COMMERCIAL"?{cooperationType:x.CooperationType}:{}) }
+    ? { id:x.Id, name:x.Name, registrationReference:x.RegistrationReference, ...(x.CooperationType==="SUPPORTIVE"||x.CooperationType==="COMMERCIAL"||x.CooperationType==="BOTH"?{cooperationType:x.CooperationType}:{}) }
     : null;
 };
 const parseMembership = (value: unknown): AdminMembership | null => {

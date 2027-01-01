@@ -84,3 +84,9 @@
  .cartControl{align-items:stretch}.addButton{font-size:11px;min-height:34px;padding:7px 8px;width:100%}
 }
 @media(max-width:360px){.categoryImage{width:53px;height:53px}.categories{gap:8px 3px}.category strong{font-size:10px}.container{width:calc(100% - 24px)}}
+
+/* The all-products route shares the marketplace header's horizontal canvas.
+   Category landing pages deliberately retain their existing layout. */
+.container.allProductsContainer{width:min(1280px,calc(100% - 160px))}
+@media(max-width:1100px){.container.allProductsContainer{width:calc(100% - 48px)}}
+@media(max-width:640px){.container.allProductsContainer{width:calc(100% - 28px)}}

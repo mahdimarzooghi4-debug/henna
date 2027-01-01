@@ -59,7 +59,7 @@ public sealed partial class CommerceService
  private async Task<object> SaveMonthlySupport(Guid actor,JsonElement x,CancellationToken ct)
  {
   ExactFields(x,"organizationId","year","month","rows");
-  var org=Id(x,"organizationId");if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  var org=Id(x,"organizationId");if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceForbidden();
   var (year,month)=CurrentSupportMonth();
   if(Count(x,"year",1300,1500)!=year||Count(x,"month",1,12)!=month)throw new CommerceConflict("MONTHLY_PERIOD_CHANGED");
   var rows=x.GetProperty("rows").EnumerateArray().ToArray();if(rows.Length is <1 or >100)throw new ArgumentException("Rows.");
@@ -122,7 +122,7 @@ public sealed partial class CommerceService
  }
  public async Task<object> MonthlySupportAsync(Guid actor,Guid org,CancellationToken ct,bool summary=false)
  {
-  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceForbidden();
   var (year,month)=CurrentSupportMonth();var s=await MonthlySnapshot(org,ct);
   var attained=await CurrentMonthlyAttestation(org,s.Digest,ct);
   if(summary)return new{year,month,total=s.Roster.Count,ready=s.Rows.Count,confirmed=attained!=null};
@@ -146,7 +146,7 @@ public sealed partial class CommerceService
  private async Task<object> ConfirmMonthlySupport(Guid actor,JsonElement x,CancellationToken ct)
  {
   ExactFields(x,"organizationId","year","month","digest");var org=Id(x,"organizationId");
-  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceForbidden();
   var (year,month)=CurrentSupportMonth();if(Count(x,"year",1300,1500)!=year||Count(x,"month",1,12)!=month)throw new CommerceConflict("MONTHLY_PERIOD_CHANGED");
   var snapshot=await MonthlySnapshot(org,ct);
   if(Text(x,"digest",64)!=snapshot.Digest||snapshot.Rows.Count!=snapshot.Roster.Count||snapshot.Rows.Count==0||snapshot.Rows.Select(e=>e.HouseholdKey).Distinct().Count()!=snapshot.Rows.Count)throw new CommerceConflict("MONTHLY_EVIDENCE_INCOMPLETE_OR_CHANGED");
@@ -170,7 +170,7 @@ public sealed partial class CommerceService
    var m=JsonSerializer.Deserialize<OrganizationMembership>(d.Body);
    if(m is null||m.Id!=d.Id||m.AccountId!=account||m.Role!="BENEFICIARY"||m.MemberGroup!="SUPPORT_RECIPIENT")throw new CommerceConflict("MONTHLY_ROSTER_CHANGED");
    if(organization is Guid org&&m.OrganizationId!=org)continue;
-   if((await Get<CommerceOrganization>(m.OrganizationId,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")continue;
+   if((await Get<CommerceOrganization>(m.OrganizationId,"ORGANIZATION",ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))continue;
    var snapshot=await MonthlySnapshot(m.OrganizationId,ct);
    var attestation=await CurrentMonthlyAttestation(m.OrganizationId,snapshot.Digest,ct);
    var evidence=snapshot.Rows.SingleOrDefault(e=>e.MembershipId==m.Id&&e.AccountId==account&&e.HouseholdKey==household);
@@ -251,7 +251,7 @@ public sealed partial class CommerceService
 
  public async Task<object> PreviewMonthlySupportImportAsync(Guid actor,Guid org,JsonElement[] input,CancellationToken ct)
  {
-  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  if((await RequireOrganizationRosterManager(actor,org,ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceForbidden();
   var (year,month)=CurrentSupportMonth();var seen=new HashSet<Guid>();var rows=new List<JsonElement>();
   foreach(var row in input){
    var evidence=await BuildMonthlyEvidence(org,row,ct);
