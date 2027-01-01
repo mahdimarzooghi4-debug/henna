@@ -65,7 +65,7 @@ internal static class CommerceEndpoints
   return Results.Ok(await services.GetRequiredService<CommerceService>().ExecuteAsync((Guid)http.Items["CommerceActor"]!,key,action,input,ct,ticketOrigin));
  }
  foreach(var (path,action) in new (string,string)[]{
-  ("/carts/current/items","SET_CART_ITEM"),("/carts/current/substitution","REPLACE_CART_ITEM"),("/quotes","CREATE_QUOTE"),("/orders","PLACE_ORDER"),
+  ("/carts/current/items","SET_CART_ITEM"),("/carts/current/substitution","REPLACE_CART_ITEM"),("/carts/current/select-store","SELECT_COMPARISON_SELLER"),("/quotes","CREATE_QUOTE"),("/orders","PLACE_ORDER"),
   ("/me/addresses","SAVE_ADDRESS"),("/me/addresses/default","SET_DEFAULT_ADDRESS"),("/me/addresses/remove","DELETE_ADDRESS"),("/seller/availability","SET_SELLER_AVAILABILITY"),("/seller/bnpl-contracts","ACCEPT_BNPL_SELLER_POLICY"),("/seller/offers","SAVE_OFFER"),("/seller/catalog-requests","SELLER_CATALOG_REQUEST"),("/seller/service-listings","SAVE_SERVICE_LISTING"),("/seller/mono-packaging-profiles","SAVE_MONO_PACKAGING_PROFILE"),("/me/withdrawals","REQUEST_WITHDRAWAL"),
   ("/me/profile","SAVE_BUYER_NAME"),("/me/company","SAVE_BUYER_COMPANY"),("/me/evidence","SAVE_EVIDENCE"),("/support/tickets","OPEN_TICKET")}) {
    var commandAction=action;
@@ -386,7 +386,10 @@ internal static class CommerceEndpoints
   var result=await services.GetRequiredService<CommerceService>().ReadAsync((Guid)http.Items["CommerceActor"]!,"ORDER",id,1,ct,view:"BUYER");
   return Results.Ok(JsonSerializer.SerializeToElement(result).GetProperty("items")[0]);
  });
- rest.MapGet("/carts/current/comparison",async(Guid? addressId,HttpContext http,IServiceProvider services,CancellationToken ct)=>Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().ComparisonAsync((Guid)http.Items["CommerceActor"]!,addressId,ct))));
+ rest.MapGet("/carts/current/comparison",async(Guid? addressId,string? sort,HttpContext http,IServiceProvider services,CancellationToken ct)=>{
+  if(http.Request.Query.Any(p=>p.Key is not ("addressId" or "sort")||p.Value.Count!=1))return Results.BadRequest();
+  return Results.Ok(JsonSerializer.SerializeToElement(await services.GetRequiredService<CommerceService>().ComparisonAsync((Guid)http.Items["CommerceActor"]!,addressId,ct,sort)));
+ });
 
  }
 }

@@ -488,6 +488,31 @@ public sealed class CommerceTests
  Assert.Equal(3,Assert.Single(replaced.GetProperty("Items").EnumerateArray()).GetProperty("Quantity").GetInt32());
  Assert.True(JsonElement.DeepEquals(replaced,await Command(buyer,"REPLACE_CART_ITEM",replacementInput,replaceKey)));
  await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
+ // Select a partial basket only with an exact current comparison observation; no quote/payment is made.
+ await Command(buyer,"SET_CART_ITEM",new{productId=otherGood,quantity=1});
+ var selectionCart=JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!;
+ var selectionCandidate=Assert.Single(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId,sort:"NEAREST")).EnumerateArray());
+ var selectionFingerprint=selectionCandidate.GetProperty("selectionFingerprint").GetString()!;
+ var selectionInput=new{sellerId=seller,addressId,cartId=selectionCart.Id,expectedVersion=selectionCart.Version,selectionFingerprint,
+  expectedMissing=new[]{new{productId=otherGood,quantity=1}},expectedAvailable=new[]{new{productId=product,quantity=2}}};
+ var badFingerprint=(selectionFingerprint[0]=='A'?"B":"A")+selectionFingerprint[1..];
+ var changed=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SELECT_COMPARISON_SELLER",new{sellerId=seller,addressId,cartId=selectionCart.Id,expectedVersion=selectionCart.Version,selectionFingerprint=badFingerprint,expectedMissing=selectionInput.expectedMissing,expectedAvailable=selectionInput.expectedAvailable}));
+ Assert.Equal("COMPARISON_CHANGED",changed.Message);
+ await Assert.ThrowsAsync<CommerceMissing>(()=>Command(stranger,"SELECT_COMPARISON_SELLER",selectionInput));
+ var chooseKey=Guid.NewGuid();var chosen=await Command(buyer,"SELECT_COMPARISON_SELLER",selectionInput,chooseKey);
+ Assert.Equal(selectionCart.Version+1,chosen.GetProperty("cart").GetProperty("Version").GetInt32());
+ Assert.Equal(product,Assert.Single(chosen.GetProperty("cart").GetProperty("Items").EnumerateArray()).GetProperty("ProductId").GetGuid());
+ Assert.Equal(2,Assert.Single(chosen.GetProperty("cart").GetProperty("Items").EnumerateArray()).GetProperty("Quantity").GetInt32());
+ Assert.Empty(chosen.GetProperty("comparison").GetProperty("unavailable").EnumerateArray());
+ Assert.True(JsonElement.DeepEquals(chosen,await Command(buyer,"SELECT_COMPARISON_SELLER",selectionInput,chooseKey)));
+ Assert.Equal("CART_VERSION_CHANGED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SELECT_COMPARISON_SELLER",selectionInput))).Message);
+ // Replacement-only store does not qualify for the requested basket.
+ await Command(buyer,"SET_CART_ITEM",new{productId=otherGood,quantity=1});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=0});
+ Assert.Empty(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId)).EnumerateArray());
+ Assert.Equal("DELIVERY_ETA_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>service.ComparisonAsync(buyer,addressId,sort:"FASTEST"))).Message);
+ await Command(buyer,"SET_CART_ITEM",new{productId=otherGood,quantity=0});
+ await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=2});
  var staleCart=await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=9,expectedVersion=0}));Assert.Equal("CART_VERSION_CHANGED",staleCart.Message);
  Assert.Equal(2,JsonSerializer.Deserialize<Cart>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Kind=="CART"&&d.OwnerId==buyer)).Body)!.Items[0].Quantity);
  var periodInput=new{year=1400,month=1};

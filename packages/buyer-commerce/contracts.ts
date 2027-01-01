@@ -18,22 +18,32 @@ export type BuyerOffer = { id: string; sellerId: string; productId: string; pric
 export type BuyerServiceListing = { id: string; sellerId: string; productId: string; priceRial: number; availabilityNote: string; version: number; storeName: string };
 export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number; catalogRevision?: number };
 export type SubstituteProposal={originalProductId:string;candidate:QuoteItem;productName:string;unitName:string;packLabel:string};
-export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; substitutes:SubstituteProposal[]; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number };
+export type BuyerComparison = { sellerId: string; storeName: string; distanceMeters: number; pickupAvailable: boolean; deliveryAvailable: boolean; substitutes:SubstituteProposal[]; available: QuoteItem[]; unavailable: CartItem[]; itemsTotalRial: number; selectionFingerprint?:string };
 /** Complete baskets always precede partial offers. A partial price is only comparable to a basket with identical coverage. */
 export type BuyerComparisonSort = "CHEAPEST"|"COMPLETE"|"NEAREST"|"FASTEST";
+const ordinal=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const coverageKey=(c:BuyerComparison)=>c.available.map(i=>`${i.productId}:${i.quantity}`).sort().join("|");
+const missingQuantity=(c:BuyerComparison)=>c.unavailable.reduce((n,i)=>n+i.quantity,0);
+export function buyerComparisonSortAvailable(mode:unknown):mode is Exclude<BuyerComparisonSort,"FASTEST"> {
+ return mode==="CHEAPEST"||mode==="COMPLETE"||mode==="NEAREST";
+}
+export function buyerComparisonQuery(addressId:string,mode:BuyerComparisonSort="CHEAPEST"){
+ if(!commerceId(addressId)||!buyerComparisonSortAvailable(mode))throw new BuyerCommerceError(400);
+ return "addressId="+encodeURIComponent(addressId)+(mode==="CHEAPEST"?"":"&sort="+mode);
+}
 export function rankBuyerComparisons(comparisons:readonly BuyerComparison[],mode:BuyerComparisonSort="CHEAPEST") {
- return [...comparisons].sort((a,b)=>{
+ // A legacy client can still order a returned subset; real clients request the selected mode on the backend first.
+ return comparisons.filter(c=>c.available.length>0&&c.distanceMeters>=0&&c.distanceMeters<5000).sort((a,b)=>{
   const completeness=Number(a.unavailable.length>0)-Number(b.unavailable.length>0);
-  if(completeness)return completeness;
   const pickup=Number(b.pickupAvailable)-Number(a.pickupAvailable);
-  if(pickup)return pickup;
-  if(a.unavailable.length!==b.unavailable.length)return a.unavailable.length-b.unavailable.length;
-  if(mode==="NEAREST")return a.distanceMeters-b.distanceMeters||a.sellerId.localeCompare(b.sellerId);
-  const coverage=coverageKey(a).localeCompare(coverageKey(b));
-  // Group unlike partial baskets; never imply that the lower partial total is the cheapest full basket.
-  return coverage||a.itemsTotalRial-b.itemsTotalRial||a.distanceMeters-b.distanceMeters||a.sellerId.localeCompare(b.sellerId);
- });
+  if(completeness||pickup)return completeness||pickup;
+  const missing=a.unavailable.length-b.unavailable.length||missingQuantity(a)-missingQuantity(b);
+  const distance=a.distanceMeters-b.distanceMeters;
+  // Partial totals are only comparable for identical coverage. Never estimate delivery time from distance.
+  const price=ordinal(coverageKey(a),coverageKey(b))||a.itemsTotalRial-b.itemsTotalRial;
+  const tie=ordinal(a.sellerId,b.sellerId);
+  return mode==="NEAREST"?(distance||missing||price||tie):mode==="COMPLETE"||mode==="FASTEST"?(missing||distance||price||tie):(missing||price||distance||tie);
+ }).slice(0,3);
 }
 export function buyerComparisonLabel(c:BuyerComparison,index:number,mode:BuyerComparisonSort) {
  if(c.unavailable.length)return "جمع اقلام موجود";
@@ -41,6 +51,36 @@ export function buyerComparisonLabel(c:BuyerComparison,index:number,mode:BuyerCo
  if(index===0&&mode==="CHEAPEST")return "ارزان‌ترین سبد کامل";
  if(index===0&&mode==="NEAREST")return "نزدیک‌ترین سبد کامل";
  return "سبد کامل";
+}
+export type BuyerStoreSelectionInput={sellerId:string;addressId:string;cartId:string;expectedVersion:number;selectionFingerprint:string;expectedMissing:CartItem[];expectedAvailable:CartItem[]};
+export type BuyerStoreSelection={cart:BuyerCart;comparison:BuyerComparison;acceptedFingerprint:string};
+const selectionFingerprint=(x:unknown):x is string=>typeof x==="string"&&/^[A-F0-9]{64}$/.test(x);
+const itemListKey=(items:readonly CartItem[])=>items.map(i=>`${i.productId.toLowerCase()}:${i.quantity}`).sort().join("|");
+export function validBuyerStoreSelectionInput(value:unknown):value is BuyerStoreSelectionInput {
+ return attempt(()=>{
+  const x=row(value), keys=["sellerId","addressId","cartId","expectedVersion","selectionFingerprint","expectedMissing","expectedAvailable"];
+  if(Object.keys(x).length!==keys.length||!keys.every(k=>Object.hasOwn(x,k))||!selectionFingerprint(x.selectionFingerprint))throw Error();
+  id(x.sellerId);id(x.addressId);id(x.cartId);number(x.expectedVersion,0,2147483646);
+  const parse=(v:unknown)=>{const i=row(v);if(Object.keys(i).length!==2||!Object.hasOwn(i,"productId")||!Object.hasOwn(i,"quantity"))throw Error();return {productId:id(i.productId),quantity:number(i.quantity,1,999)};};
+  const missing=list(x.expectedMissing,parse,100),available=list(x.expectedAvailable,parse,100),all=[...missing,...available];
+  if(!missing.length||!available.length||all.length>100||new Set(all.map(i=>i.productId.toLowerCase())).size!==all.length)throw Error();
+  return true;
+ })===true;
+}
+export function buyerStoreSelectionInput(cart:BuyerCart,addressId:string,comparison:BuyerComparison):BuyerStoreSelectionInput|null {
+ const value={sellerId:comparison.sellerId,addressId,cartId:cart.id,expectedVersion:cart.version,selectionFingerprint:comparison.selectionFingerprint,
+  expectedMissing:comparison.unavailable.map(i=>({productId:i.productId,quantity:i.quantity})),
+  expectedAvailable:comparison.available.map(i=>({productId:i.productId,quantity:i.quantity}))};
+ return comparison.pickupAvailable&&validBuyerStoreSelectionInput(value)&&itemListKey(cart.items)===itemListKey([...value.expectedAvailable,...value.expectedMissing])?value:null;
+}
+export function buyerStoreSelectionMatchesIntent(value:unknown,input:unknown):value is BuyerStoreSelection{
+ if(!validBuyerStoreSelectionInput(input))return false;
+ return attempt(()=>{
+  const result=row(value),cart=row(result.cart),comparison=row(result.comparison);
+  if(!commerceId(cart.id)||cart.id.toLowerCase()!==input.cartId.toLowerCase()||cart.version!==input.expectedVersion+1||result.acceptedFingerprint!==input.selectionFingerprint||comparison.sellerId!==input.sellerId||comparison.pickupAvailable!==true||comparison.deliveryAvailable!==false||!Array.isArray(comparison.unavailable)||comparison.unavailable.length!==0||!selectionFingerprint(comparison.selectionFingerprint))throw Error();
+  const parse=(v:unknown)=>{const i=row(v);return{productId:id(i.productId),quantity:number(i.quantity,1,999)};};
+  return itemListKey(list(cart.items,parse,100))===itemListKey(input.expectedAvailable)&&itemListKey(list(comparison.available,parse,100))===itemListKey(input.expectedAvailable);
+ })===true;
 }
 /** A newly received quote may differ from the previously displayed comparison or quote. */
 export function buyerQuoteChanged(previous:{items:readonly QuoteItem[];unavailable:readonly CartItem[]},next:BuyerQuote) {
@@ -56,7 +96,7 @@ export function checkoutQuoteMatchesRequest(value:unknown,request:{sellerId?:unk
  return commerceId(q.id)&&q.sellerId===request.sellerId&&q.purchaseType===request.purchaseType&&q.fulfillmentMode===request.fulfillmentMode;
 }
 export function checkoutInvalidatesQuote(error:BuyerCommerceError){
- return error.status===409&&["BUYER_PURCHASE_TEMPORARILY_RESTRICTED","SELLER_NOT_ACCEPTING_ORDERS","QUOTE_CHANGED","QUOTE_EXPIRED_OR_USED","PRODUCT_NOT_PUBLISHED","CATEGORY_NOT_PUBLISHED","PICKUP_COVERAGE_UNAVAILABLE","SUBSTITUTE_CHANGED","CART_VERSION_CHANGED","NO_AVAILABLE_ITEMS","CART_EMPTY"].includes(error.code);
+ return error.status===409&&["COMPARISON_CHANGED","BUYER_PURCHASE_TEMPORARILY_RESTRICTED","SELLER_NOT_ACCEPTING_ORDERS","QUOTE_CHANGED","QUOTE_EXPIRED_OR_USED","PRODUCT_NOT_PUBLISHED","CATEGORY_NOT_PUBLISHED","PICKUP_COVERAGE_UNAVAILABLE","SUBSTITUTE_CHANGED","CART_VERSION_CHANGED","NO_AVAILABLE_ITEMS","CART_EMPTY"].includes(error.code);
 }
 export type BuyerAddress = { id: string; cityId: string; text: string; latitude: number; longitude: number; label?: string|null; isDefault?: boolean; version?: number };
 export type BuyerCredit = { id: string; availableRial: number; expiresAtUtc: string; categoryIds: string[]; fundKind?:"WELFARE" };
@@ -200,6 +240,19 @@ export function parseOffers(x: unknown, productId: string): BuyerOffer[] | null 
 export function parseServiceListings(x: unknown, productId: string): BuyerServiceListing[] | null {
   return attempt(() => page(x, v => { const r = row(v); if (r.published !== true || r.productId !== productId) throw Error(); return { id: id(r.id), sellerId: id(r.sellerId), productId: id(r.productId), priceRial: number(r.priceRial, 1), availabilityNote: text(r.availabilityNote, 500), version: number(r.version, 1), storeName: text(r.storeName, 200) }; }));
 }
+function parseComparison(v:unknown):BuyerComparison{
+      const r = row(v), available = list(r.available, quoteItem, 100), total = number(r.itemsTotalRial),unavailable=list(r.unavailable,item,100);
+      const substitutes=list(r.substitutes,v=>{const s=row(v),originalProductId=id(s.OriginalProductId),candidate=quoteItem(s.Candidate);
+        const original=unavailable.find(i=>i.productId===originalProductId);
+        if(!original||candidate.productId===originalProductId||candidate.quantity!==original.quantity)throw Error();
+        return{originalProductId,candidate,productName:text(s.ProductName,200),unitName:text(s.UnitName,40),packLabel:text(s.PackLabel,120)};
+      },300);
+      if ((!available.length)||available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
+      if(typeof r.pickupAvailable!=="boolean"||r.deliveryAvailable!==false)throw Error();
+      const ids=[...available,...unavailable].map(i=>i.productId.toLowerCase());if(ids.length>100||new Set(ids).size!==ids.length)throw Error();
+      if(r.selectionFingerprint!==undefined&&!selectionFingerprint(r.selectionFingerprint))throw Error();
+      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, substitutes,available, unavailable, itemsTotalRial: total,...(r.selectionFingerprint!==undefined?{selectionFingerprint:r.selectionFingerprint}:{}) };
+}
 export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, expectedPage = 1): unknown | null {
   return attempt(() => {
     if(path==="profile")return method==="GET"?parseBuyerProfile(x):parseBuyerProfileSaved(x);
@@ -225,17 +278,8 @@ export function parseCommerce(path: string, method: "GET" | "POST", x: unknown, 
       const carts = page(x, cart); if (carts.length > 1) throw Error(); return carts[0] ?? { id: null, version: 0, items: [] };
     }
     if (path === "cart-items"||path==="substitution") return cart(x);
-    if (path === "comparison") return list(x, v => {
-      const r = row(v), available = list(r.available, quoteItem, 100), total = number(r.itemsTotalRial),unavailable=list(r.unavailable,item,100);
-      const substitutes=list(r.substitutes,v=>{const s=row(v),originalProductId=id(s.OriginalProductId),candidate=quoteItem(s.Candidate);
-        const original=unavailable.find(i=>i.productId===originalProductId);
-        if(!original||candidate.productId===originalProductId||candidate.quantity!==original.quantity)throw Error();
-        return{originalProductId,candidate,productName:text(s.ProductName,200),unitName:text(s.UnitName,40),packLabel:text(s.PackLabel,120)};
-      },300);
-      if ((!available.length&&!substitutes.length)||available.reduce((n, i) => n + i.quantity * i.unitPriceRial, 0) !== total) throw Error();
-      if(typeof r.pickupAvailable!=="boolean"||r.deliveryAvailable!==false)throw Error();
-      return { sellerId: id(r.sellerId), storeName: text(r.storeName, 200),distanceMeters:number(r.distanceMeters,0,4999),pickupAvailable:r.pickupAvailable,deliveryAvailable:false, substitutes,available, unavailable, itemsTotalRial: total };
-    });
+    if (path === "comparison") {const comparisons=list(x,parseComparison,3);if(new Set(comparisons.map(c=>c.sellerId.toLowerCase())).size!==comparisons.length)throw Error();return comparisons;}
+    if (path === "select-store" && method === "POST") {const r=row(x),c=cart(r.cart),comparison=parseComparison(r.comparison);if(!selectionFingerprint(r.acceptedFingerprint)||!comparison.selectionFingerprint||comparison.unavailable.length||!comparison.pickupAvailable||itemListKey(c.items)!==itemListKey(comparison.available))throw Error();return {cart:c,comparison,acceptedFingerprint:r.acceptedFingerprint};}
     if (path === "addresses") return method === "GET" ? page(x, address, expectedPage) : address(x);
     if(method==="POST"&&(path==="address-default"||path==="address-remove"))return address(x);
     if (path === "credits") return page(x, credit);
@@ -302,6 +346,8 @@ export const commerceMessages: Record<string, string> = {
   DISCOUNT_UNAVAILABLE:"کد تخفیف قابل تأیید نیست.",
   KALABARG_UNAVAILABLE:"پرداخت کالابرگ هنوز فعال نیست.",
   BNPL_UNAVAILABLE:"پرداخت اعتباری هنوز فعال نیست.",
+  COMPARISON_CHANGED:"قیمت، موجودی یا وضعیت فروشگاه تغییر کرده است؛ دوباره فروشگاه را انتخاب کنید.",
+  DELIVERY_ETA_UNAVAILABLE:"زمان تحویل هنوز از مونو تأیید نشده است.",
   SUBSTITUTE_CHANGED: "قیمت، موجودی یا پیشنهاد جایگزین تغییر کرده؛ دوباره مقایسه کنید.",
   CART_VERSION_CHANGED: "سبد در صفحه دیگری تغییر کرده است؛ سبد را دوباره دریافت کنید.",
   PRODUCT_NOT_PUBLISHED: "این کالا دیگر برای خرید منتشر نشده است.",

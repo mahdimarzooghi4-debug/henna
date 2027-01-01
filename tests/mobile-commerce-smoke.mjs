@@ -157,3 +157,9 @@ test("native account addresses and credit cards use same bounded buyer endpoints
  const guest=setup(()=>{throw Error("must not fetch");},null);
  await assert.rejects(guest.client.creditCards(),e=>e.status===401);assert.equal(guest.calls.length,0);
 });
+
+test("native comparison sends the selected server criterion and rejects an unavailable ETA criterion without a request",async()=>{
+ const s=setup(()=>json([]));
+ assert.deepEqual(await s.client.comparison(ID,"NEAREST"),[]);assert.equal(s.calls[0].url,"https://api.henna.test/api/v1/carts/current/comparison?addressId="+ID+"&sort=NEAREST");
+ assert.throws(()=>s.client.comparison(ID,"FASTEST"),e=>e.code==="DELIVERY_ETA_UNAVAILABLE");assert.equal(s.calls.length,1);
+});

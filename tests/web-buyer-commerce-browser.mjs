@@ -13,7 +13,7 @@ const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"P
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
 let currentCheckoutAccount=A,trackingMode="available",trackingReads=0,trackingTileReads=0,trackingTileFailed=false;
 let cancellationAttempts=0;
-let quoteRace=false,raceRejected=false,raceAttempts=0;
+let quoteRace=false,raceRejected=false,raceAttempts=0,atomicSelectionMode=false,atomicSelections=0;
 const revisedQuote={...quote,id:"60000000-0000-4000-8000-000000000008",items:[{...qi,unitPriceRial:1200,offerVersion:2}],itemsTotalRial:2400};
 let wrongCancelReply=null,quoteAttempts=0,firstQuoteAttempt=null,web,browser,logs="";
 const json=(body,status=200)=>({status,contentType:"application/json",headers:{"Cache-Control":"no-store"},body:JSON.stringify(body)});
@@ -54,12 +54,18 @@ async function main(){
    if(path === "orders/"+ORDER && mismatchedDetail)
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط آزمایشی"}]}));
    if(path === "orders" && pagedHistory) { const requested=Number(url.searchParams.get("page"));historyPages.push(requested);return route.fulfill(json(requested === 1 ? Array.from({length:20},(_,i)=>({...order,id:`60000000-0000-4000-8000-${String(i+100).padStart(12,"0")}`})) : [])); }
-   const data={cart,comparison:[{sellerId:SELLER,storeName:"فروشگاه آزمایشی",distanceMeters:1200,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:quoteRace&&raceRejected?revisedQuote.items:[qi],unavailable:quote.unavailable,itemsTotalRial:quoteRace&&raceRejected?2400:2000}],addresses:[{id:ADDRESS,cityId:A,text:"نشانی آزمایشی مشتری",latitude:35,longitude:51}],credits:[{id:GRANT,availableRial:10000,expiresAtUtc:new Date(Date.now()+86400000).toISOString(),categoryIds:[A]}],wallet:{balanceRial:0},orders:order?[order]:[],["orders/"+ORDER]:order,offers:[{id:A,sellerId:SELLER,productId:A,priceRial:1000,stock:10,version:1,storeName:"فروشگاه آزمایشی"}]}[path];
+   const data={cart,comparison:[{sellerId:SELLER,storeName:"فروشگاه آزمایشی",distanceMeters:1200,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:quoteRace&&raceRejected?revisedQuote.items:[qi],unavailable:quote.unavailable,itemsTotalRial:quoteRace&&raceRejected?2400:2000,...(atomicSelectionMode?{selectionFingerprint:"A".repeat(64)}:{})}],addresses:[{id:ADDRESS,cityId:A,text:"نشانی آزمایشی مشتری",latitude:35,longitude:51}],credits:[{id:GRANT,availableRial:10000,expiresAtUtc:new Date(Date.now()+86400000).toISOString(),categoryIds:[A]}],wallet:{balanceRial:0},orders:order?[order]:[],["orders/"+ORDER]:order,offers:[{id:A,sellerId:SELLER,productId:A,priceRial:1000,stock:10,version:1,storeName:"فروشگاه آزمایشی"}]}[path];
    assert.notEqual(data,undefined,"unexpected buyer read: "+path);return route.fulfill(json(data));
   }
   assert.equal(r.headers()["content-type"],"application/json");assert.match(r.headers()["idempotency-key"],/^[a-f0-9-]{36}$/i);const body=r.postDataJSON();
   if(path==="cart-items"){assert.equal(body.expectedVersion,cart.version);cart.version++;const existing=cart.items.find(i=>i.productId===body.productId);if(existing)existing.quantity=body.quantity;else cart.items.push({productId:body.productId,quantity:body.quantity});return route.fulfill(json(cart));}
   if(["addresses","quotes","orders"].includes(path)) assert.equal(r.headers()["x-hana-expected-account"],A);
+  if(path==="select-store"&&atomicSelectionMode){
+   atomicSelections++;assert.equal(body.cartId,cart.id);assert.equal(body.expectedVersion,cart.version);assert.equal(body.selectionFingerprint,"A".repeat(64));assert.equal(body.sellerId,SELLER);
+   assert.deepEqual(body.expectedMissing,[{productId:B,quantity:1}]);assert.deepEqual(body.expectedAvailable,[{productId:A,quantity:2}]);
+   cart.items=[{productId:A,quantity:2}];cart.version++;
+   return route.fulfill(json({cart,comparison:{sellerId:SELLER,storeName:"فروشگاه آزمایشی",distanceMeters:1200,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:revisedQuote.items,unavailable:[],itemsTotalRial:2400,selectionFingerprint:"B".repeat(64)},acceptedFingerprint:body.selectionFingerprint}));
+  }
   if(path==="quotes"){
    if(quoteRace)return route.fulfill(json({...raceRejected?revisedQuote:quote,expiresAtUtc:new Date(Date.now()+3600000).toISOString()}));
    quoteAttempts++;
@@ -243,6 +249,14 @@ async function main(){
  await page.getByText("قیمت، موجودی یا وضعیت فروشگاه تغییر کرده است؛ پیش‌فاکتور تازه بگیرید.",{exact:true}).waitFor();await raceSubmit.waitFor({state:"hidden"});assert.equal(raceAttempts,1);assert.equal(await page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"}).count(),0);
  await page.getByRole("button",{name:"فروشگاه انتخاب شده"}).waitFor();await page.getByRole("button",{name:"دریافت پیش‌فاکتور"}).click();await raceSubmit.waitFor();await page.getByLabel("اعتبار حمایتی",{exact:true}).selectOption(GRANT);await page.getByLabel("در سبد بمانند").check();await page.getByLabel("خرید فقط اقلام موجود را تأیید می‌کنم").check();assert.equal(await raceSubmit.isDisabled(),true);assert.equal(raceAttempts,1);
  await page.getByLabel("قیمت و اقلام جدید را تأیید می‌کنم").check();assert.equal(await raceSubmit.isEnabled(),true);await raceSubmit.click();await page.waitForURL(base+"/orders/"+ORDER);assert.equal(raceAttempts,2);
+ // Real comparison with a fingerprint uses the prequote atomic selection endpoint; the receipt binds the exact store.
+ atomicSelectionMode=true;cart.items=[{productId:A,quantity:2},{productId:B,quantity:1}];cart.version++;
+ await page.goto(base+"/checkout");await page.getByRole("button",{name:"نزدیک‌ترین",exact:true}).click();
+ await page.getByText("با انتخاب این فروشگاه، اقلام ناموجودی که جایگزین نشده‌اند از سبد حذف می‌شوند.").waitFor();
+ await page.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
+ await page.getByText("فروشگاه انتخاب شد؛ اقلام ناموجود از سبد حذف شدند.").waitFor();
+ assert.equal(atomicSelections,1);assert.deepEqual(cart.items,[{productId:A,quantity:2}]);await page.getByRole("button",{name:"فروشگاه انتخاب شده"}).waitFor();
+ assert.equal(requests.some(u=>u.includes("comparison?")&&u.includes("sort=NEAREST")),true);
  assert.deepEqual(errors,[]);console.log("Buyer browser flow passed: cart/quote/order lifecycle, interactive address map selection, safe retry, receipt confirmation and mobile RTL/font/logo.");
 }
 try{await main();}finally{await browser?.close();if(web?.pid){try{process.kill(-web.pid,"SIGTERM");}catch{}}}

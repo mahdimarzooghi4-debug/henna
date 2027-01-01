@@ -78,10 +78,14 @@ test("order pages must match the requested bounded page", () => {
 test("comparison only admits bounded nearby stores, explicit unavailable items and honest delivery gate",()=>{
  const A="60000000-0000-4000-8000-000000000001",B="60000000-0000-4000-8000-000000000002";
  const x={sellerId:A,storeName:"test",distanceMeters:4999,pickupAvailable:true,deliveryAvailable:false,available:[],unavailable:[{ProductId:A,Quantity:1}],itemsTotalRial:0,substitutes:[{OriginalProductId:A,Candidate:{OfferId:B,ProductId:B,Quantity:1,UnitPriceRial:1000,OfferVersion:1},ProductName:"test",UnitName:"pack",PackLabel:"12 pack"}]};
- assert.ok(parseCommerce("comparison","GET",[x]));
- assert.equal(parseCommerce("comparison","GET",[{...x,distanceMeters:5000}]),null);
- assert.equal(parseCommerce("comparison","GET",[{...x,deliveryAvailable:true}]),null);
- assert.equal(parseCommerce("comparison","GET",[{...x,unavailable:[]}]),null);
+ assert.equal(parseCommerce("comparison","GET",[x]),null,"replacement-only seller is not eligible");
+ const direct={...x,available:[{OfferId:B,ProductId:B,Quantity:1,UnitPriceRial:1000,OfferVersion:1}],itemsTotalRial:1000};
+ assert.ok(parseCommerce("comparison","GET",[direct]));
+ assert.equal(parseCommerce("comparison","GET",[{...direct,distanceMeters:5000}]),null);
+ assert.equal(parseCommerce("comparison","GET",[{...direct,deliveryAvailable:true}]),null);
+ assert.equal(parseCommerce("comparison","GET",[{...direct,unavailable:[]}]),null);
+ assert.equal(parseCommerce("comparison","GET",[direct,direct]),null,"duplicate sellers cannot be displayed");
+ assert.equal(parseCommerce("comparison","GET",[direct,direct,direct,direct]),null,"server comparison is bounded to three");
 });
 
 test("mixed internal payment split uses exact amounts, does not turn a residual into confirmed gateway payment",async()=>{
@@ -147,4 +151,23 @@ test("shared quote response binding rejects a different store, purchase type or 
  const {checkoutQuoteMatchesRequest}=await import("../packages/buyer-commerce/contracts.ts");
  const request={sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP"};const q={id:ID,...request};assert.equal(checkoutQuoteMatchesRequest(q,request),true);
  for(const mismatch of [{id:"invalid"},{sellerId:ID},{purchaseType:"LEGAL"},{fulfillmentMode:"DELIVERY"}])assert.equal(checkoutQuoteMatchesRequest({...q,...mismatch},request),false);
+});
+
+test("partial selection receipt binds exact cart, seller, missing and remaining quantities and comparison fingerprint",async()=>{
+ const {buyerComparisonQuery,buyerStoreSelectionInput,buyerStoreSelectionMatchesIntent,validBuyerStoreSelectionInput}=await import("../packages/buyer-commerce/contracts.ts");
+ const raw={sellerId:SELLER,storeName:"test",distanceMeters:999,pickupAvailable:true,deliveryAvailable:false,available:[qi],unavailable:[{ProductId:SELLER,Quantity:1}],itemsTotalRial:2000,substitutes:[],selectionFingerprint:"A".repeat(64)};
+ const c=parseCommerce("comparison","GET",[raw])[0];
+ const original={id:ID,version:1,items:[{productId:ID,quantity:2},{productId:SELLER,quantity:1}]};
+ const input=buyerStoreSelectionInput(original,ID,c);
+ assert.ok(validBuyerStoreSelectionInput(input));assert.equal(buyerStoreSelectionInput({...original,items:original.items.slice(0,1)},ID,c),null);
+ assert.equal(buyerComparisonQuery(ID,"NEAREST"),"addressId="+ID+"&sort=NEAREST");
+ assert.throws(()=>buyerComparisonQuery(ID,"FASTEST"));
+ const receipt={cart:{Id:ID,BuyerId:"SECRET",Version:2,Items:[item]},comparison:{...raw,unavailable:[],selectionFingerprint:"B".repeat(64)},acceptedFingerprint:input.selectionFingerprint};
+ const result=parseCommerce("select-store","POST",receipt);
+ assert.ok(buyerStoreSelectionMatchesIntent(result,input));assert.equal(JSON.stringify(result).includes("SECRET"),false);
+ assert.equal(buyerStoreSelectionMatchesIntent({...result,acceptedFingerprint:"C".repeat(64)},input),false);
+ assert.equal(buyerStoreSelectionMatchesIntent({...result,cart:{...result.cart,version:3}},input),false);
+ assert.equal(buyerStoreSelectionMatchesIntent({...result,comparison:{...result.comparison,sellerId:ID}},input),false);
+ assert.equal(buyerStoreSelectionMatchesIntent({...result,cart:{...result.cart,items:[{productId:ID,quantity:3}]}},input),false);
+ assert.equal(validBuyerStoreSelectionInput({...input,expectedMissing:[{productId:ID,quantity:1}]}),false);
 });

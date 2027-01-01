@@ -84,7 +84,7 @@ S['MonoSellerProductPackagingProfile']=obj({
     'TemperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
     'Version':{'type':'integer','format':'int32','minimum':1,'maximum':2147483647},'UpdatedAtUtc':utc
 })
-comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer(),'distanceMeters':integer(0,4999),'pickupAvailable':boolean,'deliveryAvailable':{'const':False},'substitutes':arr(ref('SubstituteProposal'),maxItems=300)})
+comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer(),'distanceMeters':integer(0,4999),'pickupAvailable':boolean,'deliveryAvailable':{'const':False},'substitutes':arr(ref('SubstituteProposal'),maxItems=300),'selectionFingerprint':{'type':'string','pattern':'^[A-F0-9]{64}$','description':'Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation.'}})
 commands={}
 def command(action,fields,response,optional=(),permission='Authenticated owner'):
     S[action+'Input']=obj(fields,optional)
@@ -121,7 +121,12 @@ command('SAVE_MONO_PACKAGING_PROFILE',{
 ('estimatedWeightKg','fragile','liquid','keepUpright','packageCount','estimatedVolumeM3','temperatureClass'),
 permission='Active seller with own published good offer')
 command('SET_CART_ITEM',{'productId':uuid,'quantity':integer(0,999),'expectedVersion':integer(0,2147483647)},ref('Cart'),('expectedVersion',))
-command('COMPARE_CART',{'addressId':uuid},arr(comparison),('addressId',))
+comparison_sort=enum('CHEAPEST','COMPLETE','NEAREST','FASTEST')
+comparison_sort['description']='FASTEST is unavailable until Mono ETA is verified; no ETA is inferred from physical distance.'
+command('COMPARE_CART',{'addressId':uuid,'sort':comparison_sort},arr(comparison,maxItems=3),('addressId','sort'))
+selection_item=obj({'productId':uuid,'quantity':integer(1,999)})
+selection_hash={'type':'string','pattern':'^[A-F0-9]{64}$'}
+command('SELECT_COMPARISON_SELLER',{'sellerId':uuid,'addressId':uuid,'cartId':uuid,'expectedVersion':integer(0,2147483646),'selectionFingerprint':selection_hash,'expectedMissing':arr(selection_item,minItems=1,maxItems=99),'expectedAvailable':arr(selection_item,minItems=1,maxItems=99)},obj({'cart':ref('Cart'),'comparison':comparison,'acceptedFingerprint':selection_hash}),permission='Authenticated buyer; explicit displayed partial-basket selection before quote, stale observation rejected, no payment or reservation')
 command('SAVE_SUBSTITUTION_GROUP',{'groupId':uuid,'productIds':arr(uuid,minItems=2,maxItems=50,uniqueItems=True),'packLabel':text(120),'reviewReference':text(),'expectedVersion':integer(0,2147483646),'active':boolean},ref('SubstitutionGroup'),permission='ADMIN; reviewed same product type and pack')
 command('REPLACE_CART_ITEM',{'sellerId':uuid,'addressId':uuid,'originalProductId':uuid,'offerId':uuid,'expectedVersion':integer(0,2147483646),'expectedPriceRial':integer(1),'expectedOfferVersion':version,'expectedPackLabel':text(120)},ref('Cart'))
 profile_saved=obj({'saved':{'const':True},'version':version})
@@ -293,7 +298,7 @@ paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTr
 S['LocalCatalogItem']=obj({'id':uuid,'categoryId':uuid,'name':text(200),'kind':enum('GOOD'),'description':{'anyOf':[text(2000),{'type':'null'}]},'imageUrl':{'anyOf':[text(200),{'type':'null'}]},'priceRial':integer(1,9007199254740991),'inStock':boolean})
 S['LocalCatalogPage']=obj({'addressId':uuid,'page':integer(1,10000),'pageSize':{'const':20},'total':integer(0,20000),'discountAvailable':{'const':False},'items':arr(ref('LocalCatalogItem'),maxItems=20)})
 paths['/api/v1/me/local-catalog']={'get':operation('get',ref('LocalCatalogPage'),'Exact buyer-owned saved address. Only activated nearby stores and published goods; offer price and stock, no delivery promise or unverified discount.',parameters=[{'name':'addressId','in':'query','required':True,'schema':uuid},{'name':'categoryId','in':'query','schema':uuid},{'name':'search','in':'query','schema':text(80)},{'name':'minRial','in':'query','schema':integer(0,9007199254740991)},{'name':'maxRial','in':'query','schema':integer(0,9007199254740991)},{'name':'inStock','in':'query','schema':boolean},{'name':'sort','in':'query','schema':enum('name','cheapest','expensive')},page])}
-paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
+paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison,maxItems=3),'Top three eligible stores with actual requested stock, complete first, within physical distance strictly below 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid},{'name':'sort','in':'query','schema':comparison_sort}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 S['MonthlyImpactPublicRead']=copy.deepcopy(S['MonthlyImpactReport'])
