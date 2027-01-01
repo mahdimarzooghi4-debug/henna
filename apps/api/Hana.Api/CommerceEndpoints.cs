@@ -166,6 +166,13 @@ internal static class CommerceEndpoints
   var file=await s.GetRequiredService<CommerceService>().DownloadOrganizationOnboardingFileAsync((Guid)http.Items["CommerceActor"]!,id,fileId,true,ct);
   http.Response.Headers["X-Content-Type-Options"]="nosniff";http.Response.Headers["Content-Security-Policy"]="default-src 'none'; sandbox";return Results.File(file.Bytes,file.ContentType,fileDownloadName:file.FileName);
  });
+ rest.MapGet("/finance/henna-special-offer-plans",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().FinanceHennaSpecialOffersAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
+ rest.MapGet("/finance/henna-special-offer-candidates",(int? page,string? search,HttpContext http,IServiceProvider svc,CancellationToken ct)=>
+  svc.GetRequiredService<CommerceService>().FinanceHennaSpecialOfferCandidatesAsync((Guid)http.Items["CommerceActor"]!,page??1,search,ct));
+ rest.MapPost("/finance/henna-special-offer-plans",(JsonElement input,HttpContext http,IServiceProvider svc,CancellationToken ct)=>SendCommand(http,svc,"SAVE_HENNA_SPECIAL_OFFER",input,ct));
+ rest.MapPost("/finance/henna-special-offer-plans/approve",(JsonElement input,HttpContext http,IServiceProvider svc,CancellationToken ct)=>SendCommand(http,svc,"APPROVE_HENNA_SPECIAL_OFFER",input,ct));
+ rest.MapPost("/finance/henna-special-offer-plans/disable",(JsonElement input,HttpContext http,IServiceProvider svc,CancellationToken ct)=>SendCommand(http,svc,"DISABLE_HENNA_SPECIAL_OFFER",input,ct));
  rest.MapGet("/finance/sponsored-bnpl-contracts",(HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().AdminSponsoredBnplContractsAsync((Guid)http.Items["CommerceActor"]!,ct));
  rest.MapGet("/finance/sponsored-bnpl",(int? page,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceSponsoredBnplAsync((Guid)http.Items["CommerceActor"]!,page??1,ct));
  rest.MapGet("/finance/overview",(int? days,HttpContext http,IServiceProvider svc,CancellationToken ct)=>svc.GetRequiredService<CommerceService>().FinanceOverviewAsync((Guid)http.Items["CommerceActor"]!,days??1,ct));
