@@ -27,7 +27,7 @@ try{
    assert.equal(await offers.getByTestId("preview-product-add").count(),5);
    assert.equal(await offers.getByText("قیمت‌ها و پیشنهادها نمونه‌اند؛ سفارش واقعی ثبت نمی‌شود.",{exact:true}).isVisible(),true);
    assert.equal(await offers.locator("del").count(),3);
-   for(const badge of ["ویژه کالابرگ","طرح حمایتی","تخفیف ویژه"])assert.ok(await offers.getByText(badge,{exact:true}).count()>0);
+   for(const badge of ["کالابرگ","طرح ویژه حنا","تخفیف طلایی"])assert.ok(await offers.getByText(badge,{exact:true}).count()>0);
    await offers.scrollIntoViewIfNeeded();
    await offers.locator("article img").evaluateAll(async ns=>Promise.all(ns.map(n=>n.decode())));
    assert.equal(await offers.locator("article img").evaluateAll(ns=>ns.every(n=>n.naturalWidth>0)),true);
