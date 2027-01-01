@@ -102,18 +102,19 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
     };
     syncHash();
     window.addEventListener("hashchange",syncHash);
-    return()=>window.removeEventListener("hashchange",syncHash);
-  },[]);
-  // The chosen section may not exist until the authenticated panel loads.
+    if(review)window.addEventListener("popstate",syncHash);
+    return()=>{window.removeEventListener("hashchange",syncHash);if(review)window.removeEventListener("popstate",syncHash);};
+  },[review]); may not exist until the authenticated panel loads.
   useEffect(()=>{
     if(state.kind!=="ready")return;
+    if(review){const frame=requestAnimationFrame(()=>window.scrollTo({top:0,behavior:"instant"}));return()=>cancelAnimationFrame(frame);}
     if(!window.location.hash)return;
     const frame=requestAnimationFrame(()=>{
       const target=document.getElementById(sellerSection[activeNav]);
       target?.scrollIntoView({block:"start"});
     });
     return()=>cancelAnimationFrame(frame);
-  },[activeNav,state.kind]);
+  },[activeNav,state.kind,review]);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
   async function logout(){if(review){window.location.assign("/");return;}if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
@@ -245,10 +246,11 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
                 return enabled
                   ? <a key={label} href={`#${sectionId}`} aria-current={current?"location":undefined}
                       onClick={event=>{
+                        if(review){event.preventDefault();if(window.location.hash!==`#${sectionId}`)window.history.pushState(null,"",`#${sectionId}`);window.scrollTo({top:0,behavior:"instant"});}
                         setActiveNav(label);
                         setNavExpanded(false);
                         // Allow the hash to identify focused sections even before their data loads.
-                        requestAnimationFrame(()=>document.getElementById(sectionId)?.scrollIntoView({block:"start"}));
+                        if(!review)requestAnimationFrame(()=>document.getElementById(sectionId)?.scrollIntoView({block:"start"}));
                       }} className={`seller-panel__nav-item${current?" seller-panel__nav-item--active":""}`}>
                       {itemParts}
                     </a>
