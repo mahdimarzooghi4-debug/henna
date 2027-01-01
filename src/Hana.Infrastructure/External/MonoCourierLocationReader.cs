@@ -48,7 +48,7 @@ public sealed class MonoCourierLocationReader(
         var detail = await mono.GetDeliveryRequestAsync(
             correlation.DeliveryRequestId!, cancellationToken);
         if (detail.DeliveryRequestId != correlation.DeliveryRequestId
-            || detail.ExternalReference != orderId.ToString("N")
+            || detail.ExternalReference != correlation.ProviderReference
             || detail.MissionId != correlation.MissionId
             || !detail.HasValidQuoteAndPromise())
             throw InvalidResponse();

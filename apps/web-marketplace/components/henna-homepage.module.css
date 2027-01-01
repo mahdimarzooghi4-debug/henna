@@ -573,3 +573,6 @@
 .reviewPriceNotice{color:#706963;text-align:right;font-size:12px;margin:-8px 0 12px;line-height:1.55}
 .reviewPriceNotice + .productGrid .productAction:has(.addMessage){flex-wrap:wrap}
 @media(max-width:640px){.reviewPriceNotice{font-size:10px}.reviewPriceNotice + .productGrid .productAction .addButton{padding-inline:7px}.reviewPriceNotice + .productGrid .productPrice{min-width:0}.reviewPriceNotice + .productGrid .productPrice strong{gap:2px}}
+
+/* Quantity is now an inline control; wrap the price/action row instead of causing overflow. */
+.productAction{flex-wrap:wrap;min-width:0;gap:8px}

@@ -4,7 +4,7 @@ import {
   LANDING_PREVIEW_PRODUCTS, LANDING_CART_PRODUCTS, LANDING_PREVIEW_ALTERNATIVES,
   landingPreviewAmount, readLandingPreviewCart, saveLandingPreviewCart,
   type LandingPreviewCartItem,
-} from "./landing-preview-products";
+} from "./landing-preview-products.ts";
 
 export const previewSellerKey="henna:figma-preview-selected-seller:v1";
 export const previewSellers = [
@@ -33,12 +33,39 @@ export function previewSellerOffer(sellerId:string,items:LandingPreviewCartItem[
   const price=available.reduce((sum,i)=>sum+i.quantity*landingPreviewAmount(LANDING_CART_PRODUCTS.find(p=>p.id===i.productId)?.price??"0"),0);
   return {...seller,count,available,missing,alternatives,price,complete:missing.length===0};
 }
+export type PreviewSellerOffer=NonNullable<ReturnType<typeof previewSellerOffer>>;
+
+/** Rank every eligible seller before limiting results. A partial basket's total
+ * is not the price of the reference basket, so price sorting only compares
+ * like-for-like coverage. The original requested items determine eligibility,
+ * never a seller-specific draft replacement. */
+const coverageKey=(o:PreviewSellerOffer)=>o.available.map(i=>i.productId+":"+i.quantity).sort().join("|");
+export function rankPreviewSellerOffers(rows:readonly PreviewSellerOffer[],sort:PreviewSellerSort){
+  return [...rows].sort((a,b)=>{
+    const complete=Number(b.complete)-Number(a.complete);
+    if(complete)return complete;
+    if(sort==="distance")return a.distance-b.distance||b.count-a.count||a.id.localeCompare(b.id);
+    if(sort==="delivery")return a.deliveryMinutes-b.deliveryMinutes||b.count-a.count||a.distance-b.distance||a.id.localeCompare(b.id);
+    const count=b.count-a.count;
+    if(count)return count;
+    const coverage=coverageKey(a).localeCompare(coverageKey(b));
+    return (sort==="price"?coverage||a.price-b.price:0)||a.distance-b.distance||a.id.localeCompare(b.id);
+  }).slice(0,3);
+}
+export function eligiblePreviewSellerOffers(items:LandingPreviewCartItem[],drafts:Record<string,LandingPreviewCartItem[]>={}){
+  return previewSellers.filter(s=>items.length>0&&previewSellerOffer(s.id,items)!.available.length>0)
+    .map(s=>previewSellerOffer(s.id,drafts[s.id]??items)!);
+}
 export function sortedPreviewSellerOffers(items:LandingPreviewCartItem[],sort:PreviewSellerSort,drafts:Record<string,LandingPreviewCartItem[]>={}){
-  const rows=previewSellers.map(s=>previewSellerOffer(s.id,drafts[s.id]??items)!);
-  return rows.sort((a,b)=>Number(b.complete)-Number(a.complete)||
-    (sort==="price"?a.price-b.price:sort==="distance"?a.distance-b.distance:
-      sort==="delivery"?a.deliveryMinutes-b.deliveryMinutes:b.count-a.count)||
-    b.count-a.count||a.distance-b.distance||a.id.localeCompare(b.id));
+  return rankPreviewSellerOffers(eligiblePreviewSellerOffers(items,drafts),sort);
+}
+/** Selection itself is the buyer's acceptance of that seller's currently
+ * available items. Never mutate the reference cart before selection. */
+export function selectedPreviewSellerCart(sellerId:string,original:LandingPreviewCartItem[],draft:LandingPreviewCartItem[]=original):LandingPreviewCartItem[]|null{
+  const originalOffer=previewSellerOffer(sellerId,original);
+  if(!originalOffer?.available.length)return null;
+  const current=previewSellerOffer(sellerId,draft);
+  return current&&current.available.length?current.available.map(i=>({...i})):null;
 }
 
 // The action rechecks the currently stored cart and that the replacement is

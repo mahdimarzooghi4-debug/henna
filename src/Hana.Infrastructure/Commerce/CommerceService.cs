@@ -64,10 +64,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(action is "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "PREVIEW_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
-  if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
+  if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return await ReplayOrderIdentityAsync(action,prior.ResultJson,ct); }
   if(await db.Receipts.CountAsync(r=>r.ActorId==actor&&r.CreatedAtUtc>clock.UtcNow.AddMinutes(-1),ct)>=120)
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
-  if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
+  if(action is "SELECT_COMPARISON_SELLER" or "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
   object result=action switch {
    "SET_ALLOCATION_TRAINING_MODE"=>await SetAllocationTrainingMode(actor,input,ct),
    "PREVIEW_ATTESTED_ALLOCATION"=>await PreviewAttestedAllocation(actor,input,ct),
@@ -95,7 +95,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    "RESTORE_SELLER_QUALITY_SALES"=>await RestoreSellerQualitySales(actor,input,ct),
    "DECIDE_BUYER_RESTRICTION"=>await DecideBuyerRestriction(actor,input,ct),
    "SET_SELLER_AVAILABILITY"=>await SetSellerAvailability(actor,input,ct),
-   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "SAVE_SUBSTITUTION_GROUP"=>await SaveSubstitutionGroup(actor,input,ct), "REPLACE_CART_ITEM"=>await ReplaceCartItem(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct),
+   "SAVE_OFFER"=>await SaveOffer(actor,input,ct), "SAVE_SERVICE_LISTING"=>await SaveServiceListing(actor,input,ct), "SAVE_MONO_PACKAGING_PROFILE"=>await SaveMonoPackagingProfile(actor,input,ct), "SET_CART_ITEM"=>await SetCart(actor,input,ct), "SAVE_SUBSTITUTION_GROUP"=>await SaveSubstitutionGroup(actor,input,ct), "REPLACE_CART_ITEM"=>await ReplaceCartItem(actor,input,ct), "COMPARE_CART"=>await CompareCart(actor,input.TryGetProperty("addressId",out _)?Id(input,"addressId"):null,ct,input.TryGetProperty("sort",out _)?Text(input,"sort",16):null),
+   "SELECT_COMPARISON_SELLER"=>await SelectComparisonSeller(actor,input,ct),
    "SAVE_BUYER_NAME"=>await SaveBuyerName(actor,input,ct), "SAVE_BUYER_COMPANY"=>await SaveBuyerCompany(actor,input,ct),
    "SAVE_ADDRESS"=>await SaveAddress(actor,input,ct), "SET_DEFAULT_ADDRESS"=>await SetDefaultAddress(actor,input,ct), "DELETE_ADDRESS"=>await DeleteAddress(actor,input,ct), "CREATE_QUOTE"=>await CreateQuote(actor,input,ct),
    "PLACE_ORDER"=>await PlaceOrder(actor,input,ct), "CANCEL_ORDER"=>await Cancel(actor,input,ct),
@@ -384,35 +385,92 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   updated.Add(new(replacement.ProductId,quantity));cart=cart with{Items=updated,Version=checked(cart.Version+1)};
   await Put(cart.Id,actor,"CART",cart,ct);return cart;
  }
- public Task<object> ComparisonAsync(Guid actor,Guid? addressId,CancellationToken ct=default)=>CompareCart(actor,addressId,ct);
+ public Task<object> ComparisonAsync(Guid actor,Guid? addressId,CancellationToken ct=default,string? sort=null)=>CompareCart(actor,addressId,ct,sort);
  private static double? NearbyDistance(BuyerAddress address,SellerRegistrationDraft store)=>
   store.ActivityCityId==address.CityId?BuyerNearbyStores.DistanceMeters(address.Latitude,address.Longitude,store.ActivityLatitude,store.ActivityLongitude):null;
- private async Task<object> CompareCart(Guid actor,Guid? addressId,CancellationToken ct) {
+ private sealed record StoreComparison(Guid SellerId,string StoreName,bool PickupAvailable,int DistanceMeters,List<QuoteItem> Available,List<CartItem> Unavailable,List<SubstituteProposal> Substitutes,int SellerAvailabilityVersion)
+ {
+  public long Total=>Available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)));
+  public BuyerStoreRank Rank=>new(SellerId,PickupAvailable,DistanceMeters,Available,Unavailable,Total);
+  public string Fingerprint(Cart cart,BuyerAddress address)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(JsonSerializer.SerializeToElement(new{
+    cartId=cart.Id,cart.Version,cart.BuyerId,address=address with{IsDefault=false},SellerId,PickupAvailable,DistanceMeters,SellerAvailabilityVersion,
+    available=Available.OrderBy(i=>i.ProductId),missing=Unavailable.OrderBy(i=>i.ProductId)
+  })))));
+  public object Read(Cart cart,BuyerAddress address)=>new{sellerId=SellerId,storeName=StoreName,available=Available,unavailable=Unavailable,
+   distanceMeters=DistanceMeters,pickupAvailable=PickupAvailable,deliveryAvailable=false,substitutes=Substitutes,itemsTotalRial=Total,selectionFingerprint=Fingerprint(cart,address)};
+ }
+ private static StoreComparison BuildStoreComparison(Cart cart,SellerRegistrationDraft store,double distance,List<Offer> offers,List<SubstitutionGroup> groups,Dictionary<Guid,ProductRecord> products,int availabilityVersion) {
+  var seller=store.AccountId;var available=new List<QuoteItem>();var missing=new List<CartItem>();
+  foreach(var item in cart.Items) {
+   var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&products.TryGetValue(item.ProductId,out var product)&&product.CategoryId==o.CategoryId);
+   if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version,products[item.ProductId].Revision));
+  }
+  return new(seller,store.BusinessName??store.StoreName??"فروشگاه",store.Pickup==true,(int)Math.Floor(distance),available,missing,Suggest(seller,cart,missing,offers,groups,products),availabilityVersion);
+ }
+ private async Task<Dictionary<Guid,ProductRecord>> ComparisonProductsAsync(Cart cart,List<SubstitutionGroup> groups,CancellationToken ct){
+  var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
+  var related=groups.Where(g=>g.Active&&g.ProductIds.Any(productIds.Contains)).SelectMany(g=>g.ProductIds).Concat(productIds).Distinct().ToArray();
+  return await catalog.Products.AsNoTracking().Where(p=>related.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,ct);
+ }
+ private async Task<object> CompareCart(Guid actor,Guid? addressId,CancellationToken ct,string? sort=null) {
+  var mode=BuyerStoreRanking.Validate(sort);
   if(addressId is null)return Array.Empty<object>();
   var address=await Get<BuyerAddress>(addressId.Value,"ADDRESS",ct);
   if(address.BuyerId!=actor)throw new CommerceMissing();
   var cart=await Owned<Cart>(actor,"CART",ct)??new(Guid.NewGuid(),actor,[]);
-  var offers=await All<Offer>("OFFER",ct);var active=await AcceptingSellers(ct);var result=new List<(int Missing,bool Pickup,Guid Seller,object Comparison)>();
+  if(cart.Items.Count==0)return Array.Empty<object>();
+  var offers=(await All<Offer>("OFFER",ct)).ToLookup(o=>o.SellerId);var active=await AcceptingSellers(ct);
   var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);
-  var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
-  var related=groups.Where(g=>g.Active&&g.ProductIds.Any(productIds.Contains)).SelectMany(g=>g.ProductIds).Concat(productIds).Distinct().ToArray();
-  var products=await catalog.Products.AsNoTracking().Where(p=>related.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,ct);
-  var categories=products.ToDictionary(p=>p.Key,p=>p.Value.CategoryId);
+  var products=await ComparisonProductsAsync(cart,groups,ct);
   var stores=await sellers.RegistrationDrafts.AsNoTracking().Where(s=>active.Contains(s.AccountId)&&s.ActivityCityId==address.CityId&&s.OfferingType!=null&&(s.OfferingType=="GOOD"||s.OfferingType=="BOTH")).ToListAsync(ct);
+  // Read availability version in bulk; the selection command checks the exact current version again under the commerce lock.
+  var availability=await db.Documents.AsNoTracking().Where(d=>d.Kind==SellerAvailabilityKind&&active.Contains(d.OwnerId)).ToDictionaryAsync(d=>d.OwnerId,d=>d.Revision,ct);
+  var candidates=new List<StoreComparison>();
   foreach(var store in stores) {
    var distance=NearbyDistance(address,store);if(distance is null)continue;
-   var seller=store.AccountId;var available=new List<QuoteItem>();var missing=new List<CartItem>();
-   foreach(var item in cart.Items) {
-    var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);
-    if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version,products[item.ProductId].Revision));
-   }
-   var substitutes=Suggest(seller,cart,missing,offers,groups,products);
-   if(available.Count>0||substitutes.Count>0)result.Add((missing.Count,store.Pickup==true,seller,new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
-       distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,substitutes,
-       itemsTotalRial=available.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)))}));
+   var candidate=BuildStoreComparison(cart,store,distance.Value,offers[store.AccountId].ToList(),groups,products,availability.GetValueOrDefault(store.AccountId));
+   // Replacement-only stores are not eligible. A direct requested good must actually be available.
+   if(candidate.Available.Count>0)candidates.Add(candidate);
   }
-  // Partial totals represent different goods, not cheaper complete baskets. Keep the default order honest for all API callers.
-  return result.OrderBy(r=>r.Missing>0).ThenByDescending(r=>r.Pickup).ThenBy(r=>r.Missing).ThenBy(r=>r.Seller).Select(r=>r.Comparison).ToList();
+  var ranked=BuyerStoreRanking.TopThree(candidates.Select(c=>c.Rank),mode);
+  return ranked.Select(r=>candidates.Single(c=>c.SellerId==r.SellerId).Read(cart,address)).ToList();
+ }
+ // This command is called only by explicit selection of a displayed partial store, before issuing a quote.
+ // Existing quote/place-order protections continue to demand separate approval of any later changes.
+ private async Task<object> SelectComparisonSeller(Guid actor,JsonElement input,CancellationToken ct){
+  if(input.EnumerateObject().Count()!=7)throw new ArgumentException("Selection input.");
+  var seller=Id(input,"sellerId");await SellerOffering(seller,"GOOD",ct);
+  var availability=await RequireAcceptingOrders(seller,ct);
+  var address=await Get<BuyerAddress>(Id(input,"addressId"),"ADDRESS",ct);
+  if(address.BuyerId!=actor)throw new CommerceMissing();
+  var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==seller,ct);
+  var distance=NearbyDistance(address,store);
+  if(distance is null||store.Pickup!=true)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
+  var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");
+  if(cart.Id!=Id(input,"cartId")||cart.Version!=Count(input,"expectedVersion",0,int.MaxValue-1))throw new CommerceConflict("CART_VERSION_CHANGED");
+  var fingerprint=Text(input,"selectionFingerprint",64);
+  if(fingerprint.Length!=64||fingerprint.Any(c=>!Uri.IsHexDigit(c)))throw new ArgumentException("Selection fingerprint.");
+  static List<CartItem> ReadItems(JsonElement array)=>array.EnumerateArray().Select(i=>{
+   if(i.EnumerateObject().Count()!=2)throw new ArgumentException("Selection item.");
+   return new CartItem(Id(i,"productId"),Count(i,"quantity"));
+  }).ToList();
+  var expectedMissing=ReadItems(input.GetProperty("expectedMissing"));
+  var expectedAvailable=ReadItems(input.GetProperty("expectedAvailable"));
+  if(expectedMissing.Count<1||expectedAvailable.Count<1||expectedMissing.Count+expectedAvailable.Count>100||
+     expectedMissing.Concat(expectedAvailable).Select(i=>i.ProductId).Distinct().Count()!=expectedMissing.Count+expectedAvailable.Count)throw new ArgumentException("Selection items.");
+  var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller).ToList();var groups=await All<SubstitutionGroup>("SUBSTITUTION_GROUP",ct);
+  var products=await ComparisonProductsAsync(cart,groups,ct);
+  var comparison=BuildStoreComparison(cart,store,distance.Value,offers,groups,products,availability.Version);
+  if(comparison.Available.Count==0)throw new CommerceConflict("NO_AVAILABLE_ITEMS");
+  if(!comparison.Unavailable.OrderBy(i=>i.ProductId).SequenceEqual(expectedMissing.OrderBy(i=>i.ProductId))||
+     !comparison.Available.Select(i=>new CartItem(i.ProductId,i.Quantity)).OrderBy(i=>i.ProductId).SequenceEqual(expectedAvailable.OrderBy(i=>i.ProductId))||
+     !StringComparer.Ordinal.Equals(comparison.Fingerprint(cart,address),fingerprint))throw new CommerceConflict("COMPARISON_CHANGED");
+  var removed=expectedMissing.Select(i=>i.ProductId).ToHashSet();
+  var updated=cart with{Items=cart.Items.Where(i=>!removed.Contains(i.ProductId)).ToList(),Version=checked(cart.Version+1)};
+  // Persist once under ExecuteAsync's idempotent transaction; no stock reservation, quote, payment or order occurs.
+  await Put(updated.Id,actor,"CART",updated,ct);
+  var selected=BuildStoreComparison(updated,store,distance.Value,offers,groups,products,availability.Version);
+  return new{cart=updated,comparison=selected.Read(updated,address),acceptedFingerprint=fingerprint};
  }
  private async Task<object> CreateQuote(Guid actor,JsonElement x,CancellationToken ct) {
   var seller=Id(x,"sellerId");await SellerOffering(seller,"GOOD",ct);var availability=await RequireAcceptingOrders(seller,ct);var address=await Get<BuyerAddress>(Id(x,"addressId"),"ADDRESS",ct);if(address.BuyerId!=actor)throw new CommerceForbidden();
@@ -523,7 +581,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // External sources are provider-gated; the caller cannot certify funds or a discount.
   // Nonzero requests fail before any mutation until real adapters and ledger reconciliation exist.
   if(OptionalText(x,"discountCode",120) is {Length:>0}||x.TryGetProperty("discountRial",out _))throw new CommerceConflict("DISCOUNT_UNAVAILABLE");
-  if(x.TryGetProperty("kalabargAmountRial",out _)&&Money(x,"kalabargAmountRial",true)>0)throw new CommerceConflict("KALABARG_UNAVAILABLE");
+  if(OptionalText(x,"kalabargCode",120) is {Length:>0}||x.TryGetProperty("kalabargAmountRial",out _)&&Money(x,"kalabargAmountRial",true)>0)throw new CommerceConflict("KALABARG_UNAVAILABLE");
   if(x.TryGetProperty("bnplAmountRial",out _)&&Money(x,"bnplAmountRial",true)>0)throw new CommerceConflict("BNPL_UNAVAILABLE");
   CreditGrant? grant=null;long credit=0;
   if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){
@@ -545,7 +603,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
   var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
-  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null);
+  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null,
+    TrackingCode:await AllocateOrderTrackingCodeAsync(ct),InvoiceNumber:await AllocatePurchaseInvoiceNumberAsync(ct));
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,CreditLedgerAccounts.Grant(grant?.Id,order.CreditFundKind),CreditLedgerAccounts.Order(order.Id,order.CreditFundKind),credit,CreditLedgerAccounts.Kind(order.CreditFundKind));
   await Put(order.Id,actor,"ORDER",order,ct);await IssuePurchaseInvoice(order,buyerName,company,store,issuer,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
   var cart=await Owned<Cart>(actor,"CART",ct);if(cart!=null){foreach(var item in q.Items){var current=cart.Items.Find(i=>i.ProductId==item.ProductId);if(current!=null){cart.Items.Remove(current);if(current.Quantity>item.Quantity)cart.Items.Add(current with{Quantity=current.Quantity-item.Quantity});}}if(disposition=="REMOVE")cart.Items.RemoveAll(i=>q.Unavailable.Any(u=>u.ProductId==i.ProductId));await Put(cart.Id,actor,"CART",cart with{Version=checked(cart.Version+1)},ct);}return order;

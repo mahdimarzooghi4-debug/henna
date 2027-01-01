@@ -1,9 +1,9 @@
 import { localCatalogQuery,localCatalogQueryFromParams,parseLocalCatalog } from "../../../packages/buyer-commerce/local-catalog.ts";
 import { NextRequest, NextResponse } from "next/server";
 import { accessTokenPattern, hanaAuthApiUrl, isSameOrigin, noStore, sessionCookieName } from "./server-auth";
-import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings,parseBuyerImpactReports,withdrawalResponseMatchesIntent } from "./buyer-commerce";
+import { commerceId, commerceMessages, parseCommerce, parseOffers, parseServiceListings,parseBuyerImpactReports,withdrawalResponseMatchesIntent,buyerComparisonSortAvailable,validBuyerStoreSelectionInput,buyerStoreSelectionMatchesIntent } from "./buyer-commerce";
 const getPaths: Record<string, string> = { profile:"/me/profile","company-invoices":"/me/company-invoices", cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", "withdrawal-destinations":"/me/withdrawal-destinations", withdrawals: "/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications: "/me/notifications", tickets: "/me/tickets" };
-const postPaths: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", withdrawals: "/me/withdrawals", tickets: "/me/tickets" };
+const postPaths: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution","select-store":"/carts/current/select-store",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", withdrawals: "/me/withdrawals", tickets: "/me/tickets" };
 async function boundedText(response: Request | Response, max: number) {
   if (!response.body) throw Error(); const reader = response.body.getReader(); const decoder = new TextDecoder("utf-8", { fatal: true }); let bytes = 0, out = "";
   try { for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > max) { await reader.cancel(); throw Error(); } out += decoder.decode(value, { stream: true }); } return out + decoder.decode(); } finally { reader.releaseLock(); }
@@ -46,9 +46,11 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   if (!upstreamPath) return fail(404);
   let requestedPage = 1;
   if (path === "comparison" && method === "GET" && request.nextUrl.searchParams.size) {
-    const addressId=request.nextUrl.searchParams.get("addressId");
-    if(request.nextUrl.searchParams.size!==1||!commerceId(addressId))return fail(400);
-    upstreamPath+="?addressId="+encodeURIComponent(addressId);
+    const params=request.nextUrl.searchParams,addressId=params.get("addressId"),sort=params.get("sort");
+    if(!commerceId(addressId)||params.getAll("addressId").length!==1||params.getAll("sort").length>1||[...params.keys()].some(k=>k!=="addressId"&&k!=="sort"))return fail(400);
+    if(sort==="FASTEST")return fail(409,"DELIVERY_ETA_UNAVAILABLE");
+    if(sort!==null&&!buyerComparisonSortAvailable(sort))return fail(400);
+    upstreamPath+="?addressId="+encodeURIComponent(addressId)+(sort!==null?"&sort="+encodeURIComponent(sort):"");
   } else if (method==="GET"&&segments.length===3&&segments[0]==="tickets"&&segments[2]==="messages") {
     const cursor=request.nextUrl.searchParams.get("cursor");
     if(request.nextUrl.searchParams.size>0){
@@ -71,7 +73,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
   if (method === "POST") {
     key = request.headers.get("Idempotency-Key") ?? undefined;
     if (!commerceId(key) || !request.headers.get("content-type")?.startsWith("application/json")) return fail(400);
-    try { body = await boundedText(request, 65536); const x: unknown = JSON.parse(body); if (!x || typeof x !== "object" || Array.isArray(x)) return fail(400); } catch { return fail(400); }
+    try { body = await boundedText(request, 65536); const x: unknown = JSON.parse(body); if (!x || typeof x !== "object" || Array.isArray(x)||path==="select-store"&&!validBuyerStoreSelectionInput(x)) return fail(400); } catch { return fail(400); }
   }
   const target = hanaAuthApiUrl("/api/v1" + upstreamPath); if (!target) return fail(503);
   try {
@@ -101,6 +103,7 @@ export async function forwardBuyerCommerce(request: NextRequest, segments: strin
         : parseServiceListings(x, request.nextUrl.searchParams.get("productId")!)
       : parseCommerce(path, method, x, requestedPage);
     if (result === null) return fail(503);
+    if(method==="POST"&&path==="select-store"&&(!body||!buyerStoreSelectionMatchesIntent(result,JSON.parse(body))))return fail(503);
     if(method==="POST"&&segments[0]==="orders"&&segments[2]==="incidents"&&(!("orderId" in (result as object))||(result as {orderId:string}).orderId.toLowerCase()!==segments[1].toLowerCase()))return fail(503);
     if(method==="POST"&&segments[0]==="item-returns"&&(!("id" in (result as object))||(result as {id:string}).id.toLowerCase()!==segments[1].toLowerCase()))return fail(503);
     if(method==="POST"&&(path==="withdrawals"||path.startsWith("withdrawals/"))&&(!body||!withdrawalResponseMatchesIntent(result,path,body)))return fail(503);

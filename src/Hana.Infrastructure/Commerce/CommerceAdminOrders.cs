@@ -21,7 +21,7 @@ public sealed partial class CommerceService
   if(row is null)return null;
   var invoice=JsonSerializer.Deserialize<PurchaseInvoice>(row.Body);
   if(invoice is null||invoice.Id!=row.Id||invoice.OrderId!=order.Id||invoice.BuyerId!=order.BuyerId||invoice.SellerId!=order.SellerId||
-     invoice.TotalRial!=order.TotalRial||invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||invoice.PurchaseType!=order.PurchaseType)
+     (order.InvoiceNumber is not null&&invoice.Number!=order.InvoiceNumber)||invoice.TotalRial!=order.TotalRial||invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||invoice.PurchaseType!=order.PurchaseType)
    throw new CommerceConflict("INVOICE_INCONSISTENT");
   return invoice;
  }
@@ -33,7 +33,7 @@ public sealed partial class CommerceService
   // only the currently registered names are displayed, not invented snapshots.
   var storeName=invoice?.Seller?.StoreName??seller?.StoreName??invoice?.SellerName??seller?.BusinessName;
   var buyerName=invoice?.BuyerName??await StaffAccountName(o.BuyerId,ct);
-  return new{orderId=o.Id,orderReference=o.Id.ToString("N")[..8].ToUpperInvariant(),sellerName=storeName,buyerName,invoiceNumber=invoice?.Number,
+  return new{orderId=o.Id,orderReference=o.Id.ToString("N")[..8].ToUpperInvariant(),trackingCode=o.TrackingCode,sellerName=storeName,buyerName,invoiceNumber=invoice?.Number,
     orderState=o.State,fulfillmentMode=o.FulfillmentMode,totalRial=o.TotalRial,refundState=o.RefundState,createdAtUtc=o.CreatedAtUtc,handoffRecorded=o.HandoffAtUtc.HasValue};
  }
  public async Task<object> OperationsOrderListAsync(Guid actor,int page,string? search,string? sellerSearch,string state,string mode,CancellationToken ct)
@@ -54,7 +54,7 @@ public sealed partial class CommerceService
   // identity. Ambiguous prefixes return all matching rows, never auto-select.
   var rows=await db.Documents.FromSqlInterpolated($"""
    SELECT d.* FROM commerce.documents d WHERE d."Kind"='ORDER'
-    AND ({refText}='' OR replace(d."Id"::text,'-','') LIKE {pattern})
+    AND ({refText}='' OR replace(d."Id"::text,'-','') LIKE {pattern} OR d."Body"->>'TrackingCode'={refText})
     AND ({noSeller} OR (d."Body"->>'SellerId')::uuid=ANY({sellerIds}))
     AND ({state}='ALL' OR d."Body"->>'State'={state})
     AND ({mode}='ALL' OR d."Body"->>'FulfillmentMode'={mode})

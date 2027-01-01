@@ -21,6 +21,8 @@ public sealed class MonoDeliveryCorrelation
     public string? DeliveryRequestId { get; set; }
     public string? MissionId { get; set; }
     public string? RequestFingerprint { get; set; }
+    // Null identifies migrations of correlations frozen before numeric codes.
+    public string? ExternalReference { get; set; }
     public DateTimeOffset PreparedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public int Revision { get; set; }
@@ -35,7 +37,11 @@ public sealed record MonoDeliveryCorrelationSnapshot(
     string? RequestFingerprint,
     DateTimeOffset PreparedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    int Revision);
+    int Revision,
+    string? ExternalReference = null)
+{
+    public string ProviderReference => ExternalReference ?? OrderId.ToString("N");
+}
 
 public interface IMonoDeliveryCorrelationStore
 {
@@ -65,7 +71,7 @@ public sealed class MonoDeliveryCorrelationStore(
         RequireOrderId(orderId);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockOrderAsync(orderId, cancellationToken);
-        await RequireDeliverableOrderAsync(orderId, cancellationToken);
+        var order = await RequireDeliverableOrderAsync(orderId, cancellationToken);
 
         var existing = await db.MonoDeliveryCorrelations.AsNoTracking()
             .SingleOrDefaultAsync(item => item.OrderId == orderId, cancellationToken);
@@ -80,6 +86,7 @@ public sealed class MonoDeliveryCorrelationStore(
         {
             OrderId = orderId,
             IdempotencyKey = CreateIdempotencyKey(orderId),
+            ExternalReference = OrderTrackingReference.ForProvider(order),
             State = MonoDeliveryCorrelationStates.Prepared,
             PreparedAtUtc = now,
             UpdatedAtUtc = now,
@@ -104,7 +111,7 @@ public sealed class MonoDeliveryCorrelationStore(
     {
         RequireOrderId(orderId);
         ArgumentNullException.ThrowIfNull(request);
-        if (!request.IsValid() || request.ExternalReference != orderId.ToString("N"))
+        if (!request.IsValid())
             throw new MonoDeliveryCorrelationException("REQUEST_PAYLOAD_INVALID");
 
         var fingerprint = MonoDeliveryRequestFingerprint.Compute(request);
@@ -125,6 +132,8 @@ public sealed class MonoDeliveryCorrelationStore(
         if (mapping.MonoBranchId != request.BranchId)
             throw new MonoDeliveryCorrelationException("SELLER_BRANCH_MAPPING_CHANGED");
         var current = await RequireAsync(orderId, cancellationToken);
+        if (request.ExternalReference != Snapshot(current).ProviderReference)
+            throw new MonoDeliveryCorrelationException("REQUEST_PAYLOAD_INVALID");
 
         if (current.RequestFingerprint is not null)
         {
@@ -205,13 +214,14 @@ public sealed class MonoDeliveryCorrelationStore(
         ArgumentNullException.ThrowIfNull(response);
         if (!MonoIds.IsDeliveryRequestId(response.DeliveryRequestId)
             || !MonoIds.IsMissionId(response.MissionId)
-            || response.ExternalReference != orderId.ToString("N")
             || !response.HasValidQuoteAndPromise())
             throw new MonoDeliveryCorrelationException("INVALID_PROVIDER_RESPONSE");
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockOrderAsync(orderId, cancellationToken);
         var current = await RequireAsync(orderId, cancellationToken);
+        if(response.ExternalReference != Snapshot(current).ProviderReference)
+            throw new MonoDeliveryCorrelationException("INVALID_PROVIDER_RESPONSE");
         if (current.RequestFingerprint is null)
             throw new MonoDeliveryCorrelationException("REQUEST_INTENT_NOT_RECORDED");
         if (current.DeliveryRequestId != response.DeliveryRequestId)
@@ -309,7 +319,7 @@ public sealed class MonoDeliveryCorrelationStore(
         MonoDeliveryCorrelation record) =>
         new(record.OrderId, record.IdempotencyKey, record.State,
             record.DeliveryRequestId, record.MissionId, record.RequestFingerprint,
-            record.PreparedAtUtc, record.UpdatedAtUtc, record.Revision);
+            record.PreparedAtUtc, record.UpdatedAtUtc, record.Revision, record.ExternalReference);
 }
 
 public sealed class MonoDeliveryCorrelationException(string code)

@@ -75,13 +75,13 @@ test("terminal quote change rejects repeated payment, retains chosen store, and 
  await f.c.place();assert.equal(orderAttempts.length,1);f.c.review({quoteReviewConfirmed:true});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,true);
  await f.c.place();assert.equal(orderAttempts.length,2);assert.notEqual(orderAttempts[0].key,orderAttempts[1].key);assert.equal(JSON.parse(orderAttempts[1].body).quoteId,OTHER);assert.equal(JSON.parse(orderAttempts[1].body).walletAmountRial,2400);f.c.stop();
 });
-test("a store with only an available substitute can be selected, but no quote or substitution is automatic",async()=>{
+test("a store with only an available substitute cannot be selected or mutated",async()=>{
  let commands=[];const candidate={originalProductId:OTHER,candidate:{productId:ID,offerId:ID,quantity:1,unitPriceRial:1000,offerVersion:1},packLabel:"آزمون",productName:"آزمون",unitName:"عدد"};
  const c={sellerId:ID,storeName:"فروشگاه آزمایشی",distanceMeters:1000,pickupAvailable:true,deliveryAvailable:false,substitutes:[candidate],available:[],unavailable:[{productId:OTHER,quantity:1}],itemsTotalRial:0};
  const f=fixture(async i=>{commands.push(i);return {id:ID,version:2,items:[{productId:ID,quantity:1}]};},{comparison:[c]});
- await wait(()=>f.state()?.data&&!f.state().busy);f.c.choose({sellerId:ID});await f.c.quote();assert.equal(commands.length,0);assert.equal(f.state().sellerId,ID);
+ await wait(()=>f.state()?.data&&!f.state().busy);f.c.choose({sellerId:ID});await f.c.quote();assert.equal(commands.length,0);assert.equal(f.state().sellerId,"");
  await f.c.substitute({...c,sellerId:OTHER},candidate);assert.equal(commands.length,0);
- await f.c.substitute(c,candidate);assert.equal(commands.length,1);assert.equal(commands[0].path,"substitution");assert.equal(JSON.parse(commands[0].body).sellerId,ID);assert.equal(JSON.parse(commands[0].body).expectedPriceRial,1000);assert.equal(f.state().sellerId,ID);f.c.stop();
+ await f.c.substitute(c,candidate);assert.equal(commands.length,0);assert.equal(f.state().sellerId,"");f.c.stop();
 });
 
 
@@ -89,4 +89,18 @@ test("a mismatched quote response never becomes payable or completes the exact p
  now=Date.parse("2026-10-04T19:00:00Z");let attempted=[];
  const f=fixture(async i=>{attempted.push(i);return attempted.length===1?{...quote,sellerId:OTHER}:quote;});
  await wait(()=>f.state()?.data&&!f.state().busy);f.c.choose({sellerId:ID});await f.c.quote();assert.equal(f.state().quote,null);assert.ok(f.state().intent);await f.c.place();assert.equal(attempted.length,1);await f.c.retry();assert.deepEqual(attempted[0],attempted[1]);assert.equal(f.state().quote.sellerId,ID);assert.equal(f.state().intent,null);f.c.stop();
+});
+
+test("native partial selection commits exact command before quote, survives ambiguous reply and refreshes the cart",async()=>{
+ const comparison={sellerId:ID,storeName:"فروشگاه آزمون",distanceMeters:100,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:[{...quote.items[0],offerId:ID,offerVersion:1}],unavailable:quote.unavailable,itemsTotalRial:2000,selectionFingerprint:"A".repeat(64)};
+ const selected={cart:{id:ID,version:2,items:[{productId:ID,quantity:2}]},comparison:{...comparison,unavailable:[],selectionFingerprint:"B".repeat(64)},acceptedFingerprint:comparison.selectionFingerprint};
+ const commands=[],sorts=[];
+ const f=fixture(async i=>{commands.push(i);if(commands.length===1)throw new BuyerCommerceError(503);f.api.cart=async()=>selected.cart;return selected;},{comparison:[comparison]});
+ await wait(()=>f.state()?.data&&!f.state().busy);
+ f.api.comparison=async (_address,mode)=>{sorts.push(mode);return[comparison];};f.c.changeComparisonSort("NEAREST");await wait(()=>!f.state().busy);
+ assert.deepEqual(sorts,["NEAREST"]);f.c.changeComparisonSort("FASTEST");assert.equal(f.state().sortMode,"NEAREST");
+ await f.c.selectStore(comparison);assert.ok(f.state().intent);assert.equal(f.state().sellerId,"");await f.c.quote();assert.equal(commands.length,1);
+ await f.c.retry();assert.deepEqual(commands[0],commands[1]);
+ assert.equal(commands[0].path,"select-store");assert.equal(f.state().sellerId,ID);assert.deepEqual(f.state().data.cart,selected.cart);assert.deepEqual(f.state().data.comparisons,[selected.comparison]);assert.equal(f.state().intent,null);assert.equal(f.state().quote,null);
+ f.c.stop();
 });

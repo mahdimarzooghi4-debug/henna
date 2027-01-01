@@ -47,6 +47,8 @@ const attempt = <T>(fn: () => T): T | null => {
 
 export type StaffOrder = {
   id: string;
+  trackingCode?:string;
+  invoiceNumber?:number;
   state: "PAID" | "PREPARING" | "READY_FOR_PICKUP" | "COLLECTED" | "CANCELLED";
   refundState: string;
   fulfillmentMode?: "PICKUP"|"DELIVERY"|null;
@@ -188,6 +190,8 @@ const order = (value: unknown): StaffOrder => {
     (sum, item) => sum + item.unitPriceRial * item.quantity, 0)) throw Error();
   return {
     id: id(data.Id),
+    ...(data.TrackingCode==null?{}:{trackingCode:typeof data.TrackingCode==="string"&&/^[1-9][0-9]{11}$/.test(data.TrackingCode)?data.TrackingCode:(()=>{throw Error()})()}),
+    ...(data.InvoiceNumber==null?{}:{invoiceNumber:integer(data.InvoiceNumber,1)}),
     state: data.State as StaffOrder["state"],
     refundState: text(data.RefundState, 30),
     ...(data.FulfillmentMode==="PICKUP"||data.FulfillmentMode==="DELIVERY"?{fulfillmentMode:data.FulfillmentMode}:{}),

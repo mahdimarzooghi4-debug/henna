@@ -8,6 +8,8 @@ import { LandingAddButton } from "./landing-add-button";
 import styles from "./henna-homepage.module.css";
 import { LANDING_CATEGORIES, landingCategoryHref } from "../lib/landing-category-pages";
 import { catalogCollectionHref } from "../lib/buyer-catalog-collections";
+import { canShowReviewBuyerFlow } from "../lib/server-buyer-panel-preview";
+import { reviewCatalogProductBadge } from "../lib/review-catalog";
 
 const steps = [
   ["انتخاب آزادانه کالاها", "کالاها، لبنیات، نان روزانه، تخفیف‌ها یا اقلام کالابرگی مورد نیاز خود را مستقیماً جست‌وجو کرده و بدون محدودیت به سبد خریدتان اضافه کنید.", "۱"],
@@ -21,18 +23,9 @@ const accountFeatures = [
   ["دریافت اعتبار حمایتی", "اعتبار حمایتی تأییدشده را برای اقلام واجد شرایط استفاده کنید.", "award"],
 ] as const;
 
-const homepageOfferBadges: Readonly<Record<string, string>> = {
-  cheese: "ویژه کالابرگ",
-  yogurt: "تخفیف ویژه",
-  rice: "طرح حمایتی",
-  tea: "تخفیف ویژه",
-};
-
-export default function HennaHomepage() {
-  // Build-time opt-in on the visual review service only. Never show sample
-  // offers or write the sample cart when a real commerce backend is configured.
-  const previewCart = process.env.NEXT_PUBLIC_HANA_LANDING_CART_PREVIEW === "true" &&
-    !process.env.HANA_API_BASE_URL;
+export default async function HennaHomepage() {
+  // Use the exact server-side review gate for the shared sample catalogue.
+  const previewCart = await canShowReviewBuyerFlow();
   return (
     <main className={styles.page} dir="rtl">
       <LandingHeader previewCart={previewCart} />
@@ -63,7 +56,7 @@ export default function HennaHomepage() {
               <article className={styles.productCard} key={product.id}>
                 <div className={styles.productImage}>
                   <Image unoptimized src={`/landing/${product.image}`} alt={product.title} width={400} height={300} />
-                  {previewCart && homepageOfferBadges[product.id] && <span>{homepageOfferBadges[product.id]}</span>}
+                  {previewCart && reviewCatalogProductBadge(product.id) && <span>{reviewCatalogProductBadge(product.id)}</span>}
                 </div>
                 <div className={styles.productInfo}>
                   <h3>{product.title}</h3>

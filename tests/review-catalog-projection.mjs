@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { LANDING_PREVIEW_PRODUCTS, LANDING_TODAY_PRODUCTS } from "../apps/web-marketplace/lib/landing-preview-products.ts";
+import { REVIEW_CATALOG_CATEGORIES, emptyReviewCatalogQuery, isReviewTodayOnly, parseReviewCatalogQuery, projectReviewCatalog, reviewCatalogHref, reviewCatalogProductBadge, reviewCatalogParamsFromRecord } from "../apps/web-marketplace/lib/review-catalog.ts";
+
+const parse=(s,slug)=>parseReviewCatalogQuery(new URLSearchParams(s),slug);
+const ids=q=>projectReviewCatalog(q).map(p=>p.id);
+assert.equal(REVIEW_CATALOG_CATEGORIES.length,7);
+assert.equal(REVIEW_CATALOG_CATEGORIES[0].slug,"local-dairy");
+assert.deepEqual(ids(emptyReviewCatalogQuery()),LANDING_TODAY_PRODUCTS.map(p=>p.id));
+assert.equal(isReviewTodayOnly(emptyReviewCatalogQuery()),true);
+assert.deepEqual(ids(parse("all=1")),LANDING_PREVIEW_PRODUCTS.map(p=>p.id));
+assert.deepEqual(ids(parse("categories=local-dairy")),["cheese","yogurt","eggs"]);
+assert.deepEqual(ids(parse("categories=drinks")),["tea"]);
+assert.deepEqual(ids(parse("categories=fruit-and-vegetables")),[]);
+assert.deepEqual(ids(parse("categories=local-dairy,drinks")),["cheese","yogurt","tea","eggs"]);
+assert.deepEqual(ids(parse("categoryName="+encodeURIComponent("لبنیات محلی"))),["cheese","yogurt","eggs"]);
+assert.deepEqual(ids(parse("search="+encodeURIComponent("پنير سفيد"))),["cheese"]);
+assert.deepEqual(ids(parse("search="+encodeURIComponent("۹۰۰ گرم"))),["yogurt"]);
+assert.deepEqual(ids(parse("search="+encodeURIComponent("چای"))),["tea"]);
+assert.deepEqual(ids(parse("collection=henna")),["yogurt"]);
+assert.deepEqual(ids(parse("collection=kalabarg")),["cheese"]);
+assert.deepEqual(ids(parse("collection=golden")),["rice","tea"]);
+assert.deepEqual(ids(parse("features=henna,kalabarg")),["cheese","yogurt"]);
+assert.deepEqual(ids(parse("features=golden&categories=local-dairy")),[]);
+assert.deepEqual(ids(parse("sort=cheapest")).slice(0,3),["yogurt","cheese","eggs"]);
+assert.deepEqual(ids(parse("sort=expensive")).slice(0,2),["rice","walnut"]);
+assert.deepEqual(ids(parse("sort=discounted")),["cheese","rice","tea","honey","walnut"]);
+assert.deepEqual(ids(parse("","local-dairy")),["cheese","yogurt","eggs"]);
+assert.equal(reviewCatalogProductBadge("cheese"),"کالابرگ");
+assert.equal(reviewCatalogProductBadge("yogurt"),"طرح ویژه حنا");
+assert.equal(reviewCatalogProductBadge("rice"),"تخفیف طلایی");
+assert.equal(reviewCatalogProductBadge("oil"),null);
+for(const bad of ["categoryId=123","categories=unknown","categories=drinks,drinks","collection=unknown","collection=henna&features=golden","sort=arbitrary","page=99","all=false","search=x&search=y","mode=real","ignore=1"]){
+ const q=parse(bad);
+ assert.equal(q.invalid,true,bad);
+ assert.deepEqual(ids(q),[],bad);
+}
+assert.equal(parse("categories=drinks","local-dairy").invalid,true);
+const duplicate=parseReviewCatalogQuery(reviewCatalogParamsFromRecord({search:["a","b"]}));
+assert.equal(duplicate.invalid,true);
+const share=parse("categories=drinks,oil-and-grocery&features=golden,henna&sort=cheapest&search="+encodeURIComponent("چای"));
+assert.deepEqual(parse(new URL(reviewCatalogHref(share),"http://localhost").search),share);
+assert.ok(ids(parse("all=1")).every(id=>!id.startsWith("alternative-")));
+console.log("Review catalog: exact fixed sample classification, normalized search, sort, validation and shareable filters passed.");

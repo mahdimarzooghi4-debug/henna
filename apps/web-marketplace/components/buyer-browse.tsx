@@ -55,11 +55,14 @@ export function BuyerBrowse({
   initialQuery = "", initialCategoryName = "", initialCollection = null,
   initialMultiCategoryIds = null, invalidMultiCategoryIds = false,
   initialFeatures = [], invalidFeatures = false,
+  isolatedDesignPreview = false,
 }: {
   initialQuery?: string; initialCategoryName?: string;
   initialCollection?: CatalogCollectionSelection;
   initialMultiCategoryIds?: string[] | null; invalidMultiCategoryIds?: boolean;
   initialFeatures?: CatalogCollection[]; invalidFeatures?: boolean;
+  /** Legacy visual fixture, never enabled by public production routes. */
+  isolatedDesignPreview?: boolean;
 }) {
   // Parse server-provided URL before the first paint or catalog request:
   // a directly shared /?page=2&search=... must not flash page 1 results.
@@ -102,7 +105,7 @@ export function BuyerBrowse({
     categoryNameStatus === "none" ? buyerCatalogPath(page, selected, search) : "";
   const current = products.key === path && products.status !== "loading"
     ? products : { status: "loading" as const, key: path };
-  const showPreviewCategories = process.env.NEXT_PUBLIC_HANA_CATALOG_DESIGN_PREVIEW==="true" && initialCollection === null && !search && !selected &&
+  const showPreviewCategories = isolatedDesignPreview && process.env.NEXT_PUBLIC_HANA_CATALOG_DESIGN_PREVIEW==="true" && initialCollection === null && !search && !selected &&
     !invalidMulti && !invalidFeatureSelection && categoryNameStatus === "none" &&
     (current.status !== "ok" || current.data.items.length === 0);
   const isPreview = showPreviewCategories && featureSelections.length === 0;

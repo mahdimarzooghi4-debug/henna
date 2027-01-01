@@ -745,6 +745,10 @@ jobs:
         run: |
           npm run web:build
           node tests/web-landing-review-cart-browser.mjs
+          node tests/web-preview-comparison-ranking.mjs
+          node tests/review-checkout-local.mjs
+          node tests/review-catalog-projection.mjs
+          node tests/web-review-catalog-browser.mjs
       - name: Retain owner-review homepage and cart visuals
         uses: actions/upload-artifact@v4
         with:

@@ -1,3 +1,4 @@
+import {displayOrderTrackingCode,displayOrderInvoiceNumber} from "../../../packages/buyer-commerce/order-identifiers.ts";
 import {ownAvailability,type SellerAvailability} from "../../../packages/seller-commerce/availability.ts";
 import {sellerPersianDate} from "../../../packages/seller-commerce/finance.ts";
 import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList,SellerBnplContracts} from "./seller-financial-view.tsx";
@@ -57,7 +58,8 @@ function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boole
  const [reason,setReason]=useState(""),[cancelling,setCancelling]=useState(false);
  const path="orders/"+row.id+"/state";
  return <View style={styles.card}>
- <Text style={styles.title}>سفارش {row.id.slice(0,8).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</Text>
+ <Text style={styles.title}>کد رهگیری سفارش: {displayOrderTrackingCode((row as StaffOrder & {trackingCode?:string}).trackingCode)}</Text>
+ {info("شماره فاکتور: "+displayOrderInvoiceNumber((row as StaffOrder & {invoiceNumber?:number}).invoiceNumber))}
  {info(row.deliveryResolution?"عدم تحویل تأیید شد":orderLabels[row.state])}{info(time(row.createdAtUtc))}{info("مبلغ سفارش: "+money(row.totalRial))}
  {row.items.map((item,k)=><Text key={item.productId+k} style={styles.text}>{item.productName??"کالای ثبت‌شده"} · {fmt(item.quantity)} × {money(item.unitPriceRial)}</Text>)}
  {row.fulfillmentMode==="DELIVERY"&&!row.deliveryResolution&&row.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<SellerCourierNotice client={client} actor={actor} orderId={row.id} version={row.version}/>}

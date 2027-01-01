@@ -38,6 +38,8 @@ public sealed class MonoDeliveryStatusReader(
         var correlation = await correlations.FindAsync(orderId, cancellationToken)
             ?? throw new MonoDeliveryCorrelationException("CORRELATION_NOT_FOUND");
 
+        if (correlation.OrderId != orderId)
+            throw new MonoDeliveryCorrelationException("CORRELATION_ORDER_MISMATCH");
         if (correlation.DeliveryRequestId is null)
             return ToRead(correlation, null);
         if (correlation.RequestFingerprint is null)
@@ -46,7 +48,7 @@ public sealed class MonoDeliveryStatusReader(
         var detail = await mono.GetDeliveryRequestAsync(
             correlation.DeliveryRequestId, cancellationToken);
         if (detail.DeliveryRequestId != correlation.DeliveryRequestId
-            || detail.ExternalReference != orderId.ToString("N")
+            || detail.ExternalReference != correlation.ProviderReference
             || (correlation.MissionId is not null && detail.MissionId != correlation.MissionId)
             || !detail.HasValidQuoteAndPromise())
             throw new MonoLogisticsException(

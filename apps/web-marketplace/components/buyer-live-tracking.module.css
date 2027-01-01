@@ -41,3 +41,5 @@
 @media(max-width:720px){.layout{grid-template-columns:1fr;gap:12px}.card{padding:14px}.viewport{height:340px}.heading{align-items:flex-start}.heading h2,.card h2{font-size:16px}.side{gap:12px}.eta,.destination{font-size:12px}.destination{flex-wrap:wrap}.steps li{min-height:50px}}
 
 .pinLabel{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;direction:rtl;font-size:11px;font-weight:700;color:#b5523b;padding:3px 8px;border-radius:7px;background:white;box-shadow:0 2px 6px #0001}
+
+.previewMap{margin:0 0 12px;position:relative;border:1px solid #e6e0d6;border-radius:12px;overflow:hidden;background:#f8f5ef}.previewMap img{display:block;width:100%;height:clamp(150px,28vw,300px);object-fit:contain;background:#f0ede7}.previewMap figcaption{padding:9px 12px;font-size:12px;color:#697569;text-align:right}.destination span{min-width:0;overflow-wrap:anywhere}

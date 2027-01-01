@@ -73,3 +73,7 @@
 
 /* Align the summary card to the first item, not the heading above it. */
 @media(min-width:801px){.summary{margin-block-start:calc(var(--cart-title-size) * var(--cart-title-line-height) + var(--cart-title-gap))}}
+
+.remove{display:inline-flex;justify-content:center;align-items:center;min-width:36px;min-height:36px;border-radius:8px;padding:6px;flex-shrink:0}
+.remove:hover{background:#fbefeb}
+.remove:focus-visible{outline:2px solid #1c3f3a}

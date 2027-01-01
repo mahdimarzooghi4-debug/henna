@@ -20,7 +20,8 @@ public sealed class MonoDeliveryCorrelationStoreTests
         var orderId = Guid.NewGuid();
         var buyerId = Guid.NewGuid();
         var sellerId = Guid.NewGuid();
-        await AddDeliveryOrderAsync(db, orderId, buyerId, sellerId, now);
+        var trackingCode=OrderTrackingReference.Create();
+        await AddDeliveryOrderAsync(db, orderId, buyerId, sellerId, now,trackingCode);
 
         var store = new MonoDeliveryCorrelationStore(db, new FixedClock(now));
         var prepared = await store.PrepareAsync(orderId);
@@ -32,9 +33,12 @@ public sealed class MonoDeliveryCorrelationStoreTests
         Assert.Null(prepared.RequestFingerprint);
         Assert.Equal(MonoDeliveryCorrelationStore.CreateIdempotencyKey(orderId), prepared.IdempotencyKey);
         Assert.Equal(prepared.IdempotencyKey, repeated.IdempotencyKey);
+        Assert.Equal(trackingCode,prepared.ProviderReference);Assert.Equal(trackingCode,repeated.ProviderReference);
         Assert.Equal(1, repeated.Revision);
 
-        var request = Request(orderId);
+        var request = Request(orderId) with {ExternalReference=trackingCode};
+        var staleReference=await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(()=>store.RecordRequestIntentAsync(orderId, Request(orderId)));
+        Assert.Equal("REQUEST_PAYLOAD_INVALID",staleReference.Code);
         var wrongBranch = request with { BranchId = "br_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" };
         var mappingConflict = await Assert.ThrowsAsync<MonoDeliveryCorrelationException>(
             () => store.RecordRequestIntentAsync(orderId, wrongBranch));
@@ -87,7 +91,7 @@ public sealed class MonoDeliveryCorrelationStoreTests
         Assert.Equal("PROVIDER_REFERENCE_ALREADY_LINKED", duplicateLink.Code);
 
         var missionId = "mis_0123456789abcdef0123456789abcdef";
-        var mission = new MonoDeliveryRequestDetail(requestId, orderId.ToString("N"),
+        var mission = new MonoDeliveryRequestDetail(requestId, trackingCode,
             "MISSION_CREATED", now, missionId, "ASSIGNED", null, null, null);
         var linked = await store.RecordMissionAsync(orderId, mission);
         var missionReplay = await store.RecordMissionAsync(orderId, mission);
@@ -165,7 +169,7 @@ public sealed class MonoDeliveryCorrelationStoreTests
 
     private static async Task AddDeliveryOrderAsync(
         HanaCommerceDbContext db, Guid orderId, Guid buyerId, Guid sellerId,
-        DateTimeOffset now)
+        DateTimeOffset now,string? trackingCode=null)
     {
         db.Documents.Add(new CommerceDocument
         {
@@ -177,7 +181,7 @@ public sealed class MonoDeliveryCorrelationStoreTests
                 orderId, buyerId, sellerId, "PERSONAL", "DELIVERY",
                 new BuyerAddress(Guid.NewGuid(), buyerId, Guid.NewGuid(),
                     "test-only destination", 35.7m, 51.4m), [], 1000, 1000, 0,
-                null, "PAID", "NONE", 1, now, null, null))
+                null, "PAID", "NONE", 1, now, null, null,TrackingCode:trackingCode))
         });
         if (!await db.MonoSellerBranchMappings.AnyAsync(item => item.SellerId == sellerId))
             db.MonoSellerBranchMappings.Add(new MonoSellerBranchMapping
