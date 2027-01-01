@@ -65,3 +65,11 @@ test("review tracking/invoice select the same saved order by UUID and never fall
   location.search="?mode=preview";assert.equal(readPreviewOrder().trackingCode,recent.trackingCode);
  }finally{if(savedWindow)Object.defineProperty(globalThis,"window",savedWindow);else delete globalThis.window;if(savedSession)Object.defineProperty(globalThis,"sessionStorage",savedSession);else delete globalThis.sessionStorage;}
 });
+
+test("review checkout totals preserve the saved advertised discount, delivery fee and payment breakdown",()=>{
+ const paid={...firstPreviewOrder,deliveryMethod:"courier",recipient:"کاربر نمونه",recipientPhone:"09120000000",gross:65000,discount:11000,deliveryFee:25000,total:79000,paymentBreakdown:{kalabarg:0,support:0,wallet:0,bnpl:0,online:79000}};
+ assert.deepEqual(parsePreviewOrder(paid).paymentBreakdown,paid.paymentBreakdown);
+ assert.equal(parsePreviewOrder(paid).discount,11000);assert.equal(parsePreviewOrder(paid).recipientPhone,"09120000000");
+ assert.equal(parsePreviewOrder({...paid,total:78000}),null);
+ assert.equal(parsePreviewOrder({...paid,paymentBreakdown:{...paid.paymentBreakdown,online:78000}}),null);
+});

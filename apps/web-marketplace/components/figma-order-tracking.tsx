@@ -72,7 +72,8 @@ export function FigmaOrderTracking() {
                 <div><dt>روش تحویل:</dt><dd data-testid="preview-tracking-delivery">{pickup ? "تحویل حضوری از فروشگاه" : order.deliveryMethod === "courier" ? "ارسال با پیک" : "مشخص نشده"}</dd></div>
                 <div><dt>{pickup ? "محل دریافت:" : "نشانی تحویل:"}</dt><dd data-testid="preview-tracking-address">{order.address}</dd></div>
                 {courier && typeof order.deliveryFee==="number"&&<div><dt>هزینه پیک نمونه:</dt><dd>{format(order.deliveryFee)} تومان</dd></div>}
-                {courier && <div><dt>اطلاعات تحویل‌گیرنده:</dt><dd>در نسخه نمونه تأیید نشده است</dd></div>}
+                {courier && <div><dt>نام تحویل‌گیرنده نمونه:</dt><dd>{order.recipient || "ثبت نشده"}</dd></div>}
+                {courier && order.recipientPhone && <div><dt>شماره تماس تحویل‌گیرنده نمونه:</dt><dd><bdi dir="ltr">{order.recipientPhone.replace(/[0-9]/g,digit=>"۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}</bdi></dd></div>}
               </dl>
             </section>
             <p className={styles.notice}>این سفارش فقط در مسیر نمایشی ثبت شده است؛ تأیید فروشگاه، پرداخت، آماده‌سازی و تحویل واقعی انجام نشده‌اند.</p>
@@ -96,6 +97,7 @@ export function FigmaOrderTracking() {
                   <b data-testid="preview-tracking-line-amount">{format(landingPreviewAmount(product.price) * item.quantity)} تومان</b>
                 </div> : null;
               })}
+              {order.gross !== undefined && order.discount !== undefined && <div className={styles.item}><span>تخفیف لحاظ‌شده در قیمت اقلام</span><b>{format(order.discount)} تومان</b></div>}
               {courier && typeof order.deliveryFee==="number" && <div className={styles.item}><span>هزینه ارسال نمونه</span><b>{format(order.deliveryFee)} تومان</b></div>}
               <div className={styles.total}><span>مبلغ کل</span><strong data-testid="preview-tracking-total">{format(order.total)} تومان</strong></div>
               <nav className={styles.orderActions} aria-label="فاکتور و سفارش‌ها">

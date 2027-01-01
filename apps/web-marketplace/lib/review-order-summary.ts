@@ -6,6 +6,9 @@ export { displayOrderTrackingCode } from "../../../packages/buyer-commerce/order
 export type OrderSummary = {
   id?: string; createdAt?: string; companyName?: string;
   trackingCode?: string; invoiceNumber?: number;
+  gross?: number; discount?: number;
+  recipient?: string; recipientPhone?: string;
+  paymentBreakdown?: { kalabarg: number; support: number; wallet: number; bnpl: number; online: number };
   total: number; sellerName: string; address: string;
   deliveryMethod?: "pickup" | "courier"; deliveryFee?: number;
   legal: boolean; items: LandingPreviewCartItem[];
@@ -32,6 +35,18 @@ export function parsePreviewOrder(raw: unknown): OrderSummary | null {
   if (parsed.invoiceNumber !== undefined && !(Number.isSafeInteger(parsed.invoiceNumber) && parsed.invoiceNumber >= 1000)) return null;
   if (parsed.createdAt !== undefined && (typeof parsed.createdAt !== "string" || !Number.isFinite(Date.parse(parsed.createdAt)))) return null;
   if (parsed.deliveryFee !== undefined && (!Number.isSafeInteger(parsed.deliveryFee) || parsed.deliveryFee < 0 || parsed.deliveryFee > parsed.total)) return null;
+  const amount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  const hasDiscountSummary = parsed.gross !== undefined || parsed.discount !== undefined;
+  if (hasDiscountSummary && (!amount(parsed.gross) || !amount(parsed.discount) || parsed.discount > parsed.gross ||
+      parsed.gross - parsed.discount + (parsed.deliveryFee ?? 0) !== parsed.total)) return null;
+  const parts = parsed.paymentBreakdown;
+  let paymentBreakdown: OrderSummary["paymentBreakdown"];
+  if (parts !== undefined) {
+    if (!parts || typeof parts !== "object" || Object.keys(parts).length !== 5 ||
+        ![parts.kalabarg, parts.support, parts.wallet, parts.bnpl, parts.online].every(amount) ||
+        parts.kalabarg + parts.support + parts.wallet + parts.bnpl + parts.online !== parsed.total) return null;
+    paymentBreakdown = {kalabarg:parts.kalabarg, support:parts.support, wallet:parts.wallet, bnpl:parts.bnpl, online:parts.online};
+  }
   const items: LandingPreviewCartItem[] = [];
   const seen = new Set<string>();
   for (const item of parsed.items) {
@@ -44,6 +59,9 @@ export function parsePreviewOrder(raw: unknown): OrderSummary | null {
     id: parsed.id, createdAt: parsed.createdAt,
     companyName: typeof parsed.companyName === "string" && parsed.companyName.length <= 500 ? parsed.companyName : undefined,
     trackingCode: parsed.trackingCode, invoiceNumber: parsed.invoiceNumber,
+    gross: parsed.gross, discount: parsed.discount, paymentBreakdown,
+    recipient: typeof parsed.recipient === "string" && parsed.recipient.trim() && parsed.recipient.length <= 100 ? parsed.recipient : undefined,
+    recipientPhone: typeof parsed.recipientPhone === "string" && /^09[0-9]{9}$/.test(parsed.recipientPhone) ? parsed.recipientPhone : undefined,
     total: parsed.total, sellerName: parsed.sellerName, address: parsed.address,
     deliveryMethod: parsed.deliveryMethod === "pickup" || parsed.deliveryMethod === "courier" ? parsed.deliveryMethod : undefined,
     deliveryFee: parsed.deliveryFee, legal: parsed.legal === true, items,
