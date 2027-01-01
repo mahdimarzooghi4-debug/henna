@@ -2,7 +2,7 @@
 import {parseBnplContracts,type BnplContracts} from "../../../../packages/seller-commerce/bnpl.ts";
 import Link from "next/link";
 import {useEffect,useState} from "react";
-import {sellerFinancialView,settlementFinancialView,dailyPayoutView,sellerDisplayDigits,type DailyPayout,type FinancialField} from "../../../../packages/seller-commerce/finance";
+import {sellerFinancialView,settlementFinancialView,dailyPayoutView,sellerDisplayDigits,sellerPersianDate,type DailyPayout,type FinancialField} from "../../../../packages/seller-commerce/finance";
 import {staffTime,staffGet,type StaffReport,type StaffSettlement} from "../../lib/staff-commerce";
 const facts=(fields:FinancialField[])=><dl className="seller-commerce__facts seller-report-breakdown">{fields.map(f=><div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>;
 export function SellerFinancialReport({report}:{report:StaffReport}){
@@ -19,15 +19,15 @@ export function SellerFinancialReport({report}:{report:StaffReport}){
     <p className="form-status">{view.schedule} {view.notice}</p>
   </div>;
 }
-export function SellerFinancialSettlementCard({item}:{item:StaffSettlement}){
+export function SellerFinancialSettlementCard({item,preview=false}:{item:StaffSettlement;preview?:boolean}){
   const view=settlementFinancialView(item);
   if(!view)return <article className="seller-settlement-card"><p className="form-status form-status--error" role="alert">جمع مبالغ این تسویه تأیید نشد.</p></article>;
   return <article className="seller-settlement-card">
-    <div className="seller-commerce__card-head"><div><strong>فاکتور <bdi dir="ltr">{sellerDisplayDigits(item.orderId.slice(0,8))}</bdi></strong><p>{staffTime(item.createdAtUtc)}</p></div>
+    <div className="seller-commerce__card-head"><div><strong>فاکتور <bdi dir="ltr">{sellerDisplayDigits(item.orderId.slice(0,8))}</bdi></strong><p>{preview?sellerPersianDate(item.createdAtUtc,true):staffTime(item.createdAtUtc)}</p></div>
       <span className="seller-commerce__state">{view.status}</span></div>
     {facts(view.fields)}
     <p className="form-status">{view.held?view.notice:view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":"واریز این فاکتور هنوز تأیید نشده است."}</p>
-    <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+encodeURIComponent(item.orderId)+"/invoice"}>مشاهده فاکتور سفارش</Link>
+    <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+encodeURIComponent(item.orderId)+"/invoice"+(preview?"?mode=preview":"")}>مشاهده فاکتور سفارش</Link>
   </article>;
 }
 
