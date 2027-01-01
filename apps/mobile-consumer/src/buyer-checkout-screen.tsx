@@ -30,7 +30,7 @@ export function BuyerCheckoutScreen({api,onBack,onLogin,onOrder,onHome,onOrders,
   setProvince("");setCity(draft.cityId);setAddressText(draft.text);setAddressLabel(draft.label);setLatitude(draft.latitude);setLongitude(draft.longitude);
   setGeoError("");setLocationNotice("");setAddressForm(true);setAddressChoices(true);
  }
- useEffect(()=>{if(addressForm&&draftIdentity&&state.message==="نشانی ذخیره شد."&&state.addressId===draftIdentity.addressId&&!state.intent){setAddressForm(false);setAddressChoices(false);setDraftIdentity(null);}},[addressForm,draftIdentity,state.message,state.addressId,state.intent]);
+ useEffect(()=>{if(addressForm&&draftIdentity&&state.message==="نشانی ذخیره شد."&&state.addressId===draftIdentity.addressId&&state.data?.addresses.some(a=>a.id===draftIdentity.addressId&&a.version===draftIdentity.expectedVersion+1)&&!state.intent){setAddressForm(false);setAddressChoices(false);setDraftIdentity(null);}},[addressForm,draftIdentity,state.message,state.addressId,state.intent,state.data]);
  useEffect(()=>{controller.start();const app=AppState.addEventListener("change",s=>{if(s==="active")void controller.refresh();});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{clearInterval(timer);app.remove();controller.stop();};},[controller]);
  useEffect(()=>{const back=BackHandler.addEventListener("hardwareBackPress",()=>{if(!state.busy&&!state.intent)onBack();return true;});return()=>back.remove();},[state.busy,state.intent,onBack]);
  useEffect(()=>{if(!addressForm)return;let active=true;void geo.provinces().then(r=>{if(!active)return;if(r.status==="ok")setProvinces(r.data);else setGeoError("فهرست استان‌ها دریافت نشد؛ فرم را ببندید و دوباره باز کنید.");});return()=>{active=false;};},[geo,addressForm]);
