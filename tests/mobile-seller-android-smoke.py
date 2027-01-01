@@ -144,19 +144,21 @@ def tap_text(label: str, timeout=30):
         dismiss_known_emulator_anr()
         try:
             root, last = hierarchy()
-            node = next(
-                (item for item in root.iter()
-                 if item.attrib.get("text") == label or
-                 item.attrib.get("content-desc") == label), None,
-            )
-            if node is not None:
-                coords = list(map(int, re.findall(
-                    r"\d+", node.attrib.get("bounds", "")
-                )))
-                if len(coords) == 4:
-                    x1, y1, x2, y2 = coords
-                    execute("adb", "shell", "input", "tap",
-                            str((x1 + x2) // 2), str((y1 + y2) // 2))
+            # A clipped list child may still exist in the hierarchy with empty
+            # bounds. Tap only an enabled, actually visible exact control.
+            parents={child:parent for parent in root.iter() for child in parent}
+            for node in root.iter():
+                if label not in (node.attrib.get("text"),node.attrib.get("content-desc")):
+                    continue
+                target=node
+                while target is not None and target.attrib.get("clickable")!="true":
+                    target=parents.get(target)
+                if target is None:
+                    target=node
+                coords=list(map(int,re.findall(r"\d+",target.attrib.get("bounds",""))))
+                if len(coords)==4 and coords[2]>coords[0] and coords[3]>coords[1] and target.attrib.get("enabled")!="false":
+                    x1,y1,x2,y2=coords
+                    execute("adb","shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
                     return
         except (subprocess.TimeoutExpired, ET.ParseError, AssertionError):
             pass
@@ -189,21 +191,41 @@ def screenshot(name):
         subprocess.run(["adb","exec-out","screencap","-p"],stdout=out,check=True,timeout=30)
     assert target.stat().st_size>1000, f"Empty screenshot {name}"
 
-def scroll_to(label, attempts=10):
-    for _ in range(attempts):
-        root, _ = hierarchy()
-        nodes=[node for node in root.iter() if label in (node.attrib.get("text"),node.attrib.get("content-desc"))]
-        def visible(node):
-            bounds=list(map(int,re.findall(r"\d+",node.attrib.get("bounds",""))))
-            return len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
-        if any(visible(node) for node in nodes):
-            return
-        raw=execute("adb","shell","wm","size")
-        dims=re.findall(r"(\d+)x(\d+)",raw)
-        w,h=map(int,dims[-1])
-        execute("adb","shell","input","swipe",str(w//2),str(int(h*.73)),str(w//2),str(int(h*.32)),"450")
-        time.sleep(.6)
-    raise AssertionError("Cannot scroll to seller control "+label)
+def scroll_to(label, attempts=18):
+    last="<no UI hierarchy yet>"
+    raw=execute("adb","shell","wm","size")
+    dims=re.findall(r"(\d+)x(\d+)",raw)
+    w,h=map(int,dims[-1])
+    # Re-entering a form can retain a nearby scroll offset. Traverse in both
+    # directions rather than assuming the target must be below the current row.
+    for direction in (1,-1):
+        for attempt in range(attempts):
+            root,last=hierarchy()
+            nodes=[node for node in root.iter() if label in (node.attrib.get("text"),node.attrib.get("content-desc"))]
+            def visible(node):
+                bounds=list(map(int,re.findall(r"\d+",node.attrib.get("bounds",""))))
+                return len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
+            if any(visible(node) for node in nodes):
+                return
+            scrolls=[node for node in root.iter() if node.attrib.get("scrollable")=="true" and visible(node)]
+            viewport=max(scrolls,key=lambda node: int(re.findall(r"\d+",node.attrib["bounds"])[3])-int(re.findall(r"\d+",node.attrib["bounds"])[1]),default=None)
+            if viewport is not None:
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",viewport.attrib["bounds"]))
+            else:
+                x1,y1,x2,y2=0,int(h*.16),w,int(h*.86)
+            # Avoid dragging across disabled numeric fields; a narrow side
+            # gutter stays inside the ScrollView but outside the text inputs.
+            x=x1+int((x2-x1)*(.035 if attempt%2==0 else .12))
+            high=y1+int((y2-y1)*.18)
+            low=y1+int((y2-y1)*.78)
+            start,end=(low,high) if direction==1 else (high,low)
+            execute("adb","shell","input","swipe",str(x),str(start),str(x),str(end),"550")
+            time.sleep(.6)
+    try:
+        screenshot("failure-scroll")
+    except Exception:
+        pass
+    raise AssertionError(f"Cannot scroll to seller control {label}. Last hierarchy:\n{last[-9000:]}")
 
 def assert_disabled(label):
     scroll_to(label)
@@ -295,7 +317,11 @@ def main():
         screenshot("04-products")
         scroll_to("مشخصات بسته‌بندی مونو")
         tap_text("مشخصات بسته‌بندی مونو")
-        wait_screen("مشخصات بسته‌بندی")
+        # The original closed button contains the title as a substring; require
+        # its expanded/reload control and actual loaded field, not that substring.
+        scroll_to("دریافت دوباره مشخصات بسته‌بندی")
+        scroll_to("تعداد کیسه")
+        screenshot("05-packaging-fields")
         scroll_to("ذخیره مشخصات")
         assert_disabled("ذخیره مشخصات")
         screenshot("05-packaging")
