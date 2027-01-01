@@ -104,7 +104,8 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
     window.addEventListener("hashchange",syncHash);
     if(review)window.addEventListener("popstate",syncHash);
     return()=>{window.removeEventListener("hashchange",syncHash);if(review)window.removeEventListener("popstate",syncHash);};
-  },[review]); may not exist until the authenticated panel loads.
+  },[review]);
+  // The chosen section may not exist until the authenticated panel loads.
   useEffect(()=>{
     if(state.kind!=="ready")return;
     if(review){const frame=requestAnimationFrame(()=>window.scrollTo({top:0,behavior:"instant"}));return()=>cancelAnimationFrame(frame);}
