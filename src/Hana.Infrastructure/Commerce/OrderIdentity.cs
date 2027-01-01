@@ -28,8 +28,10 @@ public sealed partial class CommerceService
   // unique expression index independently prevents duplicate persisted codes.
   for(var attempt=0;attempt<64;attempt++){
    var code=OrderTrackingReference.Create();
-   var selector=JsonSerializer.Serialize(new{TrackingCode=code});
-   if(!await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="ORDER"&&EF.Functions.JsonContains(d.Body,selector),ct))return code;
+   // This predicate matches the durable expression index, rather than scanning all order JSON.
+   if(!await db.Documents.FromSqlInterpolated($"""
+     SELECT * FROM commerce.documents WHERE "Kind"='ORDER' AND "Body"->>'TrackingCode'={code}
+     """).AsNoTracking().AnyAsync(ct))return code;
   }
   throw new CommerceConflict("ORDER_TRACKING_CODE_UNAVAILABLE");
  }

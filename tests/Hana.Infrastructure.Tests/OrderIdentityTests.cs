@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Hana.Infrastructure.Commerce;
 using Hana.Infrastructure.External;
 using Microsoft.EntityFrameworkCore;
@@ -35,11 +36,13 @@ public sealed class OrderIdentityTests
    await using var db=new HanaCommerceDbContext(new DbContextOptionsBuilder<HanaCommerceDbContext>()
     .UseNpgsql(configuration,p=>p.MigrationsHistoryTable("__EFMigrationsHistory","commerce")).Options);
    await db.GetService<IMigrator>().MigrateAsync("20261231110000_BnplSellerFeeEvidence");
-   var buyer=Guid.NewGuid();var seller=Guid.NewGuid();var orderId=Guid.NewGuid();var invoiceId=Guid.NewGuid();
+   var buyer=Guid.NewGuid();var seller=Guid.NewGuid();var orderId=Guid.NewGuid();var invoiceId=Guid.NewGuid();var noInvoiceId=Guid.NewGuid();
    var address=new BuyerAddress(Guid.NewGuid(),buyer,Guid.NewGuid(),"Historical address",35m,51m);
    var order=new Order(orderId,buyer,seller,"PERSONAL","DELIVERY",address,[],1200,1200,0,null,"PAID","NONE",1,DateTimeOffset.UtcNow,null,null);
+   string LegacyJson(Order value){var node=JsonNode.Parse(JsonSerializer.Serialize(value))!.AsObject();node.Remove("TrackingCode");node.Remove("InvoiceNumber");return node.ToJsonString();}
    db.Documents.AddRange(
-    new CommerceDocument{Id=orderId,OwnerId=buyer,Kind="ORDER",Body=JsonSerializer.Serialize(order),Revision=1},
+    new CommerceDocument{Id=orderId,OwnerId=buyer,Kind="ORDER",Body=LegacyJson(order),Revision=1},
+    new CommerceDocument{Id=noInvoiceId,OwnerId=buyer,Kind="ORDER",Body=LegacyJson(order with{Id=noInvoiceId}),Revision=1},
     new CommerceDocument{Id=invoiceId,OwnerId=buyer,Kind="PURCHASE_INVOICE",Body=JsonSerializer.Serialize(new{Id=invoiceId,OrderId=orderId,BuyerId=buyer,SellerId=seller,Number=41L}),Revision=1});
    await db.SaveChangesAsync();
    await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -69,6 +72,12 @@ public sealed class OrderIdentityTests
      UPDATE commerce.documents SET "Body"=CAST({rewrite} AS jsonb) WHERE "Id"={orderId}
      """));
    Assert.Equal(current.TrackingCode,JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(x=>x.Id==orderId)).Body)!.TrackingCode);
+   var withoutInvoice=JsonSerializer.Deserialize<Order>((await db.Documents.AsNoTracking().SingleAsync(x=>x.Id==noInvoiceId)).Body)!;
+   Assert.Null(withoutInvoice.InvoiceNumber);Assert.True(OrderTrackingReference.IsValid(withoutInvoice.TrackingCode));
+   var normalUpdate=JsonSerializer.Serialize(withoutInvoice with {State="PREPARING",Version=2});
+   Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+     UPDATE commerce.documents SET "Body"=CAST({normalUpdate} AS jsonb) WHERE "Id"={noInvoiceId}
+     """));
   }finally{
    await using var server=new NpgsqlConnection(connection);await server.OpenAsync();
    await using var command=new NpgsqlCommand("DROP DATABASE "+database+" WITH (FORCE)",server);await command.ExecuteNonQueryAsync();

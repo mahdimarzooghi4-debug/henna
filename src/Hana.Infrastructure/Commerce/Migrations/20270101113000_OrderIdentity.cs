@@ -84,8 +84,8 @@ public sealed class OrderIdentityMigration:Migration
        IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Order tracking reference is immutable'; END IF;
        IF NEW."Kind"<>OLD."Kind" OR NEW."Id"<>OLD."Id" OR
           NEW."OwnerId"<>OLD."OwnerId" OR
-          NEW."Body"->'TrackingCode' IS DISTINCT FROM OLD."Body"->'TrackingCode' OR
-          NEW."Body"->'InvoiceNumber' IS DISTINCT FROM OLD."Body"->'InvoiceNumber' THEN
+          NEW."Body"->>'TrackingCode' IS DISTINCT FROM OLD."Body"->>'TrackingCode' OR
+          NEW."Body"->>'InvoiceNumber' IS DISTINCT FROM OLD."Body"->>'InvoiceNumber' THEN
            RAISE EXCEPTION 'Order tracking reference and invoice number are immutable';
        END IF;
      END IF;
