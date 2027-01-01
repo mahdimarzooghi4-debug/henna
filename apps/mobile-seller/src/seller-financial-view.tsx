@@ -11,16 +11,17 @@ export function SellerFinancialReport({report}:{report:StaffReport}){
   if(!view)return <Text accessibilityRole="alert" style={styles.warn}>جمع مبالغ گزارش تأیید نشد؛ دوباره تلاش کنید.</Text>;
   return <View style={{gap:12}}><View style={styles.card}><Text style={styles.title}>فروش و سفارش‌ها</Text>{fields(view.orderFields)}</View>
     <View style={styles.card}><Text style={styles.title}>گزارش تسویه و کسورات</Text>{fields(view.settlementFields)}<Text style={styles.note}>{view.notice}</Text><Text style={styles.note}>{view.schedule}</Text></View>
+    {view.specialFields&&<View style={styles.card}><Text style={styles.title}>مبالغ مسدود طرح ویژه حنا</Text>{fields(view.specialFields)}<Text style={styles.note}>{view.specialNotice}</Text></View>}
     <View style={styles.card}><Text style={styles.title}>وضعیت سفارش‌های در انتظار تسویه</Text>{view.readinessFields?fields(view.readinessFields):<Text style={styles.note}>جزئیات آمادگی تسویه هنوز در دسترس نیست.</Text>}<Text style={styles.note}>{view.readinessNotice}</Text></View></View>;
 }
 export function SellerFinancialSettlementCard({item,client,actor}:{item:StaffSettlement;client:SellerCommerceClient;actor:string}){
   const view=settlementFinancialView(item);
   if(!view)return <View style={styles.card}><Text accessibilityRole="alert" style={styles.warn}>جمع مبالغ این تسویه تأیید نشد.</Text></View>;
   return <View style={styles.card}><Text style={styles.title}>تسویه فاکتور {sellerDisplayDigits(item.orderId.slice(0,8))}</Text>
-    <Text style={view.negative?styles.warn:styles.status}>{view.status}</Text>
+    <Text style={view.negative||view.held?styles.warn:styles.status}>{view.status}</Text>
     <Text style={styles.note}>{sellerPersianDate(item.createdAtUtc,true)}</Text>
     {fields(view.fields)}
-    <Text style={styles.note}>{view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":view.notice}</Text>
+    <Text style={styles.note}>{view.held?view.notice:view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":view.notice}</Text>
     <SellerInvoiceButton client={client} actor={actor} orderId={item.orderId}/>
   </View>;
 }
