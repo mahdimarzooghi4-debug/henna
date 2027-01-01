@@ -266,6 +266,8 @@ jobs:
           test "$geo_fresh_db_sha" != "$geography_db_sha"
           dotnet run --project apps/api/Hana.Api/Hana.Api.csproj --configuration Release --no-build --no-launch-profile -- --geography-apply /tmp/hana-geo-operator-ci.json --expected-sha256 "$geography_sha" --expected-db-state-sha256 "$geo_fresh_db_sha" > /tmp/hana-geo-repeat.log
           grep -q 'Geography APPLIED: provinces new=0, changed=0; cities new=0, changed=0' /tmp/hana-geo-repeat.log
+      - name: Test release preflight against synthetic HTTP fixtures
+        run: python tests/henna_release_preflight_test.py
       - name: Smoke test liveness and bootstrap endpoint
         shell: bash
         run: |
@@ -276,10 +278,7 @@ jobs:
           for attempt in {1..45}; do
             if curl --fail --silent http://127.0.0.1:5184/health/live > /dev/null; then
               curl --fail --silent http://127.0.0.1:5184/api/v1/system/status | grep -q '"phase":"bootstrap"'
-              curl --fail --silent http://127.0.0.1:5184/health/ready -o /tmp/hana-ready.json
-              grep -q '"ready":true' /tmp/hana-ready.json
-              grep -q '"allocation-learning"' /tmp/hana-ready.json
-              grep -q '"commerce"' /tmp/hana-ready.json
+              python tools/ci/henna_release_preflight.py http://127.0.0.1:5184 --require-allocation-learning
               curl --fail --silent http://127.0.0.1:5184/api/v1/catalog/categories -o /tmp/hana-catalog-categories.json
               grep -q '"items":' /tmp/hana-catalog-categories.json
               curl --fail --silent http://127.0.0.1:5184/api/v1/catalog/products -o /tmp/hana-catalog-products.json
