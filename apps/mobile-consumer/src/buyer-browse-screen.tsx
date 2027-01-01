@@ -25,7 +25,8 @@ import { BuyerPreviewAccount, initialPreviewAccount, type PreviewAccountState, t
 import { BuyerPreviewPurchase, type PreviewPurchasePage, type PreviewOrder } from "./buyer-preview-purchase";
 import { changePreviewQuantity, previewCartCount, previewCartTotal, previewPrices,nativePreviewSellerOffers,nativePreviewReplacement,nativePreviewSelectSeller,nativePreviewCheckout,type PreviewDelivery,type PreviewCart, type PreviewProductKey } from "./preview-cart.ts";
 import {LANDING_CART_PRODUCTS,LANDING_PREVIEW_PRODUCTS} from "../../web-marketplace/lib/landing-preview-products.ts";
-import {projectReviewCatalog,reviewCatalogProductBadge,type ReviewCatalogSort,type ReviewCategory} from "../../web-marketplace/lib/review-catalog.ts";
+import {projectReviewCatalog,reviewCatalogProductBadge,REVIEW_CATALOG_CATEGORIES,type ReviewCatalogSort,type ReviewCategory} from "../../web-marketplace/lib/review-catalog.ts";
+import type {CatalogCollection} from "../../web-marketplace/lib/buyer-catalog-collections.ts";
 import {buyerAddressPoint} from "../../../packages/buyer-commerce/contracts.ts";
 import {previewSellers,type PreviewSellerSort} from "../../web-marketplace/lib/landing-preview-seller-offers.ts";
 
@@ -83,7 +84,10 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   const [localMode,setLocalMode]=useState(false);
   useEffect(()=>{if(!active||!isSignedIn)setLocalMode(false);},[active,isSignedIn]);
   const [catalogPanel, setCatalogPanel] = useState(false);
-  const [catalogOffers, setCatalogOffers] = useState(false);
+  const [catalogFeatures, setCatalogFeatures] = useState<CatalogCollection[]>([]);
+  const [catalogCategories,setCatalogCategories]=useState<ReviewCategory[]>([]);
+  const catalogOffers=catalogFeatures.includes("golden")&&catalogFeatures.includes("henna");
+  const setCatalogOffers=(value:boolean|((old:boolean)=>boolean))=>setCatalogFeatures(current=>(typeof value==="function"?value(current.includes("golden")&&current.includes("henna")):value)?["golden","henna"]:[]);
   const [catalogSort, setCatalogSort] = useState<ReviewCatalogSort>("today");
   const [catalogAll,setCatalogAll]=useState(false);
   const [detailQuantity, setDetailQuantity] = useState(1);
@@ -135,9 +139,8 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
     (!designQuery || product.name.includes(designQuery) || product.category.includes(designQuery)) &&
     (!designCategory || product.category === designCategory) &&
     (!designBadge || product.badge === designBadge));
-  const mappedCategory:ReviewCategory|null=designCategory==="لبنیات"?"local-dairy":designCategory==="خواربار"?"oil-and-grocery":designCategory==="نوشیدنی"?"drinks":null;
-  const displayedCatalogProducts=projectReviewCatalog({search:designQuery,categories:mappedCategory?[mappedCategory]:[],features:catalogOffers?["golden","henna"]:appliedPreviewFilters.credit?["kalabarg"]:[],sort:catalogSort,all:catalogAll,invalid:!!designCategory&&!mappedCategory})
-    .map(p=>designProductsByKey.find(d=>d.key===p.id)!).filter(item=>passesPreviewCatalogFilters({priceToman:previewPrices[item.key],badge:item.badge,discounted:!!item.oldPrice},appliedPreviewFilters));
+  const displayedCatalogProducts=projectReviewCatalog({search:designQuery,categories:catalogCategories,features:catalogFeatures,sort:catalogSort,all:catalogAll,invalid:false})
+    .map(p=>designProductsByKey.find(d=>d.key===p.id)!).filter(item=>passesPreviewCatalogFilters({priceToman:previewPrices[item.key],badge:item.badge,discounted:!!item.oldPrice},{...appliedPreviewFilters,credit:false}));
   const sellerOffers=nativePreviewSellerOffers(previewCart,sellerSort,sellerDrafts);
   const choosePreviewSeller=(id:string)=>{const selected=nativePreviewSelectSeller(id,previewCart,sellerDrafts[id]);if(!selected)return;setPreviewCart(selected);setSellerDrafts({});setSelectedSeller(id);setPreviewDelivery("pickup");setCheckoutAddressId(null);setLegalPreview(false);setPreviewPage("review");};
   const scroll = useRef<ScrollView>(null);
@@ -145,7 +148,7 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   // order-success page never opens at the scrolled position of checkout.
   useEffect(() => { if(designPreview && previewPage) scroll.current?.scrollTo({y:0,animated:false}); },[designPreview,previewPage]);
   const scrollToSuggestions = () => scroll.current?.scrollTo({ y: suggestionsY.current, animated: true });
-  const resetFilters = () => { setDesignBadge(null); setDesignCategory(null); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
+  const resetFilters = () => { setDesignBadge(null); setDesignCategory(null);setCatalogCategories([]);setCatalogFeatures([]); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
 
   const openCatalog = () => {
     resetFilters(); setLocalMode(false); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort("today");setCatalogAll(false);
@@ -314,8 +317,8 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
               <Pressable accessibilityRole="button" accessibilityState={{expanded:catalogPanel}} onPress={()=>designPreview?setCatalogFilterOpen(true):setCatalogPanel(v=>!v)} style={styles.filterChip}><Text style={styles.filterText}>دسته‌بندی‌ها</Text></Pressable>
               {designPreview && <Pressable accessibilityRole="button" accessibilityState={{selected:catalogOffers}} onPress={()=>setCatalogOffers(v=>!v)} style={[styles.filterChip,catalogOffers&&styles.filterChipActive]}><Text style={[styles.filterText,catalogOffers&&styles.filterTextActive]}>پیشنهادها</Text></Pressable>}
             </View>
-            <View style={styles.catalogControls}>{designPreview?<View style={styles.catalogChips}>{([["today","پیشنهادهای امروز"],["cheapest","ارزان‌ترین"],["expensive","گران‌ترین"],["discounted","تخفیف‌دارها"]] as const).map(([sort,label])=><Pressable key={sort} accessibilityRole="button" accessibilityState={{selected:sort===catalogSort}} onPress={()=>{setCatalogSort(sort);if(sort==="today")setCatalogAll(false);}} style={[styles.filterChip,sort===catalogSort&&styles.filterChipActive]}><Text style={styles.filterText}>{label}</Text></Pressable>)}</View>:<Text style={styles.emptyText}>ترتیب کاتالوگ</Text>}<Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&previewCatalogFilterCount(designCategory,appliedPreviewFilters)>0?" ("+persianNumber(previewCatalogFilterCount(designCategory,appliedPreviewFilters))+")":""}</Text></Pressable></View>
-            {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? homeDesignCategories.map(name=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:designCategory===name}} onPress={()=>setDesignCategory(v=>v===name?null:name)} style={[styles.filterChip,designCategory===name&&styles.filterChipActive]}><Text style={[styles.filterText,designCategory===name&&styles.filterTextActive]}>{name}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
+            <View style={styles.catalogControls}>{designPreview?<View style={styles.catalogChips}>{([["today","پیشنهادهای امروز"],["cheapest","ارزان‌ترین"],["expensive","گران‌ترین"],["discounted","تخفیف‌دارها"]] as const).map(([sort,label])=><Pressable key={sort} accessibilityRole="button" accessibilityState={{selected:sort===catalogSort}} onPress={()=>{setCatalogSort(sort);if(sort==="today")setCatalogAll(false);}} style={[styles.filterChip,sort===catalogSort&&styles.filterChipActive]}><Text style={styles.filterText}>{label}</Text></Pressable>)}</View>:<Text style={styles.emptyText}>ترتیب کاتالوگ</Text>}<Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&(catalogCategories.length+catalogFeatures.length+previewCatalogFilterCount(null,{...appliedPreviewFilters,credit:false}))>0?" ("+persianNumber((catalogCategories.length+catalogFeatures.length+previewCatalogFilterCount(null,{...appliedPreviewFilters,credit:false})))+")":""}</Text></Pressable></View>
+            {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? REVIEW_CATALOG_CATEGORIES.map(({slug,label})=><Pressable key={slug} accessibilityRole="button" accessibilityState={{selected:catalogCategories.includes(slug)}} onPress={()=>setCatalogCategories(v=>v.includes(slug)?v.filter(x=>x!==slug):[...v,slug])} style={[styles.filterChip,catalogCategories.includes(slug)&&styles.filterChipActive]}><Text style={[styles.filterText,catalogCategories.includes(slug)&&styles.filterTextActive]}>{label}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
             {!designPreview && <Pressable accessibilityRole="button" style={[styles.previewPanel,{marginHorizontal:20}]} onPress={()=>{if(!isSignedIn){onLogin();return;}setLocalMode(v=>!v);}}><Text style={styles.sectionLink}>قیمت و موجودی فروشگاه‌های نزدیک</Text></Pressable>}
             {!designPreview&&localMode&&active&&isSignedIn?<BuyerLocalCatalog api={api} catalog={catalog} categoryId={browse.categoryId} search={browse.search} onClose={()=>setLocalMode(false)} onAddresses={onAddresses} onDetail={setDetailId} onCart={id=>onCart(id)}/>:designPreview ? <>
               <Text style={styles.designNotice}>محصولات و قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست</Text>
@@ -429,11 +432,11 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
 
       </KeyboardAvoidingView>
       <BuyerCatalogFilterSheet visible={catalogFilterOpen} preview={designPreview}
-       categories={designPreview?homeDesignCategories.map(name=>({id:name,label:name})):
+       categories={designPreview?REVIEW_CATALOG_CATEGORIES.map(c=>({id:c.slug,label:c.slug==="local-dairy"?"لبنیات محلی و تخم‌مرغ":c.label})):
         categories.status==="ok"?categories.data.map(item=>({id:item.id,label:item.name})):[]}
-       selectedCategory={designPreview?designCategory:browse.categoryId}
+       selectedCategory={browse.categoryId} selectedPreviewCategories={catalogCategories} selectedFeatures={catalogFeatures}
        applied={appliedPreviewFilters} onClose={()=>setCatalogFilterOpen(false)}
-       onApply={(category,filters)=>{if(designPreview){setDesignCategory(category);setAppliedPreviewFilters(filters);}
+       onApply={(category,filters,previewCategories,features)=>{if(designPreview){setCatalogCategories(previewCategories.filter((id):id is ReviewCategory=>REVIEW_CATALOG_CATEGORIES.some(c=>c.slug===id)));setCatalogFeatures(features);setAppliedPreviewFilters(filters);}
         else if(categories.status==="ok")controller.chooseCategory(category);
         setCatalogPanel(false);setCatalogFilterOpen(false);}}/>
     </SafeAreaView>
