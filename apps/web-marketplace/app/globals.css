@@ -5510,3 +5510,18 @@ html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
 .seller-registration-preview .auth-card__secondary { margin-top: 16px; }
 .seller-registration-preview fieldset { border: 1px solid var(--hana-border); border-radius: 8px; padding: 12px; }
 .seller-registration-preview fieldset label { display: block; margin: 6px 0; }
+
+/* Compact, centered seller entry only; the eight-stage registration retains its full layout. */
+.seller-card.seller-registration-entry {
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 32px));
+  margin: 24px auto 56px;
+  padding: 24px;
+}
+.seller-registration-entry h2 { font-size: 20px; line-height: 1.65; }
+.seller-registration-entry .field__input { height: 48px; }
+.seller-registration-entry .primary-button { min-height: 48px; margin-top: 16px; }
+@media (max-width: 480px) {
+  .seller-card.seller-registration-entry { margin-top: 16px; padding: 20px 18px; }
+  .seller-registration-entry h2 { font-size: 18px; }
+}
