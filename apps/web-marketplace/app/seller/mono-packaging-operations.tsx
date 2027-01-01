@@ -1,5 +1,6 @@
 "use client";
 
+import {reviewSellerActor,reviewOffers,reviewCatalogProduct,reviewPackaging} from "./review-seller-data";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {commerceId,staffGet,staffPost,StaffCommerceError,type StaffOffer,type StaffIntent} from "../../lib/staff-commerce";
 import {parseMonoPackagingCommand,parseMonoPackagingProjection,matchesMonoPackagingCommand,type MonoPackagingCommand,type StaffMonoPackagingProfile} from "../../lib/mono-packaging-contract";
@@ -50,7 +51,7 @@ async function findProfile(id:string,actor:string,signal:AbortSignal):Promise<St
   throw Error("کامل بودن فهرست بسته‌بندی قابل تأیید نیست.");
 }
 type Selection={id:string;name:string;version:number};
-export function SellerMonoPackaging(){
+export function SellerMonoPackaging({review=false}:{review?:boolean}={}){
   const [actor,setActor]=useState<string|null>(null);
   const [offers,setOffers]=useState<StaffOffer[]|null>(null);
   const [page,setPage]=useState(1);
@@ -81,6 +82,7 @@ export function SellerMonoPackaging(){
     }catch{if(mounted.current){setStorageFailure(true);setActor(null);setSelected(null);setPending(null);setNotice("هویت حساب یا وضعیت درخواست قبلی قابل تأیید نیست؛ عملیات متوقف شد. به حساب اولیه برگردید و صفحه را تازه کنید.");}}
   };
   useEffect(()=>{
+    if(review)return;
     // Do not load catalog or send a command on mount. Only inspect the tab-local lock.
     let shared:StaffIntent|null;
     try{shared=restoreSellerCommerceIntent();setOtherLock(!!shared&&shared.path!=="mono-packaging-profiles");}
@@ -92,10 +94,11 @@ export function SellerMonoPackaging(){
     });
   // Restoration is explicit per mount; command submission is never an effect.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[]);
+  },[review]);
   const begin=()=>{if(running.current)return false;running.current=true;setBusy(true);setNotice("");return true;};
   const end=()=>{running.current=false;if(mounted.current)setBusy(false);};
   async function loadOffers(next:number){
+    if(review){setActor(reviewSellerActor);setOffers(next===1?reviewOffers:[]);setPage(next);setSelected(null);setDraft(empty);return;}
     if(pending||otherLock||storageFailure||!begin())return;
     setOffers(null);setSelected(null);setDraft(empty);
     readAbort.current?.abort();const controller=new AbortController();readAbort.current=controller;
@@ -110,6 +113,7 @@ export function SellerMonoPackaging(){
     finally{end();}
   }
   async function choose(id:string){
+    if(review){const product=reviewCatalogProduct(id);if(!product||product.kind!=="GOOD"||!offers?.some(o=>o.productId===id)){setSelected(null);setDraft(empty);return;}const profile=id===reviewPackaging.productId?reviewPackaging:null;setSelected({id,name:product.name,version:profile?.version??0});setDraft(profile?fromFields(profile):empty);return;}
     if(!actor||!offers?.some(o=>o.productId===id)||pending||otherLock||storageFailure||!begin())return;
     setSelected(null);setDraft(empty);
     readAbort.current?.abort();const controller=new AbortController();readAbort.current=controller;
@@ -126,6 +130,7 @@ export function SellerMonoPackaging(){
     finally{end();}
   }
   async function send(intent:StaffIntent){
+    if(review)return;
     if(!actor||intent.accountId!==actor)throw Error("حساب فروشنده تغییر کرده است.");
     const command=readMonoPackagingIntent(intent);
     if(!command)throw Error("درخواست بسته‌بندی معتبر نیست.");
@@ -146,6 +151,7 @@ export function SellerMonoPackaging(){
   }
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
+    if(review)return;
     if(!actor||!selected||pending||otherLock||storageFailure||!begin())return;
     try{
       const command=toCommand(selected.id,selected.version,draft);
@@ -158,6 +164,7 @@ export function SellerMonoPackaging(){
     finally{end();}
   }
   async function retry(){
+    if(review)return;
     if(!pending||!actor||storageFailure||!begin())return;
     try{
       const saved=restoreMonoPackagingIntent(actor);
@@ -176,15 +183,15 @@ export function SellerMonoPackaging(){
     <section className={styles.card}>
       <h3>کالای منتخب</h3>
       <button className={styles.secondary} type="button" disabled={disabled} onClick={()=>void loadOffers(1)}>بارگیری کالاهای بسته‌بندی</button>
-      {offers&&<><label className={styles.field}>شناسه کالا از فهرست کالاهای منتشرشده<select value={selected?.id??""} disabled={disabled} onChange={e=>void choose(e.target.value)}><option value="">انتخاب کنید</option>{offers.map(o=><option key={o.id} value={o.productId}>{o.productId}</option>)}</select></label>
+      {offers&&<><label className={styles.field}>شناسه کالا از فهرست کالاهای منتشرشده<select value={selected?.id??""} disabled={disabled} onChange={e=>void choose(e.target.value)}><option value="">انتخاب کنید</option>{offers.map(o=><option key={o.id} value={o.productId}>{review?reviewCatalogProduct(o.productId)?.name??"کالای نمونه":o.productId}</option>)}</select></label>
         {!offers.length&&<p className={styles.description}>در این صفحه کالای منتشرشده‌ای وجود ندارد.</p>}
         <div className={styles.pager}><button type="button" disabled={disabled||page<=1} onClick={()=>void loadOffers(page-1)}>صفحه قبل</button><span>صفحه {page.toLocaleString("fa-IR")}</span><button type="button" disabled={disabled||offers.length<20||page>=9999} onClick={()=>void loadOffers(page+1)}>صفحه بعد</button></div>
       </>}
       {busy&&<p role="status">در حال دریافت یا ثبت اطلاعات…</p>}
       {selected&&<form onSubmit={submit} className={styles.form}>
         <h3>{selected.name}</h3>
-        <p className={styles.description}>شناسه کالا: <bdi>{selected.id}</bdi> • نسخه: {selected.version===0?"ثبت نشده":selected.version.toLocaleString("fa-IR")}</p>
-        <fieldset disabled={disabled} className={styles.fields}>
+        <p className={styles.description}>شناسه کالا: <bdi>{review?"نمونه":selected.id}</bdi> • نسخه: {selected.version===0?"ثبت نشده":selected.version.toLocaleString("fa-IR")}</p>
+        <fieldset disabled={review||disabled} className={styles.fields}>
           <div className={styles.two}>{numeric("bagCount","تعداد کیسه برای هر واحد (الزامی)",true,true)}
             <label className={styles.field}>رده بار (الزامی)<select required value={draft.loadClass} onChange={e=>set("loadClass",e.target.value)}><option value="">انتخاب کنید</option><option value="S">کوچک</option><option value="M">متوسط</option><option value="L">بزرگ</option></select></label>
           </div>
