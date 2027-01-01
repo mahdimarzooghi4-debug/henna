@@ -98,7 +98,7 @@ async function startWeb() {
 
 async function main() {
   await startWeb();
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.env.HANA_TEST_CHROMIUM_PATH ? {executablePath:process.env.HANA_TEST_CHROMIUM_PATH} : {}) });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 }, locale: "fa-IR",
   });
@@ -123,6 +123,16 @@ async function main() {
   await page.getByRole("checkbox", { name: "دستهٔ منتشرشدهٔ یک" }).waitFor();
   await page.getByRole("heading", { name: "عنوان واقعی API در تست 1", exact: true }).waitFor();
   assert.equal(await page.locator(".buyer-product").count(), 20);
+  assert.equal(await page.getByTestId("published-category-visuals").count(),0,
+    "all-products must not duplicate the published category filters");
+  for (const width of [1920,1440,1024,390,320]) {
+    await page.setViewportSize({width,height:900});
+    const content=await page.getByTestId("published-catalog").locator(":scope > div").boundingBox();
+    const header=await page.getByTestId("marketplace-header-top").boundingBox();
+    assert.ok(Math.abs(content.x-header.x)<1 && Math.abs(content.width-header.width)<1,
+      "published catalog edges must match header at "+width+"px");
+  }
+  await page.setViewportSize({width:1440,height:900});
   await page.waitForFunction(path => {
     const image=document.querySelector('img[src="'+path+'"]');
     return image?.complete && image.naturalWidth > 0;
@@ -361,6 +371,12 @@ async function main() {
   await page.getByRole("heading", { name: "عنوان واقعی API در تست 1", exact: true }).waitFor();
   assert.equal(await page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByRole("checkbox",{name:"دستهٔ منتشرشدهٔ یک"}).check();
+  await page.waitForURL(/categoryId=/);
+  await page.waitForFunction(()=>document.querySelectorAll(".buyer-product").length===1);
+  assert.equal(await page.getByRole("checkbox",{name:"دستهٔ منتشرشدهٔ یک"}).isChecked(),true);
+  await page.getByRole("button",{name:"همه دسته‌ها"}).click();
+  await page.waitForFunction(()=>document.querySelectorAll(".buyer-product").length===20);
   assert.deepEqual(errors, []);
   assert.ok(calls.length >= 10);
   await context.close();

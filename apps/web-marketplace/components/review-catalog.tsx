@@ -24,7 +24,7 @@ const features: readonly CatalogCollection[] = ["kalabarg", "golden", "henna"];
 
 /** Rendered only by exact host/environment-gated review server routes.
  * No catalog, inventory, eligibility or payment API request is made. */
-export function ReviewCatalog({ initialQuery }: { initialQuery: ReviewCatalogQuery }) {
+export function ReviewCatalog({ initialQuery, allProductsLayout = false }: { initialQuery: ReviewCatalogQuery; allProductsLayout?: boolean }) {
   const router = useRouter();
   const [query,setQuery] = useState(initialQuery);
 
@@ -76,13 +76,13 @@ export function ReviewCatalog({ initialQuery }: { initialQuery: ReviewCatalogQue
     : activeCategory ? activeCategory.label : todayOnly ? "پیشنهادهای امروز" : "کالاها";
 
   return <main className={styles.page} dir="rtl" data-testid="review-catalog-preview">
-    <div className={styles.container}>
+    <div className={allProductsLayout ? styles.container + " " + styles.allProductsContainer : styles.container}>
       <div className={styles.intro}>
         <div><h1>همه کالاها</h1><p>از خرید روزمره تا پیشنهادهای ویژه حنا</p></div>
         <span className={styles.previewTag}>پیش‌نمایش کاتالوگ</span>
       </div>
 
-      <section className={styles.categoryCard} aria-labelledby="review-catalog-categories">
+      {!allProductsLayout && <section className={styles.categoryCard} aria-labelledby="review-catalog-categories">
         <div className={styles.headingRow}>
           <h2 id="review-catalog-categories">دسته‌بندی‌ها</h2>
           <button type="button" className={styles.textAction} aria-pressed={query.categories.length===0&&!query.invalid}
@@ -97,7 +97,7 @@ export function ReviewCatalog({ initialQuery }: { initialQuery: ReviewCatalogQue
               <strong>{category.label}</strong>
             </button>)}
         </div>
-      </section>
+      </section>}
 
       <div className={styles.bodyLayout}>
         <aside className={styles.filters} data-testid="review-catalog-filters" aria-labelledby="review-catalog-filter-heading">
