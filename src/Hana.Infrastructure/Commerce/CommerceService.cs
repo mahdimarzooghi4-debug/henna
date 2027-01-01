@@ -604,7 +604,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   foreach(var item in o.Items){
    var offer=await Get<Offer>(item.OfferId,"OFFER",ct);
    if(offer.SellerId!=o.SellerId||offer.ProductId!=item.ProductId)throw new CommerceConflict("ORDER_OFFER_CHANGED");
-   await Put(offer.Id,offer.SellerId,"OFFER",offer with{Stock=checked(offer.Stock+item.Quantity),Version=checked(offer.Version+1)},ct);
+   await Put(offer.Id,offer.SellerId,"OFFER",offer with{Stock=checked(offer.Stock+item.Quantity),Version=checked(offer.Version+1),CommercialVersion=HennaSpecialPricing.CommercialVersion(offer)},ct);
   }
   o=o with{State="CANCELLED",RefundState="REFUNDED",Version=checked(o.Version+1),CancelledBy=by,CancellationReason=reason};
   await Put(o.Id,o.BuyerId,"ORDER",o,ct);return o;

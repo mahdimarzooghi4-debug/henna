@@ -66,10 +66,17 @@ public sealed partial class CommerceService
     {
         var reservations=await HennaSpecialOfferLedger.ReservationsAsync(db,plan.PlanId,ct);
         var reserved=HennaSpecialOfferContract.ReservedTotal(plan,reservations);
+        var payables=await VerifiedSpecialPayables(reservations,ct);
+        var bySeller=plan.Terms.GroupBy(t=>t.SellerId).Select(g=>new{
+            sellerId=g.Key,sellerName=g.First().SellerName,
+            reservedRial=reservations.Where(r=>r.SellerId==g.Key).Sum(r=>r.AmountRial),
+            payableRial=payables.Where(p=>p.SellerId==g.Key).Sum(p=>p.AmountRial)
+        }).ToArray();
         return new{
             planId=plan.PlanId,version=plan.Version,state=plan.State,name=plan.Name,
             startUtc=plan.StartUtc,endUtc=plan.EndUtc,budgetRial=plan.BudgetRial,
             reservedRial=reserved,remainingRial=plan.BudgetRial-reserved,
+            payableRial=payables.Sum(p=>p.AmountRial),bySeller,
             terms=plan.Terms.Select(t=>new{
                 offerId=t.OfferId,sellerId=t.SellerId,sellerName=t.SellerName,productId=t.ProductId,
                 productName=t.ProductName,offerVersion=t.OfferVersion,regularUnitPriceRial=t.RegularUnitPriceRial,

@@ -281,6 +281,9 @@ public sealed class HennaSpecialOfferContractTests
         Assert.False(list.GetProperty("operationallyAvailable").GetBoolean());
         Assert.Equal(600_000L,list.GetProperty("items")[0].GetProperty("remainingRial").GetInt64());
         Assert.Equal(0,list.GetProperty("items")[0].GetProperty("reservedRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("payableRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("bySeller")[0].GetProperty("payableRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("bySeller")[0].GetProperty("reservedRial").GetInt64());
         Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="PROGRAM"||d.Kind=="CREDIT"||d.Kind==HennaSpecialOfferContract.ReservationKind));
         Assert.False(await db.Journal.AnyAsync(j=>j.Event=="MONEY_TRANSFER"||j.Event==HanaFeeAllocation.Reservation));
         var ordinary=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;

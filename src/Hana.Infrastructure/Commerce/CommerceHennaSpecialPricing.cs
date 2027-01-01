@@ -76,6 +76,28 @@ public sealed partial class CommerceService
                 group.Select(i=>i.OfferId).ToArray(),clock.UtcNow,ct);
     }
 
+    // Read only exact immutable payable evidence against the original reservation.
+    // No seller approval, a planned cap or unfulfilled reservation counts as owed.
+    private async Task<HennaSpecialOfferPayable[]> VerifiedSpecialPayables(IReadOnlyCollection<HennaSpecialOfferReservation> reservations,CancellationToken ct)
+    {
+        if(reservations.Count==0)return [];
+        var ids=reservations.Select(r=>r.Id).ToArray();
+        var rows=await db.Documents.AsNoTracking().Where(d=>d.Kind==HennaSpecialOfferContract.PayableKind&&ids.Contains(d.OwnerId))
+            .Take(HennaSpecialOfferContract.Capacity+1).ToArrayAsync(ct);
+        if(rows.Length>HennaSpecialOfferContract.Capacity||rows.Select(d=>d.OwnerId).Distinct().Count()!=rows.Length)
+            throw new CommerceConflict("HENNA_SPECIAL_PAYABLE_CHANGED");
+        return rows.Select(row=>{
+            var p=JsonSerializer.Deserialize<HennaSpecialOfferPayable>(row.Body)
+                ??throw new CommerceConflict("HENNA_SPECIAL_PAYABLE_CHANGED");
+            var r=reservations.Single(x=>x.Id==row.OwnerId);
+            if(p.Id!=row.Id||p.ReservationId!=r.Id||p.PlanId!=r.PlanId||p.PlanVersionId!=r.PlanVersionId||
+               p.OrderId!=r.OrderId||p.SellerId!=r.SellerId||p.AmountRial!=r.AmountRial||
+               p.AmountRial<=0||p.ReceivedAtUtc<r.ReservedAtUtc||p.PreparedAtUtc<p.ReceivedAtUtc)
+                throw new CommerceConflict("HENNA_SPECIAL_PAYABLE_CHANGED");
+            return p;
+        }).ToArray();
+    }
+
     private async Task<HennaSpecialOfferReservation[]> SpecialReservationsForOrder(Guid orderId,CancellationToken ct)
     {
         var selector=JsonSerializer.Serialize(new{OrderId=orderId});
