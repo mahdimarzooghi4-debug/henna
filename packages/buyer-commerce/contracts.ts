@@ -14,7 +14,7 @@ const list = <T>(x: unknown, parse: (v: unknown) => T, max = 500): T[] => { if (
 const attempt = <T>(f: () => T): T | null => { try { return f(); } catch { return null; } };
 export type CartItem = { productId: string; quantity: number };
 export type BuyerCart = { id: string | null; version: number; items: CartItem[] };
-export type BuyerOffer = { id: string; sellerId: string; productId: string; priceRial: number; stock: number; version: number; storeName: string };
+export type BuyerOffer = { id: string; sellerId: string; productId: string; priceRial: number; stock: number; version: number; storeName: string; hennaSpecialOffer?: boolean; regularPriceRial?: number };
 export type BuyerServiceListing = { id: string; sellerId: string; productId: string; priceRial: number; availabilityNote: string; version: number; storeName: string };
 export type QuoteItem = { offerId: string; productId: string; quantity: number; unitPriceRial: number; offerVersion: number; catalogRevision?: number };
 export type SubstituteProposal={originalProductId:string;candidate:QuoteItem;productName:string;unitName:string;packLabel:string};
@@ -195,7 +195,25 @@ const order = (x: unknown): BuyerOrder => {
 };
 const page = <T>(x: unknown, parse: (x: unknown) => T, expectedPage = 1): T[] => { const r = row(x); if (!Number.isInteger(expectedPage) || expectedPage < 1 || expectedPage > 10000 || r.page !== expectedPage || r.pageSize !== 20) throw Error(); return list(r.items, parse, 20); };
 export function parseOffers(x: unknown, productId: string): BuyerOffer[] | null {
-  return attempt(() => page(x, v => { const r = row(v); if (r.published !== true || r.productId !== productId) throw Error(); return { id: id(r.id), sellerId: id(r.sellerId), productId: id(r.productId), priceRial: number(r.priceRial, 1), stock: number(r.stock, 0, 1000000), version: number(r.version, 1), storeName: text(r.storeName, 200) }; }));
+  return attempt(() => page(x, v => {
+    const r = row(v); if (r.published !== true || r.productId !== productId) throw Error();
+    const priceRial=number(r.priceRial,1),stock=number(r.stock,0,1000000);
+    const hasSpecial=Object.prototype.hasOwnProperty.call(r,"hennaSpecialOffer");
+    const hasRegular=Object.prototype.hasOwnProperty.call(r,"regularPriceRial");
+    // Legacy public responses omit both fields. A partial or inconsistent
+    // commercial pair is not evidence of an approved discounted offer.
+    if(hasSpecial!==hasRegular)throw Error();
+    let special:Pick<BuyerOffer,"hennaSpecialOffer"|"regularPriceRial">={};
+    if(hasSpecial){
+      if(typeof r.hennaSpecialOffer!=="boolean")throw Error();
+      const regular=number(r.regularPriceRial,1);
+      if(regular<priceRial||(r.hennaSpecialOffer&&(stock<=0||regular<=priceRial))||
+        (!r.hennaSpecialOffer&&regular!==priceRial))throw Error();
+      special={hennaSpecialOffer:r.hennaSpecialOffer,regularPriceRial:regular};
+    }
+    return {id:id(r.id),sellerId:id(r.sellerId),productId:id(r.productId),priceRial,stock,
+      version:number(r.version,1),storeName:text(r.storeName,200),...special};
+  }));
 }
 export function parseServiceListings(x: unknown, productId: string): BuyerServiceListing[] | null {
   return attempt(() => page(x, v => { const r = row(v); if (r.published !== true || r.productId !== productId) throw Error(); return { id: id(r.id), sellerId: id(r.sellerId), productId: id(r.productId), priceRial: number(r.priceRial, 1), availabilityNote: text(r.availabilityNote, 500), version: number(r.version, 1), storeName: text(r.storeName, 200) }; }));

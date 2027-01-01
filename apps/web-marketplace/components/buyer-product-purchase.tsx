@@ -1,12 +1,22 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {hasPublishedHennaOffer} from "../lib/published-catalog-presentation";
+import styles from "./buyer-marketplace.module.css";
 import { BuyerCommerceError, buyerGet, buyerPost, commerceIntent, resolveBuyerAccount,retainBuyerIntent, type BuyerCart, type CommerceIntent } from "../lib/buyer-commerce";
 import {restoreWebCommerceIntent,persistWebCommerceIntent,clearWebCommerceIntent} from "../lib/web-pending-commerce";
 export function BuyerProductPurchase({ productId }: { productId: string }) {
   const [error, setError] = useState<Error | null>(null);
   const [quantity, setQuantity] = useState(1), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const pending = useRef<CommerceIntent | null>(null), lock = useRef(false),actor=useRef<string|null>(null);
+  const [special,setSpecial]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();let active=true;
+    setSpecial(false);
+    void buyerGet<unknown>("offers?productId="+encodeURIComponent(productId),controller.signal)
+      .then(result=>{if(active)setSpecial(hasPublishedHennaOffer(result,productId));}).catch(()=>{if(active)setSpecial(false);});
+    return ()=>{active=false;controller.abort();};
+  },[productId]);
   async function add() {
     if (lock.current) return; lock.current = true; setBusy(true); setMessage("");
     try {
@@ -30,6 +40,7 @@ export function BuyerProductPurchase({ productId }: { productId: string }) {
   }
   return <section className="commerce-card commerce-offers" aria-label="پیشنهادهای فروشندگان">
     <h2>پیشنهادهای فروشندگان</h2>
+    {special&&<div className={styles.specialEvidence} data-testid="published-henna-offer"><strong>طرح ویژه حنا</strong><span>برای این کالا دست‌کم یک پیشنهاد ویژه تأیید شده است؛ امکان دریافت آن در فروشگاه نزدیک پس از انتخاب نشانی بررسی می‌شود.</span></div>}
     <p>قیمت و موجودی فروشگاه‌های نزدیک پس از انتخاب نشانی مشخص می‌شود.</p>
     <p className="commerce-muted">افزودن به سبد، موجودی را رزرو نمی‌کند. پیش از ثبت سفارش، قیمت و موجودی دوباره بررسی می‌شود.</p>
     {error && <div role="alert"><p>{error.message}</p>{error instanceof BuyerCommerceError && error.status === 401 ? <Link href="/auth?returnTo=%2Fcart" className="commerce-button">ورود و ادامه خرید</Link> : null}</div>}
