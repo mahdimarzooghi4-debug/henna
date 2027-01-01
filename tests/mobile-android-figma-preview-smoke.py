@@ -165,6 +165,21 @@ def tap_first_prefix(prefix, scroll=True):
     raise AssertionError(f"Cannot tap prefix {prefix!r}; last={last[-3200:]}")
 
 
+def assert_disabled(name):
+    # The approved card stays visible, but unverified balances are not selectable.
+    for _ in range(10):
+        try:
+            root = nodes()
+            for node in root.iter():
+                if node.attrib.get("content-desc") == name:
+                    assert node.attrib.get("enabled") == "false", f"Unverified credit control is enabled: {name}"
+                    return
+        except (subprocess.TimeoutExpired, ET.ParseError):
+            pass
+        execute("adb", "shell", "input", "swipe", "520", "1450", "520", "550", "400")
+    raise AssertionError(f"Missing disabled native credit choice: {name}")
+
+
 def screenshot(stage):
     path = ROOT / "tests" / f".hana-figma-android-{stage}.png"
     with open(path, "wb") as f:
@@ -227,8 +242,8 @@ def main():
     inspect("مقایسه فروشگاه‌ها")
     screenshot("cart")
     tap("مقایسه فروشگاه‌ها")
-    inspect("تمرین ادامه خرید با فروشگاه نمونه")
-    tap("تمرین ادامه خرید با فروشگاه نمونه")
+    inspect("انتخاب فروشگاه نمونه")
+    tap_first_prefix("انتخاب فروشگاه نمونه")
     inspect("ادامه ثبت سفارش")
     tap("ادامه ثبت سفارش")
     inspect("آدرس نمونه — فقط برای نمایش طراحی")
@@ -238,10 +253,8 @@ def main():
     # These are visual-only choices, not payment or credit authorizations.
     tap("درگاه آنلاین بانکی")
     inspect("ثبت سفارش", seconds=15)
-    tap("اعتبار حمایتی موجود")
-    inspect("ثبت سفارش", seconds=15)
-    tap("اعتبار شخصی تأمین‌شده توسط کاربر")
-    inspect("ثبت سفارش", seconds=15)
+    assert_disabled("اعتبار حمایتی موجود")
+    assert_disabled("اعتبار شخصی تأمین‌شده توسط کاربر")
     screenshot("payments")
     tap("مشاهده نتیجه سفارش نمونه (بدون پرداخت)")
     inspect("ثبت سفارش", seconds=15)
