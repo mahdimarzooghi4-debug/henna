@@ -107,11 +107,11 @@ export function LandingDemoCartPage() {
                   </div>
                   <div className={styles.actionsPrice}>
                     <strong className={styles.price} title="قیمت هر واحد">{product.price} تومان</strong>
-                    <button type="button" className={styles.remove} onClick={() => {
+                    <button type="button" className={styles.remove} aria-label={"حذف کالا "+product.title} title="حذف کالا" onClick={() => {
                       removeLandingPreviewProduct(item.productId);
                       sync();
                       window.dispatchEvent(new Event(LANDING_PREVIEW_CART_EVENT));
-                    }}>حذف کالا ×</button>
+                    }}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
                   </div>
                 </li>;
               })}
