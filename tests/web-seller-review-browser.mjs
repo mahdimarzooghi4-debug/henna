@@ -61,7 +61,10 @@ try {
     assert.equal(await page.getByText("جمع مبالغ گزارش تأیید نشد؛ دوباره تلاش کنید.").count(),0);
     assert.equal(await page.getByText("جمع مبالغ این تسویه تأیید نشد.").count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await page.screenshot({path:"artifacts/henna-seller-review/"+anchor+"-"+width+".png",animations:"disabled"});
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+    await page.waitForFunction(()=>window.scrollY===0);
+    if(width===390)assert.ok(await page.getByRole("button",{name:"منو",exact:true}).isVisible());
+    await page.screenshot({path:"artifacts/henna-seller-review/"+anchor+"-"+width+".png",animations:"disabled",fullPage:true});
    }
    await page.goto(seller+"#seller-orders");await page.getByRole("link",{name:"مشاهده فاکتور",exact:true}).click();
    await page.getByTestId("review-seller-invoice").waitFor();
