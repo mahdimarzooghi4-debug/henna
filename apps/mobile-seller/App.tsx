@@ -356,7 +356,7 @@ export default function App() {
     return <>
       <ScrollView key={previewTab+":"+(previewAction??"")} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.figmaScreen}>
-          <Text style={styles.previewLabel}>کسب‌وکار نمونه · پیش‌نمایش</Text>
+          <Text style={styles.previewLabel}>کسب‌وکار نمونه · پیش‌نمایش فقط‌خواندنی</Text>
           {previewAction ? <View style={styles.previewActionPage}>
             <Pressable style={styles.smallAction} onPress={() => setPreviewAction(null)}><Text style={styles.smallActionText}>‹  بازگشت</Text></Pressable>
             <View style={styles.accountCard}>
@@ -367,11 +367,11 @@ export default function App() {
                 <Text style={styles.accountValue}>اقلام: ۲ کالا · تحویل حضوری</Text>
                 <Text style={styles.infoText}>این سفارش اطلاعات نمونهٔ پیش‌نمایش است.</Text>
               </> : <>
-                <Text style={styles.infoText}>{selectedProduct ? `${selectedProduct.code} · ${selectedProduct.category}` : "اطلاعات را وارد کنید؛ این فرم در حالت پیش‌نمایش محلی کار می‌کند."}</Text>
+                <Text style={styles.infoText}>{selectedProduct ? `${selectedProduct.code} · ${selectedProduct.category}` : "فرم مصوب برای بازبینی نمایش داده می‌شود؛ ثبت کالا و تغییر واقعی در پیش‌نمایش انجام نمی‌شود."}</Text>
                 {previewAction !== "add" && selectedProduct ? <Text style={styles.accountValue}>مقدار فعلی: {previewAction.startsWith("stock:") ? selectedProduct.stock : `${selectedProduct.price} تومان`}</Text> : null}
-                <TextInput value={previewActionValue} onChangeText={setPreviewActionValue} keyboardType={previewAction?.startsWith("price:") || previewAction?.startsWith("stock:") ? "number-pad" : "default"} placeholder={previewAction?.startsWith("stock:") ? "موجودی جدید" : previewAction?.startsWith("price:") ? "قیمت اصلی (تومان)" : previewAction === "add" ? "نام کالا" : "نام کالا یا مقدار جدید"} placeholderTextColor="#827970" style={styles.previewActionInput} />
+                <TextInput value={previewActionValue} editable={false} onChangeText={setPreviewActionValue} keyboardType={previewAction?.startsWith("price:") || previewAction?.startsWith("stock:") ? "number-pad" : "default"} placeholder={previewAction?.startsWith("stock:") ? "موجودی جدید" : previewAction?.startsWith("price:") ? "قیمت اصلی (تومان)" : previewAction === "add" ? "نام کالا" : "نام کالا یا مقدار جدید"} placeholderTextColor="#827970" style={styles.previewActionInput} />
                 {previewAction?.startsWith("price:") ? <>
-                  <Pressable style={styles.discountToggle} onPress={() => { setPreviewDiscountEnabled(value => !value); setPreviewDiscountPercent(""); }} accessibilityRole="checkbox" accessibilityState={{ checked: previewDiscountEnabled }}>
+                  <Pressable style={styles.discountToggle} disabled accessibilityRole="checkbox" accessibilityState={{ checked: previewDiscountEnabled,disabled:true }}>
                     <View style={[styles.discountCheckbox, previewDiscountEnabled && styles.discountCheckboxActive]}>{previewDiscountEnabled ? <Text style={styles.discountCheck}>✓</Text> : null}</View>
                     <Text style={styles.discountToggleText}>اعمال تخفیف برای این کالا</Text>
                   </Pressable>
@@ -382,16 +382,9 @@ export default function App() {
                     </View>
                   </> : null}
                 </> : null}
-                {previewAction === "add" ? <TextInput placeholder="قیمت (تومان)" placeholderTextColor="#827970" style={styles.previewActionInput} /> : null}
+                {previewAction === "add" ? <TextInput placeholder="قیمت (تومان)" editable={false} placeholderTextColor="#827970" style={styles.previewActionInput} /> : null}
               </>}
-              <Pressable style={styles.figmaPrimaryButton} onPress={() => {
-                if (previewAction?.startsWith("price:") && previewDiscountEnabled && (parseFaNumber(previewDiscountPercent) < 1 || parseFaNumber(previewDiscountPercent) > 100)) {
-                  setNotice("درصد تخفیف باید بین ۱ تا ۱۰۰ باشد.");
-                  return;
-                }
-                setPreviewAction(null);
-                setNotice(selectedOrder?.status === "در حال آماده‌سازی" ? "سفارش نمونه برای آماده‌سازی تأیید شد." : selectedOrder ? "جزئیات سفارش نمونه نمایش داده شد." : previewAction?.startsWith("price:") && previewDiscountEnabled ? `قیمت و تخفیف ${faNumber(parseFaNumber(previewDiscountPercent))}٪ برای کالای نمونه ثبت شد.` : previewAction === "add" ? "کالای نمونه به فهرست پیش‌نمایش افزوده شد." : "تغییر نمونه در پیش‌نمایش ثبت شد.");
-              }}><Text style={styles.primaryActionText}>{selectedOrder?.status === "در حال آماده‌سازی" ? "تأیید سفارش" : selectedOrder ? "بستن جزئیات" : "ثبت در پیش‌نمایش"}</Text></Pressable>
+              <Pressable style={[styles.figmaPrimaryButton,!selectedOrder&&{opacity:.45}]} disabled={!selectedOrder} accessibilityRole="button" accessibilityState={{disabled:!selectedOrder}} onPress={()=>{if(selectedOrder)setPreviewAction(null);}}><Text style={styles.primaryActionText}>{selectedOrder?"بستن جزئیات":"ثبت در پیش‌نمایش (غیرفعال)"}</Text></Pressable>
               {notice ? <Text style={styles.infoText}>{notice}</Text> : null}
             </View>
           </View> : null}
@@ -403,7 +396,7 @@ export default function App() {
           </>}
           {!previewAction && previewTab === "orders" && <>
             <View style={styles.filterRow} accessibilityRole="tablist">{orderFilters.map(filter => <Pressable key={filter} onPress={() => setOrderStatusFilter(filter)} accessibilityRole="tab" accessibilityState={{ selected: orderStatusFilter === filter }} style={orderStatusFilter === filter ? styles.filterActive : styles.filterItem}><Text style={orderStatusFilter === filter ? styles.filterActiveText : styles.filterText}>{filter}</Text></Pressable>)}</View>
-            {visibleOrders.map(order => <View key={order.id} style={styles.figmaOrder}><View style={styles.figmaOrderHead}><Text style={[styles.orderState, { backgroundColor: order.tone }]}>{order.status}</Text><Text style={styles.previewOrderId}>شماره سفارش: {order.id}</Text></View><View style={styles.figmaDivider}/><Text style={styles.figmaOrderMeta}>زمان ثبت: امروز · {order.id === "HN-۴۰۹۱" ? "۱۰:۲۵" : order.id === "HN-۴۰۹۰" ? "۱۰:۰۶" : "۰۹:۱۵"}</Text><Text style={styles.figmaOrderMeta}>تعداد اقلام: {faNumber(2)} قلم</Text><Text style={styles.figmaOrderMeta}>شیوه تحویل / ارسال: تحویل حضوری</Text><View style={styles.figmaOrderFoot}><Text style={styles.figmaOrderTotal}>مبلغ: {order.price} تومان</Text><Pressable style={styles.figmaSmallButton} onPress={() => openAction(`order:${order.id}`)}><Text style={styles.figmaSmallButtonText}>{order.status === "در حال آماده‌سازی" ? "تأیید سفارش" : "مشاهده"}</Text></Pressable></View></View>)}
+            {visibleOrders.map(order => <View key={order.id} style={styles.figmaOrder}><View style={styles.figmaOrderHead}><Text style={[styles.orderState, { backgroundColor: order.tone }]}>{order.status}</Text><Text style={styles.previewOrderId}>شماره سفارش: {order.id}</Text></View><View style={styles.figmaDivider}/><Text style={styles.figmaOrderMeta}>زمان ثبت: امروز · {order.id === "HN-۴۰۹۱" ? "۱۰:۲۵" : order.id === "HN-۴۰۹۰" ? "۱۰:۰۶" : "۰۹:۱۵"}</Text><Text style={styles.figmaOrderMeta}>تعداد اقلام: {faNumber(2)} قلم</Text><Text style={styles.figmaOrderMeta}>شیوه تحویل / ارسال: تحویل حضوری</Text><View style={styles.figmaOrderFoot}><Text style={styles.figmaOrderTotal}>مبلغ: {order.price} تومان</Text><Pressable style={styles.figmaSmallButton} onPress={() => openAction(`order:${order.id}`)}><Text style={styles.figmaSmallButtonText}>{"مشاهده"}</Text></Pressable></View></View>)}
           </>}
           {!previewAction && previewTab === "products" && <>
             <View style={styles.searchBox}><TextInput value={productSearch} onChangeText={setProductSearch} placeholder="جستجو در کالاها..." placeholderTextColor="#827970" style={styles.productSearchInput}/><FigmaIcon name="search" size={18}/></View>
@@ -413,7 +406,7 @@ export default function App() {
           </>}
           {!previewAction && (previewTab === "inventory" || previewTab === "pricing") && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>{previewTab==="inventory"?"موجودی کالاها":"قیمت‌گذاری کالاها"}</Text><Text style={styles.infoText}>مقادیر برای نمایش رابط کاربری نمونه هستند.</Text></View>{products.map(item => <View key={item.code} style={styles.inventoryCard}><View style={styles.inventoryHead}><Text style={styles.productStatus}>{item.stock}</Text><Text style={styles.productName}>{item.title}</Text></View><Text style={styles.previewOrderDate}>{item.code} · قیمت فعلی: {item.price} تومان</Text><View style={styles.inventoryActions}>{previewTab==="inventory"&&<Pressable style={styles.smallAction} onPress={() => openAction(`stock:${item.code}`, item.stock.replace(/[^۰-۹]/g, ""))}><Text style={styles.smallActionText}>تغییر موجودی</Text></Pressable>}{previewTab==="pricing"&&<Pressable style={styles.smallAction} onPress={() => openAction(`price:${item.code}`, item.price)}><Text style={styles.smallActionText}>ویرایش قیمت</Text></Pressable>}</View></View>)}</>}
           {!previewAction && previewTab === "settlements" && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>خلاصهٔ مالی</Text></View>{[["در انتظار تسویه", "۱۸٬۴۰۰٬۰۰۰ تومان"], ["تسویه‌شده", "۱۰۶٬۴۶۰٬۰۰۰ تومان"], ["سفارش‌های تکمیل‌شده", "۲۳ سفارش"]].map(([label, value]) => <View key={label} style={styles.financeRow}><Text style={styles.financeValue}>{value}</Text><Text style={styles.productName}>{label}</Text></View>)}</>}
-          {!previewAction && previewTab === "notifications" && <>{[["سفارش جدید دریافت شد", "سفارش HN-۴۰۹۱ ثبت شده و در انتظار تأیید شماست.", "۱۰:۲۵", "#F7ECE9"], ["موجودی کالا رو به اتمام است", "موجودی پنیر سفید به ۲ عدد رسیده است.", "دیروز · ۱۷:۴۰", "#FFF3D4"], ["تسویه با موفقیت انجام شد", "مبلغ ۱۲٬۶۰۰٬۰۰۰ تومان واریز شد.", "دیروز · ۱۲:۱۵", "#EAF3EC"]].map(([heading, body, time, color]) => <View key={heading} style={styles.notificationCard}><View style={[styles.notificationIcon, { backgroundColor: color }]}><Text style={styles.quickActionIcon}>•</Text></View><View style={styles.notificationContent}><Text style={styles.productName}>{heading}</Text><Text style={styles.infoText}>{body}</Text><Text style={styles.previewOrderDate}>{time}</Text></View></View>)}</>}
+          {!previewAction && previewTab === "notifications" && <>{[["سفارش جدید دریافت شد", "سفارش HN-۴۰۹۱ ثبت شده و در انتظار تأیید شماست.", "۱۰:۲۵", "#F7ECE9"], ["موجودی کالا رو به اتمام است", "موجودی پنیر سفید به ۲ عدد رسیده است.", "دیروز · ۱۷:۴۰", "#FFF3D4"], ["تسویه نمونه", "این مبلغ صرفاً اطلاعات فرضی است؛ واریز واقعی انجام نشده.", "دیروز · ۱۲:۱۵", "#EAF3EC"]].map(([heading, body, time, color]) => <View key={heading} style={styles.notificationCard}><View style={[styles.notificationIcon, { backgroundColor: color }]}><Text style={styles.quickActionIcon}>•</Text></View><View style={styles.notificationContent}><Text style={styles.productName}>{heading}</Text><Text style={styles.infoText}>{body}</Text><Text style={styles.previewOrderDate}>{time}</Text></View></View>)}</>}
           {!previewAction && previewTab === "reports" && <>
             <View style={styles.accountCard}><Text style={styles.sectionTitle}>گزارش عملیاتی فروشگاه</Text><Text style={styles.infoText}>ارقام زیر فقط برای نمایش پیش‌نمایش هستند.</Text></View>
             {[["سفارش‌های تکمیل‌شده", "۲۳ سفارش"], ["فروش ناخالص نمونه", "۱۲۴٬۸۶۰٬۰۰۰ تومان"], ["میانگین مبلغ سفارش", "۵۴۲٬۰۰۰ تومان"]].map(([label, value]) => <View key={label} style={styles.financeRow}><Text style={styles.financeValue}>{value}</Text><Text style={styles.productName}>{label}</Text></View>)}
