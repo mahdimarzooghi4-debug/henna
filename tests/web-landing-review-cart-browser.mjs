@@ -208,8 +208,10 @@ try{
     await page.getByRole("checkbox",{name:"مشتری حقوقی"}).check();
     await page.getByText(/شرکت ثبت‌شده در پیش‌نمایش: شرکت آزمایشی حنا/).waitFor();
     await page.getByRole("radio",{name:"ارسال با پیک"}).check();
-    await page.getByRole("radio",{name:/خانه نمونه/}).check();
     await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+    assert.equal(await page.getByRole("radio",{name:/خانه نمونه/}).isVisible(),false);
+    await page.getByRole("button",{name:"ویرایش یا تغییر آدرس"}).click();
+    assert.equal(await page.getByRole("radio",{name:/خانه نمونه/}).isChecked(),true);
     await page.getByRole("radio",{name:"تحویل حضوری از فروشگاه"}).check();
     assert.equal(await page.getByTestId("preview-pickup-info").isVisible(),true);
     assert.equal(await page.getByTestId("preview-courier-fields").count(),0);
