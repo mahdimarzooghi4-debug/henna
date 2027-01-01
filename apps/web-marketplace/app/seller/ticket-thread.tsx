@@ -4,12 +4,13 @@ import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {staffGet,staffPost,staffIntent,StaffCommerceError,type StaffIntent,type StaffTicket} from "../../lib/staff-commerce";
 import {clearSellerCommerceIntent,persistSellerCommerceIntent,restoreSellerCommerceIntent,subscribeSellerCommerceIntent} from "../../lib/web-pending-staff-commerce";
 import {parseTicketThread,type BuyerTicketThread,type BuyerTicketMessage} from "../../../../packages/buyer-commerce/contracts.ts";
-export function SellerTicketThread({ticket,disabled}:{ticket:StaffTicket;disabled:boolean}){
+export function SellerTicketThread({ticket,disabled,review=false}:{ticket:StaffTicket;disabled:boolean;review?:boolean}){
  const path="tickets/"+ticket.id+"/messages";
  const [actor,setActor]=useState<string|null>(null),[thread,setThread]=useState<BuyerTicketThread|null>(null),[items,setItems]=useState<BuyerTicketMessage[]>([]),[message,setMessage]=useState(""),[notice,setNotice]=useState(""),[pending,setPending]=useState<StaffIntent|null|undefined>(undefined),[busy,setBusy]=useState(false);
  const lock=useRef(false),active=useRef(true);
- useEffect(()=>{active.current=true;const restore=()=>{try{setPending(restoreSellerCommerceIntent());}catch{setPending(undefined);}};restore();const unsub=subscribeSellerCommerceIntent(restore);return()=>{active.current=false;unsub();};},[]);
+ useEffect(()=>{active.current=true;if(review)return()=>{active.current=false;};const restore=()=>{try{setPending(restoreSellerCommerceIntent());}catch{setPending(undefined);}};restore();const unsub=subscribeSellerCommerceIntent(restore);return()=>{active.current=false;unsub();};},[review]);
  async function load(cursor:string|null){
+  if(review){setNotice(ticket.reply||"گفتگوی نمونه بدون ارسال واقعی");return;}
   if(lock.current)return;lock.current=true;setBusy(true);setNotice("");
   try{
    const account=await resolveBuyerAccount();
@@ -21,7 +22,7 @@ export function SellerTicketThread({ticket,disabled}:{ticket:StaffTicket;disable
   finally{lock.current=false;if(active.current)setBusy(false);}
  }
  async function send(){
-  if(!actor||!thread||thread.state==="RESOLVED"||!message.trim()||pending!==null||disabled||lock.current)return;
+  if(review||!actor||!thread||thread.state==="RESOLVED"||!message.trim()||pending!==null||disabled||lock.current)return;
   lock.current=true;setBusy(true);setNotice("");
   let intent:StaffIntent|null=null;
   try{
