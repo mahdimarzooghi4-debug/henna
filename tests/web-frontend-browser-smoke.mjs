@@ -63,6 +63,8 @@ async function fakeApi(route) {
     signedIn = true;
     return route.fulfill(json({ authenticated: true, accountId: cityId }));
   }
+  if (path === "/api/seller/registration/verified-contact" && req.method() === "GET")
+    return route.fulfill(json(signedIn ? { phone } : {}, signedIn ? 200 : 401));
   if (path === "/api/seller/registration" && req.method() === "GET")
     return route.fulfill(json(
       signedIn ? draft ?? {} : {},
@@ -456,11 +458,11 @@ async function main() {
   // Signed-out seller must redirect to the EXACT approved web auth flow;
   // it cannot edit a draft, guess revision zero or invent an authenticated UI.
   await page.goto(base + "/seller/register");
-  await page.getByText("برای ذخیره پیش‌نویس ابتدا").waitFor();
-  assert.equal(await page.locator("#store-name").isDisabled(), true);
+  await page.getByRole("heading", { name: "ورود برای ثبت‌نام فروشگاه" }).waitFor();
+  assert.equal(await page.locator("#store-name").count(), 0);
   assert.equal(writes, 0);
-  await page.getByRole("link", { name: "وارد حساب حنا شوید" }).click();
-  await page.waitForURL("**/auth?returnTo=%2Fseller%2Fregister");
+  await page.getByRole("link", { name: "ورود و ادامه ثبت‌نام" }).click();
+  await page.waitForURL("**/auth?returnTo=%2Fseller%2Fregister&mode=live");
   await page.locator("#auth-phone").fill("۰۹۱۲۳۴۵۶۷۸۹");
   await page.getByRole("button", { name: "دریافت کد تأیید" }).click();
   await page.locator("#auth-code").fill("۱۲۳۴۵۶");
@@ -472,11 +474,11 @@ async function main() {
     !document.querySelector("#store-name")?.hasAttribute("disabled"));
   assert.equal(writes, 0);
 
-  // Real form DOM: all six errors simultaneously, with accessible input
+  // Real form DOM: all missing fields simultaneously, with accessible input
   // associations, and focus moved to the first invalid field.
   await page.getByRole("button", { name: "ثبت اطلاعات و ادامه" }).click();
   for (const field of [
-    "store-name", "owner-name", "seller-phone", "city",
+    "store-name", "owner-name", "owner-family-name", "province", "city",
     "store-address", "postal-code",
   ]) {
     assert.equal(await page.locator("#" + field)
@@ -491,27 +493,22 @@ async function main() {
   assert.equal(writes, 0, "invalid form must not submit a PUT");
 
   await page.locator("#store-name").fill("فروشگاه مرورگر");
-  await page.locator("#owner-name").fill("مسئول مرورگر");
-  await page.locator("#seller-phone").fill(phone);
+  await page.locator("#owner-name").fill("مسئول");
+  await page.locator("#owner-family-name").fill("مرورگر");
+  assert.equal(await page.locator("#seller-phone").inputValue(), "۰۹۱۲۳۴۵۶۷۸۹");
+  assert.equal(await page.locator("#seller-phone").getAttribute("readonly"), "");
   await page.locator("#store-address").fill("نشانی مرورگر");
   await page.locator("#postal-code").fill("۱۲۳۴۵۶۷۸۹۰");
 
-  // Real public reference is lazy, explicit and does NOT auto-save.
+  // Province and city are explicit first-step inputs, not an optional guide.
   assert.equal(provinceReads, 0);
-  await page.getByRole("button", {
-    name: "راهنمای اختیاری استان و شهر",
-  }).click();
-  await page.getByLabel("استان مرجع").selectOption(provinceId);
-  await page.getByLabel("شهر مرجع").selectOption(cityId);
-  assert.equal(provinceReads, 1);
-  assert.equal(cityReads, 1);
+  assert.equal(cityReads, 0);
+  assert.equal(await page.getByRole("button", { name: "راهنمای اختیاری استان و شهر" }).count(), 0);
+  await page.locator("#province").fill("استان مرورگر CI");
+  await page.locator("#city").fill("شهر مرورگر CI");
   assert.equal(writes, 0);
-  await page.getByRole("button", {
-    name: "نوشتن شهر و استان در فرم",
-  }).click();
-  assert.equal(await page.locator("#city").inputValue(),
-    "شهر مرورگر CI، استان مرورگر CI");
-  assert.equal(writes, 0);
+  assert.equal(await page.locator(".seller-registration-progress li").count(), 8);
+  assert.equal(await page.locator(".seller-registration-progress [aria-current=step]").textContent(), "۱شروع ثبت‌نام، مرحله فعلی");
   assert.equal(await page.locator(".seller-unsaved-note").count(), 1);
   await page.getByRole("button", { name: "ثبت اطلاعات و ادامه" }).click();
   await page.getByText("اطلاعات اولیه به‌عنوان پیش‌نویس ذخیره شد", {
@@ -534,7 +531,7 @@ async function main() {
     document.querySelector("#store-name")?.value === "فروشگاه مرورگر");
   await page.locator("#store-name").fill("فروشگاه پنجره اول");
   await page.locator("#city").fill("شهر پنجره اول");
-  await otherTab.locator("#owner-name").fill("مسئول پنجره دوم");
+  await otherTab.locator("#owner-family-name").fill("پنجره دوم");
   await otherTab.locator("#city").fill("شهر پنجره دوم");
   await otherTab.getByRole("button", {
     name: "ذخیره تغییرات پیش‌نویس",
@@ -565,8 +562,8 @@ async function main() {
   assert.equal(writes, 3, "reconciliation must not auto-POST a draft");
   assert.equal(await page.locator("#store-name").inputValue(),
     "فروشگاه پنجره اول");
-  assert.equal(await page.locator("#owner-name").inputValue(),
-    "مسئول پنجره دوم");
+  assert.equal(await page.locator("#owner-name").inputValue(), "مسئول");
+  assert.equal(await page.locator("#owner-family-name").inputValue(), "پنجره دوم");
   assert.equal(await page.locator("#city").inputValue(),
     "شهر پنجره اول");
   await page.getByRole("button", {
@@ -577,7 +574,7 @@ async function main() {
   assert.equal(draft.revision, 3);
   assert.equal(draft.storeName, "فروشگاه پنجره اول");
   assert.equal(draft.ownerName, "مسئول پنجره دوم");
-  assert.equal(draft.city, "شهر پنجره اول");
+  assert.equal(draft.city, "شهر پنجره اول، استان مرورگر CI");
 
   // A normal Next link must ask before losing text. Declining stays put.
   await page.locator("#store-address").fill("نشانی ذخیره نشده");
@@ -589,7 +586,7 @@ async function main() {
     await dialog.dismiss();
   });
   await page.getByRole("link", {
-    name: "ورود / ثبت‌نام", exact: true,
+    name: "حنا، صفحه اصلی", exact: true,
   }).click();
   assert.equal(confirmCount, 1);
   assert.equal(new URL(page.url()).pathname, "/seller/register");
@@ -639,7 +636,7 @@ async function main() {
   }).count(), 0);
 
   await otherTab.reload();
-  await otherTab.getByText("******5948").waitFor();
+  await otherTab.getByText("******۵۹۴۸").waitFor();
   await otherTab.getByText("مرحله بعد «اطلاعات کسب‌وکار» است.").waitFor();
 
   const categorySelect = otherTab.getByLabel("دسته‌بندی کسب‌وکار");
@@ -794,7 +791,7 @@ async function main() {
   assert.equal(draft.revision, 9);
   assert.equal(draft.accuracyConfirmedAtUtc, "2026-09-25T12:30:00Z");
 
-  await otherTab.getByText("HNA-A1B2C3D4E5F60718", {
+  await otherTab.getByText("HNA-A۱B۲C۳D۴E۵F۶۰۷۱۸", {
     exact: false,
   }).waitFor();
   await otherTab.getByRole("link", {
@@ -804,7 +801,7 @@ async function main() {
   await otherTab.getByRole("heading", {
     name: "درخواست در حال بررسی است",
   }).waitFor();
-  await otherTab.getByText("کد پیگیری: HNA-A1B2C3D4E5F60718", {
+  await otherTab.getByText("کد پیگیری: HNA-A۱B۲C۳D۴E۵F۶۰۷۱۸", {
     exact: true,
   }).waitFor();
   await otherTab.getByText("بررسی درخواست", { exact: true }).waitFor();

@@ -547,31 +547,24 @@ export function RegistrationForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || access !== "signedIn" || conflict || submittedAtUtc) return;
-    if (!initialPairComplete) {
-      const missingName = !givenName.trim() || !familyName.trim();
-      setFieldErrors({
-        ...(missingName ? { ownerName: "نام و نام خانوادگی هر دو الزامی هستند." } : {}),
-        ...(!province.trim() || !cityName.trim() ? { city: "استان و شهر هر دو الزامی هستند." } : {}),
-      });
-      setMessage("اطلاعات نام و محل را کامل کنید.");
-      document.getElementById(!givenName.trim() ? "owner-name" : !familyName.trim() ? "owner-family-name" : !province.trim() ? "province" : "city")?.focus();
-      return;
-    }
     const validation = validateSellerDraft(fields);
+    if (!givenName.trim() || !familyName.trim()) validation.errors.ownerName = "نام و نام خانوادگی هر دو الزامی هستند.";
+    if (!province.trim() || !cityName.trim()) validation.errors.city = "استان و شهر هر دو الزامی هستند.";
+    const firstInvalid = sellerFieldKeys.find(key => validation.errors[key] !== undefined);
     const next = validation.values;
     setFields(next);
-    if (validation.firstInvalid) {
+    if (firstInvalid) {
       setFieldErrors(validation.errors);
       setMessage("لطفاً فیلدهای مشخص‌شده را اصلاح کنید؛ اطلاعات ذخیره نشد.");
       const firstInputId: Record<keyof SellerFields, string> = {
         storeName: "store-name",
-        ownerName: "owner-name",
+        ownerName: !givenName.trim() ? "owner-name" : "owner-family-name",
         phone: "seller-phone",
-        city: "city",
+        city: !province.trim() ? "province" : "city",
         address: "store-address",
         postalCode: "postal-code",
       };
-      document.getElementById(firstInputId[validation.firstInvalid])?.focus();
+      document.getElementById(firstInputId[firstInvalid])?.focus();
       return;
     }
     setFieldErrors({});
@@ -1321,7 +1314,7 @@ export function RegistrationForm() {
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
             onChange={(e) => { setGivenName(e.target.value); update("ownerName", combineEnrollmentName(e.target.value, familyName)); }} />
           <FormField id="owner-family-name" label="نام خانوادگی" placeholder="نام خانوادگی مسئول" autoComplete="family-name"
-            maxLength={120} value={familyName} required error={Boolean(fieldErrors.ownerName)}
+            maxLength={120} value={familyName} required error={Boolean(fieldErrors.ownerName)} errorMessage={fieldErrors.ownerName}
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
             onChange={(e) => { setFamilyName(e.target.value); update("ownerName", combineEnrollmentName(givenName, e.target.value)); }} />
           <FormField id="seller-phone" label="شماره موبایل تأییدشده" placeholder="پس از ورود نمایش داده می‌شود"
@@ -1329,7 +1322,7 @@ export function RegistrationForm() {
             className="field__input--phone" value={toPersianDigits(fields.phone)} error={Boolean(fieldErrors.phone)} errorMessage={fieldErrors.phone} required readOnly
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} />
           <FormField id="province" label="استان" placeholder="نام استان" maxLength={120} value={province} required
-            error={Boolean(fieldErrors.city)} disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
+            error={Boolean(fieldErrors.city)} errorMessage={fieldErrors.city} disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
             onChange={(e) => { setProvince(e.target.value); update("city", combineEnrollmentPlace(e.target.value, cityName)); }} />
           <FormField id="city" label="شهر" placeholder="نام شهر" maxLength={120} value={cityName} required
             error={Boolean(fieldErrors.city)} errorMessage={fieldErrors.city} disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
@@ -1501,7 +1494,7 @@ export function RegistrationForm() {
                   <>
                     <strong>اطلاعات هویتی تأیید شد.</strong>
                     <p>کد ملی ثبت‌شده: <bdi dir="ltr">
-                      {nationalCodeMasked ?? "—"}
+                      {toPersianDigits(nationalCodeMasked ?? "—")}
                     </bdi></p>
                   </>
                 ) : (
@@ -1952,7 +1945,7 @@ export function RegistrationForm() {
                     <strong>اطلاعات مسئول کسب‌وکار</strong>
                     <span>
                       {applicantType === "NATURAL"
-                        ? "کد ملی ثبت‌شده: " + (nationalCodeMasked ?? "—")
+                        ? "کد ملی ثبت‌شده: " + (toPersianDigits(nationalCodeMasked ?? "—"))
                         : "شناسه ملی ثبت‌شده: " + (legalNationalId || "—")}
                     </span>
                   </p>
@@ -2076,7 +2069,7 @@ export function RegistrationForm() {
                   </div>
                   <div>
                     <dt>تلفن پشتیبان</dt>
-                    <dd dir="ltr">{backupPhone || "ثبت نشده"}</dd>
+                    <dd dir="ltr">{backupPhone ? toPersianDigits(backupPhone) : "ثبت نشده"}</dd>
                   </div>
                   <div>
                     <dt>ساعات پاسخگویی</dt>
@@ -2137,7 +2130,7 @@ export function RegistrationForm() {
                     : "کد ملی"}</dt><dd dir="ltr">
                     {applicantType === "LEGAL"
                       ? legalNationalId
-                      : nationalCodeMasked}
+                      : toPersianDigits(nationalCodeMasked ?? "—")}
                   </dd></div>
                   <div><dt>شماره موبایل</dt><dd dir="ltr">
                     {fields.phone.length === 11

@@ -1,5 +1,7 @@
 "use client";
 
+import { toPersianDigits } from "../../../../lib/normalize-digits";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -127,7 +129,7 @@ export function SellerApplicationStatusView() {
           <h2 id="seller-status-title">{copy.title}</h2>
           <p>{copy.message}</p>
         </div>
-        <strong dir="ltr">کد پیگیری: {value.trackingCode}</strong>
+        <strong dir="ltr">کد پیگیری: {toPersianDigits(value.trackingCode)}</strong>
       </div>
 
       <dl className="seller-status-card__summary">
