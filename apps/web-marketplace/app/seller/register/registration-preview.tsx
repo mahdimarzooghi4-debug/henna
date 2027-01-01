@@ -56,7 +56,7 @@ export function RegistrationPreview() {
     <p className="seller-registration-preview-banner" role="status">
       نسخه نمایشی ثبت‌نام فروشگاه — فقط اطلاعات نمونه؛ پیامک، احراز هویت و درخواست واقعی ثبت نمی‌شود.
     </p>
-    {entry !== "form" ? <section className="surface-card seller-card seller-registration-preview" aria-labelledby="seller-preview-entry-heading">
+    {entry !== "form" ? <section className="surface-card seller-card seller-registration-preview seller-registration-entry" aria-labelledby="seller-preview-entry-heading">
       <h2 id="seller-preview-entry-heading">ورود برای ثبت‌نام فروشگاه</h2>
       <form onSubmit={event => {
         event.preventDefault();
