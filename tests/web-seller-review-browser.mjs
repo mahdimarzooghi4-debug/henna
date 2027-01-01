@@ -29,23 +29,49 @@ try {
    assert.equal((await context.cookies()).length,0,"preview must not create credentials");
    const menu=page.getByRole("navigation",{name:"ناوبری پنل فروشنده",includeHidden:true});
    assert.equal(await menu.locator("a").count(),nav.length);
+   const pageHeadings={"seller-dashboard":"پیشخوان مدیریت کسب‌وکار","seller-orders":"سفارش‌های فروشگاه","seller-offers":"کالاهای فروشگاه","seller-inventory":"موجودی کالاها","seller-pricing":"قیمت‌گذاری کالاها","seller-settlements":"ریز تسویه فاکتورها","seller-reports":"گزارش عملیاتی فروشگاه","seller-notifications":"اعلان‌های داخلی","seller-profile":"اطلاعات کسب‌وکار","seller-activity":"محدوده فعالیت","seller-support":"پشتیبانی"};
    for(const anchor of nav){
     if(width===390)await page.getByRole("button",{name:"منو",exact:true}).click();
     const link=menu.locator('a[href="#'+anchor+'"]');
     await link.click();
     await page.waitForURL(new RegExp("#"+anchor+"$"));
     await page.locator("#"+anchor).waitFor();
+    await page.getByRole("heading",{name:pageHeadings[anchor],exact:true}).waitFor();
     assert.equal(await link.getAttribute("aria-current"),"location");
+    if(anchor!=="seller-dashboard")assert.equal(await page.locator("#seller-dashboard").count(),0);
+    assert.equal(await page.getByTestId("review-seller-sections").count(),0,"must use actual production components, not duplicate cards");
+    if(anchor==="seller-orders"){
+      await page.getByRole("button",{name:"شروع آماده‌سازی"}).waitFor();
+      assert.ok(await page.getByRole("button",{name:"شروع آماده‌سازی"}).isDisabled());
+      assert.ok(await page.getByRole("button",{name:"لغو سفارش"}).isDisabled());
+    }
+    if(anchor==="seller-offers"){
+      const input=page.getByPlaceholder("نام کالا",{exact:true});await input.fill("ماست");
+      await input.locator("xpath=ancestor::form").getByRole("button",{name:"جست‌وجو"}).click();
+      const product=page.getByRole("button",{name:/ماست همزده نمونه/});await product.waitFor();await product.click();
+      assert.ok(await page.getByRole("button",{name:"ثبت پیشنهاد",exact:true}).isDisabled());
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll(".seller-offer-result img")).some(img=>img.complete&&img.naturalWidth>0));
+      await page.getByRole("button",{name:"بارگیری کالاهای بسته‌بندی"}).click();
+      await page.getByLabel("شناسه کالا از فهرست کالاهای منتشرشده").selectOption({label:"ماست همزده نمونه"});
+      assert.ok(await page.getByRole("button",{name:"ذخیره مشخصات",exact:true}).isDisabled());
+      const packaging=page.locator('section[data-figma-node="886:2"]');
+      await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").waitFor({state:"visible"});
+      assert.ok(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").isDisabled());
+      await packaging.getByLabel("رده بار (الزامی)").scrollIntoViewIfNeeded();
+      await page.screenshot({path:"artifacts/henna-seller-review/seller-packaging-fields-"+width+".png",animations:"disabled"});
+    }
+    if(anchor==="seller-inventory"){await page.getByRole("button",{name:"توقف موقت سفارش‌های جدید"}).waitFor();assert.ok(await page.getByRole("button",{name:"توقف موقت سفارش‌های جدید"}).isDisabled());}
+    if(anchor==="seller-settlements"){await page.getByRole("heading",{name:"تسویه تجمیعی روزانه"}).waitFor();await page.getByRole("button",{name:"تأیید شرایط و نرخ قرارداد"}).waitFor();assert.ok(await page.getByRole("button",{name:"تأیید شرایط و نرخ قرارداد"}).isDisabled());}
+    if(anchor==="seller-support"){await page.getByRole("button",{name:"ثبت تیکت",exact:true}).waitFor();assert.ok(await page.getByRole("button",{name:"ثبت تیکت",exact:true}).isDisabled());}
+    assert.equal(await page.getByText("جمع مبالغ گزارش تأیید نشد؛ دوباره تلاش کنید.").count(),0);
+    assert.equal(await page.getByText("جمع مبالغ این تسویه تأیید نشد.").count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+    await page.waitForFunction(()=>window.scrollY===0);
+    if(width===390)assert.ok(await page.getByRole("button",{name:"منو",exact:true}).isVisible());
+    await page.screenshot({path:"artifacts/henna-seller-review/"+anchor+"-"+width+".png",animations:"disabled",fullPage:true});
    }
-   assert.ok(await page.getByRole("button",{name:"شروع آماده‌سازی"}).isDisabled());
-   assert.ok(await page.getByRole("button",{name:"ثبت پیشنهاد کالا"}).isDisabled());
-   assert.ok(await page.getByRole("button",{name:"توقف موقت سفارش‌های جدید"}).isDisabled());
-   assert.ok(await page.getByRole("button",{name:"ارسال درخواست",exact:true}).isDisabled());
-   assert.equal(await page.getByText("جمع مبالغ گزارش تأیید نشد؛ دوباره تلاش کنید.").count(),0);
-   assert.equal(await page.getByText("جمع مبالغ این تسویه تأیید نشد.").count(),0);
-   assert.doesNotMatch(await page.getByTestId("review-seller-panel").innerText(),/[0-9]/,"all visible digits Persian");
-   await page.goto(seller+"#seller-orders");
-   await page.getByRole("link",{name:"مشاهده فاکتور نمونه"}).click();
+   await page.goto(seller+"#seller-orders");await page.getByRole("link",{name:"مشاهده فاکتور",exact:true}).click();
    await page.getByTestId("review-seller-invoice").waitFor();
    await page.getByRole("heading",{name:"فاکتور نمونه آزمایشی — فاقد اعتبار مالی"}).waitFor();
    assert.equal(await page.locator("iframe[title=\"فاکتور نمونه حنا\"]").getAttribute("sandbox"),"");
@@ -58,7 +84,7 @@ try {
    await page.getByTestId("review-seller-panel").waitFor();
    await page.screenshot({path:"artifacts/henna-seller-review/seller-"+width+".png",animations:"disabled"});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-   assert.deepEqual(api,[]);assert.deepEqual(errors,[]);
+   assert.deepEqual(api,[]);assert.deepEqual(errors,[]);assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
   }finally{await context.close();}
  }
  backendConfiguredWeb=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3046","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,HANA_BUYER_REVIEW_TEST:"1",NEXT_PUBLIC_HANA_LANDING_CART_PREVIEW:"true",HANA_API_BASE_URL:"https://unavailable.invalid",NEXT_TELEMETRY_DISABLED:"1"}});

@@ -9,7 +9,7 @@ export function SellerInvoiceButton({client,actor,orderId}:{client:SellerCommerc
  const [busy,setBusy]=useState(false),[error,setError]=useState("");const active=useRef(true),lock=useRef(false),previous=useRef<string|null>(null);
  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[actor,orderId]);
  async function download(){
-  if(lock.current)return;lock.current=true;setBusy(true);setError("");let file:string|null=null,shared=false;
+  if(client.reviewOnly||lock.current)return;lock.current=true;setBusy(true);setError("");let file:string|null=null,shared=false;
   try{
    const invoice=parsePurchaseInvoice(await client.purchaseInvoice(actor,orderId),orderId);
    if(!invoice||!active.current||!(await Sharing.isAvailableAsync()))throw Error();
@@ -20,5 +20,5 @@ export function SellerInvoiceButton({client,actor,orderId}:{client:SellerCommerc
   }catch{if(active.current)setError("دریافت یا ذخیره فاکتور تأیید نشد.");}
   finally{if(file&&!shared)try{const f=new File(file);if(f.exists)f.delete();}catch{}lock.current=false;if(active.current)setBusy(false);}
  }
- return <View style={{gap:6}}><Pressable accessibilityRole="button" disabled={busy} onPress={()=>void download()} style={{backgroundColor:"#EAF3EC",padding:12,borderRadius:10,opacity:busy?.5:1}}><Text style={{textAlign:"center",fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A"}}>{busy?"در حال آماده‌سازی…":"دریافت PDF فاکتور"}</Text></Pressable>{error&&<Text accessibilityRole="alert" style={{textAlign:"right",fontFamily:"Vazirmatn_400Regular",color:"#A33E30"}}>{error}</Text>}</View>;
+ return <View style={{gap:6}}><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||client.reviewOnly}} disabled={busy||client.reviewOnly} onPress={()=>void download()} style={{backgroundColor:"#EAF3EC",padding:12,borderRadius:10,opacity:(busy||client.reviewOnly)?.5:1}}><Text style={{textAlign:"center",fontFamily:"Vazirmatn_700Bold",color:"#1C3F3A"}}>{busy?"در حال آماده‌سازی…":"دریافت PDF فاکتور"}</Text></Pressable>{error&&<Text accessibilityRole="alert" style={{textAlign:"right",fontFamily:"Vazirmatn_400Regular",color:"#A33E30"}}>{error}</Text>}</View>;
 }

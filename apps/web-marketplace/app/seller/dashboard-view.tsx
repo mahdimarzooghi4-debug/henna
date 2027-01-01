@@ -9,7 +9,7 @@ import { sellerPanelRedirectForStatus } from "../../lib/seller-panel-access-redi
 import { SellerCommerceOperations } from "./commerce-operations";
 import { SellerBusinessOperations } from "./business-operations";
 import { SellerMonoPackaging } from "./mono-packaging-operations";
-import { ReviewSellerSections, reviewSellerReport } from "./review-seller-sections";
+import { reviewSellerReport, reviewSellerActor } from "./review-seller-data";
 
 type SellerAccess = {
   sellerAccess: true;
@@ -90,7 +90,7 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
     | { kind: "loading" }
     | { kind: "ready"; value: SellerAccess; actor:string }
     | { kind: "denied"; message: string }
-  >(review?{kind:"ready",value:reviewSeller,actor:"review-only"}:{ kind: "loading" });
+  >(review?{kind:"ready",value:reviewSeller,actor:reviewSellerActor}:{ kind: "loading" });
   const [summary,setSummary]=useState<StaffReport|null>(review?reviewSellerReport:null);
   const [activeNav,setActiveNav]=useState<SellerNavLabel>("داشبورد");
   const [navExpanded,setNavExpanded]=useState(false);
@@ -102,18 +102,20 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
     };
     syncHash();
     window.addEventListener("hashchange",syncHash);
-    return()=>window.removeEventListener("hashchange",syncHash);
-  },[]);
+    if(review)window.addEventListener("popstate",syncHash);
+    return()=>{window.removeEventListener("hashchange",syncHash);if(review)window.removeEventListener("popstate",syncHash);};
+  },[review]);
   // The chosen section may not exist until the authenticated panel loads.
   useEffect(()=>{
     if(state.kind!=="ready")return;
+    if(review){const frame=requestAnimationFrame(()=>window.scrollTo({top:0,behavior:"instant"}));return()=>cancelAnimationFrame(frame);}
     if(!window.location.hash)return;
     const frame=requestAnimationFrame(()=>{
       const target=document.getElementById(sellerSection[activeNav]);
       target?.scrollIntoView({block:"start"});
     });
     return()=>cancelAnimationFrame(frame);
-  },[activeNav,state.kind]);
+  },[activeNav,state.kind,review]);
   const [logoutBusy,setLogoutBusy]=useState(false);const [logoutError,setLogoutError]=useState("");
   async function logout(){if(review){window.location.assign("/");return;}if(logoutBusy)return;setLogoutBusy(true);setLogoutError("");try{const r=await fetch("/api/auth/session",{method:"DELETE",cache:"no-store",credentials:"same-origin",redirect:"error"});if(r.status===204||r.status===401){window.location.replace("/seller/login");return;}throw Error();}catch{setLogoutError("خروج از حساب تأیید نشد؛ دوباره تلاش کنید.");}finally{setLogoutBusy(false);}}
 
@@ -193,6 +195,8 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
   }
 
   const seller = state.value;
+  const dashboardVisible=!review||activeNav==="داشبورد";
+  const businessFocus=activeNav==="کالاها و خدمات"?"catalog":activeNav==="موجودی و دسترس‌پذیری"?"inventory":activeNav==="قیمت‌گذاری"?"pricing":activeNav==="تسویه‌حساب‌ها"?"settlements":activeNav==="گزارش‌ها"?"reports":activeNav==="اعلان‌ها"?"notifications":activeNav==="پشتیبانی"?"support":null;
   const availabilityReady = seller.capabilities.inventory ||
     seller.capabilities.serviceListings;
   const sellerNavigation = navigation.map(([label, enabled, group, icon]) => {
@@ -243,10 +247,11 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
                 return enabled
                   ? <a key={label} href={`#${sectionId}`} aria-current={current?"location":undefined}
                       onClick={event=>{
+                        if(review){event.preventDefault();if(window.location.hash!==`#${sectionId}`)window.history.pushState(null,"",`#${sectionId}`);window.scrollTo({top:0,behavior:"instant"});}
                         setActiveNav(label);
                         setNavExpanded(false);
                         // Allow the hash to identify focused sections even before their data loads.
-                        requestAnimationFrame(()=>document.getElementById(sectionId)?.scrollIntoView({block:"start"}));
+                        if(!review)requestAnimationFrame(()=>document.getElementById(sectionId)?.scrollIntoView({block:"start"}));
                       }} className={`seller-panel__nav-item${current?" seller-panel__nav-item--active":""}`}>
                       {itemParts}
                     </a>
@@ -270,7 +275,7 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
       </aside>
 
       <section className="seller-panel__content">
-        <header id="seller-dashboard" tabIndex={-1} className="seller-panel__header">
+        {dashboardVisible&&<header id="seller-dashboard" tabIndex={-1} className="seller-panel__header">
           <div>
             <p className="seller-panel__eyebrow">
               پنل فروشندگان و ارائه‌دهندگان
@@ -284,13 +289,13 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
             href={review?"/seller/register?mode=preview":"/seller/register/status"}>
             وضعیت ثبت‌نام
           </Link>
-        </header>
+        </header>}
 
         {review&&<section className="seller-panel__notice" role="status" data-testid="review-seller-disclosure">
           <strong>حساب فروشنده نمونه — پیش‌نمایش آزمایشی و فقط‌خواندنی</strong>
           <p>تمام اطلاعات و مبالغ این صفحه ساختگی‌اند؛ هیچ حساب، سفارش، ثبت کالا، تسویه یا تغییر واقعی انجام نمی‌شود.</p>
         </section>}
-        <section className="seller-panel__business-card">
+        {dashboardVisible&&<section className="seller-panel__business-card">
           <div>
             <span>{review?"کسب‌وکار نمونه":"کسب‌وکار فعال"}</span>
             <h2>{seller.businessName}</h2>
@@ -322,17 +327,18 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
               </dd>
             </div>
           </dl>
-        </section>
+        </section>}
 
-        {seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__summary">
+        {dashboardVisible&&seller.capabilities.reports&&<section aria-label="خلاصه عملکرد فروشگاه" className="seller-panel__summary">
           {([["سفارش‌های جدید",summary?.paid],["در حال آماده‌سازی",summary?.preparing],["نیازمند رسیدگی",summary?.openIncidents],["سفارش‌های تحویل‌شده",summary?.collected]] as const).map(([label,count])=><article className="seller-panel__capability" key={label}><p>{label}</p><strong style={{fontSize:24,color:"#1C3F3A"}}>{typeof count==="number"?new Intl.NumberFormat("fa-IR").format(count):"—"}</strong></article>)}
         </section>}
-        {review&&<ReviewSellerSections/>}
-        {!review&&seller.capabilities.orders && <SellerCommerceOperations actor={state.actor} autoActivate={activeNav==="سفارش‌ها"} />}
-        {!review&&seller.capabilities.orders && (
+        {seller.capabilities.orders && (!review||activeNav==="سفارش‌ها") && <SellerCommerceOperations actor={state.actor} autoActivate={activeNav==="سفارش‌ها"} review={review} />}
+        {seller.capabilities.orders && (!review||businessFocus!==null) && (
           <SellerBusinessOperations
+            key={review?businessFocus??"review":undefined}
             actor={state.actor}
-            focus={activeNav==="کالاها و خدمات"?"catalog":activeNav==="موجودی و دسترس‌پذیری"?"inventory":activeNav==="قیمت‌گذاری"?"pricing":activeNav==="تسویه‌حساب‌ها"?"settlements":activeNav==="گزارش‌ها"?"reports":activeNav==="اعلان‌ها"?"notifications":activeNav==="پشتیبانی"?"support":null}
+            review={review}
+            focus={businessFocus}
             offerManagementEnabled={seller.capabilities.inventory}
             serviceListingEnabled={seller.capabilities.serviceListings}
             settlementsEnabled={seller.capabilities.settlements}
@@ -340,11 +346,11 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
           />
         )}
 
-        {!review&&seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && (activeNav==="داشبورد"||activeNav==="کالاها و خدمات") && <SellerMonoPackaging />}
+        {seller.capabilities.inventory && (seller.offeringType === "GOOD" || seller.offeringType === "BOTH") && ((!review&&activeNav==="داشبورد")||activeNav==="کالاها و خدمات") && <SellerMonoPackaging review={review} />}
 
-        {!review&&<SellerProfileDetails actor={state.actor} supportEnabled={seller.capabilities.orders}/>}
+        {(!review||activeNav==="اطلاعات کسب‌وکار"||activeNav==="محدوده فعالیت")&&<SellerProfileDetails actor={state.actor} review={review} focus={review?(activeNav==="اطلاعات کسب‌وکار"?"profile":"activity"):undefined} supportEnabled={seller.capabilities.orders}/>}
 
-        <section className="seller-panel__capabilities"
+        {dashboardVisible&&<section className="seller-panel__capabilities"
           aria-labelledby="seller-capabilities-heading">
           <div className="seller-panel__section-heading">
             <div>
@@ -380,9 +386,9 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
                 </article>
               );
             })}          </div>
-        </section>
+        </section>}
 
-        <section className="seller-panel__notice">
+        {dashboardVisible&&<section className="seller-panel__notice">
           <strong>{review?"پیش‌نمایش فروشندگی؛ دسترسی واقعی فعال نشده است.":"دسترسی فروشندگی فعال است."}</strong>
           <p>
             
@@ -392,7 +398,7 @@ export function SellerDashboardView({review=false}:{review?:boolean}) {
                 : "خدمات، سفارش‌ها و امور مالی را مدیریت کنید."
               : "بخش عملیاتی فعلاً در دسترس نیست."}
           </p>
-        </section>
+        </section>}
       </section>
     </main>
   );

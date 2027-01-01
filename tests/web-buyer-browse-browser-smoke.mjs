@@ -115,7 +115,12 @@ async function main() {
   assert.equal(await page.locator('[aria-label="محصولات فروشگاه"]').count(),0);
   assert.equal(await page.locator(".buyer-product").count(), 0);
   assert.equal(await page.getByText("عنوان واقعی API در تست 1").count(), 0);
-  assert.equal(await page.getByRole("banner").getByRole("link", { name: "ورود یا ثبت‌نام" }).count(), 1);
+  // Session check intentionally starts unknown; wait for the confirmed anonymous state.
+  const anonymousLink=page.getByRole("banner").getByRole("link",{name:"ورود یا ثبت‌نام",exact:true});
+  await anonymousLink.waitFor();
+  assert.equal(await anonymousLink.count(),1);
+  assert.equal(await anonymousLink.getAttribute("data-account-state"),"anonymous");
+  assert.equal(await anonymousLink.getAttribute("href"),"/auth");
   assert.equal(await page.getByText("عنوان واقعی API در تست 1").count(), 0);
 
   mode = "rich";
@@ -131,6 +136,10 @@ async function main() {
     const header=await page.getByTestId("marketplace-header-top").boundingBox();
     assert.ok(Math.abs(content.x-header.x)<1 && Math.abs(content.width-header.width)<1,
       "published catalog edges must match header at "+width+"px");
+    const filter=await page.getByRole("complementary",{name:"فیلترها"}).boundingBox();
+    const toolbar=await page.getByTestId("products-filter-toolbar").boundingBox();
+    if(width>820)assert.ok(Math.abs(filter.y-toolbar.y)<1,"published catalog filter and sort card top edges must align at "+width+"px");
+    else assert.ok(filter.y+filter.height<=toolbar.y,"mobile filter and toolbar remain stacked");
   }
   await page.setViewportSize({width:1440,height:900});
   await page.waitForFunction(path => {

@@ -3,12 +3,12 @@ import {Pressable,StyleSheet,Text,TextInput,View} from "react-native";
 import {parseMonoPackagingCommand,type MonoPackagingFields,type StaffMonoPackagingProfile} from "../../web-marketplace/lib/mono-packaging-contract.ts";
 import type {SellerCommerceClient} from "./seller-commerce.ts";
 const empty:MonoPackagingFields={shipmentModel:"BAG_BASED",bagCount:1,loadClass:"S",estimatedWeightKg:null,fragile:null,liquid:null,keepUpright:null,packageCount:null,estimatedVolumeM3:null,temperatureClass:null};
-export function SellerPackagingEditor({client,actor,productId,locked,mutate}:{client:SellerCommerceClient;actor:string;productId:string;locked:boolean;mutate:(path:string,body:object)=>void}){
+export function SellerPackagingEditor({client,actor,productId,locked,readOnly=false,mutate}:{client:SellerCommerceClient;actor:string;productId:string;locked:boolean;readOnly?:boolean;mutate:(path:string,body:object)=>void}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[version,setVersion]=useState<number|null>(null),[draft,setDraft]=useState<MonoPackagingFields>(empty),[error,setError]=useState("");
  const running=useRef(false),active=useRef(true);
  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
  async function load(){
-  if(running.current||locked)return;running.current=true;setOpen(true);setBusy(true);setVersion(null);setError("");
+  if(running.current||(locked&&!readOnly))return;running.current=true;setOpen(true);setBusy(true);setVersion(null);setError("");
   try{
    const seen=new Set<string>();let found:StaffMonoPackagingProfile|null=null;let complete=false;
    for(let page=1;page<=9999;page++){const items=await client.get<StaffMonoPackagingProfile[]>(actor,"mono-packaging-profiles",page);
@@ -24,10 +24,10 @@ export function SellerPackagingEditor({client,actor,productId,locked,mutate}:{cl
  function update<T extends keyof MonoPackagingFields>(key:T,value:MonoPackagingFields[T]){setDraft(prev=>({...prev,[key]:value}));}
  const disabled=locked||busy;
  const btn=(label:string,action:()=>void,off=disabled)=><Pressable accessibilityRole="button" disabled={off} onPress={action} style={[s.button,off&&{opacity:.5}]}><Text style={s.label}>{label}</Text></Pressable>;
- const num=(key:"bagCount"|"estimatedWeightKg"|"packageCount"|"estimatedVolumeM3",label:string,optional=false)=><View><Text style={s.text}>{label}</Text><TextInput key={key} style={s.input} accessibilityLabel={label} editable={!disabled} defaultValue={draft[key]===null?"":String(draft[key])} keyboardType="decimal-pad" onChangeText={v=>{const n=Number(v.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660))).replace("٫","."));update(key,(v.trim()===""&&optional?null:n) as never)}}/></View>;
+ const num=(key:"bagCount"|"estimatedWeightKg"|"packageCount"|"estimatedVolumeM3",label:string,optional=false)=><View><Text style={s.text}>{label}</Text><TextInput key={key} style={s.input} accessibilityLabel={label} editable={!disabled} defaultValue={draft[key]===null?"":String(draft[key]).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])} keyboardType="decimal-pad" onChangeText={v=>{const n=Number(v.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660))).replace("٫","."));update(key,(v.trim()===""&&optional?null:n) as never)}}/></View>;
  const tri=(key:"fragile"|"liquid"|"keepUpright",label:string)=><View><Text style={s.text}>{label}</Text><View style={s.row}>{([["نامشخص",null],["بله",true],["خیر",false]] as const).map(([name,value])=><View key={name}>{btn((draft[key]===value?"✓ ":"")+name,()=>update(key,value))}</View>)}</View></View>;
  return <View style={{gap:8}}>
- {btn(open?"دریافت دوباره مشخصات بسته‌بندی":"مشخصات بسته‌بندی مونو",()=>void load())}
+ {btn(open?"دریافت دوباره مشخصات بسته‌بندی":"مشخصات بسته‌بندی مونو",()=>void load(),busy||(locked&&!readOnly))}
  {error&&<Text accessibilityRole="alert" style={s.text}>{error}</Text>}
  {open&&busy&&<Text style={s.text}>در حال دریافت اطلاعات…</Text>}
  {open&&!busy&&version!==null&&<View style={s.card}>

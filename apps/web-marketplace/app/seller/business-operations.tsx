@@ -1,4 +1,5 @@
 "use client";
+import {reviewStaffGet,reviewCatalogProduct,reviewCatalogSearch,reviewCatalogImage} from "./review-seller-data";
 import {availabilityAcknowledged,ownAvailability,type SellerAvailability} from "../../../../packages/seller-commerce/availability";
 import {SellerFinancialReport,SellerFinancialSettlementCard,SellerDailyPayoutList,SellerBnplContracts} from "./seller-financial-view";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
@@ -62,9 +63,9 @@ function sellerInteger(value: string) {
 }
 
 function PublishedSellerCatalog({
-  kind, disabled, selected, onSelect,
+  kind, disabled, selected, onSelect, review=false,
 }: {
-  kind: BuyerProduct["kind"]; disabled: boolean; selected: string | null;
+  kind: BuyerProduct["kind"]; disabled: boolean; selected: string | null; review?:boolean;
   onSelect: (product: BuyerProduct | null) => void;
 }) {
   const name = kind === "GOOD" ? "کالا" : "خدمت";
@@ -82,6 +83,7 @@ function PublishedSellerCatalog({
     setFailed(false);
     onSelect(null);
     try {
+      if(review){const data=reviewCatalogSearch(term,page);setResult({term,page,hasNext:false,items:data.items.filter(item=>item.kind===kind)});return;}
       const response = await fetch(
         "/api/catalog/products?page=" + page + "&pageSize=20&search=" +
           encodeURIComponent(term),
@@ -103,6 +105,7 @@ function PublishedSellerCatalog({
     }
   }
 
+  const image=(p:BuyerProduct)=>review?reviewCatalogImage(p.id):catalogImageBrowserPath(p.imageUrl);
   return <>
     <form className="seller-offer-search" onSubmit={event => {
       event.preventDefault();
@@ -135,7 +138,7 @@ function PublishedSellerCatalog({
           aria-pressed={selected === product.id}
           disabled={disabled}
           onClick={() => onSelect(product)}>
-          {kind==="GOOD"&&(catalogImageBrowserPath(product.imageUrl)?<img src={catalogImageBrowserPath(product.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain",background:"#fff",borderRadius:8}}/>:<small>بدون تصویر تأییدشده</small>)}
+          {kind==="GOOD"&&(image(product)?<img src={image(product)!} alt="" width={56} height={56} style={{objectFit:"contain",background:"#fff",borderRadius:8}}/>:<small>بدون تصویر تأییدشده</small>)}
           <strong>{product.name}</strong><small>{name} · انتخاب</small>
         </button>)}
       </div> : <p className="form-status" role="status">در این صفحه نتیجه‌ای برای {name} نیست.</p>}
@@ -197,18 +200,20 @@ async function publicProduct(
 }
 
 export function SellerBusinessOperations({
-  actor,focus=null,offerManagementEnabled,
+  actor,focus=null,offerManagementEnabled,review=false,
   serviceListingEnabled,
   settlementsEnabled,
   reportsEnabled,
 }: {
-  actor:string;
+  actor:string;review?:boolean;
   focus?:"catalog"|"inventory"|"pricing"|"settlements"|"reports"|"notifications"|"support"|null;
   offerManagementEnabled: boolean;
   serviceListingEnabled: boolean;
   settlementsEnabled: boolean;
   reportsEnabled: boolean;
 }) {
+  const read=review?reviewStaffGet:staffGet;
+  const catalogImage=(p:BuyerProduct|undefined|null)=>p?(review?reviewCatalogImage(p.id):catalogImageBrowserPath(p.imageUrl)):null;
   const [activated, setActivated] = useState(!!focus);
   useEffect(()=>{if(focus)setActivated(true);},[focus]);
   const stockOnly=focus==="inventory",priceOnly=focus==="pricing";
@@ -221,11 +226,11 @@ export function SellerBusinessOperations({
   const loadAvailability=useCallback(async(signal?:AbortSignal)=>{
     setAvailability(null);setAvailabilityError("");
     try {
-      const current=ownAvailability(await staffGet("seller","availability",signal,actor),actor);
+      const current=ownAvailability(await read("seller","availability",signal,actor),actor);
       if(!current)throw Error();
       if(!signal?.aborted)setAvailability(current);
     } catch { if(!signal?.aborted)setAvailabilityError("دریافت وضعیت پذیرش سفارش تأیید نشد."); }
-  },[actor]);
+  },[actor,read]);
   useEffect(()=>{const abort=new AbortController();void loadAvailability(abort.signal);return()=>abort.abort();},[loadAvailability]);
   const [offersPage, setOffersPage] = useState(1);
   const [serviceListingsPage, setServiceListingsPage] = useState(1);
@@ -268,19 +273,19 @@ export function SellerBusinessOperations({
     if (!reportsEnabled) return;
     setReport({ kind: "loading" });
     try {
-      const value = await staffGet<StaffReport>("seller", "report", signal, actor);
+      const value = await read<StaffReport>("seller", "report", signal, actor);
       setReport({ kind: "ready", value });
     } catch (error) {
       if (!signal?.aborted)
         setReport({ kind: "error", message: failure(error) });
     }
-  }, [actor,reportsEnabled]);
+  }, [actor,read,reportsEnabled]);
 
   const loadOffers = useCallback(async (page: number, signal?: AbortSignal) => {
     if (!offerManagementEnabled) return;
     setOffers({ kind: "loading" });
     try {
-      const items = await staffGet<StaffOffer[]>(
+      const items = await read<StaffOffer[]>(
         "seller", "offers?page=" + page, signal, actor);
       setOffers({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
@@ -288,7 +293,7 @@ export function SellerBusinessOperations({
       if (missing.length) {
         const resolved = await Promise.all(missing.map(async productId => ({
           productId,
-          product: await publicProduct(productId, signal),
+          product: await (review?Promise.resolve(reviewCatalogProduct(productId)):publicProduct(productId, signal)),
         })));
         if (!signal?.aborted) setCatalogProducts(current=>({...current,...Object.fromEntries(resolved.filter(entry=>entry.product).map(entry=>[entry.productId,entry.product!]))}));
         if (!signal?.aborted)
@@ -304,7 +309,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setOffers({ kind: "error", message: failure(error) });
     }
-  }, [actor,offerManagementEnabled, productNames]);
+  }, [actor,read,review,offerManagementEnabled, productNames]);
 
   const loadServiceListings = useCallback(async (
     page: number,
@@ -313,7 +318,7 @@ export function SellerBusinessOperations({
     if (!serviceListingEnabled) return;
     setServiceListings({ kind: "loading" });
     try {
-      const items = await staffGet<StaffServiceListing[]>(
+      const items = await read<StaffServiceListing[]>(
         "seller", "service-listings?page=" + page, signal, actor);
       setServiceListings({ kind: "ready", items });
       const missing = [...new Set(items.map(item => item.productId))]
@@ -321,7 +326,7 @@ export function SellerBusinessOperations({
       if (missing.length) {
         const resolved = await Promise.all(missing.map(async productId => ({
           productId,
-          product: await publicProduct(productId, signal),
+          product: await (review?Promise.resolve(reviewCatalogProduct(productId)):publicProduct(productId, signal)),
         })));
         if (!signal?.aborted)
           setProductNames(current => {
@@ -336,7 +341,7 @@ export function SellerBusinessOperations({
       if (!signal?.aborted)
         setServiceListings({ kind: "error", message: failure(error) });
     }
-  }, [actor,serviceListingEnabled, productNames]);
+  }, [actor,read,review,serviceListingEnabled, productNames]);
 
   const loadSettlements = useCallback(async (
     page: number,
@@ -345,14 +350,14 @@ export function SellerBusinessOperations({
     if (!settlementsEnabled) return;
     setSettlements({ kind: "loading" });
     try {
-      const items = await staffGet<StaffSettlement[]>(
+      const items = await read<StaffSettlement[]>(
         "seller", "settlements?page=" + page, signal, actor);
       setSettlements({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setSettlements({ kind: "error", message: failure(error) });
     }
-  }, [actor,settlementsEnabled]);
+  }, [actor,read,settlementsEnabled]);
 
   const loadNotifications = useCallback(async (
     page: number,
@@ -360,28 +365,29 @@ export function SellerBusinessOperations({
   ) => {
     setNotifications({ kind: "loading" });
     try {
-      const items = await staffGet<StaffNotification[]>(
+      const items = await read<StaffNotification[]>(
         "seller", "notifications?page=" + page, signal, actor);
       setNotifications({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setNotifications({ kind: "error", message: failure(error) });
     }
-  }, [actor]);
+  }, [actor,read]);
 
   const loadTickets = useCallback(async (page: number, signal?: AbortSignal) => {
     setTickets({ kind: "loading" });
     try {
-      const items = await staffGet<StaffTicket[]>(
+      const items = await read<StaffTicket[]>(
         "seller", "tickets?page=" + page, signal, actor);
       setTickets({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setTickets({ kind: "error", message: failure(error) });
     }
-  }, []);
+  }, [actor,read]);
 
   useEffect(() => {
+    if(review)return;
     try {
       const restored = restoreSellerCommerceIntent();
       if (!restored) return;
@@ -395,17 +401,17 @@ export function SellerBusinessOperations({
       setStorageFailure(
         "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
-  }, []);
+  }, [review]);
 
 
-  useEffect(() => subscribeSellerCommerceIntent(() => {
+  useEffect(() => review?undefined:subscribeSellerCommerceIntent(() => {
     try {
       setPendingIntent(restoreSellerCommerceIntent());
     } catch {
       setStorageFailure(
         "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
-  }), []);
+  }), [review]);
 
   useEffect(() => {
     if (!activated) return;
@@ -477,6 +483,7 @@ export function SellerBusinessOperations({
     onSuccess: (value: T) => Promise<void> | void,
     successMessage: string,
   ) => {
+    if(review)return;
     setBusyPath(intent.path);
     setNotice(null);
     try {
@@ -509,7 +516,7 @@ export function SellerBusinessOperations({
     } finally {
       setBusyPath(null);
     }
-  }, [actor,loadAvailability]);
+  }, [review,actor,loadAvailability]);
 
   const mutate = useCallback(async <T,>(
     path: string,
@@ -517,7 +524,7 @@ export function SellerBusinessOperations({
     onSuccess: (value: T) => Promise<void> | void,
     successMessage: string,
   ) => {
-    if (pendingIntent) return;
+    if (review||pendingIntent) return;
     const intent = {...staffIntent(null, path, input),accountId:actor};
     try {
       if(await resolveBuyerAccount().catch(()=>null)!==actor)throw Error();
@@ -529,7 +536,7 @@ export function SellerBusinessOperations({
     }
     setPendingIntent(intent);
     await sendIntent(intent, onSuccess, successMessage);
-  }, [actor,pendingIntent, sendIntent]);
+  }, [review,actor,pendingIntent, sendIntent]);
 
   const submitCatalogRequest=(request:import("../../../../packages/seller-commerce/catalog-request").SellerCatalogRequest)=>void mutate<StaffTicket>("catalog-requests",request,async()=>{setCatalogRequestRevision(v=>v+1);await loadTickets(ticketsPage);},"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.");
 
@@ -663,7 +670,7 @@ export function SellerBusinessOperations({
   const pendingArea = pendingIntent
     ? sellerCommerceIntentArea(pendingIntent)
     : null;
-  const mutationFrozen = pendingIntent !== null;
+  const mutationFrozen = review||pendingIntent !== null;
 
   const availabilityControl=<section className="seller-commerce__section" aria-label="پذیرش سفارش جدید">
     <div className="seller-commerce__section-title">
@@ -769,8 +776,8 @@ export function SellerBusinessOperations({
           </div>
 
           {canCreate&&<>
-          <PublishedSellerCatalog kind="SERVICE"
-            disabled={serviceFrozen || busyPath !== null} selected={selectedService?.id ?? null}
+          <PublishedSellerCatalog kind="SERVICE" review={review}
+            disabled={(serviceFrozen&&!review) || busyPath !== null} selected={selectedService?.id ?? null}
             onSelect={product => {
               if (product?.id !== selectedService?.id) {
                 setServicePrice("");
@@ -918,8 +925,8 @@ export function SellerBusinessOperations({
           </div>
 
           {canCreate&&<>
-          <PublishedSellerCatalog kind="GOOD"
-            disabled={offerFrozen || busyPath !== null} selected={selectedProduct?.id ?? null}
+          <PublishedSellerCatalog kind="GOOD" review={review}
+            disabled={(offerFrozen&&!review) || busyPath !== null} selected={selectedProduct?.id ?? null}
             onSelect={product => {
               if (product?.id !== selectedProduct?.id) {
                 setNewPrice("");
@@ -929,10 +936,10 @@ export function SellerBusinessOperations({
             }} />
 
           <CatalogRequestForm key={"new:"+catalogRequestRevision} product={null} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>
-          {selectedProduct&&!catalogImageBrowserPath(selectedProduct.imageUrl)&&<CatalogRequestForm key={selectedProduct.id+":"+catalogRequestRevision} product={selectedProduct} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
+          {selectedProduct&&!catalogImage(selectedProduct)&&<CatalogRequestForm key={selectedProduct.id+":"+catalogRequestRevision} product={selectedProduct} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
           {selectedProduct && (
             <div className="seller-offer-new">
-              {catalogImageBrowserPath(selectedProduct.imageUrl)&&<img src={catalogImageBrowserPath(selectedProduct.imageUrl)!} alt="" width={72} height={72} style={{objectFit:"contain"}}/>}
+              {catalogImage(selectedProduct)&&<img src={catalogImage(selectedProduct)!} alt="" width={72} height={72} style={{objectFit:"contain"}}/>}
               <strong>{selectedProduct.name}</strong>
               <label className="field">
                 <span className="field__label">قیمت، تومان</span>
@@ -978,12 +985,12 @@ export function SellerBusinessOperations({
             return (
               <article className="seller-offer-card" key={offer.id}>
                 <div>
-                  {catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)&&<img src={catalogImageBrowserPath(catalogProducts[offer.productId]?.imageUrl)!} alt="" width={56} height={56} style={{objectFit:"contain"}}/>}
+                  {catalogImage(catalogProducts[offer.productId])&&<img src={catalogImage(catalogProducts[offer.productId])!} alt="" width={56} height={56} style={{objectFit:"contain"}}/>}
                   <strong>{productNames[offer.productId] ?? "در حال دریافت نام کالا…"}</strong>
                   <p>
                     {offer.published ? "منتشر" : "غیرفعال"}
                   </p>
-                  {canCreate&&catalogProducts[offer.productId]&&!catalogImageBrowserPath(catalogProducts[offer.productId].imageUrl)&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
+                  {canCreate&&catalogProducts[offer.productId]&&!catalogImage(catalogProducts[offer.productId])&&<CatalogRequestForm key={offer.id+":"+catalogRequestRevision} product={catalogProducts[offer.productId]} disabled={offerFrozen||busyPath!==null} onSubmit={submitCatalogRequest}/>}
                 </div>
                 <label className="field">
                   <span className="field__label">قیمت، {sellerPriceUnit(offer.priceRial)}</span>
@@ -1036,7 +1043,7 @@ export function SellerBusinessOperations({
 
       {settlementsEnabled && (!focus||focus==="settlements") && (
         <section id={focus==="settlements"?undefined:"seller-settlements"} tabIndex={-1} className="seller-commerce__section">
-          {focus==="settlements"&&<><SellerDailyPayoutList key={actor} actor={actor}/><SellerBnplContracts actor={actor} revision={bnplRevision} locked={mutationFrozen||busyPath!==null} accept={input=>void mutate("bnpl-contracts",input,()=>setBnplRevision(v=>v+1),"شرایط قرارداد تأیید شد.")}/></>}
+          {focus==="settlements"&&<><SellerDailyPayoutList key={actor} actor={actor} review={review}/><SellerBnplContracts review={review} actor={actor} revision={bnplRevision} locked={mutationFrozen||busyPath!==null} accept={input=>void mutate("bnpl-contracts",input,()=>setBnplRevision(v=>v+1),"شرایط قرارداد تأیید شد.")}/></>}
           <div className="seller-commerce__section-title">
             <div>
               <h3>ریز تسویه فاکتورها</h3>
@@ -1056,7 +1063,7 @@ export function SellerBusinessOperations({
             <p className="seller-commerce__empty">
               هنوز تسویه آماده‌شده‌ای برای این فروشگاه وجود ندارد.
             </p>}
-          {settlements.kind === "ready" && settlements.items.map(item => <SellerFinancialSettlementCard key={item.id} item={item}/>)}
+          {settlements.kind === "ready" && settlements.items.map(item => <SellerFinancialSettlementCard key={item.id} item={item} preview={review}/>)}
           <div className="seller-commerce__pager">
             <button type="button"
               disabled={settlementsPage === 1 || busyPath !== null}
@@ -1167,7 +1174,7 @@ export function SellerBusinessOperations({
                 <p>{item.reply}</p>
               </div>
             )}
-            <SellerTicketThread ticket={item} disabled={busyPath!==null||pendingIntent!==null}/>
+            <SellerTicketThread ticket={item} review={review} disabled={review||busyPath!==null||pendingIntent!==null}/>
           </article>
         ))}
         <nav className="seller-commerce__pager" aria-label="صفحه‌بندی تیکت‌ها">

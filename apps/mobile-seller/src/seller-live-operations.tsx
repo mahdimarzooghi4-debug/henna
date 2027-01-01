@@ -10,6 +10,7 @@ import * as Crypto from "expo-crypto";
 import {sellerMoney as money,sellerPriceRial,sellerPriceText,sellerPriceUnit} from "../../../packages/seller-commerce/money.ts";
 import {CatalogRequestForm,CatalogThumbnail} from "./catalog-request-form.tsx";
 import {SellerTicketThread} from "./seller-ticket-thread.tsx";
+import {sellerReviewImage} from "./seller-review-data.ts";
 import {SellerPackagingEditor} from "./seller-packaging-editor.tsx";
 import {SellerCourierNotice} from "./seller-courier-notice.tsx";
 import {SellerInvoiceButton} from "./seller-invoice-button.tsx";
@@ -39,11 +40,12 @@ function OfferEditor({row,product,locked,mutate,client,purpose="products"}:{purp
  const note=purpose==="pricing"&&row&&"availabilityNote" in row?row.availabilityNote:availability.trim();
  const validPrice=priceRial!==null&&priceRial>0&&Number.isSafeInteger(priceRial);
  const isGood=product.kind==="GOOD";
+ const localImage=client.reviewOnly?sellerReviewImage(product.id):undefined;
  const valid=validPrice&&(isGood?stock!==null&&stock<=1000000:note.length>0);
  return <View style={styles.card}>
   <Text style={styles.title}>{product.name}</Text>
-  {isGood&&<CatalogThumbnail uri={client.catalogImage(product.imageUrl)}/>}
-  {purpose==="products"&&isGood&&!client.catalogImage(product.imageUrl)&&<CatalogRequestForm product={product} locked={locked} mutate={mutate}/>}
+  {isGood&&<CatalogThumbnail uri={client.catalogImage(product.imageUrl)} source={localImage}/>}
+  {purpose==="products"&&isGood&&!localImage&&!client.catalogImage(product.imageUrl)&&<CatalogRequestForm product={product} locked={locked} readOnly={client.reviewOnly} mutate={mutate}/>}
   {row&&info("قیمت فعلی: "+money(row.priceRial))}
   {input("قیمت ("+sellerPriceUnit(row?.priceRial)+")",price,setPrice,20,true,locked||purpose==="inventory")}
   {isGood?input("موجودی",quantity,setQuantity,12,true,locked||purpose==="pricing"):input("توضیح دسترس‌پذیری",availability,setAvailability,500,false,locked||purpose==="pricing")}
@@ -62,7 +64,7 @@ function OrderCard({row,locked,mutate,client,actor}:{row:StaffOrder;locked:boole
  {info("شماره فاکتور: "+displayOrderInvoiceNumber((row as StaffOrder & {invoiceNumber?:number}).invoiceNumber))}
  {info(row.deliveryResolution?"عدم تحویل تأیید شد":orderLabels[row.state])}{info(time(row.createdAtUtc))}{info("مبلغ سفارش: "+money(row.totalRial))}
  {row.items.map((item,k)=><Text key={item.productId+k} style={styles.text}>{item.productName??"کالای ثبت‌شده"} · {fmt(item.quantity)} × {money(item.unitPriceRial)}</Text>)}
- {row.fulfillmentMode==="DELIVERY"&&!row.deliveryResolution&&row.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<SellerCourierNotice client={client} actor={actor} orderId={row.id} version={row.version}/>}
+ {!client.reviewOnly&&row.fulfillmentMode==="DELIVERY"&&!row.deliveryResolution&&row.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(row.state)&&<SellerCourierNotice client={client} actor={actor} orderId={row.id} version={row.version}/>}
  <SellerInvoiceButton client={client} actor={actor} orderId={row.id}/>
  {!row.deliveryResolution&&row.state==="PAID"&&button("شروع آماده‌سازی",()=>mutate(path,{expectedVersion:row.version,state:"PREPARING"}),locked,"primary")}
  {!row.deliveryResolution&&row.state==="PREPARING"&&button("اعلام آماده دریافت",()=>mutate(path,{expectedVersion:row.version,state:"READY_FOR_PICKUP"}),locked,"primary")}
@@ -87,7 +89,9 @@ function ReturnCard({row,locked,mutate}:{row:StaffIncident;locked:boolean;mutate
 }
 export function SellerLiveOperations({client,actor,seller,section,onDenied,onNavigate}:Props){
  const [mode,setMode]=useState<SellerRead>(section==="orders"?"orders":section==="products"||section==="inventory"||section==="pricing"?(seller.offeringType==="SERVICE"?"service-listings":"offers"):section==="settlements"?"settlements":section==="notifications"?"notifications":section==="support"?"tickets":"report");
- const [page,setPage]=useState(1),[revision,refresh]=useState(0),[data,setData]=useState<Row[]|StaffReport|null>(null),[error,setError]=useState(""),[pending,setPending]=useState<SellerCommand|null|undefined>(undefined),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[names,setNames]=useState<Record<string,BuyerProduct|null>>({}),[query,setQuery]=useState(""),[results,setResults]=useState<BuyerPage|null>(null),[searchPage,setSearchPage]=useState(1),[selected,setSelected]=useState<BuyerProduct|null>(null),[searching,setSearching]=useState(false),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
+ const [page,setPage]=useState(1),[revision,refresh]=useState(0),[response,setData]=useState<{client:SellerCommerceClient;actor:string;mode:SellerRead;page:number;revision:number;value:Row[]|StaffReport}|null>(null),[error,setError]=useState(""),[pending,setPending]=useState<SellerCommand|null|undefined>(undefined),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[names,setNames]=useState<Record<string,BuyerProduct|null>>({}),[query,setQuery]=useState(""),[results,setResults]=useState<BuyerPage|null>(null),[searchPage,setSearchPage]=useState(1),[selected,setSelected]=useState<BuyerProduct|null>(null),[searching,setSearching]=useState(false),[subject,setSubject]=useState(""),[message,setMessage]=useState("");
+ // A prior mode/page response must never be rendered as a different DTO during the next render.
+ const data=response&&response.client===client&&response.actor===actor&&response.mode===mode&&response.page===page&&response.revision===revision?response.value:null;
  const [availability,setAvailability]=useState<SellerAvailability|null>(null),[availabilityError,setAvailabilityError]=useState("");
  useEffect(()=>{
   if(!seller.capabilities.orders||(section!=="dashboard"&&section!=="inventory"))return;
@@ -103,11 +107,12 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  useEffect(()=>{let current=true;void client.pendingCommand().then(v=>{if(current)setPending(v)}).catch(()=>{if(current){setPending(undefined);setError("درخواست قبلی قابل بازیابی نیست؛ تغییر جدید مجاز نیست.");}});return()=>{current=false}},[client,revision]);
  useEffect(()=>{let current=true;setData(null);setError("");setNames({});setSelected(null);setResults(null);setSearchPage(1);const allowed= mode==="offers"?seller.capabilities.inventory:mode==="service-listings"?seller.capabilities.serviceListings:mode==="settlements"?seller.capabilities.settlements:mode==="report"?seller.capabilities.reports:seller.capabilities.orders;
  if(!allowed){setError("این بخش برای حساب شما فعال نیست.");return;}
- void client.get<Row[]|StaffReport>(actor,mode,mode==="report"?1:page).then(async v=>{if(!current)return;setData(v);if(Array.isArray(v)&&(mode==="offers"||mode==="service-listings")){const entries=await Promise.all((v as (StaffOffer|StaffServiceListing)[]).map(async r=>[r.productId,await client.product(r.productId).catch(()=>null)] as const));if(current)setNames(Object.fromEntries(entries));}}).catch(e=>{if(!current)return;if(e instanceof StaffCommerceError&&[401,403].includes(e.status))onDenied();else setError("دریافت اطلاعات تأیید نشد.");});return()=>{current=false;};},[actor,mode,page,revision]);
- const locked=busy||pending!==null;
+ void client.get<Row[]|StaffReport>(actor,mode,mode==="report"?1:page).then(async v=>{if(!current)return;setData({client,actor,mode,page,revision,value:v});if(Array.isArray(v)&&(mode==="offers"||mode==="service-listings")){const entries=await Promise.all((v as (StaffOffer|StaffServiceListing)[]).map(async r=>[r.productId,await client.product(r.productId).catch(()=>null)] as const));if(current)setNames(Object.fromEntries(entries));}}).catch(e=>{if(!current)return;if(e instanceof StaffCommerceError&&[401,403].includes(e.status))onDenied();else setError("دریافت اطلاعات تأیید نشد.");});return()=>{current=false;};},[client,actor,mode,page,revision]);
+ const readLocked=busy||pending!==null;
+ const locked=client.reviewOnly||readLocked;
  const mutate=(path:string,body:object)=>{if(locked||!validSellerCommerceCommand(path,body))return;void send({path,body:JSON.stringify(body),key:Crypto.randomUUID(),accountId:actor});};
- async function send(command:SellerCommand){if(lock.current||command.accountId!==actor)return;lock.current=true;setBusy(true);setNotice("");try{await client.submit(command);if(alive.current){setNotice(command.path==="catalog-requests"?"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.":"تغییر ثبت و تأیید شد.");setSubject("");setMessage("");refresh(v=>v+1);}}catch(e){if(alive.current){setNotice(e instanceof StaffCommerceError?e.message:"نتیجه درخواست تأیید نشد.");refresh(v=>v+1);if(e instanceof StaffCommerceError&&e.status===401)onDenied();}}finally{lock.current=false;if(alive.current)setBusy(false);}}
- async function search(p:number){if(searching||locked||!query.trim())return;setSearching(true);setSelected(null);try{const r=await client.catalog(query,p);if(alive.current){setResults(r);setSearchPage(p);}}catch{if(alive.current){setResults(null);setNotice("دریافت کالاهای منتشرشده تأیید نشد.");}}finally{if(alive.current)setSearching(false);}}
+ async function send(command:SellerCommand){if(client.reviewOnly||lock.current||command.accountId!==actor)return;lock.current=true;setBusy(true);setNotice("");try{await client.submit(command);if(alive.current){setNotice(command.path==="catalog-requests"?"درخواست و عکس برای بررسی حنا ثبت شد؛ هنوز منتشر نشده است.":"تغییر ثبت و تأیید شد.");setSubject("");setMessage("");refresh(v=>v+1);}}catch(e){if(alive.current){setNotice(e instanceof StaffCommerceError?e.message:"نتیجه درخواست تأیید نشد.");refresh(v=>v+1);if(e instanceof StaffCommerceError&&e.status===401)onDenied();}}finally{lock.current=false;if(alive.current)setBusy(false);}}
+ async function search(p:number){if(searching||readLocked||!query.trim())return;setSearching(true);setSelected(null);try{const r=await client.catalog(query,p);if(alive.current){setResults(r);setSearchPage(p);}}catch{if(alive.current){setResults(null);setNotice("دریافت کالاهای منتشرشده تأیید نشد.");}}finally{if(alive.current)setSearching(false);}}
  const switchMode=(m:SellerRead)=>{setMode(m);setPage(1);setQuery("");};
  const list=Array.isArray(data)?data:null,report=data&&!Array.isArray(data)?data:null;
  return <View style={styles.body}>
@@ -139,10 +144,10 @@ export function SellerLiveOperations({client,actor,seller,section,onDenied,onNav
  {list&&mode==="orders"&&(list as StaffOrder[]).map(r=><OrderCard key={r.id+":"+r.version} row={r} locked={locked} mutate={mutate} client={client} actor={actor}/>)}
  {list&&mode==="returns"&&(list as StaffIncident[]).map(r=><ReturnCard key={r.id+":"+r.state} row={r} locked={locked} mutate={mutate}/>)}
  {list&&(mode==="offers"||mode==="service-listings")&&<>
- {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor purpose={section==="inventory"||section==="pricing"?section:"products"} client={client} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{section==="products"&&mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
- {section==="products"&&<View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,locked||searching)}{button("جست‌وجو",()=>void search(1),locked||searching||!query.trim())}
- {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{mode==="offers"&&<CatalogThumbnail uri={client.catalogImage(p.imageUrl)}/>} {button(p.name+" · انتخاب",()=>setSelected(p),locked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||locked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||locked||searching)}</View></>}
- {mode==="offers"&&<CatalogRequestForm key={"catalog-request:"+revision} product={null} locked={locked} mutate={mutate}/>}
+ {(list as (StaffOffer|StaffServiceListing)[]).map(r=>names[r.productId]?<View key={r.id+":"+r.version} style={{gap:6}}><OfferEditor purpose={section==="inventory"||section==="pricing"?section:"products"} client={client} product={names[r.productId]!} row={r} locked={locked} mutate={mutate}/>{section==="products"&&mode==="offers"&&r.published&&<SellerPackagingEditor client={client} actor={actor} productId={r.productId} locked={locked} readOnly={client.reviewOnly} mutate={mutate}/>}</View>:<View style={styles.card} key={r.id}>{info("نام کالا یا خدمت فعلاً تأیید نشده است.")}{info("قیمت ثبت‌شده: "+money(r.priceRial))}</View>)}
+ {section==="products"&&<View style={styles.card}><Text style={styles.title}>افزودن {mode==="offers"?"کالا":"خدمت"}</Text>{input("جست‌وجوی کاتالوگ",query,v=>{setQuery(v);setResults(null);setSelected(null)},80,false,readLocked||searching)}{button("جست‌وجو",()=>void search(1),readLocked||searching||!query.trim())}
+ {results&&<>{results.items.filter(p=>p.kind===(mode==="offers"?"GOOD":"SERVICE")).map(p=><View key={p.id}>{mode==="offers"&&<CatalogThumbnail uri={client.catalogImage(p.imageUrl)} source={client.reviewOnly?sellerReviewImage(p.id):undefined}/>} {button(p.name+" · انتخاب",()=>setSelected(p),readLocked)}</View>)}<View style={styles.row}>{button("قبل",()=>void search(searchPage-1),searchPage<=1||readLocked||searching)}{button("بعد",()=>void search(searchPage+1),searchPage*results.pageSize>=results.total||readLocked||searching)}</View></>}
+ {mode==="offers"&&<CatalogRequestForm key={"catalog-request:"+revision} product={null} locked={locked} readOnly={client.reviewOnly} mutate={mutate}/>}
  {selected&&<OfferEditor client={client} key={selected.id} product={selected} row={null} locked={locked} mutate={mutate}/>}
  </View>}
  </>}

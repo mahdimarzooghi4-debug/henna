@@ -450,7 +450,7 @@ export function BuyerBrowse({
           </button>)}
         </div>
       </section>}
-      <div className={styles.layout}>
+      <div className={allProductsLayout&&!(localMode&&localAvailable)?styles.layout+" "+styles.alignedLayout:styles.layout}>
         <aside className={styles.filters} aria-labelledby="buyer-filter-title">
           <div className={catalogStyles.headingRow}><h2 id="buyer-filter-title">فیلترها</h2><Link className={catalogStyles.textAction} href="/products">پاک‌کردن فیلترها</Link></div>
       <section className="buyer-section" aria-labelledby="buyer-categories-title">
@@ -538,9 +538,10 @@ export function BuyerBrowse({
           </div>
           <p className={styles.filterNote}>فهرست فقط کالاهای منتشرشده را نشان می‌دهد.</p>
         </aside>
+        {allProductsLayout&&!(localMode&&localAvailable)&&<div className={styles.resultsHeading}><div className={catalogStyles.headingRow}><h2>{search?"نتایج جست‌وجو":categoryName||categories.status==="ok"&&categories.data.find(c=>c.id===selected)?.name||"کالاهای منتشرشده"}</h2></div></div>}
         <div className={styles.results}>
         {localMode&&localAvailable?<BuyerLocalCatalog categoryId={selected} search={search} initialSort={localSort} onClose={()=>setLocalMode(false)}/>:<>
-      <div className={catalogStyles.headingRow}><h2>{search?"نتایج جست‌وجو":categoryName||categories.status==="ok"&&categories.data.find(c=>c.id===selected)?.name||"کالاهای منتشرشده"}</h2></div>
+      {!(allProductsLayout&&!(localMode&&localAvailable))&&<div className={catalogStyles.headingRow}><h2>{search?"نتایج جست‌وجو":categoryName||categories.status==="ok"&&categories.data.find(c=>c.id===selected)?.name||"کالاهای منتشرشده"}</h2></div>}
       <div className={styles.toolbar} dir="rtl" data-testid="products-filter-toolbar">
         <div className={styles.sortOptions} aria-label="مرتب‌سازی و فیلتر کالاها">
           <span>مرتب‌سازی براساس:</span>

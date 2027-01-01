@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {reviewStaffGet} from "./review-seller-data";
 import {SellerCourierNotice} from "./courier-notice";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {sellerMoney as staffRial} from "../../../../packages/seller-commerce/money";
@@ -52,7 +53,8 @@ function errorMessage(error: unknown) {
     : "دریافت اطلاعات عملیاتی تأیید نشد.";
 }
 
-export function SellerCommerceOperations({actor,autoActivate=false}:{actor:string;autoActivate?:boolean}) {
+export function SellerCommerceOperations({actor,autoActivate=false,review=false}:{actor:string;autoActivate?:boolean;review?:boolean}) {
+  const read=review?reviewStaffGet:staffGet;
   const [activated, setActivated] = useState(autoActivate);
   useEffect(()=>{if(autoActivate)setActivated(true);},[autoActivate]);
   const [ordersPage, setOrdersPage] = useState(1);
@@ -71,28 +73,29 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
   const loadOrders = useCallback(async (page: number, signal?: AbortSignal) => {
     setOrders({ kind: "loading" });
     try {
-      const items = await staffGet<StaffOrder[]>(
+      const items = await read<StaffOrder[]>(
         "seller", "orders?page=" + page, signal, actor);
       setOrders({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setOrders({ kind: "error", message: errorMessage(error) });
     }
-  }, []);
+  }, [actor,read]);
 
   const loadReturns = useCallback(async (page: number, signal?: AbortSignal) => {
     setReturns({ kind: "loading" });
     try {
-      const items = await staffGet<StaffIncident[]>(
+      const items = await read<StaffIncident[]>(
         "seller", "returns?page=" + page, signal, actor);
       setReturns({ kind: "ready", items });
     } catch (error) {
       if (!signal?.aborted)
         setReturns({ kind: "error", message: errorMessage(error) });
     }
-  }, []);
+  }, [actor,read]);
 
   useEffect(() => {
+    if(review)return;
     try {
       const restored = restoreSellerCommerceIntent();
       if (!restored) return;
@@ -113,17 +116,17 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
       setStorageFailure(
         "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
-  }, []);
+  }, [review]);
 
 
-  useEffect(() => subscribeSellerCommerceIntent(() => {
+  useEffect(() => review?undefined:subscribeSellerCommerceIntent(() => {
     try {
       setPendingIntent(restoreSellerCommerceIntent());
     } catch {
       setStorageFailure(
         "درخواست قبلی هنوز مشخص نیست. برای جلوگیری از ثبت تکراری، تغییر جدید متوقف شد.");
     }
-  }), []);
+  }), [review]);
 
   useEffect(() => {
     if (!activated) return;
@@ -143,6 +146,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
     intent: StaffIntent,
     successMessage: string,
   ) => {
+    if(review)return;
     setBusyPath(intent.path);
     setNotice(null);
     try {
@@ -190,14 +194,14 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
     } finally {
       setBusyPath(null);
     }
-  }, [actor,loadOrders, loadReturns, ordersPage, returnsPage]);
+  }, [review,actor,loadOrders, loadReturns, ordersPage, returnsPage]);
 
   const mutate = useCallback(async (
     path: string,
     body: unknown,
     successMessage: string,
   ) => {
-    if (pendingIntent) return;
+    if (review||pendingIntent) return;
     const intent = {...staffIntent(null, path, body),accountId:actor};
     try {
       if(await resolveBuyerAccount().catch(()=>null)!==actor)throw Error();
@@ -209,7 +213,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
     }
     setPendingIntent(intent);
     await sendIntent(intent, successMessage);
-  }, [actor,pendingIntent, sendIntent]);
+  }, [review,actor,pendingIntent, sendIntent]);
 
   const pendingArea = pendingIntent
     ? sellerCommerceIntentArea(pendingIntent)
@@ -262,7 +266,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
             loadOrders(ordersPage),
             loadReturns(returnsPage),
           ])}
-          disabled={busyPath !== null || pendingIntent !== null}>
+          disabled={review||busyPath !== null || pendingIntent !== null}>
           تازه‌سازی
         </button>
       </div>
@@ -325,12 +329,12 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                   </li>
                 ))}
               </ul>
-              {order.fulfillmentMode==="DELIVERY"&&!order.deliveryResolution&&order.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<SellerCourierNotice actor={actor} orderId={order.id} version={order.version}/>}
-              <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+order.id+"/invoice"}>مشاهده فاکتور</Link>
-              {order.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<div className="seller-commerce__actions"><label>علت لغو سفارش<select aria-label="علت لغو سفارش" value={cancelReasons[order.id]??""} disabled={busyPath!==null||pendingIntent!==null} onChange={event=>setCancelReasons(before=>({...before,[order.id]:event.target.value}))}><option value="">انتخاب علت</option><option value="STORE_CLOSED">فروشگاه امکان آماده‌سازی ندارد</option><option value="STOCK_UNAVAILABLE">کالا در دسترس نیست</option><option value="TECHNICAL_ISSUE">مشکل فنی</option><option value="OTHER">سایر</option></select></label><button type="button" className="commerce-button commerce-button--secondary" disabled={!cancelReasons[order.id]||busyPath!==null||pendingIntent!==null} onClick={()=>{if(window.confirm("سفارش لغو می‌شود و مبلغ پرداخت‌شده به مشتری برمی‌گردد. مطمئن هستید؟"))void mutate(path,{expectedVersion:order.version,state:"CANCELLED",reason:cancelReasons[order.id]},"سفارش لغو و بازپرداخت ثبت شد.");}}>لغو سفارش</button></div>}
+              {!review&&order.fulfillmentMode==="DELIVERY"&&!order.deliveryResolution&&order.refundState==="NONE"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<SellerCourierNotice actor={actor} orderId={order.id} version={order.version}/>}
+              <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+order.id+"/invoice"+(review?"?mode=preview":"")}>مشاهده فاکتور</Link>
+              {order.fulfillmentMode==="PICKUP"&&["PAID","PREPARING","READY_FOR_PICKUP"].includes(order.state)&&<div className="seller-commerce__actions"><label>علت لغو سفارش<select aria-label="علت لغو سفارش" value={cancelReasons[order.id]??""} disabled={review||busyPath!==null||pendingIntent!==null} onChange={event=>setCancelReasons(before=>({...before,[order.id]:event.target.value}))}><option value="">انتخاب علت</option><option value="STORE_CLOSED">فروشگاه امکان آماده‌سازی ندارد</option><option value="STOCK_UNAVAILABLE">کالا در دسترس نیست</option><option value="TECHNICAL_ISSUE">مشکل فنی</option><option value="OTHER">سایر</option></select></label><button type="button" className="commerce-button commerce-button--secondary" disabled={review||!cancelReasons[order.id]||busyPath!==null||pendingIntent!==null} onClick={()=>{if(window.confirm("سفارش لغو می‌شود و مبلغ پرداخت‌شده به مشتری برمی‌گردد. مطمئن هستید؟"))void mutate(path,{expectedVersion:order.version,state:"CANCELLED",reason:cancelReasons[order.id]},"سفارش لغو و بازپرداخت ثبت شد.");}}>لغو سفارش</button></div>}
               {next && (
                 <button type="button" className="primary-button seller-commerce__action"
-                  disabled={busyPath !== null || pendingIntent !== null}
+                  disabled={review||busyPath !== null || pendingIntent !== null}
                   onClick={() => void mutate(path, {
                     expectedVersion: order.version,
                     state: next,
@@ -379,7 +383,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
           const contactPath = `returns/${incident.id}/contact`;
           const visitPath = `returns/${incident.id}/visit`;
           const reference = references[incident.id] ?? "";
-          const frozen = pendingIntent !== null;
+          const frozen = review||pendingIntent !== null;
           return (
             <article className="seller-commerce__card" key={incident.id}>
               <div className="seller-commerce__card-head">
@@ -387,14 +391,14 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                   <strong>
                     {incident.type === "EXPIRED_ITEM"?"کالای تاریخ‌گذشته":incident.type==="COUNTERFEIT_ITEM"?"گزارش کالای تقلبی":incident.type === "DAMAGED_ITEM"?"آسیب‌دیدگی کالا":"کسری کالا"}
                   </strong>
-                  <p>سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8)}</bdi></p>
+                  <p>سفارش <bdi dir="ltr">{incident.orderId.slice(0, 8).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}</bdi></p>
                 </div>
                 <span className="seller-commerce__state">
                   {incidentStateLabel[incident.state]}
                 </span>
               </div>
               <dl className="seller-commerce__facts">
-                <div><dt>تعداد</dt><dd>{incident.quantity}</dd></div>
+                <div><dt>تعداد</dt><dd>{incident.quantity.toLocaleString("fa-IR")}</dd></div>
                 <div><dt>ثبت گزارش</dt><dd>{staffTime(incident.reportedAtUtc)}</dd></div>
                 <div><dt>مهلت جمع‌آوری</dt><dd>{staffTime(incident.returnDueAtUtc)}</dd></div>
                 <div><dt>تماس اول</dt><dd>{staffTime(incident.firstContactAtUtc)}</dd></div>
@@ -419,7 +423,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                   </label>
                   {incident.firstContactAtUtc === null ? (
                     <button type="button" className="primary-button"
-                      disabled={!reference.trim() || busyPath !== null}
+                      disabled={review||!reference.trim() || busyPath !== null}
                       onClick={() => void mutate(contactPath, {
                         evidenceReference: reference.trim(),
                       }, "تماس اول مرجوعی ثبت شد.")}>
@@ -429,7 +433,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                     </button>
                   ) : (
                     <button type="button" className="primary-button"
-                      disabled={!reference.trim() || busyPath !== null}
+                      disabled={review||!reference.trim() || busyPath !== null}
                       onClick={() => void mutate(visitPath, {
                         evidenceReference: reference.trim(),
                       }, "مراجعه حضوری مرجوعی ثبت شد.")}>
@@ -440,7 +444,7 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
                   )}
                 </div>
               )}
-              {incident.state==="AWAITING_REPLACEMENT"&&incident.doorVisitAtUtc!==null&&!incident.replacementOfferedAtUtc&&<div className="seller-commerce__return-actions"><label className="field"><span className="field__label">مرجع تحویل کالای سالم و جمع‌آوری</span><input className="field__input" value={reference} maxLength={240} disabled={frozen||busyPath!==null} onChange={event=>setReferences(current=>({...current,[incident.id]:event.target.value}))}/></label><button className="primary-button" type="button" disabled={!reference.trim()||busyPath!==null} onClick={()=>void mutate("returns/"+incident.id+"/replacement",{evidenceReference:reference.trim()},"گزارش جایگزینی ثبت شد؛ تأیید مشتری لازم است.")}>ثبت گزارش جایگزینی</button></div>}
+              {incident.state==="AWAITING_REPLACEMENT"&&incident.doorVisitAtUtc!==null&&!incident.replacementOfferedAtUtc&&<div className="seller-commerce__return-actions"><label className="field"><span className="field__label">مرجع تحویل کالای سالم و جمع‌آوری</span><input className="field__input" value={reference} maxLength={240} disabled={frozen||busyPath!==null} onChange={event=>setReferences(current=>({...current,[incident.id]:event.target.value}))}/></label><button className="primary-button" type="button" disabled={review||!reference.trim()||busyPath!==null} onClick={()=>void mutate("returns/"+incident.id+"/replacement",{evidenceReference:reference.trim()},"گزارش جایگزینی ثبت شد؛ تأیید مشتری لازم است.")}>ثبت گزارش جایگزینی</button></div>}
               {incident.state==="AWAITING_REPLACEMENT"&&incident.replacementOfferedAtUtc&&<p>در انتظار تأیید دریافت جایگزین سالم توسط مشتری یا بررسی مستند پشتیبانی.</p>}
             </article>
           );

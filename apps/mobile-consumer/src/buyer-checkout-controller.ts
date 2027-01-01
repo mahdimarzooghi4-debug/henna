@@ -1,5 +1,5 @@
-import {readAllBuyerAddresses,selectedAddressId} from "../../../packages/buyer-commerce/saved-addresses.ts";
-import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage, commerceId,buyerCheckoutPolicy,buyerQuoteChanged,checkoutInvalidatesQuote,checkoutQuoteMatchesRequest,buyerComparisonSortAvailable,buyerStoreSelectionInput,buyerStoreSelectionMatchesIntent,type BuyerComparisonSort,type BuyerStoreSelection, type BuyerCart, type BuyerComparison, type SubstituteProposal, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
+import {readAllBuyerAddresses,selectedAddressId,addressSaveInput,addressResponseMatches,type AddressDraft} from "../../../packages/buyer-commerce/saved-addresses.ts";
+import { BuyerCommerceError, checkoutRetryableStatus, checkoutThrottleMessage,buyerCheckoutPolicy,buyerQuoteChanged,checkoutInvalidatesQuote,checkoutQuoteMatchesRequest,buyerComparisonSortAvailable,buyerStoreSelectionInput,buyerStoreSelectionMatchesIntent,type BuyerComparisonSort,type BuyerStoreSelection, type BuyerCart, type BuyerComparison, type SubstituteProposal, type BuyerAddress, type BuyerCredit, type BuyerQuote, type BuyerOrder } from "../../../packages/buyer-commerce/contracts.ts";
 import { mobileCommerceIntent, type MobileCommerceClient, type MobileCommerceIntent } from "./mobile-commerce.ts";
 import type { MobileCatalogClient, CatalogProduct } from "./mobile-catalog.ts";
 import type { MobilePendingCommerceStore } from "./pending-commerce.ts";
@@ -61,8 +61,13 @@ export class NativeCheckoutController {
   this.choose({sellerId:c.sellerId});
  }
  review(p:Partial<Pick<NativeCheckoutState,"creditId"|"disposition"|"confirmed"|"requestedCredit"|"requestedWallet"|"quoteReviewConfirmed">>){if(!this.locked&&!this.state.busy&&!this.state.intent)this.emit({...((p.creditId!==undefined)?{requestedCredit:null,requestedWallet:null}:{}),...(p.disposition!==undefined?{confirmed:false}:{}),...p});}
- async saveAddress(cityId:string,text:string,latitude:number,longitude:number){if(!commerceId(cityId)||!text.trim()||text.trim().length>1000||!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180)return;
-  await this.begin("addresses",{addressId:this.uuid(),cityId,text:text.trim(),latitude,longitude});}
+ async saveAddress(draft:AddressDraft){
+  const input=addressSaveInput(draft),data=this.state.data;
+  if(!input||!data)return;
+  const current=data.addresses.find(a=>a.id===input.addressId);
+  if(current?current.version!==input.expectedVersion:input.expectedVersion!==0){this.emit({message:"نسخه نشانی تغییر کرده است؛ آدرس را دوباره انتخاب کنید."});return;}
+  await this.begin("addresses",input);
+ }
  async substitute(c:BuyerComparison,s:SubstituteProposal){
   const state=this.state;if(!state.data||!state.addressId||!c.pickupAvailable||!state.data.comparisons.some(v=>v.sellerId===c.sellerId&&v.available.length>0&&v.substitutes?.some(p=>p.candidate.offerId===s.candidate.offerId&&p.originalProductId===s.originalProductId)))return;
   await this.begin("substitution",{sellerId:c.sellerId,addressId:state.addressId,originalProductId:s.originalProductId,offerId:s.candidate.offerId,expectedVersion:state.data.cart.version,expectedPriceRial:s.candidate.unitPriceRial,expectedOfferVersion:s.candidate.offerVersion,expectedPackLabel:s.packLabel});
@@ -75,6 +80,9 @@ export class NativeCheckoutController {
    const expectedAccount=await this.pending?.save("checkout",intent);
    const result=await this.api.post(intent,expectedAccount);
    if(intent.path==="quotes"&&!checkoutQuoteMatchesRequest(result,JSON.parse(intent.body)))throw new BuyerCommerceError(503);
+   // Legacy persisted create intents did not include expectedVersion. Validate
+   // their readback as a new address without changing the retry body/key.
+   if(intent.path==="addresses"){const body=JSON.parse(intent.body);if(!addressResponseMatches("addresses",{...body,expectedVersion:body.expectedVersion??0},result as BuyerAddress))throw new BuyerCommerceError(503);}
    let currentSelectionCart:BuyerCart|null=null;
    if(intent.path==="select-store"){
     if(!buyerStoreSelectionMatchesIntent(result,JSON.parse(intent.body)))throw new BuyerCommerceError(503);
@@ -99,7 +107,7 @@ export class NativeCheckoutController {
    }
    else if(intent.path==="substitution"){this.emit({intent:null,quote:null,sellerId:JSON.parse(intent.body).sellerId,quoteReviewConfirmed:false,message:"جایگزین با انتخاب شما به سبد اضافه شد."});}
    else if(intent.path==="orders")this.emit({order:result as BuyerOrder,intent:null,quote:null,message:"سفارش ثبت شد؛ مبلغ از موجودی حساب کسر شد."});
-   else{const address=result as BuyerAddress;this.emit({data:this.state.data?{...this.state.data,addresses:[address,...this.state.data.addresses.filter(a=>a.id!==address.id)]}:null,addressId:address.id,intent:null,quote:null,message:"نشانی ذخیره شد.",sellerId:""});}
+   else{const address=result as BuyerAddress;this.emit({data:this.state.data?{...this.state.data,addresses:[address,...this.state.data.addresses.filter(a=>a.id!==address.id)]}:null,addressId:address.id,intent:null,quote:null,message:"نشانی ذخیره شد.",sellerId:"",quoteReviewRequired:false,quoteReviewConfirmed:false,previousTotalRial:null,confirmed:false,disposition:"",creditId:"",requestedCredit:null,requestedWallet:null});}
   }catch(e){
    const error=e instanceof BuyerCommerceError?e:new BuyerCommerceError(503);
    const pendingResult=checkoutRetryableStatus(error.status)||error.status===401;

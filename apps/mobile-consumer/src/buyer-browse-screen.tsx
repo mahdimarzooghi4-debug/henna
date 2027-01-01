@@ -23,7 +23,12 @@ import { BuyerCatalogState } from "./buyer-catalog-state";
 import { EMPTY_PREVIEW_CATALOG_FILTERS, passesPreviewCatalogFilters, previewCatalogFilterCount, type PreviewCatalogFilters } from "./buyer-catalog-preview-filters.ts";
 import { BuyerPreviewAccount, initialPreviewAccount, type PreviewAccountState, type PreviewAccountPage } from "./buyer-preview-account";
 import { BuyerPreviewPurchase, type PreviewPurchasePage, type PreviewOrder } from "./buyer-preview-purchase";
-import { changePreviewQuantity, previewCartCount, previewCartTotal, previewPrices, type PreviewCart, type PreviewProductKey } from "./preview-cart.ts";
+import { changePreviewQuantity, previewCartCount, previewCartTotal, previewPrices,nativePreviewSellerOffers,nativePreviewReplacement,nativePreviewSelectSeller,nativePreviewCheckout,type PreviewDelivery,type PreviewCart, type PreviewProductKey } from "./preview-cart.ts";
+import {LANDING_CART_PRODUCTS,LANDING_PREVIEW_PRODUCTS} from "../../web-marketplace/lib/landing-preview-products.ts";
+import {projectReviewCatalog,reviewCatalogProductBadge,REVIEW_CATALOG_CATEGORIES,type ReviewCatalogSort,type ReviewCategory} from "../../web-marketplace/lib/review-catalog.ts";
+import type {CatalogCollection} from "../../web-marketplace/lib/buyer-catalog-collections.ts";
+import {buyerAddressPoint} from "../../../packages/buyer-commerce/contracts.ts";
+import {previewSellers,type PreviewSellerSort} from "../../web-marketplace/lib/landing-preview-seller-offers.ts";
 
 function Text(props: TextProps) {
   const weight = StyleSheet.flatten(props.style)?.fontWeight;
@@ -56,13 +61,15 @@ function categoryImage(name: string) {
  * No catalog IDs, seller offers, inventory, authenticated session or server cart mutations.
  * Only used by the explicitly enabled offline browser preview.
  */
-const homeDesignProducts = [
-  { key: "tea", name: "چای سیاه", category: "نوشیدنی", badge: "طرح ویژه", price: "۳۴,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-5.jpg") },
-  { key: "oil", name: "روغن مایع آفتابگردان", category: "خواربار", badge: "٪ تخفیف", price: "۶۸,۰۰۰ تومان", oldPrice: "۷۹,۰۰۰", image: require("../assets/figma/home-product-4.jpg") },
-  { key: "rice", name: "برنج طارم ایرانی", category: "خواربار", badge: "کالابرگ", price: "۱۸۵,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-3.jpg") },
-  { key: "yogurt", name: "ماست کم‌چرب", category: "لبنیات", badge: "کالابرگ", price: "۱۲,۰۰۰ تومان", oldPrice: "", image: require("../assets/figma/home-product-2.jpg") },
-  { key: "cheese", name: "پنیر سفید صبحانه", category: "لبنیات", badge: "طرح ویژه", price: "۴۵,۰۰۰ تومان", oldPrice: "۵۲,۰۰۰", image: require("../assets/figma/home-product-1.jpg") },
-] as const;
+// Preserve the approved mobile card/illustration layout. Only the underlying
+// sample identities, amounts, filters and seller selection use the shared web data.
+const designImages:Record<string,any>={
+ tea:require("../assets/figma/home-product-5.jpg"),oil:require("../assets/figma/home-product-4.jpg"),rice:require("../assets/figma/home-product-3.jpg"),yogurt:require("../assets/figma/home-product-2.jpg"),cheese:require("../assets/figma/home-product-1.jpg"),
+ honey:require("../../web-marketplace/public/landing/optimized/catalog-product-6-ff6329717c86.webp"),eggs:require("../../web-marketplace/public/landing/optimized/catalog-product-7-d2bfb3576f57.webp"),walnut:require("../../web-marketplace/public/landing/optimized/catalog-product-8-668a833267ca.webp")
+};
+const designCategoryFor=(id:string)=>["cheese","yogurt","eggs"].includes(id)?"لبنیات":id==="tea"?"نوشیدنی":"خواربار";
+const designProductsByKey=LANDING_CART_PRODUCTS.map(p=>{const base=p.id.replace(/^alternative-/,"");const badge=reviewCatalogProductBadge(p.id);return{key:p.id as PreviewProductKey,name:p.title,detail:p.detail,category:designCategoryFor(base),badge:badge==="طرح ویژه حنا"?"طرح ویژه":badge==="تخفیف طلایی"?"٪ تخفیف":badge??"",price:p.price+" تومان",oldPrice:p.oldPrice??"",image:designImages[base]};});
+const homeDesignProducts=LANDING_PREVIEW_PRODUCTS.slice(0,5).map(p=>designProductsByKey.find(d=>d.key===p.id)!);
 const homeDesignCategories = ["لبنیات", "خواربار", "نوشیدنی", "پروتئینی"] as const;
 
 const catalog = new MobileCatalogClient(
@@ -77,8 +84,12 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   const [localMode,setLocalMode]=useState(false);
   useEffect(()=>{if(!active||!isSignedIn)setLocalMode(false);},[active,isSignedIn]);
   const [catalogPanel, setCatalogPanel] = useState(false);
-  const [catalogOffers, setCatalogOffers] = useState(false);
-  const [catalogSort, setCatalogSort] = useState(false);
+  const [catalogFeatures, setCatalogFeatures] = useState<CatalogCollection[]>([]);
+  const [catalogCategories,setCatalogCategories]=useState<ReviewCategory[]>([]);
+  const catalogOffers=catalogFeatures.includes("golden")&&catalogFeatures.includes("henna");
+  const setCatalogOffers=(value:boolean|((old:boolean)=>boolean))=>setCatalogFeatures(current=>(typeof value==="function"?value(current.includes("golden")&&current.includes("henna")):value)?["golden","henna"]:[]);
+  const [catalogSort, setCatalogSort] = useState<ReviewCatalogSort>("today");
+  const [catalogAll,setCatalogAll]=useState(false);
   const [detailQuantity, setDetailQuantity] = useState(1);
   const [detailId, setDetailId] = useState<string | null>(link.route.kind === "detail" ? link.route.id : null);
   const [browse, setBrowse] = useState<BuyerBrowseState>(() => initialBuyerBrowseState(link.route.browse));
@@ -98,6 +109,11 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   const [designCategory, setDesignCategory] = useState<string | null>(null);
   const [designBadge, setDesignBadge] = useState<string | null>(null);
   const [previewCart, setPreviewCart] = useState<PreviewCart>({});
+  const [sellerSort,setSellerSort]=useState<PreviewSellerSort>("price");
+  const [sellerDrafts,setSellerDrafts]=useState<Record<string,PreviewCart>>({});
+  const [selectedSeller,setSelectedSeller]=useState<string|null>(null);
+  const [previewDelivery,setPreviewDelivery]=useState<PreviewDelivery>("pickup");
+  const [checkoutAddressId,setCheckoutAddressId]=useState<number|null>(null);
   const [previewPage, setPreviewPage] = useState<"cart" | "detail" | "comparison" | PreviewPurchasePage | PreviewAccountPage | null>(null);
   const [previewAccount,setPreviewAccount] = useState<PreviewAccountState>(initialPreviewAccount);
   const [previewOrders,setPreviewOrders] = useState<PreviewOrder[]>([]);
@@ -111,32 +127,31 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   const suggestionsY = useRef(0);
   const count = previewCartCount(previewCart);
   const changeQuantity = (key: PreviewProductKey, delta: number) => {
-    if (designPreview) setPreviewCart(current => changePreviewQuantity(current, key, delta));
+    if (designPreview) {setPreviewCart(current => changePreviewQuantity(current, key, delta));setSellerDrafts({});setSelectedSeller(null);}
   };
   const showPreview = (page: "cart" | "orders" | "support" | "wallet" | "incidents" | "social", actual: () => void) => {
     if (designPreview) setPreviewPage(page); else actual();
   };
   useEffect(() => {
-    if (!designPreview) { setPreviewCart({}); setPreviewAccount(initialPreviewAccount); setPreviewOrders([]); setSelectedPreviewOrder(null); setLegalPreview(false); setAccountReturn(null); setPreviewPage(null); setPreviewDetail(null); setFilterOpen(false); setCatalogFilterOpen(false); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); setCatalogOpen(false); }
+    if (!designPreview) { setPreviewCart({});setSelectedSeller(null);setSellerDrafts({});setPreviewDelivery("pickup");setCheckoutAddressId(null); setPreviewAccount(initialPreviewAccount); setPreviewOrders([]); setSelectedPreviewOrder(null); setLegalPreview(false); setAccountReturn(null); setPreviewPage(null); setPreviewDetail(null); setFilterOpen(false); setCatalogFilterOpen(false); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); setCatalogOpen(false); }
   }, [designPreview]);
   const designProducts = homeDesignProducts.filter(product =>
     (!designQuery || product.name.includes(designQuery) || product.category.includes(designQuery)) &&
     (!designCategory || product.category === designCategory) &&
     (!designBadge || product.badge === designBadge));
-  const catalogProducts = (["oil","rice","yogurt","cheese","tea"] as const).flatMap(key => homeDesignProducts.filter(item => item.key === key)).filter(item =>
-    (!designQuery || item.name.includes(designQuery) || item.category.includes(designQuery)) &&
-    (!designCategory || item.category === designCategory) && (!catalogOffers || item.badge === "طرح ویژه" || item.badge === "٪ تخفیف"))
-    .filter(item => passesPreviewCatalogFilters({priceToman:previewPrices[item.key],badge:item.badge},appliedPreviewFilters));
-  const displayedCatalogProducts = catalogSort ? [...catalogProducts].sort((a,b)=>previewPrices[a.key]-previewPrices[b.key]) : catalogProducts;
+  const displayedCatalogProducts=projectReviewCatalog({search:designQuery,categories:catalogCategories,features:catalogFeatures,sort:catalogSort,all:catalogAll,invalid:false})
+    .map(p=>designProductsByKey.find(d=>d.key===p.id)!).filter(item=>passesPreviewCatalogFilters({priceToman:previewPrices[item.key],badge:item.badge,discounted:!!item.oldPrice},{...appliedPreviewFilters,credit:false}));
+  const sellerOffers=nativePreviewSellerOffers(previewCart,sellerSort,sellerDrafts);
+  const choosePreviewSeller=(id:string)=>{const selected=nativePreviewSelectSeller(id,previewCart,sellerDrafts[id]);if(!selected)return;setPreviewCart(selected);setSellerDrafts({});setSelectedSeller(id);setPreviewDelivery("pickup");setCheckoutAddressId(null);setLegalPreview(false);setPreviewPage("review");};
   const scroll = useRef<ScrollView>(null);
   // Reset the offline walkthrough scroll on each new Figma screen so a short
   // order-success page never opens at the scrolled position of checkout.
   useEffect(() => { if(designPreview && previewPage) scroll.current?.scrollTo({y:0,animated:false}); },[designPreview,previewPage]);
   const scrollToSuggestions = () => scroll.current?.scrollTo({ y: suggestionsY.current, animated: true });
-  const resetFilters = () => { setDesignBadge(null); setDesignCategory(null); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
+  const resetFilters = () => { setDesignBadge(null); setDesignCategory(null);setCatalogCategories([]);setCatalogFeatures([]); setDesignQuery(""); setDraftSearch(""); setSearchError(""); setAppliedPreviewFilters(EMPTY_PREVIEW_CATALOG_FILTERS); };
 
   const openCatalog = () => {
-    resetFilters(); setLocalMode(false); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort(false);
+    resetFilters(); setLocalMode(false); setCatalogPanel(false); setCatalogOffers(false); setCatalogSort("today");setCatalogAll(false);
     if (!designPreview) controller.restoreLocation({categoryId:null,search:"",page:1});
     setCatalogOpen(true); setPreviewPage(null); scroll.current?.scrollTo({y:0,animated:false});
   };
@@ -206,7 +221,7 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
   </>;
 
   if (designPreview && previewPage) {
-    const product = homeDesignProducts.find(item => item.key === previewDetail);
+    const product = designProductsByKey.find(item => item.key === previewDetail);
     const accountTitles:Record<PreviewAccountPage | PreviewPurchasePage,string> = {account:"حساب کاربری",profile:"تکمیل اطلاعات حساب",company:"اطلاعات شرکت",addresses:"آدرس‌های من",wallet:"اعتبارها و طرح‌ها",plans:"اعتبارها و طرح‌ها",social:"مشارکت اجتماعی",support:"پشتیبانی حنا",notifications:"اعلان‌ها",orders:"سفارش‌های من",payments:"روش‌های پرداخت",settings:"تنظیمات",incidents:"گزارش‌ها و مرجوعی‌های من",review:"بررسی سبد",checkout:"ثبت سفارش",success:"ثبت سفارش",tracking:"پیگیری سفارش"};
     const title = previewPage === "cart" ? "سبد خرید" : previewPage === "comparison" ? "مقایسه فروشگاه‌ها" : previewPage === "detail" ? "جزئیات محصول" : accountTitles[previewPage];
     const back = () => {if(accountReturn && (previewPage==="company"||previewPage==="addresses")){setAccountReturn(null);setPreviewPage("checkout");return;}setPreviewPage(previewPage==="comparison"?"cart":previewPage==="review"?"comparison":previewPage==="checkout"?"review":previewPage==="tracking"?"orders":previewPage==="success"?"orders":previewPage==="profile"||previewPage==="company"||previewPage==="addresses"||previewPage==="wallet"||previewPage==="plans"||previewPage==="social"||previewPage==="support"||previewPage==="payments"||previewPage==="settings"||previewPage==="incidents"?"account":null);};
@@ -216,7 +231,7 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
         <Text style={styles.designNotice}>نسخه آزمایشی · هیچ سفارش یا پرداخت واقعی ثبت نمی‌شود.</Text>
         {previewPage === "cart" ? <>
           {count === 0 ? <View style={styles.previewPanel}><Text style={styles.emptyTitle}>سبد خرید شما خالی است</Text><Text style={styles.emptyText}>از صفحه اصلی محصولات نمونه را انتخاب کنید.</Text></View> :
-            homeDesignProducts.filter(item => (previewCart[item.key] ?? 0) > 0).map(item =>
+            designProductsByKey.filter(item => (previewCart[item.key] ?? 0) > 0).map(item =>
               <View key={item.key} style={styles.previewCartRow}>
                 <Image source={item.image} resizeMode="cover" style={styles.previewCartImage}/>
                 <View style={styles.previewCartInfo}><Text style={styles.emptyTitle}>{item.name}</Text><Text style={styles.designPrice}>{item.price}</Text>
@@ -237,18 +252,20 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
         </> : previewPage === "comparison" ? <>
           <View style={styles.previewPanel}><Text style={styles.emptyText}>فروشگاه‌های نزدیک</Text><Text style={styles.emptyTitle}>برای همین سبد، فروشگاه را انتخاب کنید.</Text></View>
           <View style={styles.previewPanel}><Text style={styles.emptyTitle}>پیشنهاد واقعی فروشگاه در دسترس نیست</Text><Text style={styles.emptyText}>این سبد نمونه است. قیمت، فاصله، موجودی و زمان تحویل فروشگاه از داده واقعی دریافت می‌شود؛ در پیش‌نمایش فروشنده یا سفارش ساختگی ثبت نمی‌شود.</Text></View>
-          <Pressable accessibilityRole="button" onPress={()=>{setLegalPreview(false);setPreviewPage("review");}} style={styles.previewPrimary}><Text style={styles.previewPrimaryText}>تمرین ادامه خرید با فروشگاه نمونه</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>setPreviewPage("cart")} style={styles.previewPanel}><Text style={styles.sectionLink}>بازگشت به سبد خرید</Text></Pressable>
+          <View style={styles.catalogChips}>{([["price","ارزان‌ترین"],["complete","کامل‌ترین"],["distance","نزدیک‌ترین"],["delivery","سریع‌ترین"]] as const).map(([sort,label])=><Pressable key={sort} accessibilityRole="button" accessibilityState={{selected:sellerSort===sort}} onPress={()=>setSellerSort(sort)} style={[styles.filterChip,sellerSort===sort&&styles.filterChipActive]}><Text style={styles.filterText}>{label}</Text></Pressable>)}</View>
+          {sellerOffers.map(offer=><View key={offer.id} style={styles.previewPanel}><Text style={styles.emptyTitle}>{offer.name}</Text><Text style={styles.emptyText}>{persianNumber(offer.distance)} کیلومتر · {persianNumber(offer.deliveryMinutes)} دقیقه (نمونه)</Text><Text style={styles.emptyText}>{offer.complete?"سبد کامل":persianNumber(offer.missing.length)+" قلم ناموجود"}</Text><Text style={styles.detailPrice}>{persianNumber(offer.price)} تومان</Text>{offer.missing.map(item=><Text key={item.productId} style={styles.emptyText}>ناموجود: {designProductsByKey.find(p=>p.key===item.productId)?.name}</Text>)}{offer.alternatives.map(({item,candidate})=>candidate?<Pressable key={item.productId} accessibilityRole="button" accessibilityLabel={"تأیید جایگزینی "+candidate.title+" در "+offer.name} style={styles.previewPanel} onPress={()=>{const changed=nativePreviewReplacement(offer.id,sellerDrafts[offer.id]??previewCart,item.productId,candidate.id,item.quantity);if(changed)setSellerDrafts(v=>({...v,[offer.id]:changed}));}}><Text style={styles.sectionLink}>جایگزین: {candidate.title} · {candidate.price} تومان</Text></Pressable>:null)}{!offer.complete&&<Text style={styles.emptyText}>با انتخاب فروشگاه اقلام ناموجودی که جایگزین نشده‌اند حذف می‌شوند.</Text>}<Pressable accessibilityRole="button" accessibilityLabel={"انتخاب "+offer.name} onPress={()=>choosePreviewSeller(offer.id)} style={styles.previewPrimary}><Text style={styles.previewPrimaryText}>انتخاب فروشگاه</Text></Pressable></View>)}
+          <Pressable accessibilityRole="button" onPress={()=>setPreviewPage("cart")} style={styles.previewPanel}><Text style={styles.sectionLink}>بازگشت به سبد خرید</Text></Pressable>
         </> : previewPage === "detail" && product ? <>
           <Image source={product.image} resizeMode="cover" style={styles.previewDetailImage}/>
           <View style={styles.comparisonNotice}><Text style={styles.infoText}>این کالا نمونه طراحی است. بعد از افزودن به سبد می‌توانید مسیر مقایسه را بررسی کنید.</Text></View>
           <Text style={styles.emptyText}>نمونه کالا</Text>
-          <Text style={styles.detailTitle}>{product.key === "rice" ? "برنج طارم ایرانی درجه یک دم‌سیاه (کیسه ۱۰ کیلویی)" : product.name}</Text>
+          <Text style={styles.detailTitle}>{product.name}</Text>
           <Text style={styles.detailPrice}>{product.price}</Text>
           <View style={styles.detailPurchase}><Pressable accessibilityRole="button" accessibilityLabel={"افزودن " + product.name} onPress={() => changeQuantity(product.key,detailQuantity)} style={[styles.terracottaButton,{flex:1}]}><Text style={styles.previewPrimaryText}>افزودن به سبد خرید</Text></Pressable><View style={styles.quantityRow}><Pressable accessibilityRole="button" accessibilityLabel="افزایش تعداد محصول" onPress={()=>setDetailQuantity(n=>Math.min(99,n+1))} style={styles.quantityButton}><Text style={styles.quantityText}>+</Text></Pressable><Text style={styles.quantityText}>{persianNumber(detailQuantity)}</Text><Pressable accessibilityRole="button" accessibilityLabel="کاهش تعداد محصول" onPress={()=>setDetailQuantity(n=>Math.max(1,n-1))} style={styles.quantityButton}><Text style={styles.quantityText}>−</Text></Pressable></View></View>
-          <View style={styles.previewPanel}><Text style={styles.emptyTitle}>مشخصات و ویژگی‌ها</Text><Text style={styles.emptyText}>دسته: {product.category}</Text>{product.key === "rice" && <Text style={styles.emptyText}>نوع محصول: برنج طارم · وزن: کیسه ۱۰ کیلوگرمی · بسته‌بندی: کیسه</Text>}</View>
+          <View style={styles.previewPanel}><Text style={styles.emptyTitle}>مشخصات و ویژگی‌ها</Text><Text style={styles.emptyText}>دسته: {product.category}</Text><Text style={styles.emptyText}>{product.detail}</Text></View>
           <View style={styles.previewPanel}><Text style={styles.emptyTitle}>توضیحات محصول</Text><Text style={styles.emptyText}>این کالا برای بررسی مسیر خرید در پیش‌نمایش طراحی نمایش داده شده است.</Text></View>
           <Pressable accessibilityRole="button" accessibilityLabel="مشاهده سبد خرید" onPress={() => setPreviewPage("cart")} style={styles.previewPanel}><Text style={styles.sectionLink}>مشاهده سبد خرید ({persianNumber(count)})</Text></Pressable>
-        </> : previewPage === "review" || previewPage === "checkout" || previewPage === "success" || previewPage === "tracking" || previewPage === "orders" ? <BuyerPreviewPurchase key={previewPage} page={previewPage} cart={previewCart} items={homeDesignProducts} account={previewAccount} orders={previewOrders} selectedOrder={selectedPreviewOrder} legal={legalPreview} setLegal={setLegalPreview} onNavigate={setPreviewPage} onHome={returnHome} onCatalog={openCatalog} onAccountEdit={target=>{setAccountReturn("checkout");setPreviewPage(target);}} onSelectOrder={id=>{setSelectedPreviewOrder(id);setPreviewPage("tracking");}} onSubmit={(paymentMethod)=>{if(count===0)return;const address=previewAccount.addresses.find(a=>a.id===previewAccount.defaultAddress);const next:PreviewOrder={id:(previewOrders.at(-1)?.id??0)+1,cart:{...previewCart},total:previewCartTotal(previewCart),recipient:address?.recipient??"کاربر نمونه (بدون آدرس)",company:legalPreview?previewAccount.company?.name??null:null,paymentMethod};setPreviewOrders(v=>[...v,next]);setSelectedPreviewOrder(next.id);setPreviewCart({});setPreviewPage("success");}}/> : previewPage !== "detail" && <BuyerPreviewAccount key={previewPage} page={previewPage} state={previewAccount} setState={setPreviewAccount} onNavigate={page=>{if(accountReturn&&page==="account"){setAccountReturn(null);setPreviewPage("checkout");}else setPreviewPage(page);}} onLogout={onLogout} onCatalog={openCatalog}/>}
+        </> : previewPage === "review" || previewPage === "checkout" || previewPage === "success" || previewPage === "tracking" || previewPage === "orders" ? <BuyerPreviewPurchase key={previewPage} page={previewPage} cart={previewCart} items={designProductsByKey} sellerName={previewSellers.find(s=>s.id===selectedSeller)?.name??null} delivery={previewDelivery} setDelivery={setPreviewDelivery} addressId={checkoutAddressId} setAddressId={setCheckoutAddressId} account={previewAccount} orders={previewOrders} selectedOrder={selectedPreviewOrder} legal={legalPreview} setLegal={setLegalPreview} onNavigate={setPreviewPage} onHome={returnHome} onCatalog={openCatalog} onAccountEdit={target=>{setAccountReturn("checkout");setPreviewPage(target);}} onSelectOrder={id=>{setSelectedPreviewOrder(id);setPreviewPage("tracking");}} onSubmit={(paymentMethod)=>{if(count===0||paymentMethod!=="ONLINE"||!selectedSeller)return;const seller=previewSellers.find(s=>s.id===selectedSeller);const checked=nativePreviewSelectSeller(selectedSeller,previewCart);if(!seller||!checked||previewCartCount(checked)!==count)return;const address=previewAccount.addresses.find(a=>a.id===checkoutAddressId)??previewAccount.addresses.find(a=>a.id===previewAccount.defaultAddress)??previewAccount.addresses[0];const payment=nativePreviewCheckout(previewCart,previewDelivery,!!address&&!!buyerAddressPoint(address.latitude,address.longitude));if(!payment.canSubmit||(legalPreview&&!previewAccount.company))return;const next:PreviewOrder={id:(previewOrders.at(-1)?.id??0)+1,cart:{...previewCart},total:payment.total,sellerName:seller.name,delivery:previewDelivery,recipient:address?.recipient??"کاربر نمونه (بدون آدرس)",company:legalPreview?previewAccount.company?.name??null:null,paymentMethod};setPreviewOrders(v=>[...v,next]);setSelectedPreviewOrder(next.id);setPreviewCart({});setSelectedSeller(null);setSellerDrafts({});setPreviewPage("success");}}/> : previewPage !== "detail" && <BuyerPreviewAccount key={previewPage} page={previewPage} state={previewAccount} setState={setPreviewAccount} onNavigate={page=>{if(accountReturn&&page==="account"){setAccountReturn(null);setPreviewPage("checkout");}else setPreviewPage(page);}} onLogout={onLogout} onCatalog={openCatalog}/>}
       </ScrollView>
       {bottomNavigation}
     </SafeAreaView>;
@@ -296,18 +313,18 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
           {searchError ? <Text accessibilityRole="alert" style={styles.searchError}>{searchError}</Text> : null}
           {catalogOpen ? <>
             <View style={styles.filters}>
-              {designPreview && <Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);}} style={styles.filterChip}><Text style={styles.filterText}>نمونه کالا</Text></Pressable>}
+              {designPreview && <Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);setCatalogSort("today");setCatalogAll(true);}} style={styles.filterChip}><Text style={styles.filterText}>نمونه کالا</Text></Pressable>}
               <Pressable accessibilityRole="button" accessibilityState={{expanded:catalogPanel}} onPress={()=>designPreview?setCatalogFilterOpen(true):setCatalogPanel(v=>!v)} style={styles.filterChip}><Text style={styles.filterText}>دسته‌بندی‌ها</Text></Pressable>
               {designPreview && <Pressable accessibilityRole="button" accessibilityState={{selected:catalogOffers}} onPress={()=>setCatalogOffers(v=>!v)} style={[styles.filterChip,catalogOffers&&styles.filterChipActive]}><Text style={[styles.filterText,catalogOffers&&styles.filterTextActive]}>پیشنهادها</Text></Pressable>}
             </View>
-            <View style={styles.catalogControls}><Pressable accessibilityRole="button" accessibilityLabel="مرتب‌سازی نمونه‌ها" disabled={!designPreview} onPress={()=>setCatalogSort(v=>!v)}><Text style={styles.emptyText}>{designPreview ? (catalogSort?"مرتب‌سازی: کمترین قیمت نمونه":"مرتب‌سازی: ترتیب طرح") : "ترتیب کاتالوگ"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&previewCatalogFilterCount(designCategory,appliedPreviewFilters)>0?" ("+persianNumber(previewCatalogFilterCount(designCategory,appliedPreviewFilters))+")":""}</Text></Pressable></View>
-            {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? homeDesignCategories.map(name=><Pressable key={name} accessibilityRole="button" accessibilityState={{selected:designCategory===name}} onPress={()=>setDesignCategory(v=>v===name?null:name)} style={[styles.filterChip,designCategory===name&&styles.filterChipActive]}><Text style={[styles.filterText,designCategory===name&&styles.filterTextActive]}>{name}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
+            <View style={styles.catalogControls}>{designPreview?<View style={styles.catalogChips}>{([["today","پیشنهادهای امروز"],["cheapest","ارزان‌ترین"],["expensive","گران‌ترین"],["discounted","تخفیف‌دارها"]] as const).map(([sort,label])=><Pressable key={sort} accessibilityRole="button" accessibilityState={{selected:sort===catalogSort}} onPress={()=>{setCatalogSort(sort);if(sort==="today")setCatalogAll(false);}} style={[styles.filterChip,sort===catalogSort&&styles.filterChipActive]}><Text style={styles.filterText}>{label}</Text></Pressable>)}</View>:<Text style={styles.emptyText}>ترتیب کاتالوگ</Text>}<Pressable accessibilityRole="button" accessibilityLabel="فیلتر پیشرفته" onPress={()=>setCatalogFilterOpen(true)}><Text style={styles.designPrice}>فیلتر پیشرفته{designPreview&&(catalogCategories.length+catalogFeatures.length+previewCatalogFilterCount(null,{...appliedPreviewFilters,credit:false}))>0?" ("+persianNumber((catalogCategories.length+catalogFeatures.length+previewCatalogFilterCount(null,{...appliedPreviewFilters,credit:false})))+")":""}</Text></Pressable></View>
+            {catalogPanel && <View style={[styles.previewPanel,{marginHorizontal:20}]}><Text style={styles.emptyTitle}>دسته‌بندی‌ها</Text><View style={styles.catalogChips}>{designPreview ? REVIEW_CATALOG_CATEGORIES.map(({slug,label})=><Pressable key={slug} accessibilityRole="button" accessibilityState={{selected:catalogCategories.includes(slug)}} onPress={()=>setCatalogCategories(v=>v.includes(slug)?v.filter(x=>x!==slug):[...v,slug])} style={[styles.filterChip,catalogCategories.includes(slug)&&styles.filterChipActive]}><Text style={[styles.filterText,catalogCategories.includes(slug)&&styles.filterTextActive]}>{label}</Text></Pressable>) : categories.status==="ok" ? categories.data.map(category=><Pressable key={category.id} accessibilityRole="button" accessibilityState={{selected:browse.categoryId===category.id}} onPress={()=>controller.chooseCategory(category.id)} style={[styles.filterChip,browse.categoryId===category.id&&styles.filterChipActive]}><Text style={[styles.filterText,browse.categoryId===category.id&&styles.filterTextActive]}>{category.name}</Text></Pressable>) : <Text style={styles.emptyText}>دسته‌بندی‌ها در دسترس نیستند.</Text>}</View><Pressable accessibilityRole="button" onPress={()=>{resetFilters();setCatalogOffers(false);if(!designPreview)controller.restoreLocation({categoryId:null,search:"",page:1});setCatalogPanel(false);}}><Text style={styles.sectionLink}>پاک کردن فیلترها</Text></Pressable></View>}
             {!designPreview && <Pressable accessibilityRole="button" style={[styles.previewPanel,{marginHorizontal:20}]} onPress={()=>{if(!isSignedIn){onLogin();return;}setLocalMode(v=>!v);}}><Text style={styles.sectionLink}>قیمت و موجودی فروشگاه‌های نزدیک</Text></Pressable>}
             {!designPreview&&localMode&&active&&isSignedIn?<BuyerLocalCatalog api={api} catalog={catalog} categoryId={browse.categoryId} search={browse.search} onClose={()=>setLocalMode(false)} onAddresses={onAddresses} onDetail={setDetailId} onCart={id=>onCart(id)}/>:designPreview ? <>
               <Text style={styles.designNotice}>محصولات و قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست</Text>
               {displayedCatalogProducts.length===0 ? <BuyerCatalogState kind="no-results" onAction={()=>{resetFilters();setCatalogOffers(false);}} /> : <View style={styles.catalogGrid}>{displayedCatalogProducts.map(product=><View key={product.key} style={styles.catalogCard}>
                 <Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>openPreviewDetail(product.key)} style={styles.catalogImageWrap}><Image source={product.image} resizeMode="cover" style={styles.catalogImage}/><View style={styles.designBadge}><Text style={styles.designBadgeText}>نمونه کالا</Text></View></Pressable>
-                <Text style={styles.designProductName} numberOfLines={2}>{product.key==="rice"?"برنج طارم ایرانی درجه یک":product.key==="yogurt"?"ماست کم‌چرب پاستوریزه":product.name}</Text><Text style={styles.emptyText}>{product.category}</Text><Text style={styles.catalogPrice}>{product.price}</Text>
+                <Text style={styles.designProductName} numberOfLines={2}>{product.name}</Text><Text style={styles.emptyText}>{product.category}</Text><Text style={styles.catalogPrice}>{product.price}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={"افزودن "+product.name} onPress={()=>changeQuantity(product.key,1)} style={styles.designAddButton}><FigmaIcon name="plus" size={12}/><Text style={styles.addButtonText}>افزودن{previewCart[product.key]?" ("+persianNumber(previewCart[product.key]??0)+")":""}</Text></Pressable>
               </View>)}</View>}
             </> : products.status==="loading" ? <BuyerCatalogState kind="loading" /> : products.status==="unavailable" ? <BuyerCatalogState kind="error" onAction={()=>void controller.refreshProducts()} /> : products.data.items.length===0 ? <BuyerCatalogState kind={browse.search||browse.categoryId?"no-results":"empty"} onAction={()=>{controller.restoreLocation({categoryId:null,search:"",page:1});setDraftSearch("");}} /> : <><View style={styles.catalogGrid}>{products.data.items.map(product=><View key={product.id} style={styles.catalogCard}><Pressable accessibilityRole="button" accessibilityLabel={"جزئیات "+product.name} onPress={()=>setDetailId(product.id)} style={styles.productImagePlaceholder}><MobileCatalogImage catalog={catalog} imageUrl={product.imageUrl} name={product.name}/></Pressable><Text style={styles.designProductName}>{product.name}</Text><Text style={styles.emptyText}>{product.kind==="SERVICE"?"خدمت":"کالا"}</Text><Pressable accessibilityRole="button" accessibilityLabel={(product.kind==="GOOD"?"افزودن ":"جزئیات خدمت ")+product.name} onPress={()=>product.kind==="GOOD"?onCart(product.id):setDetailId(product.id)} style={styles.designAddButton}><Text style={styles.addButtonText}>{product.kind==="GOOD"?"افزودن":"جزئیات"}</Text></Pressable></View>)}</View><View style={styles.catalogControls}><Pressable accessibilityRole="button" disabled={browse.page<=1} onPress={()=>controller.previousPage()}><Text style={styles.sectionLink}>صفحه قبل</Text></Pressable><Text style={styles.emptyText}>{persianNumber(browse.page)}</Text><Pressable accessibilityRole="button" disabled={browse.page*BROWSE_PAGE_SIZE>=products.data.total} onPress={()=>controller.nextPage()}><Text style={styles.sectionLink}>صفحه بعد</Text></Pressable></View></>}
@@ -415,11 +432,11 @@ export function BuyerBrowseScreen({ api, onLogin, onLogout, onIssues, onOrders, 
 
       </KeyboardAvoidingView>
       <BuyerCatalogFilterSheet visible={catalogFilterOpen} preview={designPreview}
-       categories={designPreview?homeDesignCategories.map(name=>({id:name,label:name})):
+       categories={designPreview?REVIEW_CATALOG_CATEGORIES.map(c=>({id:c.slug,label:c.slug==="local-dairy"?"لبنیات محلی و تخم‌مرغ":c.label})):
         categories.status==="ok"?categories.data.map(item=>({id:item.id,label:item.name})):[]}
-       selectedCategory={designPreview?designCategory:browse.categoryId}
+       selectedCategory={browse.categoryId} selectedPreviewCategories={catalogCategories} selectedFeatures={catalogFeatures}
        applied={appliedPreviewFilters} onClose={()=>setCatalogFilterOpen(false)}
-       onApply={(category,filters)=>{if(designPreview){setDesignCategory(category);setAppliedPreviewFilters(filters);}
+       onApply={(category,filters,previewCategories,features)=>{if(designPreview){setCatalogCategories(previewCategories.filter((id):id is ReviewCategory=>REVIEW_CATALOG_CATEGORIES.some(c=>c.slug===id)));setCatalogFeatures(features);setAppliedPreviewFilters(filters);}
         else if(categories.status==="ok")controller.chooseCategory(category);
         setCatalogPanel(false);setCatalogFilterOpen(false);}}/>
     </SafeAreaView>

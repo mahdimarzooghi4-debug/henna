@@ -90,3 +90,11 @@
 .container.allProductsContainer{width:min(1280px,calc(100% - 160px))}
 @media(max-width:1100px){.container.allProductsContainer{width:calc(100% - 48px)}}
 @media(max-width:640px){.container.allProductsContainer{width:calc(100% - 28px)}}
+
+/* All products: the results heading occupies its own row so the two card top edges share one grid line. */
+.alignedBody{grid-template-areas:". heading" "filters results";row-gap:10px}
+.alignedBody>.resultsHeading{grid-area:heading;min-width:0}
+.alignedBody>.resultsHeading h2{font-size:23px}
+.alignedBody>.filters{grid-area:filters}
+.alignedBody>.results{grid-area:results}
+@media(max-width:620px){.alignedBody{grid-template-areas:"filters" "heading" "results";row-gap:10px}.alignedBody>.resultsHeading h2{font-size:17px}}
