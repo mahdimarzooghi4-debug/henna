@@ -18,6 +18,15 @@ try{
  await page.getByText("ماست سون همزده پرچرب").waitFor();
  assert.equal(await button("افزودن روغن آفتابگردان خالص").count(),0);
  await button("فیلتر پیشرفته").click();
+ await page.getByRole("checkbox",{name:"روغن و خواربار",exact:true}).click();
+ await page.getByRole("checkbox",{name:"قابل خرید با کالابرگ",exact:true}).click();
+ await page.getByRole("checkbox",{name:"تخفیف طلایی",exact:true}).click();
+ await button("نمایش کالاها").click();
+ await button("جزئیات پنیر سفید ایرانی ممتاز").waitFor();
+ await button("جزئیات برنج هاشمی درجه یک").waitFor();
+ assert.equal(await button("جزئیات ماست سون همزده پرچرب").count(),0);
+ assert.equal(await button("افزودن روغن آفتابگردان خالص").count(),0);
+ await button("فیلتر پیشرفته").click();
  await button("پاک کردن همه فیلترها").click();
  await button("نمایش کالاها").click();
  await button("افزودن روغن آفتابگردان خالص").click();
