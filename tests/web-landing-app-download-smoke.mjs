@@ -51,3 +51,6 @@ test("download and shared site chrome remain usable at phone widths",()=>{
  assert.match(chromeCss,/\.chrome \.headerTop\{grid-template-columns:minmax\(0,1fr\) 88px/);
  assert.match(chromeCss,/\.page \.finalCta\{height:auto;min-height:300px;aspect-ratio:auto\}/);
 });
+
+const review=readFileSync("apps/web-marketplace/app/review/page.tsx","utf8");
+test("renders gallery only on explicit preview deployment without protected data or mutations",()=>{assert.match(review,/process\.env\.HANA_AUTH_UI_PREVIEW!=="1"\)notFound\(\)/);assert.match(review,/force-dynamic/);assert.doesNotMatch(review,/fetch\(|method:\s*["']POST/);assert.match(review,/داده‌ نمونه/);});
