@@ -26,12 +26,31 @@ try {
   await page.getByRole("heading", { name: "ورود برای ثبت‌نام فروشگاه" }).waitFor();
   assert.equal(await page.locator(".site-header__links").count(), 0);
   assert.equal(await page.locator(".site-header__brand").count(), 1);
+  await mkdirSync("artifacts/seller-web-pages", { recursive: true });
+  async function checkCompactEntry(phase) {
+    for (const width of [320, 390, 768, 1365, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.locator(".seller-registration-entry").evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const field = el.querySelector("input").getBoundingClientRect();
+        const button = el.querySelector("button[type=submit]").getBoundingClientRect();
+        return Math.abs(r.width - Math.min(480, innerWidth - 32)) <= 1 &&
+          Math.abs((r.left + r.right) / 2 - innerWidth / 2) <= 1 &&
+          [field, button].every(b => b.left >= r.left && b.right <= r.right && b.height >= 44);
+      }), phase + ": compact centered entry at " + width);
+      if ([390, 1920].includes(width)) await page.screenshot({ path: `artifacts/seller-web-pages/enrollment-entry-${phase}-${width}.png`, fullPage: true, animations: "disabled" });
+    }
+  }
+  await checkCompactEntry("phone");
   await page.getByRole("button", { name: "دریافت کد تأیید (نمونه)" }).click();
+  await checkCompactEntry("code");
   await page.locator("#preview-seller-otp").fill("۱۲۳۴۵۵");
   await page.getByRole("button", { name: "ورود و ادامه" }).click();
   await page.locator(".form-status--error[role=alert]").waitFor();
   await page.locator("#preview-seller-otp").fill("۱۲۳۴۵۶");
   await page.getByRole("button", { name: "ورود و ادامه" }).click();
+  assert.equal(await page.locator(".seller-registration-entry").count(), 0);
+  assert.ok(await page.locator(".seller-registration-preview").evaluate(el => el.getBoundingClientRect().width > 480), "registration stages must keep their original wider layout");
   assert.equal(await page.locator("#preview-verified-phone").inputValue(), "۰۹۰۰۰۰۰۰۰۰۰");
   assert.equal(await page.locator("#preview-verified-phone").getAttribute("readonly"), "");
   assert.equal(await page.locator("#preview-seller-postalCode").inputValue(), "۰۰۰۰۰۰۰۰۰۰");
