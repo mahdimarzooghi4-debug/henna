@@ -49,8 +49,26 @@ test("legal purchase clears support credit, insufficient cash and expired quotes
  now=Date.parse("2026-10-04T19:00:00Z");let orders=0;const f=fixture(async i=>{if(i.path==="orders")orders++;return {...quote,purchaseType:JSON.parse(i.body).purchaseType};});await wait(()=>f.state()?.data&&!f.state().busy);f.c.choose({sellerId:ID,addressId:ID});await f.c.quote();f.c.review({creditId:ID,disposition:"KEEP",confirmed:true});
  f.c.choose({purchaseType:"LEGAL"});assert.equal(f.state().creditId,"");assert.equal(f.state().quote,null);await f.c.quote();f.c.review({disposition:"KEEP",confirmed:true});assert.equal(nativeCheckoutAmounts(f.state(),now).canPlace,false);await f.c.place();assert.equal(orders,0);f.c.stop();
 });
-test("address retry retains generated address ID and snapshot",async()=>{
- let attempts=[];const f=fixture(async i=>{attempts.push(i);if(attempts.length===1)throw new BuyerCommerceError(503);return{id:ID,text:"نشانی جدید"};});await wait(()=>f.state()?.data&&!f.state().busy);await f.c.saveAddress(ID,"نشانی جدید",35,51);assert.ok(f.state().intent);await f.c.saveAddress(OTHER,"عوض‌شده",36,52);await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.equal(JSON.parse(attempts[1].body).addressId,ID);assert.equal(f.state().addressId,ID);assert.equal(f.state().data.addresses.length,1);f.api.cart=async()=>{throw new BuyerCommerceError(401);};await f.c.refresh();assert.equal(f.state().data,null);assert.equal(f.state().error.status,401);f.c.stop();
+test("address retry retains generated address ID and versioned snapshot",async()=>{
+ const created="60000000-0000-4000-8000-000000000003",draft={addressId:created,cityId:ID,text:"نشانی جدید",label:"خانه",latitude:"35",longitude:"51",expectedVersion:0};
+ let attempts=[];const f=fixture(async i=>{attempts.push(i);if(attempts.length===1)throw new BuyerCommerceError(503);const b=JSON.parse(i.body);return{id:b.addressId,cityId:b.cityId,text:b.text,label:b.label,latitude:b.latitude,longitude:b.longitude,version:1,isDefault:false};},{addresses:[]});await wait(()=>f.state()?.data&&!f.state().busy);
+ f.api.comparison=async()=>[];
+ await f.c.saveAddress(draft);assert.ok(f.state().intent);await f.c.saveAddress({...draft,text:"عوض‌شده"});await f.c.retry();
+ assert.equal(attempts[0],attempts[1]);assert.deepEqual(JSON.parse(attempts[1].body),{addressId:created,cityId:ID,text:"نشانی جدید",label:"خانه",latitude:35,longitude:51,expectedVersion:0});
+ assert.equal(f.state().addressId,created);assert.equal(f.state().data.addresses.length,1);f.api.cart=async()=>{throw new BuyerCommerceError(401);};await f.c.refresh();assert.equal(f.state().data,null);assert.equal(f.state().error.status,401);f.c.stop();
+});
+test("versioned saved-address edits select default, reject stale input and keep mismatched readback pending",async()=>{
+ const own={id:OTHER,cityId:ID,text:"نشانی قبلی",label:"کار",latitude:35,longitude:51,version:4,isDefault:true};
+ const different={...own,id:ID,isDefault:false};
+ const attempts=[];const compared=[];
+ const f=fixture(async i=>{attempts.push(i);const b=JSON.parse(i.body);return{id:attempts.length===1?ID:b.addressId,cityId:b.cityId,text:b.text,label:b.label,latitude:b.latitude,longitude:b.longitude,version:5,isDefault:true};},{addresses:[different,own]});
+ await wait(()=>f.state()?.data&&!f.state().busy);assert.equal(f.state().addressId,OTHER);
+ f.api.comparison=async id=>{compared.push(id);return [];};
+ f.c.choose({sellerId:ID});
+ const edit={addressId:OTHER,cityId:ID,text:"نشانی ویرایش‌شده",label:"کار",latitude:"36",longitude:"52",expectedVersion:4};
+ await f.c.saveAddress({...edit,expectedVersion:3});assert.equal(attempts.length,0);
+ await f.c.saveAddress(edit);assert.ok(f.state().intent);assert.equal(f.state().data.addresses.find(a=>a.id===OTHER).text,"نشانی قبلی");
+ await f.c.retry();assert.equal(attempts[0],attempts[1]);assert.equal(f.state().intent,null);assert.equal(f.state().addressId,OTHER);assert.equal(f.state().data.addresses.length,2);assert.equal(f.state().data.addresses.find(a=>a.id===OTHER).version,5);assert.equal(f.state().sellerId,"");assert.equal(f.state().quote,null);assert.deepEqual(compared,[OTHER]);f.c.stop();
 });
 test("stopped checkout does not publish late results",async()=>{let resolve,count=0;const c=new NativeCheckoutController({cart:()=>new Promise(r=>resolve=r),read:async()=>[]},catalog,()=>ID,()=>count++);c.start();c.stop();resolve({items:[]});await new Promise(r=>setTimeout(r,5));assert.equal(count,1);});
 

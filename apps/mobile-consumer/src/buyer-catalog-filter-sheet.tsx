@@ -2,24 +2,28 @@ import {useEffect,useState} from "react";
 import {Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {colors} from "./theme";
+import type {CatalogCollection} from "../../web-marketplace/lib/buyer-catalog-collections.ts";
 import {
  EMPTY_PREVIEW_CATALOG_FILTERS,checkPreviewCatalogFilters,previewCatalogFilterCount,
  type PreviewCatalogFilters,
 } from "./buyer-catalog-preview-filters.ts";
 type Category={id:string;label:string};
-export function BuyerCatalogFilterSheet({visible,preview,categories,selectedCategory,applied,onApply,onClose}:{
+export function BuyerCatalogFilterSheet({visible,preview,categories,selectedCategory,selectedPreviewCategories,selectedFeatures,applied,onApply,onClose}:{
  visible:boolean;preview:boolean;categories:readonly Category[];selectedCategory:string|null;
- applied:PreviewCatalogFilters;onApply:(id:string|null,f:PreviewCatalogFilters)=>void;onClose:()=>void;
+ selectedPreviewCategories:readonly string[];selectedFeatures:readonly CatalogCollection[];
+ applied:PreviewCatalogFilters;onApply:(id:string|null,f:PreviewCatalogFilters,categoryIds:string[],features:CatalogCollection[])=>void;onClose:()=>void;
 }){
  const insets=useSafeAreaInsets();
  const [category,setCategory]=useState<string|null>(selectedCategory);
+ const [previewCategories,setPreviewCategories]=useState<string[]>([...selectedPreviewCategories]);
+ const [features,setFeatures]=useState<CatalogCollection[]>([...selectedFeatures]);
  const [draft,setDraft]=useState<PreviewCatalogFilters>(applied);
  const [error,setError]=useState("");
- useEffect(()=>{if(visible){setCategory(selectedCategory);setDraft(applied);setError("");}},[visible]);
- const clear=()=>{setCategory(null);setDraft(EMPTY_PREVIEW_CATALOG_FILTERS);setError("");};
+ useEffect(()=>{if(visible){setCategory(selectedCategory);setPreviewCategories([...selectedPreviewCategories]);setFeatures([...selectedFeatures]);setDraft(applied);setError("");}},[visible]);
+ const clear=()=>{setCategory(null);setPreviewCategories([]);setFeatures([]);setDraft(EMPTY_PREVIEW_CATALOG_FILTERS);setError("");};
  const submit=()=>{
   if(preview){const result=checkPreviewCatalogFilters(draft);if(!result.ok){setError(result.message);return;}}
-  onApply(category,preview?draft:EMPTY_PREVIEW_CATALOG_FILTERS);
+  onApply(category,preview?{...draft,credit:false}:EMPTY_PREVIEW_CATALOG_FILTERS,preview?previewCategories:[],preview?features:[]);
  };
  const option=(label:string,checked:boolean,click:()=>void,disabled=false)=><Pressable key={label}
   accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{checked,disabled}}
@@ -27,7 +31,7 @@ export function BuyerCatalogFilterSheet({visible,preview,categories,selectedCate
   <Text style={[s.optionLabel,disabled&&s.disabled]}>{label}</Text>
   <View style={[s.check,checked&&s.checked]}><Text style={s.mark}>{checked?"✓":""}</Text></View>
  </Pressable>;
- const count=previewCatalogFilterCount(category,preview?draft:EMPTY_PREVIEW_CATALOG_FILTERS);
+ const count=preview?previewCategories.length+features.length+previewCatalogFilterCount(null,{...draft,credit:false}):previewCatalogFilterCount(category,EMPTY_PREVIEW_CATALOG_FILTERS);
  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
   <View style={s.overlay} testID="buyer-catalog-filter-sheet-842-6377">
    <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="بستن فیلترها"/>
@@ -47,7 +51,7 @@ export function BuyerCatalogFilterSheet({visible,preview,categories,selectedCate
      <View style={s.rule}/><Text style={s.section}>دسته‌بندی</Text>
      {categories.length===0?<Text style={s.hint}>دسته‌بندی منتشرشده‌ای دریافت نشده است.</Text>:categories.map(c=>{
       const label=preview?({"لبنیات":"لبنیات محلی و تخم‌مرغ","خواربار":"روغن و خواربار","نوشیدنی":"نوشیدنی‌ها"} as Record<string,string>)[c.label]??c.label:c.label;
-      return option(label,category===c.id,()=>setCategory(value=>value===c.id?null:c.id));
+      return option(label,preview?previewCategories.includes(c.id):category===c.id,()=>preview?setPreviewCategories(values=>values.includes(c.id)?values.filter(v=>v!==c.id):[...values,c.id]):setCategory(value=>value===c.id?null:c.id));
      })}
      <View style={s.rule}/><Text style={s.section}>بازهٔ قیمت</Text>
      <View style={s.prices}>
@@ -61,7 +65,7 @@ export function BuyerCatalogFilterSheet({visible,preview,categories,selectedCate
      <View style={s.rule}/><Text style={s.section}>ویژگی‌ها</Text>
      {option("فقط کالاهای موجود",false,()=>{},true)}
      {option("تخفیف‌دار",preview&&draft.discounted,()=>setDraft(v=>({...v,discounted:!v.discounted})),!preview)}
-     {option("قابل خرید با کالابرگ",preview&&draft.credit,()=>setDraft(v=>({...v,credit:!v.credit})),!preview)}
+     {([["kalabarg","قابل خرید با کالابرگ"],["henna","طرح ویژه حنا"],["golden","تخفیف طلایی"]] as const).map(([key,label])=>option(label,preview&&features.includes(key),()=>setFeatures(v=>v.includes(key)?v.filter(x=>x!==key):[...v,key]),!preview))}
      <Text style={s.hint}>{preview?
       "فقط نمونه‌های نمایشی بررسی می‌شوند. موجودی و حق استفاده واقعی از کالابرگ تأیید نشده است.":
       "فقط دسته‌بندی‌های منتشرشده در کاتالوگ واقعی قابل فیلتر هستند؛ قیمت، موجودی و کالابرگ قرارداد API ندارند."}</Text>
