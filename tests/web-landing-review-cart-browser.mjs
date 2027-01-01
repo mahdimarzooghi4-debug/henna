@@ -108,6 +108,19 @@ try{
    await incomplete.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
    await page.getByTestId("preview-checkout-layout").waitFor();
    assert.equal(new URL(page.url()).pathname,"/buyer/checkout");
+   // Provider identity is complete, readable and uniform at every checkout viewport.
+   // The logos are local artwork; visual branding must not enable a payment method.
+   const identities=page.getByTestId("bnpl-provider-identity");
+   assert.equal(await identities.count(),3);
+   for(const [name,asset] of [["اسنپ‌پی","snapppay.webp"],["دیجی‌پی","digipay.png"],["تارا","tara.png"]]){
+    const identity=identities.filter({hasText:name});
+    assert.equal(await identity.getByText(name,{exact:true}).isVisible(),true);
+    const logo=identity.locator("img");
+    const rendered=await logo.evaluate(async img=>{await img.decode();const box=img.getBoundingClientRect();return {src:new URL(img.currentSrc).pathname,width:box.width,height:box.height,natural:img.naturalWidth};});
+    assert.equal(rendered.src,"/landing/providers/"+asset);
+    assert.equal(rendered.width,48);assert.equal(rendered.height,32);assert.ok(rendered.natural>0);
+    assert.equal(await page.getByRole("checkbox",{name:"پرداخت با "+name,exact:true}).isDisabled(),true);
+   }
    await page.getByRole("button",{name:"مشاهده فاکتور",exact:true}).click();
    const invoicePanel=page.getByTestId("preview-checkout-invoice");
    await invoicePanel.waitFor();
