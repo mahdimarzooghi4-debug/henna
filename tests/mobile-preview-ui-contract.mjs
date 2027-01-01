@@ -31,6 +31,9 @@ test("seller preview never presents itself as authorized shop or shows private o
  assert.match(seller,/gate\.kind === "preview"/);
  assert.match(seller,/این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند/);
  assert.match(seller,/فهرست زیر نمونه است و به تیکت واقعی دسترسی ندارد/);
+ assert.match(seller,/پیش‌نمایش فقط‌خواندنی/);
+ assert.match(seller,/disabled=\{!selectedOrder\} accessibilityRole="button"/);
+ assert.doesNotMatch(seller,/قیمت و تخفیف.*برای کالای نمونه ثبت شد/);
  assert.match(seller,/SecureStore\.deleteItemAsync\(previewKey/);
  // An explicit API origin allows OTP alongside the isolated developer preview.
  // Offline preview-only builds still hide real OTP controls.
@@ -57,7 +60,7 @@ test("owner frame 194:4 offline browser sample has source assets and no real pur
  assert.match(home,/if \(!active \|\| designPreview\) \{ controller\.stop\(\); return; \}/);
  assert.match(home,/پیش‌نمایش طراحی · قیمت‌ها نمونه‌اند؛ خرید واقعی فعال نیست/);
  assert.match(home,/onPress=\{\(\) => changeQuantity\(product.key,1\)\}/);
- assert.match(home,/if \(designPreview\) setPreviewCart/);
+ assert.match(home,/if \(designPreview\) \{setPreviewCart/);
  assert.match(home,/showPreview\("cart", \(\) => onCart\(\)\)/);
  assert.match(home,/هیچ سفارش یا پرداخت واقعی ثبت نمی‌شود/);
  assert.match(home,/rgba\(15,91,90,0\.85\)/);
