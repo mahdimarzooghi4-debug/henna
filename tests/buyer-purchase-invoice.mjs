@@ -27,3 +27,41 @@ test("print document escapes product names, identifies actual issuer and tax sta
  assert.equal(invoiceMoney(1),"۱ ریال");
  assert.ok(purchaseInvoiceHtml({...parsed,state:"CANCELLED"}).includes("لغو شده"));
 });
+
+test("verified tracking code prints in Persian and remains separate from the invoice sequence",()=>{
+ const trackingCode="123456789012";
+ const parsed=parsePurchaseInvoice({...raw,number:1000,trackingCode},ORDER);
+ assert.equal(parsed.trackingCode,trackingCode);
+ const html=purchaseInvoiceHtml(parsed);
+ assert.ok(html.includes("۱۰۰۰") && html.includes("۱۲۳۴۵۶۷۸۹۰۱۲"));
+ assert.ok(!html.includes(ORDER));
+ for(const bad of ["123","012345678901",123456789012,"۱۲۳۴۵۶۷۸۹۰۱۲","12345678901<script>"])assert.equal(parsePurchaseInvoice({...raw,trackingCode:bad},ORDER),null);
+ assert.equal(parsePurchaseInvoice({...raw,trackingCode:null},ORDER).trackingCode,undefined);
+ assert.ok(purchaseInvoiceHtml(parsePurchaseInvoice(raw,ORDER)).includes("ثبت نشده"));
+});
+
+import {parsePreviewOrder,readPreviewOrder,readPreviewOrders,displayReviewInvoiceNumber} from "../apps/web-marketplace/lib/review-order-summary.ts";
+import {displayOrderTrackingCode} from "../packages/buyer-commerce/order-identifiers.ts";
+const firstPreviewOrder={id:ORDER,createdAt:"2026-12-31T12:00:00Z",trackingCode:"123456789012",invoiceNumber:1000,total:54000,sellerName:"فروشگاه نمونه",address:"نشانی نمونه",deliveryMethod:"pickup",deliveryFee:0,legal:false,items:[{productId:"cheese",quantity:1}]};
+test("review snapshot preserves the exact tracking code, invoice number and safe legacy absence",()=>{
+ const parsed=parsePreviewOrder(firstPreviewOrder);assert.ok(parsed);
+ assert.equal(parsed.trackingCode,"123456789012");assert.equal(parsed.invoiceNumber,1000);
+ assert.equal(displayOrderTrackingCode(parsed.trackingCode),"۱۲۳۴۵۶۷۸۹۰۱۲");assert.equal(displayReviewInvoiceNumber(parsed.invoiceNumber),"۱۰۰۰");
+ const legacy=parsePreviewOrder({...firstPreviewOrder,trackingCode:undefined,invoiceNumber:undefined});assert.ok(legacy);
+ assert.equal(displayOrderTrackingCode(legacy.trackingCode),"ثبت نشده");assert.equal(displayReviewInvoiceNumber(legacy.invoiceNumber),"ثبت نشده");
+ for(const bad of [{trackingCode:"012345678901"},{trackingCode:"12345678901"},{trackingCode:123456789012},{invoiceNumber:999},{invoiceNumber:1000.5},{invoiceNumber:"1000"},{id:"order-one"},{items:[...firstPreviewOrder.items,...firstPreviewOrder.items]}])assert.equal(parsePreviewOrder({...firstPreviewOrder,...bad}),null);
+});
+test("review tracking/invoice select the same saved order by UUID and never fall back to the most recent order",()=>{
+ const recent={...firstPreviewOrder,id:INVOICE,trackingCode:"123456789013",invoiceNumber:1001,total:108000,items:[{productId:"cheese",quantity:2}]};
+ const storage=new Map([["henna:review-order-history:v1",JSON.stringify([recent,firstPreviewOrder])],["henna:figma-preview-order:v1",JSON.stringify(recent)]]);
+ const savedWindow=Object.getOwnPropertyDescriptor(globalThis,"window"),savedSession=Object.getOwnPropertyDescriptor(globalThis,"sessionStorage");
+ const location={search:"?mode=preview&order="+ORDER};
+ Object.defineProperty(globalThis,"window",{configurable:true,value:{location}});Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:{getItem:k=>storage.get(k)??null}});
+ try{
+  assert.equal(readPreviewOrders().length,2);assert.equal(readPreviewOrder().trackingCode,firstPreviewOrder.trackingCode);assert.equal(readPreviewOrder().invoiceNumber,1000);
+  location.search="?mode=preview&order="+INVOICE;assert.equal(readPreviewOrder().trackingCode,recent.trackingCode);
+  location.search="?mode=preview&order=550e8400-e29b-41d4-a716-446655440099";assert.equal(readPreviewOrder(),null);
+  location.search="?mode=preview&order=";assert.equal(readPreviewOrder(),null);
+  location.search="?mode=preview";assert.equal(readPreviewOrder().trackingCode,recent.trackingCode);
+ }finally{if(savedWindow)Object.defineProperty(globalThis,"window",savedWindow);else delete globalThis.window;if(savedSession)Object.defineProperty(globalThis,"sessionStorage",savedSession);else delete globalThis.sessionStorage;}
+});
