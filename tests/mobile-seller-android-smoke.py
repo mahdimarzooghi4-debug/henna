@@ -144,19 +144,21 @@ def tap_text(label: str, timeout=30):
         dismiss_known_emulator_anr()
         try:
             root, last = hierarchy()
-            node = next(
-                (item for item in root.iter()
-                 if item.attrib.get("text") == label or
-                 item.attrib.get("content-desc") == label), None,
-            )
-            if node is not None:
-                coords = list(map(int, re.findall(
-                    r"\d+", node.attrib.get("bounds", "")
-                )))
-                if len(coords) == 4:
-                    x1, y1, x2, y2 = coords
-                    execute("adb", "shell", "input", "tap",
-                            str((x1 + x2) // 2), str((y1 + y2) // 2))
+            # A clipped list child may still exist in the hierarchy with empty
+            # bounds. Tap only an enabled, actually visible exact control.
+            parents={child:parent for parent in root.iter() for child in parent}
+            for node in root.iter():
+                if label not in (node.attrib.get("text"),node.attrib.get("content-desc")):
+                    continue
+                target=node
+                while target is not None and target.attrib.get("clickable")!="true":
+                    target=parents.get(target)
+                if target is None:
+                    target=node
+                coords=list(map(int,re.findall(r"\d+",target.attrib.get("bounds",""))))
+                if len(coords)==4 and coords[2]>coords[0] and coords[3]>coords[1] and target.attrib.get("enabled")!="false":
+                    x1,y1,x2,y2=coords
+                    execute("adb","shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
                     return
         except (subprocess.TimeoutExpired, ET.ParseError, AssertionError):
             pass
@@ -181,6 +183,67 @@ def tap_phone_input():
     execute("adb", "shell", "input", "tap",
             str((x1 + x2) // 2), str((y1 + y2) // 2))
 
+
+
+def screenshot(name):
+    target=ROOT / ("tests/.hana-seller-review-"+name+".png")
+    with target.open("wb") as out:
+        subprocess.run(["adb","exec-out","screencap","-p"],stdout=out,check=True,timeout=30)
+    assert target.stat().st_size>1000, f"Empty screenshot {name}"
+
+def scroll_to(label, attempts=18):
+    last="<no UI hierarchy yet>"
+    raw=execute("adb","shell","wm","size")
+    dims=re.findall(r"(\d+)x(\d+)",raw)
+    w,h=map(int,dims[-1])
+    # Re-entering a form can retain a nearby scroll offset. Traverse in both
+    # directions rather than assuming the target must be below the current row.
+    for direction in (1,-1):
+        for attempt in range(attempts):
+            root,last=hierarchy()
+            nodes=[node for node in root.iter() if label in (node.attrib.get("text"),node.attrib.get("content-desc"))]
+            def visible(node):
+                bounds=list(map(int,re.findall(r"\d+",node.attrib.get("bounds",""))))
+                return len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
+            if any(visible(node) for node in nodes):
+                return
+            scrolls=[node for node in root.iter() if node.attrib.get("scrollable")=="true" and visible(node)]
+            viewport=max(scrolls,key=lambda node: int(re.findall(r"\d+",node.attrib["bounds"])[3])-int(re.findall(r"\d+",node.attrib["bounds"])[1]),default=None)
+            if viewport is not None:
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",viewport.attrib["bounds"]))
+            else:
+                x1,y1,x2,y2=0,int(h*.16),w,int(h*.86)
+            # Avoid dragging across disabled numeric fields; a narrow side
+            # gutter stays inside the ScrollView but outside the text inputs.
+            x=x1+int((x2-x1)*(.035 if attempt%2==0 else .12))
+            high=y1+int((y2-y1)*.18)
+            low=y1+int((y2-y1)*.78)
+            start,end=(low,high) if direction==1 else (high,low)
+            execute("adb","shell","input","swipe",str(x),str(start),str(x),str(end),"550")
+            time.sleep(.6)
+    try:
+        screenshot("failure-scroll")
+    except Exception:
+        pass
+    raise AssertionError(f"Cannot scroll to seller control {label}. Last hierarchy:\n{last[-9000:]}")
+
+def assert_disabled(label):
+    scroll_to(label)
+    root,_=hierarchy()
+    candidates=[node for node in root.iter() if label in (node.attrib.get("text"),node.attrib.get("content-desc"))]
+    parents={child:parent for parent in root.iter() for child in parent}
+    def disabled(n):
+        while n is not None:
+            if n.attrib.get("enabled")=="false":return True
+            n=parents.get(n)
+        return False
+    assert any(disabled(n) for n in candidates),f"Preview mutation is not disabled: {label}"
+
+def account_section(label):
+    tap_text("حساب")
+    wait_screen("حساب فروشنده")
+    scroll_to(label)
+    tap_text(label)
 
 def main():
     assert BUYER_APK.is_file(), f"Buyer APK not built: {BUYER_APK}"
@@ -221,21 +284,103 @@ def main():
     )
     assert "پیشخوان کسب‌وکار" not in ui
     tap_text("ورود آزمایشی فروشنده بدون پیامک")
-    ui = wait_screen("پیشخوان مدیریت حنا", "کسب‌وکار نمونه")
+    ui = wait_screen("پیشخوان فروشنده حنا", "کسب‌وکار نمونه", "پذیرش سفارش جدید")
     assert "فروشنده فعال" not in ui
-    assert "آمار عملیاتی" not in ui
     assert "فروشگاه واقعی" not in ui
-    # Preview survives an app restart without OTP and still has no seller data.
+    # Preview survives restart, then exercise the actual approved views fully offline.
     execute("adb", "shell", "am", "force-stop", seller_package)
     execute("adb", "shell", "monkey", "-p", seller_package, "1", timeout=60)
-    wait_screen("پیشخوان مدیریت حنا", "کسب‌وکار نمونه")
-    tap_text("حساب")
-    account_ui = wait_screen("حساب فروشنده", "حساب کسب‌وکار", "فروشگاه نمونه")
-    assert "فروشگاه واقعی" not in account_ui
+    wait_screen("پیشخوان فروشنده حنا", "کسب‌وکار نمونه")
+    execute("adb","shell","svc","wifi","disable")
+    execute("adb","shell","svc","data","disable")
+    try:
+        wait_screen("پذیرش سفارش جدید")
+        assert_disabled("توقف موقت سفارش‌های جدید")
+        screenshot("01-dashboard")
+        tap_text("سفارش‌ها")
+        wait_screen("سفارش‌های فروشگاه","کسب‌وکار نمونه")
+        scroll_to("دریافت PDF فاکتور")
+        assert_disabled("دریافت PDF فاکتور")
+        assert_disabled("شروع آماده‌سازی")
+        screenshot("02-orders")
+        # Switch modes uses approved orders/returns navigation.
+        tap_text("بازگشت")
+        tap_text("سفارش‌ها")
+        wait_screen("مرجوعی‌ها")
+        tap_text("مرجوعی‌ها")
+        wait_screen("کالای آسیب‌دیده")
+        assert_disabled("ثبت تماس اول")
+        screenshot("03-returns")
+        tap_text("کالاها")
+        wait_screen("کالاهای فروشگاه")
+        assert_disabled("ذخیره تغییرات")
+        screenshot("04-products")
+        scroll_to("مشخصات بسته‌بندی مونو")
+        tap_text("مشخصات بسته‌بندی مونو")
+        # The original closed button contains the title as a substring; require
+        # its expanded/reload control and actual loaded field, not that substring.
+        scroll_to("دریافت دوباره مشخصات بسته‌بندی")
+        scroll_to("تعداد کیسه")
+        screenshot("05-packaging-fields")
+        scroll_to("ذخیره مشخصات")
+        assert_disabled("ذخیره مشخصات")
+        screenshot("05-packaging")
+        # Open the approved catalog request form without access to photos or writes.
+        tap_text("خانه")
+        tap_text("کالاها")
+        scroll_to("کالای موردنظر در کتابخانه نیست؟")
+        tap_text("کالای موردنظر در کتابخانه نیست؟")
+        scroll_to("انتخاب عکس واقعی کالا")
+        assert_disabled("انتخاب عکس واقعی کالا")
+        assert_disabled("ارسال برای بررسی")
+        screenshot("06-catalog-request")
+        account_section("موجودی و دسترس‌پذیری")
+        wait_screen("موجودی و دسترس‌پذیری","پذیرش سفارش جدید")
+        assert_disabled("توقف موقت سفارش‌های جدید")
+        screenshot("07-inventory")
+        account_section("قیمت‌گذاری")
+        wait_screen("قیمت‌گذاری")
+        assert_disabled("ذخیره تغییرات")
+        screenshot("08-pricing")
+        account_section("تسویه‌حساب‌ها")
+        wait_screen("تسویه تجمیعی روزانه")
+        screenshot("09-settlements")
+        scroll_to("ریز فاکتورهای این تسویه")
+        tap_text("ریز فاکتورهای این تسویه")
+        assert_disabled("دریافت PDF فاکتور")
+        screenshot("10-payout-detail")
+        scroll_to("تأیید شرایط و نرخ قرارداد")
+        assert_disabled("تأیید شرایط و نرخ قرارداد")
+        screenshot("11-bnpl-contract")
+        account_section("گزارش‌ها")
+        wait_screen("گزارش‌ها")
+        scroll_to("فروش و سفارش‌ها")
+        screenshot("12-reports")
+        tap_text("اعلان‌ها")
+        wait_screen("اعلان‌ها","تغییر وضعیت سفارش")
+        assert_disabled("علامت‌گذاری به عنوان خوانده شده")
+        screenshot("13-notifications")
+        tap_text("حساب")
+        account_ui = wait_screen("حساب فروشنده", "حساب کسب‌وکار","فروشگاه نمونه حنا")
+        assert "فروشگاه واقعی" not in account_ui
+        screenshot("14-account")
+        account_section("اطلاعات کسب‌وکار")
+        wait_screen("اطلاعات کسب‌وکار","نام فروشگاه")
+        screenshot("15-business")
+        account_section("محدوده فعالیت")
+        wait_screen("محدوده فعالیت","استان")
+        screenshot("16-activity")
+        account_section("پشتیبانی")
+        wait_screen("پشتیبانی","تیکت جدید")
+        assert_disabled("ثبت تیکت")
+        screenshot("17-support")
+    finally:
+        execute("adb","shell","svc","wifi","enable",check=False)
+        execute("adb","shell","svc","data","enable",check=False)
 
     print(
         "PASS: separate seller APK installed, preview entry without OTP, "
-        "local persistence and account preview; no private data exposed",
+        "local persistence and approved seller views fully offline; mutations disabled",
         flush=True,
     )
 

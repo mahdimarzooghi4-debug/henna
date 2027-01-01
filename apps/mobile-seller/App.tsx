@@ -19,18 +19,20 @@ import { SellerProfileView } from "./src/seller-profile-view.tsx";
 import { sellerPendingStore } from "./src/seller-pending-store.ts";
 import { SellerCommerceClient } from "./src/seller-commerce.ts";
 import { SellerLiveOperations } from "./src/seller-live-operations.tsx";
+import {reviewCommerce,reviewSeller,reviewSellerActor} from "./src/seller-review-data.ts";
 import { figmaIcons } from "./src/figma-icons";
 
 const tokenKey = "hana.seller.session.v1";
 const previewKey = "hana.seller.preview.v1";
-const sellerPreviewAllowed = __DEV__ || process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true";
+const apiBase = process.env.EXPO_PUBLIC_HANA_API_BASE_URL;
+// A review APK is deliberately offline and never mixes preview with a configured API origin.
+const sellerPreviewAllowed = !apiBase && (__DEV__ || process.env.EXPO_PUBLIC_HANA_DEMO_LOGIN === "true");
 const secureOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const store = {
   read: () => SecureStore.getItemAsync(tokenKey, secureOptions),
   write: (token: string) => SecureStore.setItemAsync(tokenKey, token, secureOptions),
   remove: () => SecureStore.deleteItemAsync(tokenKey, secureOptions),
 };
-const apiBase = process.env.EXPO_PUBLIC_HANA_API_BASE_URL;
 const auth = new MobileAuthClient(apiBase, store, fetch, Date.now, __DEV__, "seller");
 const sellerAccess = new SellerAccessClient(apiBase, store, fetch, __DEV__);
 const pendingKey="hana.seller.pending-commerce.v1";
@@ -101,20 +103,19 @@ export default function App() {
   const tab=trail[trail.length-1],previewTab=previewTrail[previewTrail.length-1];
   const setTab=(next:SellerTab)=>setTrail(current=>navigateTrail(current,next));
   const setPreviewTab=(next:SellerTab)=>setPreviewTrail(current=>navigateTrail(current,next));
-  const [previewAction, setPreviewAction] = useState<string | null>(null);
-  const [previewActionValue, setPreviewActionValue] = useState("");
-  const [previewDiscountEnabled, setPreviewDiscountEnabled] = useState(false);
-  const [previewDiscountPercent, setPreviewDiscountPercent] = useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = useState("همه");
-  const [productCategoryFilter, setProductCategoryFilter] = useState("همه موارد");
-  const [productSearch, setProductSearch] = useState("");
+
+
+
+
+
+
+
   const epoch = useRef(0);
   const pending = useRef(false);
-  const canGoBack=gate.kind==="ready"?trail.length>1:gate.kind==="preview"?(previewTrail.length>1||!!previewAction):false;
+  const canGoBack=gate.kind==="ready"?trail.length>1:gate.kind==="preview"?previewTrail.length>1:false;
   function goBack(){
     setNotice("");
     if(gate.kind==="preview"){
-      if(previewAction){setPreviewAction(null);return;}
       setPreviewTrail(previousTrail);
     }else if(gate.kind==="ready")setTrail(previousTrail);
   }
@@ -125,7 +126,7 @@ export default function App() {
       return true;
     });
     return()=>subscription.remove();
-  },[gate.kind,canGoBack,previewAction,tab,previewTab]);
+  },[gate.kind,canGoBack,tab,previewTab]);
 
   async function refreshGate() {
     const current = ++epoch.current;
@@ -140,7 +141,7 @@ export default function App() {
         return;
       }
     }
-    if (sellerPreviewAllowed && !apiBase && Platform.OS === "web") {
+    if (sellerPreviewAllowed && !apiBase) {
       setGate({ kind: "guest" }); // Show the login screen and its explicit sample-entry button.
       return;
     }
@@ -223,7 +224,6 @@ export default function App() {
         await SecureStore.setItemAsync(previewKey, "v1", secureOptions);
       ++epoch.current;
       setPreviewTab("dashboard");
-      setPreviewAction(null);
       setGate({ kind: "preview" });
       setNotice("");
     } catch {
@@ -247,7 +247,6 @@ export default function App() {
         setGate({ kind: "guest" });
         setTab("dashboard");
         setPreviewTab("dashboard");
-        setPreviewAction(null);
         return;
       }
       const result = await auth.logout();
@@ -266,8 +265,8 @@ export default function App() {
       <Text style={styles.heading}>حساب فروشنده</Text>
       <View style={styles.panel}>
         <Text style={styles.kicker}>حساب کسب‌وکار</Text>
-        <Text style={styles.cardTitle}>{seller?.businessName ?? "فروشگاه نمونه"}</Text>
-        <Text style={styles.muted}>{seller?.storeName ?? "اطلاعات نمایشی برای پیش‌نمایش"}</Text>
+        <Text style={styles.cardTitle}>{seller?.businessName ?? reviewSeller.businessName}</Text>
+        <Text style={styles.muted}>{seller?.storeName ?? reviewSeller.storeName}</Text>
         {seller ? <>
           <Text style={styles.muted}>کد پیگیری: {seller.trackingCode}</Text>
           <Text style={styles.muted}>نوع فعالیت: {seller.offeringType === "GOOD" ? "فروش کالا" : seller.offeringType === "SERVICE" ? "ارائه خدمات" : "کالا و خدمات"}</Text>
@@ -288,7 +287,6 @@ export default function App() {
               accessibilityState={{ disabled: !enabled }}
               onPress={() => {
                 setNotice("");
-                setPreviewAction(null);
                 if (isPreview) setPreviewTab(section.tab);
                 else setTab(section.tab);
               }}>
@@ -298,7 +296,7 @@ export default function App() {
                 <Text style={styles.accountLabel}>{section.detail}</Text>
               </View>
               <Text style={enabled ? styles.accountLinkState : styles.accountLinkStateDisabled}>
-                {enabled ? "فعال" : "متصل نشده"}
+                {isPreview ? "نمونه" : enabled ? "فعال" : "متصل نشده"}
               </Text>
             </Pressable>;
           })}
@@ -312,116 +310,16 @@ export default function App() {
   }
 
   function previewPage() {
-    const demoOrders = [
-      { id: "HN-۴۰۹۱", title: "روغن آفتابگردان خالص ۱.۵ لیتری (نمونه)", price: "۱۴۲٬۰۰۰", status: "جدید", tone: "#F7ECE9" },
-      { id: "HN-۴۰۹۰", title: "پنیر سفید ایرانی ممتاز ۴۰۰ گرم (نمونه)", price: "۴۶۰٬۰۰۰", status: "در حال آماده‌سازی", tone: "#F5F1EB" },
-      { id: "HN-۴۰۸۹", title: "برنج هاشمی درجه یک · ۵ کیلوگرم", price: "۸۹٬۰۰۰", status: "تأیید شده", tone: "#F7ECE9" },
-      { id: "HN-۴۰۸۸", title: "عسل طبیعی چندگیاه · ۹۰۰ گرم", price: "۳۱۰٬۰۰۰", status: "آماده تحویل / ارسال", tone: "#EAF3EC" },
-      { id: "HN-۴۰۸۷", title: "خرمای مضافتی بم · ۷۰۰ گرم", price: "۵۵٬۰۰۰", status: "تکمیل شده", tone: "#EAF3EC" },
-      { id: "HN-۴۰۸۶", title: "روغن زیتون فرابکر (نمونه)", price: "۹۸٬۰۰۰", status: "لغو شده", tone: "#F2ECE8" },
-    ];
-    const products = [
-      { title: "ماست سون کاله ۹۰۰ گرم", code: "کد کالا: ۱۰۰۲۴", category: "لبنیات", price: "۸۸٬۰۰۰", stock: "۴۵ عدد", status: "فعال", tone: "#EAF3EC", image: require("./assets/figma-261-3/imgRectangle.jpg") },
-      { title: "پنیر سفید ایرانی ممتاز هزار گرمی", code: "کد کالا: ۱۰۰۱۸", category: "لبنیات", price: "۵۴٬۰۰۰", stock: "۲ عدد", status: "رو به اتمام", tone: "#FFF3D4", image: require("./assets/figma-261-3/imgRectangle1.jpg") },
-      { title: "روغن زیتون فرابکر", code: "کد کالا: ۱۰۰۳۱", category: "روغن و خواربار", price: "۴۸۵٬۰۰۰", stock: "۲۴ عدد", status: "فعال", tone: "#EAF3EC", image: require("./assets/figma-261-3/imgRectangle.jpg") },
-      { title: "خرمای مضافتی بم", code: "کد کالا: ۱۰۰۴۰", category: "خشکبار", price: "۳۷۵٬۰۰۰", stock: "۰ عدد", status: "ناموجود", tone: "#F7ECE9", image: require("./assets/figma-261-3/imgRectangle1.jpg") },
-    ];
-    const orderFilters = ["همه", "جدید", "تأیید شده", "در حال آماده‌سازی", "آماده تحویل / ارسال", "تکمیل شده", "لغو شده"];
-    const visibleOrders = orderStatusFilter === "همه"
-      ? demoOrders
-      : demoOrders.filter(order => order.status === orderStatusFilter);
-    const productFilters = ["همه موارد", "لبنیات", "سایر دسته‌بندی‌ها"];
-    const visibleProducts = products.filter(item => {
-      const matchesCategory = productCategoryFilter === "همه موارد"
-        || (productCategoryFilter === "لبنیات" ? item.category === "لبنیات" : item.category !== "لبنیات");
-      return matchesCategory && item.title.includes(productSearch.trim());
-    });
-    const nav = (next: typeof previewTab) => { setPreviewAction(null); setPreviewTab(next); setNotice(""); };
-    const openAction = (action: string, value = "") => {
-      setPreviewAction(action);
-      setPreviewActionValue(value);
-      setPreviewDiscountEnabled(false);
-      setPreviewDiscountPercent("");
-      setNotice("");
-    };
-    const selectedOrder = previewAction?.startsWith("order:")
-      ? demoOrders.find(order => order.id === previewAction.slice(6)) : undefined;
-    const selectedProduct = previewAction?.startsWith("product:") || previewAction?.startsWith("stock:") || previewAction?.startsWith("price:")
-      ? products.find(item => item.code === previewAction.slice(previewAction.indexOf(":") + 1)) : undefined;
-    const actionTitle = previewAction === "add" ? "افزودن کالای جدید"
-      : previewAction?.startsWith("order:") ? `سفارش ${selectedOrder?.id ?? ""}`
-      : previewAction?.startsWith("product:") ? `ویرایش کالا · ${selectedProduct?.title ?? ""}`
-      : previewAction?.startsWith("stock:") ? `تغییر موجودی · ${selectedProduct?.title ?? ""}`
-      : previewAction?.startsWith("price:") ? `ویرایش قیمت · ${selectedProduct?.title ?? ""}` : "";
     return <>
-      <ScrollView key={previewTab+":"+(previewAction??"")} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        <View style={styles.figmaScreen}>
-          <Text style={styles.previewLabel}>کسب‌وکار نمونه · پیش‌نمایش فقط‌خواندنی</Text>
-          {previewAction ? <View style={styles.previewActionPage}>
-            <Pressable style={styles.smallAction} onPress={() => setPreviewAction(null)}><Text style={styles.smallActionText}>‹  بازگشت</Text></Pressable>
-            <View style={styles.accountCard}>
-              <Text style={styles.sectionTitle}>{actionTitle}</Text>
-              {selectedOrder ? <>
-                <Text style={styles.accountValue}>وضعیت: {selectedOrder.status}</Text>
-                <Text style={styles.accountValue}>مبلغ: {selectedOrder.price} تومان</Text>
-                <Text style={styles.accountValue}>اقلام: ۲ کالا · تحویل حضوری</Text>
-                <Text style={styles.infoText}>این سفارش اطلاعات نمونهٔ پیش‌نمایش است.</Text>
-              </> : <>
-                <Text style={styles.infoText}>{selectedProduct ? `${selectedProduct.code} · ${selectedProduct.category}` : "فرم مصوب برای بازبینی نمایش داده می‌شود؛ ثبت کالا و تغییر واقعی در پیش‌نمایش انجام نمی‌شود."}</Text>
-                {previewAction !== "add" && selectedProduct ? <Text style={styles.accountValue}>مقدار فعلی: {previewAction.startsWith("stock:") ? selectedProduct.stock : `${selectedProduct.price} تومان`}</Text> : null}
-                <TextInput value={previewActionValue} editable={false} onChangeText={setPreviewActionValue} keyboardType={previewAction?.startsWith("price:") || previewAction?.startsWith("stock:") ? "number-pad" : "default"} placeholder={previewAction?.startsWith("stock:") ? "موجودی جدید" : previewAction?.startsWith("price:") ? "قیمت اصلی (تومان)" : previewAction === "add" ? "نام کالا" : "نام کالا یا مقدار جدید"} placeholderTextColor="#827970" style={styles.previewActionInput} />
-                {previewAction?.startsWith("price:") ? <>
-                  <Pressable style={styles.discountToggle} disabled accessibilityRole="checkbox" accessibilityState={{ checked: previewDiscountEnabled,disabled:true }}>
-                    <View style={[styles.discountCheckbox, previewDiscountEnabled && styles.discountCheckboxActive]}>{previewDiscountEnabled ? <Text style={styles.discountCheck}>✓</Text> : null}</View>
-                    <Text style={styles.discountToggleText}>اعمال تخفیف برای این کالا</Text>
-                  </Pressable>
-                  {previewDiscountEnabled ? <>
-                    <TextInput value={previewDiscountPercent} onChangeText={value => setPreviewDiscountPercent(value.replace(/[^۰-۹0-9]/g, ""))} keyboardType="number-pad" placeholder="درصد تخفیف (مثلاً ۱۰)" placeholderTextColor="#827970" style={styles.previewActionInput} />
-                    <View style={styles.discountSummary}>
-                      <Text style={styles.discountSummaryText}>قیمت پس از تخفیف: {faNumber(Math.round(parseFaNumber(previewActionValue) * (1 - Math.min(100, parseFaNumber(previewDiscountPercent)) / 100)))} تومان</Text>
-                    </View>
-                  </> : null}
-                </> : null}
-                {previewAction === "add" ? <TextInput placeholder="قیمت (تومان)" editable={false} placeholderTextColor="#827970" style={styles.previewActionInput} /> : null}
-              </>}
-              <Pressable style={[styles.figmaPrimaryButton,!selectedOrder&&{opacity:.45}]} disabled={!selectedOrder} accessibilityRole="button" accessibilityState={{disabled:!selectedOrder}} onPress={()=>{if(selectedOrder)setPreviewAction(null);}}><Text style={styles.primaryActionText}>{selectedOrder?"بستن جزئیات":"ثبت در پیش‌نمایش (غیرفعال)"}</Text></Pressable>
-              {notice ? <Text style={styles.infoText}>{notice}</Text> : null}
-            </View>
-          </View> : null}
-          {!previewAction && previewTab === "dashboard" && <>
-            <View style={styles.metricGrid}>{[["سفارش‌های جدید", "۴ سفارش نمونه", "dashboardOrders", "#B94D35"], ["سفارش‌های در حال انجام", "۸ سفارش نمونه", "dashboardProgress", "#C98543"], ["موارد نیازمند رسیدگی", "۳ مورد نمونه", "dashboardAlert", "#B94D35"], ["کالاهای فعال", "۱۴۲ مورد نمونه", "dashboardProducts", "#204B43"]].map(([label, value, icon, color]) => <View key={label} style={styles.metricCard}><View style={styles.metricCaption}><View style={[styles.metricIcon, { backgroundColor: `${color}18` }]}><FigmaIcon name={icon as FigmaIconName} size={18} color={color} /></View><Text style={[styles.metricValue, { color }]}>{value.split(" ")[0]}</Text></View><Text style={styles.metricLabel}>{label}</Text></View>)}</View>
-            <View style={styles.quickPanel}><Text style={styles.sectionTitle}>دسترسی سریع عملیاتی</Text><View style={styles.quickGrid}><Pressable style={styles.quickTileAccent} onPress={() => openAction("add")}><View style={styles.quickTileContent}><FigmaIcon name="plus" size={14} color="#B5523B"/><Text style={styles.quickTileAccentText}>افزودن کالا</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("inventory")}><View style={styles.quickTileContent}><FigmaIcon name="quickInventory" size={14}/><Text style={styles.quickTileText}>مدیریت موجودی</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("pricing")}><View style={styles.quickTileContent}><FigmaIcon name="price" size={14}/><Text style={styles.quickTileText}>ویرایش قیمت‌ها</Text></View></Pressable><Pressable style={styles.quickTile} onPress={() => nav("orders")}><View style={styles.quickTileContent}><FigmaIcon name="orderAction" size={14}/><Text style={styles.quickTileText}>مشاهده سفارش‌ها</Text></View></Pressable></View></View>
-            <Text style={styles.sectionTitle}>هشدارهای موجودی / دسترس‌پذیری</Text>
-            {[["روغن آفتابگردان خالص ۱.۵ لیتری (نمونه)", "اتمام موجودی", "#F7ECE9", "#B94D35"], ["پنیر سفید ایرانی ممتاز ۴۰۰ گرم (نمونه)", "رو به اتمام", "#FFF3D4", "#9B6A12"]].map(([name, status, bg, color]) => <Pressable key={name} onPress={() => nav("inventory")} style={styles.stockAlert}><Text style={[styles.stockStatus, { backgroundColor: bg, color }]}>{status}</Text><Text style={styles.stockName}>{name}</Text></Pressable>)}
-          </>}
-          {!previewAction && previewTab === "orders" && <>
-            <View style={styles.filterRow} accessibilityRole="tablist">{orderFilters.map(filter => <Pressable key={filter} onPress={() => setOrderStatusFilter(filter)} accessibilityRole="tab" accessibilityState={{ selected: orderStatusFilter === filter }} style={orderStatusFilter === filter ? styles.filterActive : styles.filterItem}><Text style={orderStatusFilter === filter ? styles.filterActiveText : styles.filterText}>{filter}</Text></Pressable>)}</View>
-            {visibleOrders.map(order => <View key={order.id} style={styles.figmaOrder}><View style={styles.figmaOrderHead}><Text style={[styles.orderState, { backgroundColor: order.tone }]}>{order.status}</Text><Text style={styles.previewOrderId}>شماره سفارش: {order.id}</Text></View><View style={styles.figmaDivider}/><Text style={styles.figmaOrderMeta}>زمان ثبت: امروز · {order.id === "HN-۴۰۹۱" ? "۱۰:۲۵" : order.id === "HN-۴۰۹۰" ? "۱۰:۰۶" : "۰۹:۱۵"}</Text><Text style={styles.figmaOrderMeta}>تعداد اقلام: {faNumber(2)} قلم</Text><Text style={styles.figmaOrderMeta}>شیوه تحویل / ارسال: تحویل حضوری</Text><View style={styles.figmaOrderFoot}><Text style={styles.figmaOrderTotal}>مبلغ: {order.price} تومان</Text><Pressable style={styles.figmaSmallButton} onPress={() => openAction(`order:${order.id}`)}><Text style={styles.figmaSmallButtonText}>{"مشاهده"}</Text></Pressable></View></View>)}
-          </>}
-          {!previewAction && previewTab === "products" && <>
-            <View style={styles.searchBox}><TextInput value={productSearch} onChangeText={setProductSearch} placeholder="جستجو در کالاها..." placeholderTextColor="#827970" style={styles.productSearchInput}/><FigmaIcon name="search" size={18}/></View>
-            <View style={styles.filterRow} accessibilityRole="tablist">{productFilters.map(filter => <Pressable key={filter} onPress={() => setProductCategoryFilter(filter)} accessibilityRole="tab" accessibilityState={{ selected: productCategoryFilter === filter }} style={productCategoryFilter === filter ? styles.filterActive : styles.filterItem}><Text style={productCategoryFilter === filter ? styles.filterActiveText : styles.filterText}>{filter}</Text></Pressable>)}</View>
-            {visibleProducts.map(item => <View key={item.code} style={styles.figmaProduct}><Image source={item.image} style={styles.figmaProductImage} resizeMode="cover"/><View style={styles.productInfo}><View style={styles.productNameRow}><Text style={styles.productName}>{item.title}</Text><Text style={[styles.productStatus, { backgroundColor: item.tone }]}>{item.status}</Text></View><Text style={styles.previewOrderDate}>دسته‌بندی: {item.category} · موجودی: {item.stock}</Text><Text style={styles.productPrice}>{item.price} تومان</Text></View><Pressable style={styles.editProduct} onPress={() => openAction(`product:${item.code}`, item.title)}><FigmaIcon name="edit" size={15} color="#2D2D2D"/></Pressable></View>)}
-            <Pressable style={styles.figmaPrimaryButton} onPress={() => openAction("add")}><Text style={styles.primaryActionText}>＋  افزودن کالای جدید</Text></Pressable>
-          </>}
-          {!previewAction && (previewTab === "inventory" || previewTab === "pricing") && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>{previewTab==="inventory"?"موجودی کالاها":"قیمت‌گذاری کالاها"}</Text><Text style={styles.infoText}>مقادیر برای نمایش رابط کاربری نمونه هستند.</Text></View>{products.map(item => <View key={item.code} style={styles.inventoryCard}><View style={styles.inventoryHead}><Text style={styles.productStatus}>{item.stock}</Text><Text style={styles.productName}>{item.title}</Text></View><Text style={styles.previewOrderDate}>{item.code} · قیمت فعلی: {item.price} تومان</Text><View style={styles.inventoryActions}>{previewTab==="inventory"&&<Pressable style={styles.smallAction} onPress={() => openAction(`stock:${item.code}`, item.stock.replace(/[^۰-۹]/g, ""))}><Text style={styles.smallActionText}>تغییر موجودی</Text></Pressable>}{previewTab==="pricing"&&<Pressable style={styles.smallAction} onPress={() => openAction(`price:${item.code}`, item.price)}><Text style={styles.smallActionText}>ویرایش قیمت</Text></Pressable>}</View></View>)}</>}
-          {!previewAction && previewTab === "settlements" && <><View style={styles.accountCard}><Text style={styles.sectionTitle}>خلاصهٔ مالی</Text></View>{[["در انتظار تسویه", "۱۸٬۴۰۰٬۰۰۰ تومان"], ["تسویه‌شده", "۱۰۶٬۴۶۰٬۰۰۰ تومان"], ["سفارش‌های تکمیل‌شده", "۲۳ سفارش"]].map(([label, value]) => <View key={label} style={styles.financeRow}><Text style={styles.financeValue}>{value}</Text><Text style={styles.productName}>{label}</Text></View>)}</>}
-          {!previewAction && previewTab === "notifications" && <>{[["سفارش جدید دریافت شد", "سفارش HN-۴۰۹۱ ثبت شده و در انتظار تأیید شماست.", "۱۰:۲۵", "#F7ECE9"], ["موجودی کالا رو به اتمام است", "موجودی پنیر سفید به ۲ عدد رسیده است.", "دیروز · ۱۷:۴۰", "#FFF3D4"], ["تسویه نمونه", "این مبلغ صرفاً اطلاعات فرضی است؛ واریز واقعی انجام نشده.", "دیروز · ۱۲:۱۵", "#EAF3EC"]].map(([heading, body, time, color]) => <View key={heading} style={styles.notificationCard}><View style={[styles.notificationIcon, { backgroundColor: color }]}><Text style={styles.quickActionIcon}>•</Text></View><View style={styles.notificationContent}><Text style={styles.productName}>{heading}</Text><Text style={styles.infoText}>{body}</Text><Text style={styles.previewOrderDate}>{time}</Text></View></View>)}</>}
-          {!previewAction && previewTab === "reports" && <>
-            <View style={styles.accountCard}><Text style={styles.sectionTitle}>گزارش عملیاتی فروشگاه</Text><Text style={styles.infoText}>ارقام زیر فقط برای نمایش پیش‌نمایش هستند.</Text></View>
-            {[["سفارش‌های تکمیل‌شده", "۲۳ سفارش"], ["فروش ناخالص نمونه", "۱۲۴٬۸۶۰٬۰۰۰ تومان"], ["میانگین مبلغ سفارش", "۵۴۲٬۰۰۰ تومان"]].map(([label, value]) => <View key={label} style={styles.financeRow}><Text style={styles.financeValue}>{value}</Text><Text style={styles.productName}>{label}</Text></View>)}
-          </>}
-          {!previewAction && previewTab === "business" && <View style={styles.accountCard}><Text style={styles.sectionTitle}>اطلاعات کسب‌وکار</Text><Text style={styles.accountValue}>نام فروشگاه: فروشگاه نمونه</Text><Text style={styles.accountValue}>نام کسب‌وکار: کسب‌وکار نمونه</Text><Text style={styles.accountValue}>وضعیت ثبت: نمونه</Text><Text style={styles.infoText}>اطلاعات هویتی واقعی در این پیش‌نمایش نمایش داده نمی‌شود.</Text></View>}
-          {!previewAction && previewTab === "activity" && <View style={styles.accountCard}><Text style={styles.sectionTitle}>محدوده فعالیت</Text><Text style={styles.accountValue}>شهر: تهران (نمونه)</Text><Text style={styles.accountValue}>محدوده ارسال: محدوده نمونه</Text><Text style={styles.infoText}>جزئیات محدوده در این پیش‌نمایش فقط نمونه است.</Text></View>}
-          {!previewAction && previewTab === "support" && <>
-            <View style={styles.accountCard}><Text style={styles.sectionTitle}>گفتگو و تیکت پشتیبانی</Text><Text style={styles.infoText}>فهرست زیر نمونه است و به تیکت واقعی دسترسی ندارد.</Text></View>
-            {[["پیگیری سفارش HN-۴۰۹۱", "در حال بررسی", "امروز · ۱۰:۳۰"], ["اصلاح اطلاعات کالا", "پاسخ داده شد", "دیروز · ۱۵:۲۰"]].map(([title, status, time]) => <View key={title} style={styles.notificationCard}><View style={styles.notificationContent}><Text style={styles.productName}>{title}</Text><Text style={styles.infoText}>{status}</Text><Text style={styles.previewOrderDate}>{time}</Text></View></View>)}
-          </>}
-          {!previewAction && previewTab === "account" && accountPage(true)}
-          {notice ? <Pressable onPress={() => setNotice("")} style={styles.noticeBox}><Text style={styles.noticeText}>{notice}  ×</Text></Pressable> : null}
+      <ScrollView key={previewTab} style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <View style={[styles.infoBanner,{marginHorizontal:16,marginTop:12}]}>
+          <Text style={styles.hint}>کسب‌وکار نمونه — صرفاً برای بازبینی؛ بدون اطلاعات، سفارش یا پرداخت واقعی.</Text>
         </View>
+        {previewTab === "account" ? accountPage(true) : previewTab === "business" || previewTab === "activity"
+          ? <SellerProfileView client={reviewCommerce} actor={reviewSellerActor} section={previewTab} onBack={goBack} onSupport={()=>setPreviewTab("support")}/>
+          : <SellerLiveOperations key={"review:"+previewTab} client={reviewCommerce} actor={reviewSellerActor} seller={reviewSeller} section={previewTab} onDenied={()=>setNotice("اطلاعات نمونه در دسترس نیست.")} onNavigate={setPreviewTab}/>}
       </ScrollView>
-      <SellerBottomNav tab={previewTab} onNavigate={nav}/>
+      <SellerBottomNav tab={previewTab} onNavigate={setPreviewTab}/>
     </>;
   }
 
@@ -432,7 +330,8 @@ export default function App() {
         <View style={styles.header}>
           <Image source={logo} style={styles.logo} resizeMode="contain" />
           <View style={styles.brand}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان مدیریت حنا", orders: "مدیریت سفارش‌ها", products: "کالاها", inventory: "موجودی کالاها", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{gate.kind === "preview" ? ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[previewTab] : ({ dashboard: "پیشخوان فروشنده حنا", orders: "سفارش‌های فروشگاه", products: "کالاهای فروشگاه", inventory: "موجودی و دسترس‌پذیری", pricing: "قیمت‌گذاری", settlements: "تسویه‌حساب‌ها", notifications: "اعلان‌ها", account: "حساب فروشنده", reports: "گزارش‌ها", business: "اطلاعات کسب‌وکار", activity: "محدوده فعالیت", support: "پشتیبانی" } as const)[tab]}</Text>
+          {gate.kind==="preview"&&<Text numberOfLines={1} style={styles.headerIdentity}>مدیر نمونه · مدیر فروشگاه</Text>}
           {gate.kind==="ready"&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.headerIdentity}>{gate.seller.displayName??"نام حساب ثبت نشده"} · {gate.seller.jobTitle??"حساب فروشنده"}</Text>}
           </View>
           {canGoBack&&<Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="بازگشت" style={styles.headerBack}><SvgXml xml={'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B5523B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'} width={21} height={21}/></Pressable>}

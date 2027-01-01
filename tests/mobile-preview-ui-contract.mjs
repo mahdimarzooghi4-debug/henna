@@ -30,12 +30,23 @@ test("seller preview never presents itself as authorized shop or shows private o
  assert.match(seller,/setGate\(\{ kind: "preview" \}\); \/\/ Deliberately no identity/);
  assert.match(seller,/gate\.kind === "preview"/);
  assert.match(seller,/این اطلاعات نمونه‌اند و وضعیت هویتی یا فروشندگی واقعی را نشان نمی‌دهند/);
- assert.match(seller,/فهرست زیر نمونه است و به تیکت واقعی دسترسی ندارد/);
- assert.match(seller,/پیش‌نمایش فقط‌خواندنی/);
- assert.match(seller,/disabled=\{!selectedOrder\} accessibilityRole="button"/);
+ assert.match(seller,/کسب‌وکار نمونه — صرفاً برای بازبینی؛ بدون اطلاعات، سفارش یا پرداخت واقعی/);
+ const preview=seller.slice(seller.indexOf("  function previewPage()"),seller.indexOf("  return <SafeAreaProvider>"));
+ assert.match(preview,/<SellerLiveOperations[^>]+client=\{reviewCommerce\}/);
+ assert.match(preview,/<SellerProfileView client=\{reviewCommerce\}/);
+ assert.match(preview,/<SellerBottomNav tab=\{previewTab\}/);
+ assert.doesNotMatch(preview,/fetch\(|auth\.|SecureStore|demoOrders/);
+ const local=readFileSync("apps/mobile-seller/src/seller-review-data.ts","utf8");
+ const ops=readFileSync("apps/mobile-seller/src/seller-live-operations.tsx","utf8");
+ assert.match(local,/class SellerReviewClient extends SellerCommerceClient/);
+ assert.match(local,/super\(undefined,/);
+ assert.match(local,/override async submit\(_command:SellerCommand\):Promise<never>\{deny\(\);\}/);
+ assert.match(ops,/const locked=client\.reviewOnly\|\|readLocked/);
+ assert.match(ops,/if\(client\.reviewOnly\|\|lock\.current/);
+ assert.match(seller,/const sellerPreviewAllowed = !apiBase &&/);
  assert.doesNotMatch(seller,/قیمت و تخفیف.*برای کالای نمونه ثبت شد/);
  assert.match(seller,/SecureStore\.deleteItemAsync\(previewKey/);
- // An explicit API origin allows OTP alongside the isolated developer preview.
+ // A configured origin is real-auth only; offline preview builds hide OTP.
  // Offline preview-only builds still hide real OTP controls.
  assert.match(seller,/\(!sellerPreviewAllowed \|\| !!apiBase\) && \(otpStep === "phone"/);
  assert.match(seller,/const apiBase = process\.env\.EXPO_PUBLIC_HANA_API_BASE_URL/);
