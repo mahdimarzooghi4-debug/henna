@@ -47,6 +47,19 @@ public sealed class HennaSpecialOfferContractTests
     }
 
     [Fact]
+    public void SpecialSellerSettlementIsNotAnAutomaticBankPayout()
+    {
+        var day=new DateOnly(2027,1,1);
+        var cutoff=SellerSettlementCycleEvidence.Cutoff(day);
+        var cycle=SellerSettlementCycleEvidence.Id(SellerSettlementCycleEvidence.CycleKind,SellerSettlementCycleEvidence.DateKey(day));
+        var settlement=new Settlement(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),1_000_000,0,0,
+            5_000,"v1",995_000,"FINANCE_REVIEW_REQUIRED",cutoff,300_000);
+        Assert.Empty(SellerDailyPayoutEngine.Prepare(day,cycle,cutoff,cutoff,[settlement],[]));
+        Assert.Throws<InvalidOperationException>(()=>SellerDailyPayoutEngine.Prepare(day,cycle,cutoff,cutoff,
+            [settlement with{State="READY_FOR_BANK_TRANSFER"}],[]));
+    }
+
+    [Fact]
     public void CommercialPriceDifferenceIsIndependentOfCustomerCreditAndRejectsOverlappingApprovedOffers()
     {
         var now=DateTimeOffset.UtcNow;
