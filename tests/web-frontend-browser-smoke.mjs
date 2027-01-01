@@ -819,7 +819,7 @@ async function main() {
   assert.equal(await otherTab.locator(".seller-panel-denied").count(), 0);
 
   await otherTab.reload();
-  await otherTab.getByText("کد پیگیری: HNA-A1B2C3D4E5F60718", {
+  await otherTab.getByText("کد پیگیری: HNA-A۱B۲C۳D۴E۵F۶۰۷۱۸", {
     exact: true,
   }).waitFor();
 

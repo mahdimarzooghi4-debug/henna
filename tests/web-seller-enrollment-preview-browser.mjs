@@ -29,7 +29,7 @@ try {
   await page.getByRole("button", { name: "دریافت کد تأیید (نمونه)" }).click();
   await page.locator("#preview-seller-otp").fill("۱۲۳۴۵۵");
   await page.getByRole("button", { name: "ورود و ادامه" }).click();
-  await page.getByRole("alert").waitFor();
+  await page.locator(".form-status--error[role=alert]").waitFor();
   await page.locator("#preview-seller-otp").fill("۱۲۳۴۵۶");
   await page.getByRole("button", { name: "ورود و ادامه" }).click();
   assert.equal(await page.locator("#preview-verified-phone").inputValue(), "۰۹۰۰۰۰۰۰۰۰۰");
@@ -56,7 +56,7 @@ try {
     assert.equal(await page.locator("[aria-current=step]").count(), 1);
   }
   await page.getByRole("heading", { name: "درخواست نمونه ثبت شد" }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "مشاهده پنل فروشگاه نمونه (نمایشی)" }).getAttribute("href"), "/seller?mode=preview");
+  assert.equal(await page.getByRole("link", { name: "مشاهده پنل نمونه فروشنده" }).getAttribute("href"), "/seller?mode=preview");
   assert.equal(apiCount, 0, "preview must never use real APIs");
   assert.deepEqual(errors, []);
   const storage = await page.evaluate(() => ({ session: sessionStorage.length, local: localStorage.length }));

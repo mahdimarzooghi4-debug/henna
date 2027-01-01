@@ -142,7 +142,7 @@ export function RegistrationPreview() {
             {stage === 8 && <div className="seller-review__card" role="status">
               <h3>درخواست نمونه ثبت شد</h3>
               <p>این صرفاً نمایش وضعیت است؛ هیچ درخواست واقعی برای فروشندگی ارسال نشده و هیچ حسابی فعال نشده است.</p>
-              <Link href="/seller?mode=preview" className="primary-button">مشاهده پنل فروشگاه نمونه (نمایشی)</Link>
+              <Link className="primary-button" href="/seller?mode=preview">مشاهده پنل نمونه فروشنده</Link>
             </div>}
           </div>
           {error && <p role="alert" className="form-status form-status--error">{error}</p>}
