@@ -24,12 +24,34 @@ public sealed class HennaSpecialOfferContractTests
     }
 
     [Fact]
+    public void ApprovedSpecialPriceRequiresIndependentFundingAndExactCommercialRevision()
+    {
+        var now=DateTimeOffset.UtcNow;
+        var plan=Approved(now);
+        var term=plan.Terms.Single();
+        var offer=new Offer(term.OfferId,term.SellerId,term.ProductId,Guid.NewGuid(),term.RegularUnitPriceRial,5,3,true,term.OfferVersion);
+        var evidence=new VerifiedHennaCommercialFunding(Guid.NewGuid(),plan.PlanId,plan.Id,plan.BudgetRial,now.AddMinutes(-1),now.AddMinutes(1));
+        Assert.True(HennaSpecialPricing.ValidFunding(plan,evidence,now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,null,now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,evidence with{PlanVersionId=Guid.NewGuid()},now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,evidence with{ExclusivelyAllocatedRial=plan.BudgetRial-1},now));
+        var priced=HennaSpecialPricing.Price(offer,2,7,plan,evidence,[],now);
+        Assert.Equal(700_000,priced.UnitPriceRial);
+        Assert.Equal(plan.Id,priced.SpecialPlanVersionId);
+        Assert.Equal(evidence.EvidenceId,priced.SpecialFundingEvidenceId);
+        Assert.Equal(offer.Version,priced.OfferVersion);
+        Assert.Equal(term.OfferVersion,priced.SpecialCommercialVersion);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer,3,7,plan,evidence,[],now).UnitPriceRial);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer with{CommercialVersion=3},1,7,plan,evidence,[],now).UnitPriceRial);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer,1,7,plan,evidence with{ExpiresAtUtc=now},[],now).UnitPriceRial);
+    }
+
+    [Fact]
     public void CommercialPriceDifferenceIsIndependentOfCustomerCreditAndRejectsOverlappingApprovedOffers()
     {
         var now=DateTimeOffset.UtcNow;
         var plan=Approved(now);
         HennaSpecialOfferContract.Validate(plan);
-        Assert.False(HennaSpecialOfferContract.OperationallyAvailable);
         Assert.Equal(300_000L,plan.Terms[0].UnitDifferenceRial);
         var overlapping=plan with{Id=Guid.NewGuid(),PlanId=Guid.NewGuid()};
         Assert.Throws<CommerceConflict>(()=>HennaSpecialOfferContract.EnsureNoOverlap(overlapping,[plan]));

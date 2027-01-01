@@ -15,7 +15,7 @@ namespace Hana.Infrastructure.Commerce;
 public sealed record SupportOrderShipping(Guid OrderId,string OrderState,bool IsPickup,bool Terminal=false);
 public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalogDbContext catalog,HanaSellerDbContext sellers,
  HanaGeographyDbContext geography,HanaIdentityDbContext identity,RoleAuthorizationService roles,IClock clock,
- IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null,ISponsoredBnplProviderReadiness? sponsoredBnplReadiness=null)
+ IAllocationRuntimeProfileProvider allocationRuntimeProfile,IExternalIbanOwnershipVerifier? ibanVerifier=null,InvoiceIssuerOptions? invoiceIssuer=null,Hana.Infrastructure.Organization.OrganizationRecipientCryptography? recipientCrypto=null,ISponsoredBnplProviderReadiness? sponsoredBnplReadiness=null,IHennaCommercialFundingVerifier? hennaCommercialFunding=null)
 {
  private Guid transactionActor,transactionCommand;
  private InvoiceIssuerOptions? InvoiceIssuerProfile=>invoiceIssuer;
@@ -140,6 +140,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // Transactional outbox/audit event. Delivery integrations consume it later; not an SMS sent flag.
   db.Journal.Add(new(){Id=Guid.NewGuid(),ActorId=actor,CommandId=command,ResourceId=action=="REVIEW_CATALOG_REQUEST"?Id(input,"requestId"):action=="CREATE_MANUAL_ORGANIZATION_ONBOARDING"?JsonSerializer.Deserialize<JsonElement>(json).GetProperty("onboardingId").GetGuid():action is "UPDATE_ORGANIZATION_LEAD" or "CREATE_ORGANIZATION_FROM_LEAD" or "OPEN_ORGANIZATION_ONBOARDING"?Id(input,"leadId"):action.Contains("ORGANIZATION_ONBOARDING")?Id(input,"onboardingId"):action is "SET_WORKFORCE_ACCESS" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION"?Id(input,"accountId"):action=="DECIDE_BUYER_RESTRICTION"?Id(input,"requestId"):command,Event=action,Body=JsonSerializer.Serialize(new{actorRole,input=action.Contains("ORGANIZATION_ONBOARDING")||action=="UPDATE_ORGANIZATION_LEAD"||action is "SAVE_INVOICE_ISSUER" or "SET_WORKFORCE_PROFILE_ACCESS" or "REQUEST_BUYER_RESTRICTION" or "DECIDE_BUYER_RESTRICTION" or "SAVE_EVIDENCE" or "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "SELLER_CATALOG_REQUEST" or "REVIEW_CATALOG_REQUEST" or "SAVE_BUYER_NAME" or "SAVE_BUYER_COMPANY" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "REPLY_ORGANIZATION_TICKET"?JsonSerializer.SerializeToElement(new{contentOmitted=true}):input,result}),CreatedAtUtc=clock.UtcNow});
   await db.SaveChangesAsync(ct);
+  if(action=="PLACE_ORDER"&&result is Order placed)await ReserveSpecialPlacement(await Get<Quote>(Id(input,"quoteId"),"QUOTE",ct),placed,ct);
   if(action=="SELLER_ORDER_STATE"&&result is Order cancelled&&cancelled.State=="CANCELLED"&&cancelled.CancelledBy=="SELLER")
    await CouponConsumptionLedger.RecordSellerCancellationAsync(db,actor,command,cancelled.Id,clock.UtcNow,ct);
   await tx.CommitAsync(ct);return JsonSerializer.Deserialize<JsonElement>(json);
@@ -254,7 +255,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var old=existing.SingleOrDefault(o=>o.SellerId==actor&&o.ProductId==product.Id);
   if(old!=null&&(old.Id!=offerId||old.Version!=Count(x,"expectedVersion",0,int.MaxValue)))throw new CommerceConflict("OFFER_VERSION_CHANGED");
   if(old==null&&Count(x,"expectedVersion",0,int.MaxValue)!=0)throw new CommerceConflict("OFFER_VERSION_CHANGED");
-  var offer=new Offer(offerId,actor,product.Id,product.CategoryId,Money(x,"priceRial"),Count(x,"stock",0,1000000),checked((old?.Version??0)+1),true);
+  var offer=new Offer(offerId,actor,product.Id,product.CategoryId,Money(x,"priceRial"),Count(x,"stock",0,1000000),checked((old?.Version??0)+1),true,checked((old?.Version??0)+1));
   await Put(offer.Id,actor,"OFFER",offer,ct);return offer;
  }
  private async Task<object> SaveMonoPackagingProfile(Guid actor,JsonElement x,CancellationToken ct) {
@@ -404,11 +405,12 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var stores=await sellers.RegistrationDrafts.AsNoTracking().Where(s=>active.Contains(s.AccountId)&&s.ActivityCityId==address.CityId&&s.OfferingType!=null&&(s.OfferingType=="GOOD"||s.OfferingType=="BOTH")).ToListAsync(ct);
   foreach(var store in stores) {
    var distance=NearbyDistance(address,store);if(distance is null)continue;
-   var seller=store.AccountId;var available=new List<QuoteItem>();var missing=new List<CartItem>();
+   var seller=store.AccountId;var selectedOffers=new List<(Offer Offer,int Quantity,int CatalogRevision)>();var missing=new List<CartItem>();
    foreach(var item in cart.Items) {
     var offer=offers.SingleOrDefault(o=>o.SellerId==seller&&o.ProductId==item.ProductId&&o.Published&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category==o.CategoryId);
-    if(offer==null)missing.Add(item);else available.Add(new(offer.Id,offer.ProductId,item.Quantity,offer.PriceRial,offer.Version,products[item.ProductId].Revision));
+    if(offer==null)missing.Add(item);else selectedOffers.Add((offer,item.Quantity,products[item.ProductId].Revision));
    }
+   var available=(await SpecialPrices(selectedOffers,ct)).ToList();
    var substitutes=Suggest(seller,cart,missing,offers,groups,products);
    if(available.Count>0||substitutes.Count>0)result.Add((missing.Count,store.Pickup==true,seller,new{sellerId=seller,storeName=store.BusinessName??store.StoreName,available,unavailable=missing,
        distanceMeters=(int)Math.Floor(distance.Value),pickupAvailable=store.Pickup==true,deliveryAvailable=false,substitutes,
@@ -425,10 +427,11 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var mode=Text(x,"fulfillmentMode");if(mode!="PICKUP")throw new CommerceConflict("DELIVERY_INTEGRATION_UNCONFIGURED");
   await RequireBuyerName(actor,ct);
   var company=purchase=="LEGAL"?await RequireBuyerCompany(actor,ct):null;
-  var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller&&o.Published).ToList();var items=new List<QuoteItem>();var missing=new List<CartItem>();
+  var cart=await Owned<Cart>(actor,"CART",ct)??throw new CommerceConflict("CART_EMPTY");var offers=(await All<Offer>("OFFER",ct)).Where(o=>o.SellerId==seller&&o.Published).ToList();var selectedOffers=new List<(Offer Offer,int Quantity,int CatalogRevision)>();var missing=new List<CartItem>();
   var productIds=cart.Items.Select(i=>i.ProductId).ToArray();
   var categories=await catalog.Products.AsNoTracking().Where(p=>productIds.Contains(p.Id)&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good&&p.Category.State==PublicationStates.Published).ToDictionaryAsync(p=>p.Id,p=>new{p.CategoryId,p.Revision},ct);
-  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category.CategoryId==o.CategoryId);if(o==null)missing.Add(item);else items.Add(new(o.Id,o.ProductId,item.Quantity,o.PriceRial,o.Version,categories[item.ProductId].Revision));}
+  foreach(var item in cart.Items) {var o=offers.SingleOrDefault(o=>o.ProductId==item.ProductId&&o.Stock>=item.Quantity&&categories.TryGetValue(item.ProductId,out var category)&&category.CategoryId==o.CategoryId);if(o==null)missing.Add(item);else selectedOffers.Add((o,item.Quantity,categories[item.ProductId].Revision));}
+  var items=(await SpecialPrices(selectedOffers,ct)).ToList();
   if(items.Count==0)throw new CommerceConflict("NO_AVAILABLE_ITEMS");var total=items.Aggregate(0L,(n,i)=>checked(n+checked(i.UnitPriceRial*i.Quantity)));
   var q=new Quote(Guid.NewGuid(),actor,seller,address.Id,purchase,mode,items,missing,total,clock.UtcNow.AddMinutes(5),false,address,cart.Version,company?.Version,availability.Version);await Put(q.Id,actor,"QUOTE",q,ct);return q;
  }
@@ -517,12 +520,16 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(address.BuyerId!=actor||(q.AddressSnapshot is null||(q.AddressSnapshot with{IsDefault=false})!=(address with{IsDefault=false}))||currentCart is null||q.CartVersion!=currentCart.Version)throw new CommerceConflict("QUOTE_CHANGED");
   var store=await sellers.RegistrationDrafts.AsNoTracking().SingleAsync(s=>s.AccountId==q.SellerId,ct);if(store.Pickup!=true||NearbyDistance(address,store) is null)throw new CommerceConflict("PICKUP_COVERAGE_UNAVAILABLE");
   var productNames=new Dictionary<Guid,string>();var actual=new List<(QuoteItem Item,Offer Offer)>();foreach(var item in q.Items){
-   var offer=await Get<Offer>(item.OfferId,"OFFER",ct);if(!offer.Published||offer.SellerId!=q.SellerId||offer.ProductId!=item.ProductId||offer.Version!=item.OfferVersion||offer.PriceRial!=item.UnitPriceRial||offer.Stock<item.Quantity)throw new CommerceConflict("QUOTE_CHANGED");
+   var offer=await Get<Offer>(item.OfferId,"OFFER",ct);if(!offer.Published||offer.SellerId!=q.SellerId||offer.ProductId!=item.ProductId||offer.Version!=item.OfferVersion||offer.Stock<item.Quantity)throw new CommerceConflict("QUOTE_CHANGED");
    var product=await catalog.Products.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==item.ProductId&&p.State==PublicationStates.Published&&p.Kind==CatalogProductKinds.Good,ct)??throw new CommerceConflict("PRODUCT_NOT_PUBLISHED");
    if(!await catalog.Categories.AnyAsync(c=>c.Id==product.CategoryId&&c.State==PublicationStates.Published,ct)||product.CategoryId!=offer.CategoryId)throw new CommerceConflict("CATEGORY_NOT_PUBLISHED");
    if(item.CatalogRevision!=product.Revision)throw new CommerceConflict("QUOTE_CHANGED");
    productNames[item.ProductId]=product.Name;actual.Add((item,offer));
   }
+  // Requote every selected line against the same funded, approved plan and exact
+  // current offer. Disabling/expiry/cap exhaustion requires explicit fresh quote.
+  var verifiedPrices=await SpecialPrices(actual.Select(a=>(a.Offer,a.Item.Quantity,a.Item.CatalogRevision)).ToArray(),ct);
+  if(!verifiedPrices.SequenceEqual(q.Items))throw new CommerceConflict("QUOTE_CHANGED");
   // External sources are provider-gated; the caller cannot certify funds or a discount.
   // Nonzero requests fail before any mutation until real adapters and ledger reconciliation exist.
   if(OptionalText(x,"discountCode",120) is {Length:>0}||x.TryGetProperty("discountRial",out _))throw new CommerceConflict("DISCOUNT_UNAVAILABLE");
@@ -546,7 +553,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(plan.GatewayRial!=0)throw new CommerceConflict("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED");
   var issuer=await RequireInvoiceIssuerAsync(ct);
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
-  var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
+  var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1),CommercialVersion=HennaSpecialPricing.CommercialVersion(o)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
   var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null);
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,CreditLedgerAccounts.Grant(grant?.Id,order.CreditFundKind),CreditLedgerAccounts.Order(order.Id,order.CreditFundKind),credit,CreditLedgerAccounts.Kind(order.CreditFundKind));
@@ -688,7 +695,22 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    var cases=incidents.Where(i=>i.OrderId==o.Id).ToList();
    if(SellerSettlementEligibility.Assess(o,cases,true,now)!=SellerSettlementEligibility.AwaitingPreparation)continue;
    long refund=cases.Sum(i=>i.RefundRial),penalty=cases.Where(i=>i.PenaltyApplied).Sum(i=>i.RefundRial);var net=checked(o.TotalRial-refund-penalty-fee.FixedInvoiceFeeRial);
-   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,o.TotalRial,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,net<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow);await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);if(s.NetRial>=0&&s.FixedFeeRial>0)AppendHanaFeeRecord(s.Id,HanaFeeAllocation.Recognition,HanaFeeAllocation.Split(s));result.Add(s);
+   var reservations=await SpecialReservationsForOrder(o.Id,ct);
+   long specialDifference=0;
+   if(reservations.Length>0){
+    // Conservative reversal policy: no payout or ordinary settlement that would
+    // omit the special agreement pending reviewed partial-return reconciliation.
+    if(o.RefundState!="NONE"||o.DeliveryResolution!=null||o.Items.Any(i=>i.RefundedQuantity!=0)||refund!=0||penalty!=0)continue;
+    foreach(var reservation in reservations)
+      specialDifference=checked(specialDifference+(await HennaSpecialOfferLedger.PrepareVerifiedFulfillmentAsync(db,reservation.Id,now,ct)).AmountRial);
+   }
+   var gross=checked(o.TotalRial+specialDifference);net=checked(gross-refund-penalty-fee.FixedInvoiceFeeRial);
+   // Commercial seller differences are prepared as review-only obligations,
+   // never bank transfer instructions. A subsequent authorized reconciler is required.
+   var s=new Settlement(Guid.NewGuid(),o.Id,o.SellerId,gross,refund,penalty,fee.FixedInvoiceFeeRial,fee.Version,net,
+    net<0||specialDifference>0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER",clock.UtcNow,specialDifference);
+   await Put(s.Id,o.SellerId,"SETTLEMENT",s,ct);
+   if(specialDifference==0&&s.NetRial>=0&&s.FixedFeeRial>0)AppendHanaFeeRecord(s.Id,HanaFeeAllocation.Recognition,HanaFeeAllocation.Split(s));result.Add(s);
   }return result;
  }
  // The authenticated customer must be the owner of the verified destination.
@@ -984,7 +1006,14 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    .Skip((page-1)*20).Take(20).ToList();
   var sellerIds=offers.Select(o=>o.SellerId).Distinct().ToArray();
   var stores=await sellers.RegistrationDrafts.AsNoTracking().Where(s=>sellerIds.Contains(s.AccountId)).ToDictionaryAsync(s=>s.AccountId,s=>s.BusinessName??s.StoreName,ct);
-  return new{items=offers.Select(o=>new{o.Id,o.SellerId,o.ProductId,o.CategoryId,o.PriceRial,o.Stock,o.Version,o.Published,StoreName=stores[o.SellerId]}),page,pageSize=20};
+  var prices=new Dictionary<Guid,QuoteItem>();
+  foreach(var offer in offers.Where(o=>o.Stock>0)){
+   var price=(await SpecialPrices([(offer,1,0)],ct)).Single();prices[offer.Id]=price;
+  }
+  return new{items=offers.Select(o=>new{o.Id,o.SellerId,o.ProductId,o.CategoryId,
+   PriceRial=prices.GetValueOrDefault(o.Id)?.UnitPriceRial??o.PriceRial,o.Stock,o.Version,o.Published,
+   HennaSpecialOffer=prices.GetValueOrDefault(o.Id)?.SpecialPlanVersionId!=null,
+   RegularPriceRial=o.PriceRial,StoreName=stores[o.SellerId]}),page,pageSize=20};
  }
  public async Task<object> PublicServiceListings(Guid? productId,int page,CancellationToken ct) {
   if(page is <1 or >10000)throw new ArgumentException("Page.");
@@ -1167,11 +1196,19 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
     .Aggregate(0m,(sum,x)=>sum+x.RefundRial);
    var net=(decimal)settlement.GrossRial-settlement.RefundRial-
     settlement.PenaltyRial-settlement.FixedFeeRial;
-   if(settlement.SellerId!=order.SellerId||
-      settlement.GrossRial!=order.TotalRial||
+   var reservedSpecial=await SpecialReservationsForOrder(order.Id,ct);
+   var specialTotal=reservedSpecial.Sum(r=>(decimal)r.AmountRial);
+   var payableCount=0;
+   foreach(var reservation in reservedSpecial){
+    var payable=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Kind==HennaSpecialOfferContract.PayableKind&&d.OwnerId==reservation.Id,ct);
+    var evidence=payable==null?null:JsonSerializer.Deserialize<HennaSpecialOfferPayable>(payable.Body);
+    if(evidence!=null&&evidence.OrderId==order.Id&&evidence.ReservationId==reservation.Id&&evidence.SellerId==order.SellerId&&evidence.AmountRial==reservation.AmountRial)payableCount++;
+   }
+   if(settlement.SellerId!=order.SellerId||settlement.HennaSpecialDifferenceRial!=specialTotal||payableCount!=reservedSpecial.Length||
+      settlement.GrossRial!=(decimal)order.TotalRial+specialTotal||
       settlement.RefundRial!=refund||settlement.PenaltyRial!=penalty||
       settlement.FixedFeeRial<0||settlement.NetRial!=net||
-      settlement.State!=(settlement.NetRial<0
+      settlement.State!=(settlement.NetRial<0||specialTotal>0
        ?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER"))
     Bad("SETTLEMENT_FORMULA_MISMATCH","SETTLEMENT",settlement.Id);
   }

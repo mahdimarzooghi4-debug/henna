@@ -21,7 +21,7 @@ internal sealed record HennaSpecialOfferOrderLine(Guid OrderItemId,Guid OfferId,
     int OfferVersion,int Quantity,long RegularUnitPriceRial,long BuyerUnitPriceRial,long HennaDifferenceRial);
 internal sealed record HennaSpecialOfferReservation(Guid Id,Guid PlanId,Guid PlanVersionId,int PlanVersion,
     Guid OrderId,Guid QuoteId,Guid BuyerId,Guid SellerId,HennaSpecialOfferOrderLine[] Lines,
-    long AmountRial,DateTimeOffset ReservedAtUtc);
+    long AmountRial,DateTimeOffset ReservedAtUtc,Guid? FundingEvidenceId=null);
 internal sealed record HennaSpecialOfferPayable(Guid Id,Guid ReservationId,Guid PlanId,Guid PlanVersionId,
     Guid OrderId,Guid SellerId,long AmountRial,DateTimeOffset ReceivedAtUtc,DateTimeOffset PreparedAtUtc);
 
@@ -33,9 +33,6 @@ internal static class HennaSpecialOfferContract
     internal const long MaxMoney=9_007_199_254_740_991L;
     internal const int MaxQuantity=1_000_000;
     internal const int Capacity=10_000;
-    // Deliberately never enabled via an admin input or a draft approval. Real quote/order
-    // and commercial seller-settlement integration require a separately reviewed release.
-    internal const bool OperationallyAvailable=false;
 
     internal static void Validate(HennaSpecialOfferPlanVersion p)
     {
@@ -116,7 +113,7 @@ internal static class HennaSpecialOfferContract
             var q=quote.Items.SingleOrDefault(x=>x.OfferId==id);
             var i=order.Items.SingleOrDefault(x=>x.OfferId==id);
             if(q is null||i is null||t.SellerId!=order.SellerId||t.ProductId!=q.ProductId||
-               t.OfferVersion!=q.OfferVersion||q.UnitPriceRial!=t.BuyerUnitPriceRial||
+               (q.SpecialPlanVersionId.HasValue?(q.SpecialPlanVersionId!=plan.Id||q.SpecialFundingEvidenceId is null||q.SpecialFundingEvidenceId==Guid.Empty||t.OfferVersion!=q.SpecialCommercialVersion):t.OfferVersion!=q.OfferVersion)||q.UnitPriceRial!=t.BuyerUnitPriceRial||
                q.Quantity>t.QuantityCap||(decimal)t.UnitDifferenceRial*q.Quantity>MaxMoney)
                 throw new CommerceConflict("HENNA_SPECIAL_ORDER_MISMATCH");
             return new HennaSpecialOfferOrderLine(i.Id,t.OfferId,t.ProductId,t.OfferVersion,q.Quantity,
@@ -188,10 +185,12 @@ internal static class HennaSpecialOfferLedger
         if(q.Owner!=q.Value.BuyerId||o.Owner!=o.Value.BuyerId||q.Value.Id!=quoteId||o.Value.Id!=orderId)
             throw new CommerceConflict("HENNA_SPECIAL_ORDER_MISMATCH");
         var lines=HennaSpecialOfferContract.ExactLines(plan,q.Value,o.Value,selectedOfferIds);
+        var fundingIds=q.Value.Items.Where(i=>selectedOfferIds.Contains(i.OfferId)).Select(i=>i.SpecialFundingEvidenceId).Distinct().ToArray();
+        if(fundingIds.Length!=1)throw new CommerceConflict("HENNA_SPECIAL_ORDER_MISMATCH");
         var existing=prior.SingleOrDefault(r=>r.OrderId==orderId);
         if(existing is not null)
         {
-            if(existing.PlanVersionId!=planVersionId||existing.QuoteId!=quoteId||
+            if(existing.PlanVersionId!=planVersionId||existing.QuoteId!=quoteId||existing.FundingEvidenceId!=fundingIds[0]||
                existing.BuyerId!=o.Value.BuyerId||existing.SellerId!=o.Value.SellerId||
                !existing.Lines.SequenceEqual(lines))
                 throw new CommerceConflict("HENNA_SPECIAL_RESERVATION_CHANGED");
@@ -215,7 +214,7 @@ internal static class HennaSpecialOfferLedger
         }))throw new CommerceConflict("HENNA_SPECIAL_ALREADY_RESERVED");
         HennaSpecialOfferContract.CheckCapacity(plan,prior,lines);
         var result=new HennaSpecialOfferReservation(Guid.NewGuid(),plan.PlanId,planVersionId,plan.Version,
-            orderId,quoteId,o.Value.BuyerId,o.Value.SellerId,lines,lines.Sum(l=>l.HennaDifferenceRial),now);
+            orderId,quoteId,o.Value.BuyerId,o.Value.SellerId,lines,lines.Sum(l=>l.HennaDifferenceRial),now,fundingIds[0]);
         db.Documents.Add(new(){Id=result.Id,OwnerId=result.PlanId,Kind=HennaSpecialOfferContract.ReservationKind,
             Revision=1,Body=JsonSerializer.Serialize(result)});
         await db.SaveChangesAsync(ct);
@@ -239,7 +238,7 @@ internal static class HennaSpecialOfferLedger
         var order=o.Value;
         if(q.Owner!=reservation.BuyerId||o.Owner!=reservation.BuyerId||q.Value.Id!=reservation.QuoteId||
            order.Id!=reservation.OrderId||order.BuyerId!=reservation.BuyerId||
-           order.SellerId!=reservation.SellerId||!HennaSpecialOfferContract.ExactLines(plan,q.Value,order,
+           order.SellerId!=reservation.SellerId||q.Value.Items.Where(i=>reservation.Lines.Any(l=>l.OfferId==i.OfferId)).Any(i=>i.SpecialFundingEvidenceId!=reservation.FundingEvidenceId)||!HennaSpecialOfferContract.ExactLines(plan,q.Value,order,
                reservation.Lines.Select(l=>l.OfferId).ToArray()).SequenceEqual(reservation.Lines))
             throw new CommerceConflict("HENNA_SPECIAL_ORDER_MISMATCH");
         var existing=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>
@@ -273,7 +272,7 @@ internal static class HennaSpecialOfferLedger
         db.Documents.Add(new(){Id=result.Id,OwnerId=reservationId,Kind=HennaSpecialOfferContract.PayableKind,
             Revision=1,Body=JsonSerializer.Serialize(result)});
         await db.SaveChangesAsync(ct);
-        // Internal payable evidence only; no settlement amount modification or bank instruction.
+        // Internal payable evidence only; settlement reconciliation happens separately, with no bank instruction.
         return result;
     }
 

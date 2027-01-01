@@ -36,7 +36,7 @@ public sealed partial class CommerceService
         return offers.Where(o=>goods.TryGetValue(o.ProductId,out var p)&&p.CategoryId==o.CategoryId&&
             stores.TryGetValue(o.SellerId,out var store)&&!string.IsNullOrWhiteSpace(store.Name))
             .Select(o=>new SpecialOfferCandidate(o.Id,o.SellerId,stores[o.SellerId].Name!,o.ProductId,
-                goods[o.ProductId].Name,o.PriceRial,o.Version,o.Stock)).ToArray();
+                goods[o.ProductId].Name,o.PriceRial,HennaSpecialPricing.CommercialVersion(o),o.Stock)).ToArray();
     }
 
     public async Task<object> FinanceHennaSpecialOfferCandidatesAsync(Guid actor,int page,string? search,CancellationToken ct)
@@ -88,7 +88,7 @@ public sealed partial class CommerceService
         var items=new List<object>();
         foreach(var p in latest)items.Add(await SpecialPlanProjection(p,ct));
         await Permission(actor,"FINANCE",ct);
-        return new{items,page,pageSize=20,operationallyAvailable=HennaSpecialOfferContract.OperationallyAvailable};
+        return new{items,page,pageSize=20,operationallyAvailable=hennaCommercialFunding?.IsAvailable==true};
     }
 
     private static void SpecialOfferInput(JsonElement input,params string[] names)

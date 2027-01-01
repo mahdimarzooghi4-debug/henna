@@ -1,13 +1,13 @@
 namespace Hana.Infrastructure.Commerce;
 // Seller's temporary intake switch; approval, suspension and existing orders are separate.
 public sealed record SellerAvailability(Guid SellerId,bool AcceptingOrders,int Version,DateTimeOffset? UpdatedAtUtc,string? QualityHoldState=null);
-public sealed record Offer(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,int Stock,int Version,bool Published);
+public sealed record Offer(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,int Stock,int Version,bool Published,int CommercialVersion=0);
 public sealed record ServiceListing(Guid Id,Guid SellerId,Guid ProductId,Guid CategoryId,long PriceRial,string AvailabilityNote,int Version,bool Published);
 public sealed record CartItem(Guid ProductId,int Quantity);
 public sealed record Cart(Guid Id,Guid BuyerId,List<CartItem> Items,int Version=0);
 public sealed record BuyerAddress(Guid Id,Guid BuyerId,Guid CityId,string Text,decimal Latitude,decimal Longitude,
     string? Label=null,bool IsDefault=false,int Version=0);
-public sealed record QuoteItem(Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,int OfferVersion,int CatalogRevision=0);
+public sealed record QuoteItem(Guid OfferId,Guid ProductId,int Quantity,long UnitPriceRial,int OfferVersion,int CatalogRevision=0,Guid? SpecialPlanVersionId=null,Guid? SpecialFundingEvidenceId=null,int? SpecialCommercialVersion=null);
 public sealed record Quote(Guid Id,Guid BuyerId,Guid SellerId,Guid AddressId,string PurchaseType,
     string FulfillmentMode,List<QuoteItem> Items,List<CartItem> Unavailable,long ItemsTotalRial,
     DateTimeOffset ExpiresAtUtc,bool Used,BuyerAddress? AddressSnapshot=null,int? CartVersion=null,int? CompanyVersion=null,int SellerAvailabilityVersion=0);
@@ -22,7 +22,7 @@ public sealed record CreditProgram(Guid Id,string Name,string FundingReference,l
 public sealed record Incident(Guid Id,Guid OrderId,Guid OrderItemId,Guid BuyerId,Guid SellerId,string Type,int Quantity,string EvidenceReference,
     string State,DateTimeOffset ReportedAtUtc,DateTimeOffset? ApprovedAtUtc,DateTimeOffset? ReturnDueAtUtc,
     DateTimeOffset? FirstContactAtUtc,DateTimeOffset? DoorVisitAtUtc,DateTimeOffset? CollectedAtUtc,bool PenaltyApplied,long RefundRial,DateTimeOffset? ReplacementOfferedAtUtc=null,string? ReplacementEvidenceReference=null,DateTimeOffset? ReplacementConfirmedAtUtc=null);
-public sealed record Settlement(Guid Id,Guid OrderId,Guid SellerId,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,string FeeVersion,long NetRial,string State,DateTimeOffset CreatedAtUtc);
+public sealed record Settlement(Guid Id,Guid OrderId,Guid SellerId,long GrossRial,long RefundRial,long PenaltyRial,long FixedFeeRial,string FeeVersion,long NetRial,string State,DateTimeOffset CreatedAtUtc,long HennaSpecialDifferenceRial=0);
 public sealed record FeePolicy(Guid Id,string Version,long FixedInvoiceFeeRial,string ApprovalReference);
 // Legacy unverified holds stay cancellable. New requests store the trusted opaque
 // evidence identifier and a masked destination snapshot, never the full IBAN.
