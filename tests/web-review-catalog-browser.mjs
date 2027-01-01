@@ -58,6 +58,10 @@ try{
    const headerBounds=await page.getByTestId("marketplace-header-top").boundingBox();
    assert.ok(Math.abs(contentBounds.x-headerBounds.x)<1 && Math.abs(contentBounds.width-headerBounds.width)<1,
      "catalog edges must match the shared header at "+width+"px");
+   const filterBounds=await filters.boundingBox();
+   const sortBounds=await catalog.getByRole("group",{name:"مرتب‌سازی کالاهای نمونه"}).boundingBox();
+   if(width>620)assert.ok(Math.abs(filterBounds.y-sortBounds.y)<1,"filter and sorting card top edges must align at "+width+"px");
+   else assert.ok(filterBounds.y+filterBounds.height<=sortBounds.y,"mobile cards remain stacked");
    await expectIds(["cheese","yogurt","rice","oil","tea"]);
    for(const label of ["کالابرگ","طرح ویژه حنا","تخفیف طلایی"])
     assert.ok(await products.getByText(label,{exact:true}).count()>0);
