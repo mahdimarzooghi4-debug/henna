@@ -16,6 +16,39 @@ internal static class SellerRegistrationEndpoints
         var routes = app.MapGroup("/api/v1/seller/registration")
             .WithTags("Seller");
 
+        // Narrowly scoped enrollment contact: the server derives the account
+        // exclusively from the current bearer. The global session contract
+        // remains unchanged and no unverified or foreign phone is exposed.
+        routes.MapGet("/verified-contact", async (HttpContext context,
+            IServiceProvider services, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps && !app.Environment.IsDevelopment())
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            var token = BearerToken(context);
+            if (token is null) return Results.Unauthorized();
+            if (context.Request.QueryString.HasValue)
+                return Results.BadRequest();
+            if (!hasDatabase)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            try
+            {
+                var accountId = await services.GetRequiredService<AuthSessionService>()
+                    .ResolveAccountAsync(token, cancellationToken);
+                if (accountId is null) return Results.Unauthorized();
+                var account = await services.GetRequiredService<HanaIdentityDbContext>()
+                    .Accounts.AsNoTracking().SingleOrDefaultAsync(
+                        x => x.Id == accountId, cancellationToken);
+                if (account?.PhoneVerifiedAtUtc is null)
+                    return Results.Unauthorized();
+                return Results.Ok(new { phone = account.NormalizedPhone });
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        }).WithName("GetMySellerRegistrationVerifiedContact");
+
         routes.MapGet("", async (HttpContext context,
             IServiceProvider services, CancellationToken cancellationToken) =>
         {

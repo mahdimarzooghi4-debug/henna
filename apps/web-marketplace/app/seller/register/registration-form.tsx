@@ -15,7 +15,8 @@ import {
   type SellerFields,
 } from "../../../lib/seller-draft-preflight";
 import { sellerLoginHref } from "../../../lib/seller-return";
-import { normalizeDigits } from "../../../lib/normalize-digits";
+import { splitEnrollmentName, splitEnrollmentPlace, combineEnrollmentName, combineEnrollmentPlace, loadVerifiedSellerContact } from "../../../lib/seller-enrollment-contact";
+import { normalizeDigits, toPersianDigits } from "../../../lib/normalize-digits";
 import {
   getSellerReferenceCities, getSellerReferenceProvinces,
   type ReferenceCity, type ReferenceProvince,
@@ -50,6 +51,10 @@ export function RegistrationForm() {
   const [fields, setFields] = useState<SellerFields>(emptySellerFields);
   // Last CONFIRMED server values, not the current text in this tab.
   // Needed to distinguish independent field edits from overlapping ones.
+  const [givenName, setGivenName] = useState("");
+  const [familyName, setFamilyName] = useState("");
+  const [province, setProvince] = useState("");
+  const [cityName, setCityName] = useState("");
   const [baseline, setBaseline] = useState<SellerFields>(emptySellerFields);
   const [fieldErrors, setFieldErrors] = useState<SellerFieldErrors>({});
   const [message, setMessage] = useState("");
@@ -143,14 +148,14 @@ export function RegistrationForm() {
     const controller = new AbortController();
     preflightAbort.current = controller;
     setAccess("checking");
-    void loadSellerDraft(fetch, controller.signal).then((result) => {
+    void Promise.all([loadSellerDraft(fetch, controller.signal), loadVerifiedSellerContact(fetch, controller.signal)]).then(([result, contact]) => {
       if (controller.signal.aborted ||
         preflightAbort.current !== controller) return;
-      if (result.status === "signedOut") {
+      if (result.status === "signedOut" || contact.status === "signedOut") {
         setAccess("signedOut");
         return;
       }
-      if (result.status === "unavailable") {
+      if (result.status === "unavailable" || contact.status !== "verified") {
         setAccess("unavailable");
         return;
       }
@@ -160,8 +165,14 @@ export function RegistrationForm() {
             "یک ثبت نهایی حل‌نشده با وضعیت فعلی پیش‌نویس سازگار نیست. ثبت جدید متوقف شد.");
         }
         setRevision(0);
-        setBaseline(emptySellerFields);
+        const initial = { ...emptySellerFields, phone: contact.phone };
+        setFields(initial);
+        setBaseline(initial);
         setAccess("signedIn");
+        return;
+      }
+      if (result.fields.phone !== contact.phone) {
+        setAccess("unavailable");
         return;
       }
       setFields(result.fields);
@@ -332,6 +343,23 @@ export function RegistrationForm() {
     if (conflict?.status === "ready") conflictHeading.current?.focus();
   }, [conflict?.status]);
 
+  // The existing API persists full name and city/region as text. Keep the
+  // split inputs while editing; reload/merge reconstructs the pair without
+  // changing legacy stored values or claiming to save geographic IDs.
+  useEffect(() => {
+    if (combineEnrollmentName(givenName, familyName) !== fields.ownerName) {
+      const next = splitEnrollmentName(fields.ownerName);
+      setGivenName(next.givenName);
+      setFamilyName(next.familyName);
+    }
+    if (combineEnrollmentPlace(province, cityName) !== fields.city) {
+      const next = splitEnrollmentPlace(fields.city);
+      setProvince(next.province);
+      setCityName(next.cityName);
+    }
+  }, [fields.ownerName, fields.city, givenName, familyName, province, cityName]);
+
+  const initialPairComplete = Boolean(givenName.trim() && familyName.trim() && province.trim() && cityName.trim());
   const hasUnsavedChanges = hasUnsavedSellerEdits(fields, baseline);
   const hasUnsavedIdentityChanges = completedStep === 2 &&
     (applicantType === "NATURAL"
@@ -519,6 +547,16 @@ export function RegistrationForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || access !== "signedIn" || conflict || submittedAtUtc) return;
+    if (!initialPairComplete) {
+      const missingName = !givenName.trim() || !familyName.trim();
+      setFieldErrors({
+        ...(missingName ? { ownerName: "نام و نام خانوادگی هر دو الزامی هستند." } : {}),
+        ...(!province.trim() || !cityName.trim() ? { city: "استان و شهر هر دو الزامی هستند." } : {}),
+      });
+      setMessage("اطلاعات نام و محل را کامل کنید.");
+      document.getElementById(!givenName.trim() ? "owner-name" : !familyName.trim() ? "owner-family-name" : !province.trim() ? "province" : "city")?.focus();
+      return;
+    }
     const validation = validateSellerDraft(fields);
     const next = validation.values;
     setFields(next);
@@ -1230,6 +1268,14 @@ export function RegistrationForm() {
     )
     : 0;
 
+  if (access === "signedOut" && !hasAnyUnsavedChanges) {
+    return <section className="surface-card seller-card" aria-labelledby="seller-entry-heading">
+      <h2 id="seller-entry-heading">ورود برای ثبت‌نام فروشگاه</h2>
+      <p>ابتدا با شماره موبایل خود وارد حساب حنا شوید. پس از تأیید شماره به همین فرم برمی‌گردید.</p>
+      <Link className="primary-button" href={sellerLoginHref + "&mode=live"}>ورود و ادامه ثبت‌نام</Link>
+    </section>;
+  }
+
   const currentStage = submittedAtUtc ? 8 : revision > 0
     ? completedStep === 1 && hasUnsavedChanges ? 1 : Math.min(7, completedStep + 1)
     : 1;
@@ -1270,24 +1316,32 @@ export function RegistrationForm() {
           <FormField id="store-name" label="نام فروشگاه" placeholder="مثلاً سوپرمارکت بهار"
             maxLength={120} value={fields.storeName} error={Boolean(fieldErrors.storeName)} errorMessage={fieldErrors.storeName} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("storeName", e.target.value)} />
-          <FormField id="owner-name" label="نام و نام خانوادگی مسئول" placeholder="نام مسئول فروشگاه"
-            maxLength={120} autoComplete="name" value={fields.ownerName} error={Boolean(fieldErrors.ownerName)} errorMessage={fieldErrors.ownerName} required
-            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("ownerName", e.target.value)} />
-          <FormField id="seller-phone" label="شماره موبایل" placeholder="09xxxxxxxxx"
+          <FormField id="owner-name" label="نام" placeholder="نام مسئول" autoComplete="given-name"
+            maxLength={120} value={givenName} required error={Boolean(fieldErrors.ownerName)} errorMessage={fieldErrors.ownerName}
+            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
+            onChange={(e) => { setGivenName(e.target.value); update("ownerName", combineEnrollmentName(e.target.value, familyName)); }} />
+          <FormField id="owner-family-name" label="نام خانوادگی" placeholder="نام خانوادگی مسئول" autoComplete="family-name"
+            maxLength={120} value={familyName} required error={Boolean(fieldErrors.ownerName)}
+            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
+            onChange={(e) => { setFamilyName(e.target.value); update("ownerName", combineEnrollmentName(givenName, e.target.value)); }} />
+          <FormField id="seller-phone" label="شماره موبایل تأییدشده" placeholder="پس از ورود نمایش داده می‌شود"
             type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={11}
-            className="field__input--phone" value={fields.phone} error={Boolean(fieldErrors.phone)} errorMessage={fieldErrors.phone} required
-            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("phone", e.target.value)} />
-          <FormField id="city" label="شهر / منطقه" placeholder="شهر و محدوده فعالیت"
-            maxLength={120} value={fields.city} error={Boolean(fieldErrors.city)} errorMessage={fieldErrors.city} required
-            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("city", e.target.value)} />
-          <FormField id="store-address" label="آدرس فروشگاه" placeholder="نشانی کامل فروشگاه"
+            className="field__input--phone" value={toPersianDigits(fields.phone)} error={Boolean(fieldErrors.phone)} errorMessage={fieldErrors.phone} required readOnly
+            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} />
+          <FormField id="province" label="استان" placeholder="نام استان" maxLength={120} value={province} required
+            error={Boolean(fieldErrors.city)} disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
+            onChange={(e) => { setProvince(e.target.value); update("city", combineEnrollmentPlace(e.target.value, cityName)); }} />
+          <FormField id="city" label="شهر" placeholder="نام شهر" maxLength={120} value={cityName} required
+            error={Boolean(fieldErrors.city)} errorMessage={fieldErrors.city} disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2}
+            onChange={(e) => { setCityName(e.target.value); update("city", combineEnrollmentPlace(province, e.target.value)); }} />
+          <FormField id="store-address" label="نشانی کامل" placeholder="شهر، روستا یا محله، خیابان، کوچه، پلاک"
             maxLength={500} autoComplete="street-address" value={fields.address} error={Boolean(fieldErrors.address)} errorMessage={fieldErrors.address} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("address", e.target.value)} />
           <FormField id="postal-code" label="کدپستی" placeholder="کدپستی ۱۰ رقمی"
             inputMode="numeric" autoComplete="postal-code" maxLength={10}
-            className="field__input--phone" value={fields.postalCode}
+            className="field__input--phone" value={toPersianDigits(fields.postalCode)}
             error={Boolean(fieldErrors.postalCode)} errorMessage={fieldErrors.postalCode} required
-            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("postalCode", e.target.value)} />
+            disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("postalCode", normalizeDigits(e.target.value))} />
         </div>
         {!submittedAtUtc && completedStep < 2 && (
           <button className="primary-button" type="submit"
@@ -1312,7 +1366,7 @@ export function RegistrationForm() {
                   : "seller-applicant-type__option"}
                 aria-pressed={applicantType === "NATURAL"}
                 disabled={busy || access !== "signedIn" || conflict !== null ||
-                  hasAnyUnsavedChanges || completedStep >= 3}
+                  hasAnyUnsavedChanges || (completedStep < 2 && !initialPairComplete) || completedStep >= 3}
                 onClick={() => void saveApplicantType("NATURAL")}>
                 <strong>شخص حقیقی</strong>
                 <span>ثبت‌نام به نام یک فرد با کدملی شخصی؛ مناسب کسب‌وکارهای خانگی، ارائه‌دهندگان محلی، آزادکاران و تولیدکنندگان انفرادی.</span>
@@ -1323,7 +1377,7 @@ export function RegistrationForm() {
                   : "seller-applicant-type__option"}
                 aria-pressed={applicantType === "LEGAL"}
                 disabled={busy || access !== "signedIn" || conflict !== null ||
-                  hasAnyUnsavedChanges || completedStep >= 3}
+                  hasAnyUnsavedChanges || (completedStep < 2 && !initialPairComplete) || completedStep >= 3}
                 onClick={() => void saveApplicantType("LEGAL")}>
                 <strong>شخص حقوقی</strong>
                 <span>ثبت‌نام به نام یک شخصیت حقوقی یا سازمان.</span>
@@ -1365,16 +1419,16 @@ export function RegistrationForm() {
               <div className="seller-identity__body">
                 <div className="seller-identity__summary">
                   <p><strong>نام و نام خانوادگی</strong><bdi>{fields.ownerName}</bdi></p>
-                  <p><strong>شماره موبایل تأییدشده</strong><bdi dir="ltr">{fields.phone}</bdi></p>
+                  <p><strong>شماره موبایل تأییدشده</strong><bdi dir="ltr">{toPersianDigits(fields.phone ?? "")}</bdi></p>
                 </div>
                 <FormField id="seller-national-code" label="کد ملی"
                   placeholder="مثال: ۰۰۸۴۵۷۵۹۴۸"
                   inputMode="numeric" maxLength={10}
                   className="field__input--phone"
-                  value={nationalCode} required
+                  value={toPersianDigits(nationalCode)} required
                   disabled={busy || access !== "signedIn"}
                   onChange={(e) => {
-                    setNationalCode(e.target.value);
+                    setNationalCode(normalizeDigits(e.target.value));
                     setIdentityFeedback(null);
                   }} />
                 <button type="button" className="primary-button"
@@ -1401,14 +1455,14 @@ export function RegistrationForm() {
                   placeholder="شناسه ملی ۱۱ رقمی"
                   inputMode="numeric" maxLength={11}
                   className="field__input--phone"
-                  value={legalNationalId} required
+                  value={toPersianDigits(legalNationalId)} required
                   disabled={busy || access !== "signedIn"}
                   onChange={(e) => {
-                    setLegalNationalId(e.target.value);
+                    setLegalNationalId(normalizeDigits(e.target.value));
                     setIdentityFeedback(null);
                   }} />
-                <FormField id="seller-legal-registration-number" label="شماره ثبت (اختیاری)" placeholder="شماره ثبت شرکت" inputMode="numeric" maxLength={20} value={legalRegistrationNumber} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalRegistrationNumber(e.target.value);setIdentityFeedback(null);}}/>
-                <FormField id="seller-legal-economic-code" label="کد اقتصادی (اختیاری)" placeholder="کد اقتصادی شرکت" inputMode="numeric" maxLength={20} value={legalEconomicCode} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalEconomicCode(e.target.value);setIdentityFeedback(null);}}/>
+                <FormField id="seller-legal-registration-number" label="شماره ثبت (اختیاری)" placeholder="شماره ثبت شرکت" inputMode="numeric" maxLength={20} value={toPersianDigits(legalRegistrationNumber)} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalRegistrationNumber(normalizeDigits(e.target.value));setIdentityFeedback(null);}}/>
+                <FormField id="seller-legal-economic-code" label="کد اقتصادی (اختیاری)" placeholder="کد اقتصادی شرکت" inputMode="numeric" maxLength={20} value={toPersianDigits(legalEconomicCode)} disabled={busy || access !== "signedIn"} onChange={e=>{setLegalEconomicCode(normalizeDigits(e.target.value));setIdentityFeedback(null);}}/>
                 <FormField id="seller-representative-name"
                   label="نام نماینده"
                   placeholder="نام نماینده رسمی"
@@ -1420,13 +1474,13 @@ export function RegistrationForm() {
                   }} />
                 <FormField id="seller-representative-phone"
                   label="شماره موبایل نماینده"
-                  placeholder="09xxxxxxxxx"
+                  placeholder="۰۹xxxxxxxxx"
                   inputMode="numeric" type="tel" maxLength={11}
                   className="field__input--phone"
-                  value={legalRepresentativePhone} required
+                  value={toPersianDigits(legalRepresentativePhone)} required
                   disabled={busy || access !== "signedIn"}
                   onChange={(e) => {
-                    setLegalRepresentativePhone(e.target.value);
+                    setLegalRepresentativePhone(normalizeDigits(e.target.value));
                     setIdentityFeedback(null);
                   }} />
                 <p className="seller-identity__legal-note">
@@ -1455,7 +1509,7 @@ export function RegistrationForm() {
                     <strong>اطلاعات شخصیت حقوقی ثبت شد.</strong>
                     <p>
                       {legalName} — شناسه ملی <bdi dir="ltr">
-                        {legalNationalId}
+                        {toPersianDigits(legalNationalId ?? "")}
                       </bdi>
                     </p>
                     <p>شماره ثبت: {legalRegistrationNumber||"ثبت نشده"}</p><p>کد اقتصادی: {legalEconomicCode||"ثبت نشده"}</p>
@@ -1567,11 +1621,11 @@ export function RegistrationForm() {
                   inputMode="numeric"
                   maxLength={11}
                   className="field__input--phone"
-                  value={businessPhone}
+                  value={toPersianDigits(businessPhone)}
                   required
                   disabled={busy || access !== "signedIn"}
                   onChange={(event) => {
-                    setBusinessPhone(event.target.value);
+                    setBusinessPhone(normalizeDigits(event.target.value));
                     setBusinessFeedback(null);
                   }} />
 
@@ -1629,7 +1683,7 @@ export function RegistrationForm() {
                   </div>
                   <div>
                     <dt>تلفن کسب‌وکار</dt>
-                    <dd dir="ltr">{businessPhone}</dd>
+                    <dd dir="ltr">{toPersianDigits(businessPhone ?? "")}</dd>
                   </div>
                   <div>
                     <dt>نوع ارائه</dt>
@@ -1931,15 +1985,15 @@ export function RegistrationForm() {
 
                 <FormField id="seller-backup-phone"
                   label="تلفن همراه دوم / پشتیبان (اختیاری)"
-                  placeholder="09xxxxxxxxx"
+                  placeholder="۰۹xxxxxxxxx"
                   type="tel"
                   inputMode="numeric"
                   maxLength={11}
                   className="field__input--phone"
-                  value={backupPhone}
+                  value={toPersianDigits(backupPhone)}
                   disabled={busy || access !== "signedIn"}
                   onChange={(event) => {
-                    setBackupPhone(event.target.value);
+                    setBackupPhone(normalizeDigits(event.target.value));
                     setAdditionalTouched(true);
                     setAdditionalFeedback(null);
                   }} />
@@ -2087,7 +2141,7 @@ export function RegistrationForm() {
                   </dd></div>
                   <div><dt>شماره موبایل</dt><dd dir="ltr">
                     {fields.phone.length === 11
-                      ? fields.phone.slice(0, 4) + "*******"
+                      ? toPersianDigits(fields.phone.slice(0, 4)) + "*******"
                       : "—"}
                   </dd></div>
                   <div><dt>احراز هویت</dt><dd>
@@ -2112,7 +2166,7 @@ export function RegistrationForm() {
                   </dd></div>
                   <div><dt>تلفن کسب‌وکار</dt><dd dir="ltr">
                     {businessPhone.length === 11
-                      ? businessPhone.slice(0, 3) + "********"
+                      ? toPersianDigits(businessPhone.slice(0, 3)) + "********"
                       : "—"}
                   </dd></div>
                 </dl>
@@ -2186,7 +2240,7 @@ export function RegistrationForm() {
             </p>
             {trackingCode && (
               <p className="seller-submitted__tracking" dir="ltr">
-                کد پیگیری درخواست: {trackingCode}
+                کد پیگیری درخواست: {toPersianDigits(trackingCode ?? "")}
               </p>
             )}
             <p>زمان ثبت: <time dateTime={submittedAtUtc}>

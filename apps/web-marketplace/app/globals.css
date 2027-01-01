@@ -5495,3 +5495,18 @@ html:has([data-testid="buyer-account-nav"]) { scrollbar-gutter: stable; }
   .seller-registration-progress { width: calc(100% - 28px); padding: 14px 6px; }
   .seller-registration-progress__step { font-size: 11px; gap: 6px; }
 }
+
+.seller-registration-preview-banner {
+  width: min(1280px, calc(100% - 28px));
+  margin: 16px auto;
+  border: 1px solid #e8c6b4;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff1e9;
+  color: #713721;
+  text-align: center;
+}
+.seller-registration-preview .primary-button,
+.seller-registration-preview .auth-card__secondary { margin-top: 16px; }
+.seller-registration-preview fieldset { border: 1px solid var(--hana-border); border-radius: 8px; padding: 12px; }
+.seller-registration-preview fieldset label { display: block; margin: 6px 0; }
