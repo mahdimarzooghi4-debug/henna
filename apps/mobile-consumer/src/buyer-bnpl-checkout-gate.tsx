@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text as NativeText, type TextProps, View } from "react-native";
+import { Image, Linking, Pressable, StyleSheet, Text as NativeText, type TextProps, View } from "react-native";
 import { bnplProviderDirectory } from "./bnpl-provider-directory";
 import { colors } from "./theme";
 
@@ -8,6 +8,7 @@ function Text(props: TextProps) {
   return <NativeText {...props} style={[{ fontFamily: weight === "700" || weight === "800" ? "Estedad_700Bold" : "Estedad_400Regular" }, props.style]} />;
 }
 
+const artwork={snapppay:require("../../web-marketplace/public/landing/providers/snapppay.webp"),digipay:require("../../web-marketplace/public/landing/providers/digipay.png"),tara:require("../../web-marketplace/public/landing/providers/tara.png")};
 export function BuyerBnplCheckoutGate() {
   const [openError, setOpenError] = useState("");
   const openProvider = (name: string, website: string) => {
@@ -23,7 +24,7 @@ export function BuyerBnplCheckoutGate() {
       </Text>
       {bnplProviderDirectory.map(provider => (
         <View key={provider.id} style={styles.provider}>
-          <View style={styles.copy}>
+          <Image source={artwork[provider.id]} accessibilityElementsHidden resizeMode="contain" style={{width:48,height:32}}/><View style={styles.copy}>
             <Text style={styles.name}>{provider.name}</Text>
             <Text style={styles.description}>{provider.description}</Text>
             <Text style={styles.status}>روش پرداخت فعال در حنا نیست</Text>
