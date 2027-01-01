@@ -15784,7 +15784,8 @@
               "enum": [
                 "ALL",
                 "SUPPORTIVE",
-                "COMMERCIAL"
+                "COMMERCIAL",
+                "BOTH"
               ]
             }
           },
@@ -16522,6 +16523,7 @@
                 "ALL",
                 "SUPPORTIVE",
                 "COMMERCIAL",
+                "BOTH",
                 "UNCLASSIFIED"
               ]
             }
@@ -16574,6 +16576,11 @@
                           "format": "int64",
                           "minimum": 0
                         },
+                        "both": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
                         "unmanaged": {
                           "type": "integer",
                           "format": "int64",
@@ -16583,6 +16590,7 @@
                       "required": [
                         "supportive",
                         "commercial",
+                        "both",
                         "unmanaged"
                       ]
                     }
@@ -29516,7 +29524,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           }
         },
@@ -29537,7 +29546,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           }
         },
@@ -29876,7 +29886,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           },
           "coveredPeople": {
@@ -31804,7 +31815,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           },
           "coveredPeople": {
@@ -31844,7 +31856,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           },
           "coveredPeople": {
@@ -32900,7 +32913,8 @@
             "type": "string",
             "enum": [
               "SUPPORTIVE",
-              "COMMERCIAL"
+              "COMMERCIAL",
+              "BOTH"
             ]
           },
           "representativeName": {
@@ -33101,7 +33115,8 @@
                 "type": "string",
                 "enum": [
                   "SUPPORTIVE",
-                  "COMMERCIAL"
+                  "COMMERCIAL",
+                  "BOTH"
                 ]
               },
               {
@@ -34365,7 +34380,8 @@
                       "type": "string",
                       "enum": [
                         "COMMERCIAL",
-                        "SUPPORTIVE"
+                        "SUPPORTIVE",
+                        "BOTH"
                       ]
                     },
                     {

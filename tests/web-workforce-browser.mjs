@@ -18,7 +18,7 @@ try{
  await page.route("**/api/cooperation",async route=>{
   const request=route.request();const intent={body:request.postData(),key:request.headers()["idempotency-key"]};
   assert.ok(intent.key);assert.equal(request.headers()["authorization"],undefined);
-  assert.deepEqual(request.postDataJSON(),{organizationName:"شرکت نمونه",representativeName:"نماینده نمونه",representativeMobile:"09123456789",cooperationType:"COMMERCIAL",coveredPeople:50});
+  assert.deepEqual(request.postDataJSON(),{organizationName:"شرکت نمونه",representativeName:"نماینده نمونه",representativeMobile:"09123456789",cooperationType:"BOTH",coveredPeople:50});
   attempts++;if(attempts===1){first=intent;return route.fulfill(json({message:"نامشخص"},503));}
   assert.deepEqual(intent,first);return route.fulfill(json({accepted:true},202));
  });
@@ -61,6 +61,9 @@ try{
  await assertResponsivePanel(page);
  await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:"artifacts/henna-workforce/cooperation-desktop.png",fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:"artifacts/henna-workforce/cooperation-mobile.png",fullPage:true});
+ assert.deepEqual(await page.getByLabel("نوع همکاری").locator("option").allTextContents(),["خرید سازمانی","حمایتی","هر دو"]);
+ assert.equal(await page.getByText("همکاری تجاری",{exact:false}).count(),0);
+ await page.getByLabel("نوع همکاری").selectOption("BOTH");
  await page.getByLabel("نام سازمان یا شرکت").fill("شرکت نمونه");
  await page.getByLabel("تعداد افراد تحت پوشش").fill("۵۰");await page.getByLabel("نام و نام خانوادگی نماینده").fill("نماینده نمونه");await page.getByLabel("شماره موبایل نماینده").fill("۰۹۱۲۳۴۵۶۷۸۹");
  await page.getByRole("button",{name:"ثبت درخواست همکاری"}).click();
@@ -155,19 +158,20 @@ try{
  // and encrypted storage are independently exercised by CommerceTests.
  const ONBOARD="70000000-0000-4000-8000-000000000050",FILE_A="70000000-0000-4000-8000-000000000051",FILE_B="70000000-0000-4000-8000-000000000052",FILE_C="70000000-0000-4000-8000-000000000053";
  const now="2026-12-30T12:00:00Z";let fileCounter=0;
- let caseData={onboardingId:ONBOARD,leadId:LEAD,organizationName:"سازمان نیکوکاری نمونه",cooperationType:"SUPPORTIVE",representativeName:"علی رضایی",representativeMobileMasked:"091••••6789",state:"DRAFT",version:1,createdAtUtc:now,updatedAtUtc:now,nationalIdentifier:null,nationalIdentifierRegistered:false,contactDetails:"نشانی سازمان",additionalRequired:false,reviewNote:null,organizationId:null,messages:[],documents:["REGISTRATION","REPRESENTATIVE","ADDITIONAL"].map(kind=>({kind,fileId:null,state:"MISSING",uploadedAtUtc:null,note:null}))};
+ let representativeBrowserAuthenticated=false;
+ let caseData={onboardingId:ONBOARD,leadId:LEAD,organizationName:"سازمان نیکوکاری نمونه",cooperationType:"BOTH",representativeName:"علی رضایی",representativeMobileMasked:"091••••6789",state:"DRAFT",version:1,createdAtUtc:now,updatedAtUtc:now,nationalIdentifier:null,nationalIdentifierRegistered:false,contactDetails:"نشانی سازمان",additionalRequired:false,reviewNote:null,organizationId:null,messages:[],documents:["REGISTRATION","REPRESENTATIVE","ADDITIONAL"].map(kind=>({kind,fileId:null,state:"MISSING",uploadedAtUtc:null,note:null}))};
 
  const LEAD2="70000000-0000-4000-8000-000000000055",ORG1="70000000-0000-4000-8000-000000000056",ORG2="70000000-0000-4000-8000-000000000057",PENDING_ENROLL="70000000-0000-4000-8000-000000000058",MEMBER="70000000-0000-4000-8000-000000000059",NEW_MEMBER="70000000-0000-4000-8000-000000000060",MANUAL_CASE="70000000-0000-4000-8000-000000000061";
- let lead2={id:LEAD2,organizationName:"شرکت نمونه درخواست",cooperationType:"COMMERCIAL",coveredPeople:150,representativeName:"سارا احمدی",representativeMobile:"09123456789",status:"NEW",version:1,createdAtUtc:now,updatedAtUtc:now,organizationId:null,onboardingId:null,onboardingState:null,followUpNote:null,agreementReference:null,history:[]};
+ let lead2={id:LEAD2,organizationName:"شرکت نمونه درخواست",cooperationType:"BOTH",coveredPeople:150,representativeName:"سارا احمدی",representativeMobile:"09123456789",status:"NEW",version:1,createdAtUtc:now,updatedAtUtc:now,organizationId:null,onboardingId:null,onboardingState:null,followUpNote:null,agreementReference:null,history:[]};
  let directoryMembers=[{recordId:MEMBER,membershipId:MEMBER,enrollmentId:null,accountId:LEAD,name:"محمد حسینی",mobileMasked:"091••••1234",group:"MANAGER",state:"ACTIVE",verified:true},{recordId:PENDING_ENROLL,membershipId:null,enrollmentId:PENDING_ENROLL,accountId:null,name:"کارمند نمونه سازمان",mobileMasked:"091••••5678",group:"EMPLOYEE",state:"PENDING",verified:false}];
- const directoryFixtures=[{organizationId:ORG1,name:"سازمان نیکوکاری فعال",cooperationType:"SUPPORTIVE",managerCount:1,managers:[{name:"محمد حسینی",verified:true,mobileMasked:"091••••1234"}],employeeCount:120,supportRecipientCount:500,pendingCount:1},{organizationId:ORG2,name:"شرکت بهار",cooperationType:"COMMERCIAL",managerCount:0,managers:[],employeeCount:250,supportRecipientCount:0,pendingCount:0}];
+ const directoryFixtures=[{organizationId:ORG1,name:"سازمان نیکوکاری فعال",cooperationType:"BOTH",managerCount:1,managers:[{name:"محمد حسینی",verified:true,mobileMasked:"091••••1234"}],employeeCount:120,supportRecipientCount:500,pendingCount:1},{organizationId:ORG2,name:"شرکت بهار",cooperationType:"COMMERCIAL",managerCount:0,managers:[],employeeCount:250,supportRecipientCount:0,pendingCount:0}];
  await page.route("**/api/admin/organization-directory/**",async route=>{
   const req=route.request(),url=new URL(req.url()),parts=url.pathname.split("/"),kind=parts[4],id=parts[5];
   if(req.method()==="GET"){
    const search=url.searchParams.get("search")||"";
    if(kind==="leads")return route.fulfill(json(paged([lead2].filter(x=>!search||x.organizationName.includes(search)||x.representativeName.includes(search)))));
    if(!admin)return route.fulfill(json({},403));
-   if(kind==="list"){const type=url.searchParams.get("type")||"ALL";return route.fulfill(json({...paged(directoryFixtures.filter(x=>(!search||x.name.includes(search))&&(type==="ALL"||x.cooperationType===type))),summary:{supportive:1,commercial:1,unmanaged:1}}));}
+   if(kind==="list"){const type=url.searchParams.get("type")||"ALL";return route.fulfill(json({...paged(directoryFixtures.filter(x=>(!search||x.name.includes(search))&&(type==="ALL"||x.cooperationType===type))),summary:{supportive:0,commercial:1,both:1,unmanaged:1}}));}
    if(kind==="members"){assert.equal(id,ORG1);const group=url.searchParams.get("group")||"ALL",state=url.searchParams.get("state")||"ALL";return route.fulfill(json({organizationId:id,...paged(directoryMembers.filter(x=>(group==="ALL"||x.group===group)&&(state==="ALL"||x.state===state)&&(!search||x.name.includes(search))))}));}
    if(kind==="programs"){assert.equal(id,ORG1);return route.fulfill(json({organizationId:id,...paged([{programId:NEW_MEMBER,name:"طرح حمایت سازمان",programKind:"SUPPORTIVE",fundingOrigin:"HANA",allocationMode:"HANA_MODEL",fundedRial:1000000000,unallocatedRial:800000000,expiresAtUtc:"2027-03-20T12:00:00Z"}])}));}
    return route.fulfill(json({},404));
@@ -181,6 +185,7 @@ try{
  });
  await page.route("**/api/organization/onboarding/**",async route=>{
   const req=route.request(),parts=new URL(req.url()).pathname.split("/"),reviewer=parts[4]==="reviewer",part=parts[5],actor=reviewer?ACCOUNT:STAFF;
+  if(!reviewer&&!representativeBrowserAuthenticated)return route.fulfill(json({},401));
   if(req.method()==="GET"){
    const c={...caseData,nationalIdentifier:reviewer?null:caseData.nationalIdentifier};
    if(part==="list")return route.fulfill(json({accountId:actor,items:[c],page:1,pageSize:20}));
@@ -195,8 +200,22 @@ try{
   else throw Error("Unexpected onboarding route "+part);
   caseData.version++;return route.fulfill(json({onboardingId:ONBOARD,state:caseData.state,version:caseData.version,organizationId:caseData.organizationId}));
  });
+ await page.goto(base+"/admin/organizations?onboarding="+ONBOARD);
+ await page.getByRole("link",{name:"https://hennamarket.ir/organization/onboarding",exact:true}).waitFor();
+ assert.equal(await page.getByRole("link",{name:"https://hennamarket.ir/organization/onboarding",exact:true}).getAttribute("href"),"https://hennamarket.ir/organization/onboarding");
+ await page.context().grantPermissions(["clipboard-read","clipboard-write"],{origin:base});
+ await page.getByRole("button",{name:"کپی پیوند پنل",exact:true}).click();
+ await page.getByText("پیوند کپی شد.",{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),"https://hennamarket.ir/organization/onboarding");
  await page.goto(base+"/organization/onboarding");
+ const loginToDocs=page.getByRole("link",{name:"ورود به حساب",exact:true});
+ await loginToDocs.waitFor();
+ assert.equal(await loginToDocs.getAttribute("href"),"/auth?returnTo=%2Forganization%2Fonboarding");
+ assert.equal(await page.getByLabel("مدرک ثبت یا مجوز فعالیت").count(),0);
+ representativeBrowserAuthenticated=true;
+ await page.reload();
  await page.getByRole("heading",{name:"تکمیل پرونده سازمان",exact:true}).waitFor();
+ assert.equal(await page.getByLabel("نوع سازمان",{exact:true}).inputValue(),"هر دو");
  assert.equal(await page.getByRole("navigation",{name:"مسیرهای پنل سازمان"}).count(),0);
  await page.screenshot({path:"artifacts/henna-workforce/organization-onboarding-desktop.png",fullPage:true});await page.setViewportSize({width:390,height:900});await page.screenshot({path:"artifacts/henna-workforce/organization-onboarding-mobile.png",fullPage:true});
  await page.getByLabel("نام حقوقی سازمان *").fill("سازمان نیکوکاری نمونه");
@@ -227,6 +246,7 @@ try{
  assert.equal(await page.getByRole("tab").count(),4);
  assert.equal(await page.getByPlaceholder("UUID سازمان").count(),0);
  await page.getByText("شرکت نمونه درخواست",{exact:true}).waitFor();
+ assert.ok(await page.getByRole("row").filter({hasText:"شرکت نمونه درخواست"}).getByText("هر دو",{exact:true}).count());
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-requests-desktop.png"});
  await page.getByRole("button",{name:"شروع پیگیری",exact:true}).click();
  await page.getByLabel("توضیحات و نتیجه پیگیری").fill("پیگیری اولیه انجام شد");
@@ -236,9 +256,16 @@ try{
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-request-detail-desktop.png"});
  await page.getByRole("tab",{name:"سازمان‌ها",exact:true}).click();
  await page.getByRole("heading",{name:"سازمان‌های حنا",exact:true}).waitFor();await page.getByText("سازمان نیکوکاری فعال",{exact:true}).waitFor();
+ assert.ok(await page.getByRole("row").filter({hasText:"سازمان نیکوکاری فعال"}).getByText("هر دو",{exact:true}).count());
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-directory-desktop.png"});
+ await page.getByLabel("نوع همکاری",{exact:true}).selectOption("BOTH");
+ await page.getByText("شرکت بهار",{exact:true}).waitFor({state:"hidden"});
+ assert.equal(await page.getByText("سازمان نیکوکاری فعال",{exact:true}).count(),1);
+ await page.getByLabel("نوع همکاری",{exact:true}).selectOption("ALL");
+ await page.getByText("شرکت بهار",{exact:true}).waitFor();
  await page.getByRole("button",{name:"تعریف سازمان جدید",exact:true}).click();await page.getByLabel("نام سازمان *",{exact:true}).fill("شرکت تازه");await page.getByLabel("نام و نام خانوادگی نماینده *").fill("سارا احمدی");await page.getByLabel("موبایل احراز‌شده نماینده *").fill("۰۹۱۲۳۴۵۶۷۸۹");await page.getByRole("button",{name:"جست‌وجوی نماینده",exact:true}).click();await page.getByText("حساب احراز‌شده نماینده",{exact:false}).waitFor();await page.getByLabel("تعداد افراد",{exact:true}).fill("۲۵۰");await page.getByLabel("مرجع توافق اولیه *").fill("توافق نمونه");
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-register-desktop.png"});await page.getByRole("button",{name:"ثبت اولیه سازمان",exact:true}).click();await page.getByText("تأیید اولیه ثبت شد.",{exact:false}).waitFor();
+ await page.getByRole("button",{name:"کپی پیوند پنل",exact:true}).waitFor();
  await page.getByRole("row").filter({hasText:"سازمان نیکوکاری فعال"}).getByRole("button",{name:"مشاهده افراد"}).click();
  await page.getByRole("heading",{name:"مدیران و افراد سازمان",exact:true}).waitFor();await page.getByText("کارمند نمونه سازمان",{exact:true}).waitFor();
  await page.screenshot({path:"artifacts/henna-workforce/admin-organization-members-desktop.png"});await page.getByRole("button",{name:"بررسی هویت",exact:true}).click();await page.getByLabel("شماره موبایل حساب احراز‌شده").fill("۰۹۱۲۳۴۵۶۷۸۹");

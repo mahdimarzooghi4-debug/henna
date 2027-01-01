@@ -11,7 +11,7 @@ public sealed partial class CommerceService
  private async Task<CreditProgram> CreditPreviewProgram(Guid id,CancellationToken ct){
   var program=await Get<CreditProgram>(id,"PROGRAM",ct);
   if(program.Id!=id||program.ExpiresAtUtc<=clock.UtcNow||program.UnallocatedRial<=0||program.ProgramKind!="SUPPORTIVE"||program.AllocationMode!="HANA_MODEL"||program.FundingOrigin is not("HANA" or "ORGANIZATION")||program.FundingOrigin=="ORGANIZATION"&&program.OrganizationId is null)throw new CommerceConflict("PROGRAM_NOT_PREVIEWABLE");
-  if(program.OrganizationId is Guid org&&(await Get<CommerceOrganization>(org,"ORGANIZATION",ct)).CooperationType!="SUPPORTIVE")throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
+  if(program.OrganizationId is Guid org&&(await Get<CommerceOrganization>(org,"ORGANIZATION",ct)).CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceConflict("ORGANIZATION_SUPPORT_NOT_AUTHORIZED");
   return program;
  }
  public async Task<object> AdminCreditProgramsAsync(Guid actor,int page,string origin,string kind,string state,CancellationToken ct){
@@ -35,7 +35,7 @@ public sealed partial class CommerceService
    var p=JsonSerializer.Deserialize<CreditProgram>(row.Body);if(p is null||p.Id!=row.Id||p.FundedRial<=0||p.UnallocatedRial<0||p.UnallocatedRial>p.FundedRial)throw new CommerceConflict("PROGRAM_INCONSISTENT");
    var org=p.OrganizationId is Guid orgId?await Get<CommerceOrganization>(orgId,"ORGANIZATION",ct):null;
    var status=p.ExpiresAtUtc<=now||p.UnallocatedRial<=0?"CLOSED":p.FundingOrigin is not("HANA" or "ORGANIZATION")||p.AllocationMode is null||p.ProgramKind is null?"REVIEW":p.ProgramKind=="SUPPORTIVE"&&p.AllocationMode=="HANA_MODEL"?"PREVIEW":"FINANCE";
-   if(status=="PREVIEW"&&(p.FundingOrigin=="ORGANIZATION"&&org is null||org is not null&&org.CooperationType!="SUPPORTIVE"))status="REVIEW";
+   if(status=="PREVIEW"&&(p.FundingOrigin=="ORGANIZATION"&&org is null||org is not null&&org.CooperationType is not("SUPPORTIVE" or "BOTH")))status="REVIEW";
    items.Add(new{programId=p.Id,name=p.Name,organizationName=org?.Name,fundingOrigin=p.FundingOrigin??"UNKNOWN",programKind=p.ProgramKind??"UNKNOWN",allocationMode=p.AllocationMode,unallocatedRial=p.UnallocatedRial,fundedRial=p.FundedRial,expiresAtUtc=p.ExpiresAtUtc,state=status});
   }
   await Admin(actor,ct);return new{items,page,pageSize=20};
@@ -45,7 +45,7 @@ public sealed partial class CommerceService
   var m=JsonSerializer.Deserialize<OrganizationMembership>(doc.Body);
   if(m is null||m.Id!=id||m.AccountId!=doc.OwnerId||m.Role!="BENEFICIARY"||m.MemberGroup!="SUPPORT_RECIPIENT")throw new CommerceForbidden();
   var org=await Get<CommerceOrganization>(m.OrganizationId,"ORGANIZATION",ct);
-  if(org.CooperationType!="SUPPORTIVE")throw new CommerceForbidden();
+  if(org.CooperationType is not("SUPPORTIVE" or "BOTH"))throw new CommerceForbidden();
   if(!await identity.Accounts.AsNoTracking().AnyAsync(a=>a.Id==m.AccountId&&a.PhoneVerifiedAtUtc!=null,ct))return(m,org,null);
   var h=await Owned<CommerceHouseholdLink>(m.AccountId,"HOUSEHOLD",ct);
   if(h is not null&&(h.AccountId!=m.AccountId||h.HouseholdKey==Guid.Empty))throw new CommerceConflict("HOUSEHOLD_LINK_INCONSISTENT");
@@ -68,7 +68,7 @@ public sealed partial class CommerceService
   var rows=await db.Documents.FromSqlInterpolated($"""
    SELECT m.* FROM commerce.documents m JOIN commerce.documents o ON o."Kind"='ORGANIZATION' AND o."Id"=(m."Body"->>'OrganizationId')::uuid
    WHERE m."Kind"='MEMBERSHIP' AND m."Body"->>'Role'='BENEFICIARY' AND m."Body"->>'MemberGroup'='SUPPORT_RECIPIENT'
-    AND o."Body"->>'CooperationType'='SUPPORTIVE' AND ({allOrganizations} OR o."Id"={restrictedOrg})
+    AND o."Body"->>'CooperationType' IN ('SUPPORTIVE','BOTH') AND ({allOrganizations} OR o."Id"={restrictedOrg})
    ORDER BY o."Id",m."Id" LIMIT 20 OFFSET {(page-1)*20}
   """).AsNoTracking().ToListAsync(ct);
   var items=new List<object>();

@@ -31,7 +31,7 @@ public sealed partial class CommerceService
  {
   var item=JsonSerializer.Deserialize<OrganizationOnboarding>(row.Body);
   if(item is null||item.Id!=row.Id||item.RepresentativeId!=row.OwnerId||item.Version!=row.Revision||
-   !OrgOnboardingStates.Contains(item.State)||item.Documents is null||
+   item.CooperationType is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH")||!OrgOnboardingStates.Contains(item.State)||item.Documents is null||
    !item.Documents.Select(x=>x.Kind).Order().SequenceEqual(OrgOnboardingKinds.Order())||
    item.Documents.Any(x=>x.State is not("MISSING" or "PENDING" or "APPROVED" or "CORRECTION")||
     (x.FileId==null)!=(x.State=="MISSING"))||
@@ -105,7 +105,7 @@ public sealed partial class CommerceService
  {
   await Admin(actor,ct);_ = OnboardingCrypto;ExactFields(input,"organizationName","cooperationType","coveredPeople","representativeName","representativeMobile","agreementReference");
   var name=LeadText(input,"organizationName",200);var type=LeadText(input,"cooperationType",16);
-  if(type is not("SUPPORTIVE" or "COMMERCIAL"))throw new ArgumentException("Organization type.");
+  if(type is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH"))throw new ArgumentException("Organization type.");
   if(!Hana.Domain.Identity.IranianMobileNumber.TryParse(LeadText(input,"representativeMobile",32),out var phone)||phone is null)throw new ArgumentException("Representative mobile.");
   var representative=LeadText(input,"representativeName",120);var reference=LeadText(input,"agreementReference",1000);
   var covered=Count(input,"coveredPeople",1,1000000);
@@ -127,13 +127,14 @@ public sealed partial class CommerceService
  {
   await Admin(actor,ct);_ = OnboardingCrypto;ExactFields(input,"leadId","expectedVersion");
   var lead=await Get<OrganizationLead>(Id(input,"leadId"),LeadKind,ct);
-  if(lead.Status!="AGREED"||lead.OrganizationId!=null||lead.Version!=Count(input,"expectedVersion",1,int.MaxValue)||
+  if(lead.CooperationType is not("SUPPORTIVE" or "COMMERCIAL" or "BOTH")||lead.Status!="AGREED"||lead.OrganizationId!=null||lead.Version!=Count(input,"expectedVersion",1,int.MaxValue)||
    await FindOnboardingByLead(lead.Id,ct)!=null)throw new CommerceConflict("LEAD_NOT_AGREED_OR_CHANGED");
   var account=await identity.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.NormalizedPhone==lead.RepresentativeMobile&&a.PhoneVerifiedAtUtc!=null,ct)??throw new CommerceConflict("REPRESENTATIVE_PHONE_NOT_VERIFIED");
   if(account.Id==actor||await roles.HasRoleAsync(account.Id,HanaRoles.Admin,ct))throw new CommerceConflict("REPRESENTATIVE_NOT_ELIGIBLE");
   var now=clock.UtcNow;var item=new OrganizationOnboarding(Guid.NewGuid(),lead.Id,account.Id,lead.OrganizationName,lead.CooperationType,
    lead.RepresentativeName,lead.RepresentativeMobile[..3]+"••••"+lead.RepresentativeMobile[^4..],"DRAFT",1,now,now,null,"",OrgOnboardingKinds.Select(k=>new OrganizationOnboardingSlot(k,null,"MISSING")).ToArray(),false,null,null,[]);
   await SaveOnboarding(item,ct);
+  QueueCustomerSmsIntent("ORGANIZATION_ONBOARDING_APPROVED",item.Id,item.RepresentativeId);
   await Put(lead.Id,Guid.Empty,LeadKind,lead with{Version=checked(lead.Version+1),UpdatedAtUtc=now},ct);
   return OnboardingReceipt(item);
  }
@@ -229,7 +230,7 @@ public sealed partial class CommerceService
     throw new CommerceConflict("ORGANIZATION_DOCUMENTS_NOT_APPROVED");
    if(!await VerifiedOnboardingRepresentative(item.RepresentativeId,item,ct))throw new CommerceConflict("REPRESENTATIVE_PHONE_NOT_VERIFIED");
    var lead=await Get<OrganizationLead>(item.LeadId,LeadKind,ct);
-   if(lead.Status!="AGREED"||lead.OrganizationId!=null)throw new CommerceConflict("LEAD_CHANGED");
+   if(lead.Status!="AGREED"||lead.OrganizationId!=null||lead.CooperationType!=item.CooperationType)throw new CommerceConflict("LEAD_CHANGED");
    var org=new CommerceOrganization(Guid.NewGuid(),item.OrganizationName,"مدرک ثبت یا مجوز فعالیت تأیید شده",item.CooperationType,lead.Id);orgId=org.Id;
    await Put(org.Id,actor,"ORGANIZATION",org,ct);
    var manager=new OrganizationMembership(Guid.NewGuid(),org.Id,item.RepresentativeId,"MANAGER",null);await Put(manager.Id,item.RepresentativeId,"MEMBERSHIP",manager,ct);

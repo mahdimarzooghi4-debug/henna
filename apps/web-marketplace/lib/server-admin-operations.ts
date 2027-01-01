@@ -144,9 +144,9 @@ function validate(action:string,raw:unknown):Record<string,unknown>|null{
       ? {contentId:x.contentId,published:x.published,expectedVersion:x.expectedVersion}:null;
   if(action==="CREATE_ORGANIZATION"){
     const name=cleanText(x.name,200),ref=cleanText(x.registrationReference,1000);
-    return name&&ref&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{name,registrationReference:ref,cooperationType:x.cooperationType}:null;
+    return name&&ref&&["SUPPORTIVE","COMMERCIAL","BOTH"].includes(String(x.cooperationType))?{name,registrationReference:ref,cooperationType:x.cooperationType}:null;
   }
-  if(action==="CLASSIFY_ORGANIZATION") return adminOperationId(x.organizationId)&&["SUPPORTIVE","COMMERCIAL"].includes(String(x.cooperationType))?{organizationId:x.organizationId,cooperationType:x.cooperationType}:null;
+  if(action==="CLASSIFY_ORGANIZATION") return adminOperationId(x.organizationId)&&["SUPPORTIVE","COMMERCIAL","BOTH"].includes(String(x.cooperationType))?{organizationId:x.organizationId,cooperationType:x.cooperationType}:null;
   if(action==="GRANT_ORGANIZATION_MEMBER")
     return adminOperationId(x.organizationId)&&adminOperationId(x.accountId)&&
       (x.role==="MANAGER"&&x.memberGroup==null||x.role==="BENEFICIARY"&&["EMPLOYEE","SUPPORT_RECIPIENT"].includes(String(x.memberGroup)))
