@@ -152,6 +152,11 @@ public sealed class HanaCommerceDbContext(
             throw new InvalidOperationException("External payment intent and confirmation evidence are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is HennaSpecialOfferContract.PlanKind or HennaSpecialOfferContract.ReservationKind or HennaSpecialOfferContract.PayableKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is HennaSpecialOfferContract.PlanKind or HennaSpecialOfferContract.ReservationKind or HennaSpecialOfferContract.PayableKind)))
+            throw new InvalidOperationException("Hena special offer versions, reservations and payable evidence are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind||
              e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind)))
             throw new InvalidOperationException("Coupon approval, consumption and restoration are append-only.");

@@ -3,6 +3,7 @@ import {parseBnplContracts,type BnplContracts} from "../../../packages/seller-co
 import {Fragment,useEffect,useState,useRef,type FormEvent,type ReactNode} from "react";
 import Link from "next/link";
 import {useAdminAccess,AdminAccess} from "./admin-shell";
+import {AdminHennaSpecialOffer} from "./admin-henna-special-offer";
 import {parseSponsoredBnpl,payoutStates,caseStates,orgStates,parseOverview,parseUnbatched,type UnbatchedReview,parsePayout,parsePayoutDetail,parseCase,parseWithdrawal,parseRefund,parseOrg,parseOrgDetail,parsePolicy,parseMonoFinance,type MonoFinance,parsePage,type Overview,type PayoutRow,type PayoutDetail,type CaseRow,type WithdrawalDetail,type RefundDetail,type OrgRow,type OrgDetail,type Policy,type Page} from "../lib/admin-finance";
 import {persianDigits,latinDigits,onboardingDate} from "../lib/organization-onboarding";
 import {sellerPersianDate} from "../../../packages/seller-commerce/finance.ts";
@@ -12,13 +13,14 @@ import styles from "./admin-order-directory.module.css";
 import shared from "./admin-users.module.css";
 import fin from "./admin-finance.module.css";
 
-type View="overview"|"payouts"|"cases"|"organizations"|"policy"|"sponsored-bnpl";
+type View="overview"|"payouts"|"cases"|"organizations"|"policy"|"sponsored-bnpl"|"henna-special-offer";
 const base="/api/admin/finance/";
 const tabs:{key:View,label:string,href:string,sub:string}[]=[
  {key:"overview",label:"خلاصه مالی",href:"/admin/finance",sub:"مرور گردش مالی، درآمد حنا و تعهدات"},
  {key:"payouts",label:"تسویه فروشندگان",href:"/admin/finance/payouts",sub:"تجمیع روزانه برای هر فروشنده"},
  {key:"cases",label:"برداشت و بازپرداخت",href:"/admin/finance/cases",sub:"کیف پول نقدی، برداشت و بازپرداخت مشتریان"},
  {key:"organizations",label:"طرح‌های سازمانی",href:"/admin/finance/organizations",sub:"بررسی طرح اعتباری و درخواست تخصیص سازمان"},
+ {key:"henna-special-offer",label:"طرح ویژه حنا",href:"/admin/finance/henna-special-offer",sub:"تعریف و نظارت بر تخفیف تأمین‌شده از حنا"},
  {key:"policy",label:"کارمزد و فاکتور",href:"/admin/finance/policy",sub:"سیاست کارمزد، مشخصات صادرکننده و فاکتور"}
 ];
 const n=(x:number)=>new Intl.NumberFormat("fa-IR").format(x);
@@ -90,7 +92,7 @@ function PolicyPage({actor,send}:{actor:string|null,send:Send}){const [refresh,s
 export function AdminFinance({view}:{view:View}){const access=useAdminAccess(),actor=access.kind==="ready"?access.caps.accountId:null,admin=access.kind==="ready"&&access.caps.admin;
  const intents=useRef(new Map<string,string>());useEffect(()=>{intents.current.clear();},[actor]);
  async function send(action:string,input:Record<string,unknown>){if(!actor)throw Error("دسترسی لازم را ندارید.");const signature=actor+action+JSON.stringify(input),key=intents.current.get(signature)??crypto.randomUUID();intents.current.set(signature,key);const r=await fetch(base+"commands/"+action,{method:"POST",cache:"no-store",credentials:"same-origin",redirect:"error",headers:{"Content-Type":"application/json","Idempotency-Key":key,"X-Hana-Expected-Actor":actor},body:JSON.stringify(input)});const result=row(await r.json().catch(()=>null));if(!r.ok||!result)throw Error(errorMessage(r.status));intents.current.delete(signature);return result;}
- return <AdminAccess roles={view==="policy"?["admin"]:["admin","finance"]}><main className={shell.workspace} dir="rtl"><header className={shell.card+" "+shared.header}><div><h1>امور مالی حنا</h1><p>{view==="sponsored-bnpl"?"مدیریت تعهدات حمایتی و اقساط رزروشده":tabs.find(t=>t.key===view)?.sub}</p></div></header><nav className={styles.tabs} aria-label="بخش‌های امور مالی">{tabs.filter(t=>admin||t.key!=="policy").map(t=><Link key={t.key} href={t.href} aria-current={t.key===view?"page":undefined}>{t.label}</Link>)}</nav>{actor&&<div key={actor}>{view==="overview"?<><OverviewPage actor={actor}/><MonoPartnershipPanel actor={actor}/><BnplFinancePanel actor={actor}/></>:view==="payouts"?<Payouts actor={actor}/>:view==="cases"?<Cases actor={actor}/>:view==="organizations"?<Organizations actor={actor} send={send}/>:view==="sponsored-bnpl"?<SponsoredBnplPage actor={actor}/>:admin?<><PolicyPage actor={actor} send={send}/><MonoPartnershipPanel actor={actor} send={send}/><BnplFinancePanel actor={actor} send={send}/></>:null}</div>}</main></AdminAccess>;
+ return <AdminAccess roles={view==="policy"?["admin"]:["admin","finance"]}><main className={shell.workspace} dir="rtl"><header className={shell.card+" "+shared.header}><div><h1>امور مالی حنا</h1><p>{view==="sponsored-bnpl"?"مدیریت تعهدات حمایتی و اقساط رزروشده":tabs.find(t=>t.key===view)?.sub}</p></div></header><nav className={styles.tabs} aria-label="بخش‌های امور مالی">{tabs.filter(t=>admin||t.key!=="policy").map(t=><Link key={t.key} href={t.href} aria-current={t.key===view?"page":undefined}>{t.label}</Link>)}</nav>{actor&&<div key={actor}>{view==="overview"?<><OverviewPage actor={actor}/><MonoPartnershipPanel actor={actor}/><BnplFinancePanel actor={actor}/></>:view==="payouts"?<Payouts actor={actor}/>:view==="cases"?<Cases actor={actor}/>:view==="organizations"?<Organizations actor={actor} send={send}/>:view==="sponsored-bnpl"?<SponsoredBnplPage actor={actor}/>:view==="henna-special-offer"?<AdminHennaSpecialOffer actor={actor}/>:admin?<><PolicyPage actor={actor} send={send}/><MonoPartnershipPanel actor={actor} send={send}/><BnplFinancePanel actor={actor} send={send}/></>:null}</div>}</main></AdminAccess>;
 }
 
 function MonoPartnershipPanel({actor,send}:{actor:string|null,send?:Send}){
