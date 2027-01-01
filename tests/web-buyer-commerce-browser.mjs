@@ -10,6 +10,9 @@ const product={id:A,categoryId:A,name:"کالای آزمایشی خریدار",k
 const cart={id:A,version:1,items:[{productId:B,quantity:1}]};
 const qi={offerId:A,productId:A,quantity:2,unitPriceRial:1000,offerVersion:1};
 const quote={id:QUOTE,sellerId:SELLER,purchaseType:"PERSONAL",fulfillmentMode:"PICKUP",items:[qi],unavailable:[{productId:B,quantity:1}],itemsTotalRial:2000,expiresAtUtc:new Date(Date.now()+600000).toISOString(),used:false};
+const ALT_ADDRESS="60000000-0000-4000-8000-000000000019";
+let savedAddresses=[{id:ALT_ADDRESS,cityId:A,text:"نشانی دوم نمونه",label:"محل کار",latitude:35.1,longitude:51.1,version:1,isDefault:false},{id:ADDRESS,cityId:A,text:"نشانی آزمایشی مشتری",label:"خانه",latitude:35,longitude:51,version:1,isDefault:true}];
+let addressWrites=0,comparisonAddresses=[];
 let mismatchedDetail=false,pagedHistory=false,historyPages=[],order=null,firstAttempt=null,orderAttempts=0;
 let currentCheckoutAccount=A,trackingMode="available",trackingReads=0,trackingTileReads=0,trackingTileFailed=false;
 let cancellationAttempts=0;
@@ -54,12 +57,14 @@ async function main(){
    if(path === "orders/"+ORDER && mismatchedDetail)
     return route.fulfill(json({...order,id:ADDRESS,items:[{...order.items[0],productName:"رکورد نامرتبط آزمایشی"}]}));
    if(path === "orders" && pagedHistory) { const requested=Number(url.searchParams.get("page"));historyPages.push(requested);return route.fulfill(json(requested === 1 ? Array.from({length:20},(_,i)=>({...order,id:`60000000-0000-4000-8000-${String(i+100).padStart(12,"0")}`})) : [])); }
-   const data={cart,comparison:[{sellerId:SELLER,storeName:"فروشگاه آزمایشی",distanceMeters:1200,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:quoteRace&&raceRejected?revisedQuote.items:[qi],unavailable:quote.unavailable,itemsTotalRial:quoteRace&&raceRejected?2400:2000,...(atomicSelectionMode?{selectionFingerprint:"A".repeat(64)}:{})}],addresses:[{id:ADDRESS,cityId:A,text:"نشانی آزمایشی مشتری",latitude:35,longitude:51}],credits:[{id:GRANT,availableRial:10000,expiresAtUtc:new Date(Date.now()+86400000).toISOString(),categoryIds:[A]}],wallet:{balanceRial:0},orders:order?[order]:[],["orders/"+ORDER]:order,offers:[{id:A,sellerId:SELLER,productId:A,priceRial:1000,stock:10,version:1,storeName:"فروشگاه آزمایشی"}]}[path];
+   if(path==="comparison")comparisonAddresses.push(url.searchParams.get("addressId"));
+   const data={cart,comparison:[{sellerId:SELLER,storeName:"فروشگاه آزمایشی",distanceMeters:1200,pickupAvailable:true,deliveryAvailable:false,substitutes:[],available:quoteRace&&raceRejected?revisedQuote.items:[qi],unavailable:quote.unavailable,itemsTotalRial:quoteRace&&raceRejected?2400:2000,...(atomicSelectionMode?{selectionFingerprint:"A".repeat(64)}:{})}],addresses:savedAddresses,credits:[{id:GRANT,availableRial:10000,expiresAtUtc:new Date(Date.now()+86400000).toISOString(),categoryIds:[A]}],wallet:{balanceRial:0},orders:order?[order]:[],["orders/"+ORDER]:order,offers:[{id:A,sellerId:SELLER,productId:A,priceRial:1000,stock:10,version:1,storeName:"فروشگاه آزمایشی"}]}[path];
    assert.notEqual(data,undefined,"unexpected buyer read: "+path);return route.fulfill(json(data));
   }
   assert.equal(r.headers()["content-type"],"application/json");assert.match(r.headers()["idempotency-key"],/^[a-f0-9-]{36}$/i);const body=r.postDataJSON();
   if(path==="cart-items"){assert.equal(body.expectedVersion,cart.version);cart.version++;const existing=cart.items.find(i=>i.productId===body.productId);if(existing)existing.quantity=body.quantity;else cart.items.push({productId:body.productId,quantity:body.quantity});return route.fulfill(json(cart));}
   if(["addresses","quotes","orders"].includes(path)) assert.equal(r.headers()["x-hana-expected-account"],A);
+  if(path==="addresses"){addressWrites++;const prior=savedAddresses.find(a=>a.id===body.addressId);assert.ok(prior);assert.equal(body.expectedVersion,prior.version);assert.equal(body.cityId,prior.cityId);assert.equal(body.label,prior.label);assert.equal(body.text,"نشانی آزمایشی مشتری ویرایش‌شده");assert.ok(Number.isFinite(body.latitude)&&Number.isFinite(body.longitude));const updated={...prior,text:body.text,latitude:body.latitude,longitude:body.longitude,version:prior.version+1};savedAddresses=savedAddresses.map(a=>a.id===updated.id?updated:a);return route.fulfill(json(updated));}
   if(path==="select-store"&&atomicSelectionMode){
    atomicSelections++;assert.equal(body.cartId,cart.id);assert.equal(body.expectedVersion,cart.version);assert.equal(body.selectionFingerprint,"A".repeat(64));assert.equal(body.sellerId,SELLER);
    assert.deepEqual(body.expectedMissing,[{productId:B,quantity:1}]);assert.deepEqual(body.expectedAvailable,[{productId:A,quantity:2}]);
@@ -102,17 +107,37 @@ async function main(){
  await page.goto(base+"/products/"+A);await page.getByRole("heading",{name:product.name}).waitFor();await page.getByRole("button",{name:"افزودن به سبد",exact:true}).click();await page.getByText("کالا به سبد اضافه شد.").waitFor();assert.equal(cart.items.find(i=>i.productId===A).quantity,1);
  await page.getByRole("link",{name:"مشاهده سبد خرید"}).click();await page.waitForURL(base+"/cart");await page.getByRole("link",{name:product.name,exact:true}).waitFor();const article=page.locator("article").filter({has:page.getByRole("link",{name:product.name,exact:true})});await article.getByRole("button",{name:"افزایش تعداد"}).click();await page.getByText("سبد به‌روز شد.").waitFor();assert.equal(cart.items.find(i=>i.productId===A).quantity,2);
  await page.getByRole("link",{name:"مقایسه فروشگاه‌ها و ادامه خرید"}).click();await page.waitForURL(base+"/checkout");
- await page.getByText("ثبت نشانی جدید",{exact:true}).click();
+ await page.getByTestId("checkout-selected-address").getByText(/خانه.*نشانی آزمایشی مشتری.*پیش‌فرض/).waitFor();
+ assert.equal(await page.getByRole("button",{name:"ثبت نشانی جدید"}).isVisible(),false);
+ await page.getByRole("button",{name:"ویرایش یا تغییر نشانی"}).click();
+ await page.getByRole("radio",{name:/محل کار.*نشانی دوم نمونه/}).check();
+ await page.getByTestId("checkout-selected-address").getByText(/محل کار.*نشانی دوم نمونه/).waitFor();
+ await page.getByRole("button",{name:"ویرایش یا تغییر نشانی"}).click();await page.getByRole("radio",{name:/خانه.*نشانی آزمایشی مشتری/}).check();
+ await page.getByTestId("checkout-selected-address").getByText(/خانه.*نشانی آزمایشی مشتری/).waitFor();
+ await page.getByRole("button",{name:"ویرایش یا تغییر نشانی"}).click();await page.getByRole("button",{name:"ثبت نشانی جدید"}).click();
  assert.equal(requests.some(u=>u.startsWith("https://tile.openstreetmap.org/")),false);
  await page.getByRole("button",{name:"باز کردن نقشه"}).click();
  const map=page.getByRole("application",{name:"انتخاب موقعیت نشانی خریدار روی نقشه"});
- await map.waitFor();const mapBox=await map.boundingBox();assert.ok(mapBox);
+ await map.waitFor();await map.evaluate(el=>Promise.all([...el.querySelectorAll("img")].map(image=>image.decode())));const mapBox=await map.boundingBox();assert.ok(mapBox);
  await map.click({position:{x:mapBox.width*.68,y:mapBox.height*.42}});
  const lat=page.getByLabel("عرض جغرافیایی"),lon=page.getByLabel("طول جغرافیایی");
  await page.getByText("مختصات از روی نقشه انتخاب شد",{exact:false}).waitFor();
  assert.notEqual(await lat.inputValue(),"");assert.notEqual(await lon.inputValue(),"");
  assert.equal(requests.some(u=>u.startsWith("https://tile.openstreetmap.org/")),true);
- await page.getByText("ثبت نشانی جدید",{exact:true}).click();
+ await page.getByRole("button",{name:"انصراف",exact:true}).click();
+ await page.getByRole("button",{name:"ویرایش یا تغییر نشانی"}).click();
+ await page.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
+ await page.getByRole("button",{name:"دریافت پیش‌فاکتور"}).waitFor();
+ await page.getByRole("button",{name:"ویرایش یا تغییر نشانی"}).click();
+ await page.getByRole("button",{name:"ویرایش نشانی خانه"}).click();
+ const editor=page.getByTestId("checkout-address-editor");await editor.getByLabel("نشانی کامل").fill("نشانی آزمایشی مشتری ویرایش‌شده");
+ assert.equal(await editor.getByLabel("عرض جغرافیایی").inputValue(),"35");
+ assert.equal(await editor.getByLabel("طول جغرافیایی").inputValue(),"51");
+ const beforeRerank=comparisonAddresses.length;
+ await editor.getByRole("button",{name:"ذخیره نشانی"}).click();
+ await page.getByTestId("checkout-selected-address").getByText(/ویرایش‌شده/).waitFor();
+ await page.getByRole("button",{name:"انتخاب این فروشگاه"}).waitFor();
+ assert.equal(addressWrites,1);assert.ok(comparisonAddresses.length>beforeRerank);assert.equal(comparisonAddresses.at(-1),ADDRESS);assert.equal(await page.getByRole("button",{name:"دریافت پیش‌فاکتور"}).count(),0);
  await page.getByRole("button",{name:"انتخاب این فروشگاه"}).click();
  await page.getByRole("button",{name:"دریافت پیش‌فاکتور"}).click();
  const quoteRetry=page.getByRole("button",{name:"بررسی نتیجه درخواست قبلی"});

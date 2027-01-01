@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 const base="http://127.0.0.1:3031";
+const mapTile=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=","base64");
 let web,browser,logs="";
 async function start(){
  web=spawn("npm",["run","start","--workspace","@hana/web-marketplace","--","-p","3031","-H","127.0.0.1"],{detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",HANA_BUYER_REVIEW_TEST:"1"}});
@@ -17,6 +18,7 @@ try{
  for(const width of [1440,1024,390,320]){
   const context=await browser.newContext({locale:"fa-IR",viewport:{width,height:900}});
   try{
+   await context.route("https://tile.openstreetmap.org/**",route=>route.fulfill({status:200,contentType:"image/png",body:mapTile}));
    const page=await context.newPage();const mutations=[];const errors=[];
    page.on("pageerror",e=>errors.push(e.message));
    page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&!["GET","HEAD","OPTIONS"].includes(r.method()))mutations.push(r.url())});
@@ -132,7 +134,15 @@ try{
    await page.getByLabel("عنوان آدرس").fill("خانه نمونه");
    await page.getByLabel("نشانی کامل").fill("نشانی آزمایشی تهران");
    await page.getByRole("button",{name:"ذخیره آدرس"}).click();
+   await page.getByText("نام آدرس، نشانی کامل، نام گیرنده، شماره همراه نمونه و موقعیت روی نقشه را کامل کنید.").waitFor();
+   await page.getByRole("button",{name:"باز کردن نقشه"}).click();
+   const sampleMap=page.getByRole("application",{name:"انتخاب موقعیت نمونه روی نقشه"});await sampleMap.waitFor();await sampleMap.evaluate(el=>Promise.all([...el.querySelectorAll("img")].map(image=>image.decode())));
+   const sampleMapBox=await sampleMap.boundingBox();assert.ok(sampleMapBox);await sampleMap.click({position:{x:sampleMapBox.width*.58,y:sampleMapBox.height*.45}});
+   await page.getByRole("button",{name:"ذخیره آدرس"}).click();
    await page.getByText("آدرس انتخاب‌شده: نشانی آزمایشی تهران").waitFor();
+   assert.equal(await page.getByRole("button",{name:"ویرایش یا تغییر آدرس"}).isVisible(),true);
+   assert.equal(await page.getByRole("button",{name:"افزودن آدرس جدید"}).isVisible(),false);
+   const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("henna:review-addresses:v1")));assert.equal(saved[0].isDefault,true);assert.equal(typeof saved[0].latitude,"number");assert.equal(typeof saved[0].longitude,"number");
    assert.equal(await page.getByRole("button",{name:"ثبت سفارش",exact:true}).isEnabled(),true);
    assert.equal(await page.getByTestId("preview-checkout-total").textContent(),"۷۴۵٬۰۰۰ تومان");
    if(width===1440||width===390)await page.getByTestId("preview-checkout-layout").screenshot({path:"artifacts/henna-landing-review/checkout-"+width+".png",animations:"disabled"});

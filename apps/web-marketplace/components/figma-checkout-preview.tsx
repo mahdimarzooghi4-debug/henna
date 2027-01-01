@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import styles from "./figma-checkout-preview.module.css";
 import { ReviewAddressPicker } from "./review-address-picker";
-import { readReviewAddresses, type ReviewAddress } from "../lib/review-buyer-session";
+import { AddressEditIcon } from "./address-edit-icon";
+import addressStyles from "./checkout-address.module.css";
+import { readReviewAddresses, selectedReviewAddress, REVIEW_ADDRESS_EVENT, REVIEW_BUYER_EVENT, type ReviewAddress } from "../lib/review-buyer-session";
 import { readPreviewCompany, type PreviewCompany } from "../lib/preview-company";
 import { bnplProviderDirectory } from "../lib/bnpl-provider-directory";
 import {
@@ -22,7 +24,7 @@ const productFor = (id: string) => LANDING_CART_PRODUCTS.find(product => product
 const sameCart = (a:LandingPreviewCartItem[], b:LandingPreviewCartItem[]) =>
  a.length === b.length && a.every(item => b.some(other => item.productId === other.productId && item.quantity === other.quantity));
 const sameAddress = (a:ReviewAddress, b:ReviewAddress) =>
- a.id===b.id && a.label===b.label && a.address===b.address && a.recipient===b.recipient && a.phone===b.phone;
+ a.id===b.id && a.label===b.label && a.address===b.address && a.recipient===b.recipient && a.phone===b.phone && a.latitude===b.latitude && a.longitude===b.longitude;
 const disabledCredit = { available: null, selected: false } as const;
 
 export function FigmaCheckoutPreview({ review = false }: { review?: boolean } = {}) {
@@ -64,10 +66,19 @@ export function FigmaCheckoutPreview({ review = false }: { review?: boolean } = 
    setLoaded(true);
   };
   sync();
+  const addressSync=()=>{if(review&&!submitLock.current)setAddress(current=>selectedReviewAddress(readReviewAddresses(),current?.id));};
+  const resetAddress=()=>{if(review&&!submitLock.current){setAddress(selectedReviewAddress(readReviewAddresses()));setAddressOpen(false);}};
+  addressSync();
+  window.addEventListener(REVIEW_ADDRESS_EVENT,addressSync);
+  window.addEventListener(REVIEW_BUYER_EVENT,resetAddress);
+  window.addEventListener("pageshow",addressSync);
   window.addEventListener(LANDING_PREVIEW_CART_EVENT,sync);
   window.addEventListener("storage",sync);
   window.addEventListener("pageshow",sync);
   return ()=>{
+   window.removeEventListener(REVIEW_ADDRESS_EVENT,addressSync);
+   window.removeEventListener(REVIEW_BUYER_EVENT,resetAddress);
+   window.removeEventListener("pageshow",addressSync);
    window.removeEventListener(LANDING_PREVIEW_CART_EVENT,sync);
    window.removeEventListener("storage",sync);
    window.removeEventListener("pageshow",sync);
@@ -216,7 +227,7 @@ export function FigmaCheckoutPreview({ review = false }: { review?: boolean } = 
      <p className={styles.storeInfo}><strong>{selectedSeller}</strong> <span>· فاصله نمونه: {seller?format(seller.distance):"—"} کیلومتر</span></p>
      <div className={styles.deliveryOptions} role="group" aria-label="روش تحویل">
       <label className={styles.deliveryOption+" "+(delivery==="courier"?styles.active:"")}>
-       <input type="radio" name="delivery" value="courier" aria-label="ارسال با پیک" checked={delivery==="courier"} disabled={submitting} onChange={()=>{setDelivery("courier");setAddressOpen(!address);setNotice("");}}/>
+       <input type="radio" name="delivery" value="courier" aria-label="ارسال با پیک" checked={delivery==="courier"} disabled={submitting} onChange={()=>{setDelivery("courier");const saved=review?selectedReviewAddress(readReviewAddresses(),address?.id):null;setAddress(saved);setAddressOpen(!saved);setNotice("");}}/>
        <span><strong>ارسال با پیک</strong><small>{review?"۲۵٬۰۰۰ تومان (نمونه)":"در انتظار هزینه ارسال"}</small></span>
       </label>
       <label className={styles.deliveryOption+" "+(delivery==="pickup"?styles.active:"")}>
@@ -226,8 +237,8 @@ export function FigmaCheckoutPreview({ review = false }: { review?: boolean } = 
      </div>
      {delivery==="pickup"?<div className={styles.addressBox} data-testid="preview-pickup-info"><div><strong>آدرس دریافت حضوری</strong><p>{selectedSeller}؛ نشانی دقیق در نمونه تأیید نشده است.</p></div></div>
      :<section className={styles.addressBox} data-testid="preview-courier-fields" aria-label="آدرس تحویل">
-       <div className={styles.addressHeading}><div><strong>آدرس تحویل</strong><p>{address?"آدرس انتخاب‌شده: "+address.address:"نشانی ذخیره‌شده را انتخاب کنید یا آدرس جدید بیفزایید."}</p></div>
-        {review&&<button type="button" className={styles.subtleButton} aria-expanded={addressOpen} aria-controls="checkout-address-options" disabled={submitting} onClick={()=>setAddressOpen(v=>!v)}>تغییر یا افزودن</button>}
+       <div className={addressStyles.summaryRow}><div className={addressStyles.summaryText}><strong>آدرس تحویل{address?.isDefault?" · پیش‌فرض":""}</strong><p>{address?"آدرس انتخاب‌شده: "+address.address:"نشانی ذخیره‌شده را انتخاب کنید یا آدرس جدید بیفزایید."}</p></div>
+        {review&&<AddressEditIcon label="ویرایش یا تغییر آدرس" expanded={addressOpen||!address} controls="checkout-address-options" disabled={submitting} onClick={()=>setAddressOpen(v=>!v)}/>}
        </div>
        {review&&<div id="checkout-address-options" hidden={!addressOpen&&!!address}><ReviewAddressPicker onSelect={handleAddress} selectedId={address?.id}/></div>}
        {!review&&<p className={styles.description}>هزینه و نشانی پیک در این نسخه قابل تأیید نیست.</p>}
