@@ -5,7 +5,7 @@ import Link from "next/link";
 import { FormField } from "../../../components/form-field";
 import { CoordinateMapPicker } from "../../../components/coordinate-map-picker";
 import type { MapPoint } from "../../../../../packages/buyer-commerce/map-tiles";
-import { SellerLocationReference } from "./location-reference";
+import { RegistrationProgress } from "./registration-progress";
 import {
   hasUnsavedSellerEdits, isLeavingSellerPage, validateSellerDraft,
   type SellerFieldErrors,
@@ -1230,7 +1230,13 @@ export function RegistrationForm() {
     )
     : 0;
 
+  const currentStage = submittedAtUtc ? 8 : revision > 0
+    ? completedStep === 1 && hasUnsavedChanges ? 1 : Math.min(7, completedStep + 1)
+    : 1;
+
   return (
+    <>
+    <RegistrationProgress currentStage={currentStage} />
     <section className="surface-card seller-card" aria-labelledby="seller-form-heading">
       <h2 id="seller-form-heading">اطلاعات اولیه فروشگاه</h2>
       {submitStorageFailure && (
@@ -1274,10 +1280,6 @@ export function RegistrationForm() {
           <FormField id="city" label="شهر / منطقه" placeholder="شهر و محدوده فعالیت"
             maxLength={120} value={fields.city} error={Boolean(fieldErrors.city)} errorMessage={fieldErrors.city} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("city", e.target.value)} />
-          <SellerLocationReference
-            enabled={access === "signedIn" && !busy && conflict === null &&
-              completedStep < 2}
-            onChoose={(value) => update("city", value)} />
           <FormField id="store-address" label="آدرس فروشگاه" placeholder="نشانی کامل فروشگاه"
             maxLength={500} autoComplete="street-address" value={fields.address} error={Boolean(fieldErrors.address)} errorMessage={fieldErrors.address} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("address", e.target.value)} />
@@ -1287,9 +1289,6 @@ export function RegistrationForm() {
             error={Boolean(fieldErrors.postalCode)} errorMessage={fieldErrors.postalCode} required
             disabled={busy || access !== "signedIn" || conflict !== null || submittedAtUtc !== null || completedStep >= 2} onChange={(e) => update("postalCode", e.target.value)} />
         </div>
-        <aside className="account-note">
-          <p>ثبت‌نام طبق مسیر ۸ مرحله‌ای فیگما ادامه پیدا می‌کند. پس از اطلاعات اولیه، نوع متقاضی انتخاب می‌شود و ثبت نهایی تا تکمیل مراحل ۱ تا ۶ در سرور مجاز نیست.</p>
-        </aside>
         {!submittedAtUtc && completedStep < 2 && (
           <button className="primary-button" type="submit"
             disabled={busy || access !== "signedIn" || conflict !== null}>
@@ -2318,5 +2317,6 @@ export function RegistrationForm() {
         )}
       </form>
     </section>
+    </>
   );
 }
