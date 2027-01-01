@@ -75,6 +75,13 @@ export function ReviewCatalog({ initialQuery, allProductsLayout = false }: { ini
     : query.features.length === 1 ? CATALOG_COLLECTIONS[query.features[0]].title
     : activeCategory ? activeCategory.label : todayOnly ? "پیشنهادهای امروز" : "کالاها";
 
+  const resultsHeading = <div className={styles.headingRow}>
+            <h2 id="review-catalog-results">{sectionTitle}</h2>
+            {todayOnly&&!query.invalid
+              ? <button type="button" className={styles.textAction} onClick={()=>apply({...query,all:true})}>مشاهده همه پیشنهادها</button>
+              : <button type="button" className={styles.textAction} onClick={()=>apply(emptyReviewCatalogQuery())}>بازگشت به پیشنهادهای امروز</button>}
+          </div>;
+
   return <main className={styles.page} dir="rtl" data-testid="review-catalog-preview">
     <div className={allProductsLayout ? styles.container + " " + styles.allProductsContainer : styles.container}>
       <div className={styles.intro}>
@@ -99,7 +106,7 @@ export function ReviewCatalog({ initialQuery, allProductsLayout = false }: { ini
         </div>
       </section>}
 
-      <div className={styles.bodyLayout}>
+      <div className={allProductsLayout?styles.bodyLayout+" "+styles.alignedBody:styles.bodyLayout}>
         <aside className={styles.filters} data-testid="review-catalog-filters" aria-labelledby="review-catalog-filter-heading">
           <div className={styles.headingRow}><h2 id="review-catalog-filter-heading">فیلترها</h2>
             {(query.invalid||query.search||query.categories.length>0||query.features.length>0||query.sort!=="today"||query.all)&&
@@ -122,13 +129,9 @@ export function ReviewCatalog({ initialQuery, allProductsLayout = false }: { ini
           </fieldset>
         </aside>
 
+        {allProductsLayout && <div className={styles.resultsHeading}>{resultsHeading}</div>}
         <section className={styles.results} aria-labelledby="review-catalog-results">
-          <div className={styles.headingRow}>
-            <h2 id="review-catalog-results">{sectionTitle}</h2>
-            {todayOnly&&!query.invalid
-              ? <button type="button" className={styles.textAction} onClick={()=>apply({...query,all:true})}>مشاهده همه پیشنهادها</button>
-              : <button type="button" className={styles.textAction} onClick={()=>apply(emptyReviewCatalogQuery())}>بازگشت به پیشنهادهای امروز</button>}
-          </div>
+          {!allProductsLayout && resultsHeading}
           <div className={styles.sortBar} role="group" aria-label="مرتب‌سازی کالاهای نمونه">
             <strong>مرتب‌سازی</strong>
             {sorts.map(([key,label])=>
