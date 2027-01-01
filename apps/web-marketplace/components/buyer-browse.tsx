@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
+import catalogStyles from "./review-catalog.module.css";
+import { publishedCategoryVisuals } from "../lib/published-catalog-presentation";
 import {BuyerLocalCatalog} from "./buyer-local-catalog";
 import { CatalogProductImage } from "./catalog-product-image";
 import { LANDING_PREVIEW_PRODUCTS } from "../lib/landing-preview-products";
@@ -14,7 +17,7 @@ import {
   buyerDetailHref, parseBuyerBrowseLocation, parseBuyerCategories,
   parseBuyerPage, reconcilePublishedBuyerCategory,
   reconcilePublishedBuyerPage, validBuyerSearch,
-  type BuyerBrowseLocation, type BuyerCategory, type BuyerPage,
+  type BuyerBrowseLocation, type BuyerCategory, type BuyerPage, type BuyerProduct,
 } from "../lib/buyer-catalog";
 
 type PreviewFilter = "dairy" | "pantry" | "honey";
@@ -91,6 +94,9 @@ export function BuyerBrowse({
     initialCollection && initialCollection !== "invalid" ? [initialCollection] : []);
   const [invalidFeatureSelection, setInvalidFeatureSelection] = useState(invalidFeatures);
   const [localMode,setLocalMode]=useState(false);
+  const [localSort,setLocalSort]=useState<"name"|"cheapest"|"expensive">("name");
+  const visualCategories = categories.status === "ok" ? publishedCategoryVisuals(categories.data) : [];
+  const openLocal = (sort: "name"|"cheapest"|"expensive" = "name") => { setLocalSort(sort); setLocalMode(true); };
   const [previewSort, setPreviewSort] = useState<PreviewSort>(null);
   const [products, setProducts] = useState<Load<BuyerPage>>({
     status: "loading", key: "",
@@ -98,6 +104,7 @@ export function BuyerBrowse({
   const [multiProducts, setMultiProducts] = useState<Load<BuyerPage[]>>({ status: "loading", key: "" });
   const multiIds = selected && additionalCategories.length > 0 ? [selected,...additionalCategories] : [];
   const multiKey = multiIds.length > 1 ? multiIds.join(",")+"|"+search : "";
+  const localAvailable=!invalidMulti&&!invalidFeatureSelection&&additionalCategories.length===0&&featureSelections.length===0&&initialCollection===null&&categoryNameStatus==="none";
   // Do not fetch or show unfiltered products for a filter lacking an
   // authoritative, source-qualified catalog read model.
   const path = initialCollection === null && !invalidMulti && !invalidFeatureSelection &&
@@ -114,6 +121,7 @@ export function BuyerBrowse({
   };
 
   function setBrowseLocation(next: BuyerBrowseLocation) {
+    setLocalMode(false);
     setPreviewFilters([]);
     setPreviewSort(null);
     setAdditionalCategories([]);
@@ -150,6 +158,7 @@ export function BuyerBrowse({
 
   useEffect(() => {
     function restore() {
+      setLocalMode(false);
       if (window.location.pathname !== "/products" || initialCollection !== null) return;
       const next = parseBuyerBrowseLocation(
         new URLSearchParams(window.location.search),
@@ -367,6 +376,7 @@ export function BuyerBrowse({
       ? previous.filter(value => value !== key) : [...previous, key]);
   }
   function toggleFeature(key: CatalogCollection) {
+    setLocalMode(false);
     const next = featureSelections.includes(key)
       ? featureSelections.filter(value => value !== key) : [...featureSelections, key];
     const url = new URL(window.location.href);
@@ -382,6 +392,7 @@ export function BuyerBrowse({
     window.history.pushState(window.history.state, "", url.pathname + url.search);
   }
   function togglePublishedCategory(id: string) {
+    setLocalMode(false);
     if (categories.status !== "ok" || !categories.data.some(category => category.id === id)) return;
     const currentIds = [selected,...additionalCategories].filter((value): value is string => value !== null);
     const nextIds = currentIds.includes(id)
@@ -422,13 +433,27 @@ export function BuyerBrowse({
   }
 
   return (
-    <main dir="rtl" className={`buyer-main ${styles.main}`}>
-      <h1 className={styles.visuallyHidden}>کالاهای منتشرشده در حنا</h1>
+    <main dir="rtl" className={catalogStyles.page} data-testid="published-catalog">
+      <div className={catalogStyles.container}>
+      <div className={catalogStyles.intro} data-testid={initialCategoryName?"landing-category-intro":undefined}><div><h1>{initialCategoryName||"همه کالاها"}</h1><p>کالاهای منتشرشده در حنا</p></div></div>
+      <section className={catalogStyles.categoryCard} aria-labelledby="published-categories-heading">
+        <div className={catalogStyles.headingRow}><h2 id="published-categories-heading">دسته‌بندی‌ها</h2>
+          <button className={catalogStyles.textAction} type="button" disabled={categories.status!=="ok"} onClick={()=>chooseCategory(null)}>همه دسته‌بندی‌ها</button>
+        </div>
+        {categories.status === "ok" && visualCategories.length > 0 ? <div className={catalogStyles.categories} data-testid="published-category-visuals">
+          {visualCategories.map(({category,image})=><button key={category.id} type="button" className={catalogStyles.category}
+            data-category-id={category.id} aria-pressed={selected===category.id||additionalCategories.includes(category.id)}
+            onClick={()=>chooseCategory(selected===category.id&&!additionalCategories.length?null:category.id)}>
+            {image&&<span className={catalogStyles.categoryImage}><Image src={"/landing/"+image} alt="" width={100} height={100} unoptimized /></span>}
+            <strong>{category.name}</strong>
+          </button>)}
+        </div>:<p className={catalogStyles.disclosure} role="status">{categories.status==="loading"?"در حال دریافت دسته‌بندی‌ها…":categories.status==="unavailable"?"دریافت دسته‌بندی‌ها تأیید نشد.":"هنوز دسته‌بندی قابل نمایش در حنا ثبت نشده است."}</p>}
+      </section>
       <div className={styles.layout}>
         <aside className={styles.filters} aria-labelledby="buyer-filter-title">
-          <h2 id="buyer-filter-title">فیلترها</h2>
+          <div className={catalogStyles.headingRow}><h2 id="buyer-filter-title">فیلترها</h2><Link className={catalogStyles.textAction} href="/products">پاک‌کردن فیلترها</Link></div>
       <section className="buyer-section" aria-labelledby="buyer-categories-title">
-        <h2 id="buyer-categories-title">دسته‌بندی‌ها</h2>
+        <h2 id="buyer-categories-title">فیلتر دسته‌بندی</h2>
         {categoryNameStatus === "pending" && (
           <p className="buyer-panel" role="status">در حال تطبیق دسته با فهرست دسته‌بندی‌های حنا…</p>
         )}
@@ -495,7 +520,7 @@ export function BuyerBrowse({
       </section>
           <div className={styles.figmaFilterGroup}>
             <h3>محدوده قیمت</h3>
-            <button type="button" onClick={()=>setLocalMode(true)}>قیمت و موجودی فروشگاه‌های نزدیک</button><p className={styles.filterNote}>با انتخاب نشانی، قیمت و موجودی واقعی را ببینید.</p>
+            <button type="button" disabled={!localAvailable} onClick={()=>openLocal()}>قیمت و موجودی فروشگاه‌های نزدیک</button><p className={styles.filterNote}>با انتخاب نشانی، قیمت و موجودی واقعی را ببینید.</p>
           </div>
           <div className={styles.figmaFilterGroup}>
             <h3>ویژگی‌ها</h3>
@@ -513,16 +538,17 @@ export function BuyerBrowse({
           <p className={styles.filterNote}>فهرست فقط کالاهای منتشرشده را نشان می‌دهد.</p>
         </aside>
         <div className={styles.results}>
-        {localMode&&!invalidMulti&&!invalidFeatureSelection&&additionalCategories.length===0&&featureSelections.length===0&&initialCollection===null&&categoryNameStatus==="none"?<BuyerLocalCatalog categoryId={selected} search={search} onClose={()=>setLocalMode(false)}/>:<>
+        {localMode&&localAvailable?<BuyerLocalCatalog categoryId={selected} search={search} initialSort={localSort} onClose={()=>setLocalMode(false)}/>:<>
+      <div className={catalogStyles.headingRow}><h2>{search?"نتایج جست‌وجو":categoryName||categories.status==="ok"&&categories.data.find(c=>c.id===selected)?.name||"کالاهای منتشرشده"}</h2></div>
       <div className={styles.toolbar} dir="rtl" data-testid="products-filter-toolbar">
         <div className={styles.sortOptions} aria-label="مرتب‌سازی و فیلتر کالاها">
           <span>مرتب‌سازی براساس:</span>
-          <button type="button" aria-pressed={isPreview && previewSort === "cheapest"}
+          <button type="button" disabled={!localAvailable} aria-pressed={isPreview && previewSort === "cheapest"}
             title="مرتب‌سازی قیمت کالاهای نزدیک پس از انتخاب نشانی"
-            onClick={() => setLocalMode(true)}>ارزان‌ترین</button>
-          <button type="button" aria-pressed={isPreview && previewSort === "expensive"}
+            onClick={() => openLocal("cheapest")}>ارزان‌ترین</button>
+          <button type="button" disabled={!localAvailable} aria-pressed={isPreview && previewSort === "expensive"}
             title="مرتب‌سازی قیمت کالاهای نزدیک پس از انتخاب نشانی"
-            onClick={() => setLocalMode(true)}>گران‌ترین</button>
+            onClick={() => openLocal("expensive")}>گران‌ترین</button>
           <button type="button" aria-pressed={isPreview && previewSort === "discounted"}
             disabled={!isPreview} title={isPreview ? "فقط کارت‌های نمونه با قیمت قبلی بالاتر" : "تخفیف تأییدشده برای کاتالوگ در دسترس نیست"}
             onClick={() => setPreviewSort(prev => prev === "discounted" ? null : "discounted")}>تخفیف‌دارها</button>
@@ -570,15 +596,10 @@ export function BuyerBrowse({
             ) : (
               <>
                 <p className={styles.previewDisclosure}>نمایش حداکثر ۲۰ کالای صفحه اول از هر دسته منتشرشده؛ برای مشاهده کامل، یک دسته را انتخاب کنید.</p>
-                <ul className="buyer-products" aria-label="کالاهای دسته‌های انتخاب‌شده">
+                <ul className={`buyer-products ${catalogStyles.products}`} aria-label="کالاهای دسته‌های انتخاب‌شده">
                   {[...new Map(multiProducts.data.flatMap(result => result.items)
                     .map(item => [item.id,item] as const)).values()].map(item => (
-                    <li className="buyer-product" key={item.id}>
-                      <div className={styles.productVisual}><CatalogProductImage imageUrl={item.imageUrl} name={item.name}/></div>
-                      <h3><Link className="buyer-product__link" href={buyerDetailHref(item.id, locationState) ?? "/"}>{item.name}</Link></h3>
-                      <p className="buyer-product__kind">کالا</p>
-                      {item.description && <p>{item.description}</p>}
-                    </li>
+                    <PublishedProductCard key={item.id} item={item} location={locationState}/>
                   ))}
                 </ul>
               </>
@@ -611,20 +632,15 @@ export function BuyerBrowse({
         ) : (
           <>
             <div className="buyer-panel buyer-product-wrap">
-              <ul className="buyer-products" aria-label="فهرست کالاهای منتشرشده">
+              <ul className={`buyer-products ${catalogStyles.products}`} aria-label="فهرست کالاهای منتشرشده">
                 {current.data.items.map((item) => (
-                  <li className="buyer-product" key={item.id}>
-                    <div className={styles.productVisual}><CatalogProductImage imageUrl={item.imageUrl} name={item.name}/></div>
-                    <h3><Link className="buyer-product__link" href={buyerDetailHref(item.id, locationState) ?? "/"}>{item.name}</Link></h3>
-                    <p className="buyer-product__kind">کالا</p>
-                    {item.description && <p>{item.description}</p>}
-                  </li>
+                  <PublishedProductCard key={item.id} item={item} location={locationState}/>
                 ))}
               </ul>
             </div>
             <nav className="buyer-pagination" aria-label="صفحه‌بندی کالاها">
-              <span>صفحهٔ {current.data.page} از {Math.max(1,
-                Math.ceil(current.data.total / BUYER_PAGE_SIZE))}</span>
+              <span>صفحهٔ {current.data.page.toLocaleString("fa-IR")} از {Math.max(1,
+                Math.ceil(current.data.total / BUYER_PAGE_SIZE)).toLocaleString("fa-IR")}</span>
               <button type="button" disabled={page === 1}
                 onClick={() => choosePage(page - 1)}>صفحهٔ قبل</button>
               <button type="button" disabled={
@@ -638,10 +654,23 @@ export function BuyerBrowse({
         </>}
         </div>
       </div>
+      </div>
     </main>
   );
 }
 
+function PublishedProductCard({item,location}:{item:BuyerProduct; location:BuyerBrowseLocation}) {
+  const href=buyerDetailHref(item.id,location);
+  return <li className={`buyer-product ${catalogStyles.productCard}`} data-testid="published-catalog-product" data-product-id={item.id}>
+    {item.imageUrl&&<div className={styles.publishedProductVisual}><CatalogProductImage imageUrl={item.imageUrl} name={item.name}/></div>}
+    <div className={catalogStyles.productInfo}>
+      <h3>{href?<Link className="buyer-product__link" href={href}>{item.name}</Link>:item.name}</h3>
+      {item.description&&<p>{item.description}</p>}
+      <p className="buyer-product__kind">{item.kind==="SERVICE"?"خدمت":"کالا"}{item.unitName?" · "+item.unitName:""}</p>
+    </div>
+    {href&&<Link className={styles.publishedDetailAction} href={href}>مشاهده جزئیات</Link>}
+  </li>;
+}
 
 function FigmaCatalogPreview({ filters, sort }: { filters: readonly PreviewFilter[]; sort: PreviewSort }) {
   // OR across selected categories. No unverified feature labels are inferred from sample badges.

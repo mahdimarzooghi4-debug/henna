@@ -1114,6 +1114,10 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   var settlementRows=await db.Documents.AsNoTracking()
    .Where(d=>d.Kind=="SETTLEMENT"&&d.OwnerId==actor).ToListAsync(ct);
   var settlements=settlementRows.Select(d=>JsonSerializer.Deserialize<Settlement>(d.Body)!).ToList();
+  // Do not misclassify a malformed special obligation as bank-ready in the seller report.
+  if(settlements.Any(x=>x.HennaSpecialDifferenceRial<0||x.HennaSpecialDifferenceRial>x.GrossRial||
+      (x.HennaSpecialDifferenceRial>0&&x.State!="FINANCE_REVIEW_REQUIRED")))
+   throw new CommerceConflict("HENNA_SPECIAL_SETTLEMENT_INCONSISTENT");
   var preparedOrderIds=settlements.Select(s=>s.OrderId).ToHashSet();
   var feeConfigured=await db.Documents.AsNoTracking().AnyAsync(d=>d.Kind=="FEE"&&d.OwnerId==Guid.Empty,ct);
   var now=clock.UtcNow;
@@ -1139,6 +1143,11 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
    settlementFeeRial=settlements.Aggregate(0L,(total,x)=>checked(total+x.FixedFeeRial)),
    settlementNetRial=settlements.Aggregate(0L,(total,x)=>checked(total+x.NetRial)),
    financeReviewRequired=settlements.Count(x=>x.State=="FINANCE_REVIEW_REQUIRED"),
+   hennaSpecialReviewRequired=settlements.Count(x=>x.HennaSpecialDifferenceRial>0&&x.State=="FINANCE_REVIEW_REQUIRED"),
+   // The special contribution is already included in GrossRial. Do not add it twice.
+   settlementHennaSpecialDifferenceRial=settlements.Aggregate(0L,(total,x)=>checked(total+x.HennaSpecialDifferenceRial)),
+   hennaSpecialHeldPositiveNetRial=settlements.Where(x=>x.HennaSpecialDifferenceRial>0&&x.State=="FINANCE_REVIEW_REQUIRED"&&x.NetRial>0)
+    .Aggregate(0L,(total,x)=>checked(total+x.NetRial)),
    settlementReadiness=new {
     awaitingIssueWindow=Pending(SellerSettlementEligibility.AwaitingIssueWindow),
     incidentHold=Pending(SellerSettlementEligibility.IncidentHold),

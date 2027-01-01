@@ -1,5 +1,5 @@
 import {parseBnplContracts,parseBnplAcceptance} from "../../../packages/seller-commerce/bnpl.ts";
-import {readinessLabels,validSettlementAmounts,type SellerSettlementReadiness,type DailyPayout,type DailyPayoutLine} from "../../../packages/seller-commerce/finance.ts";
+import {readinessLabels,validSettlementAmounts,validSellerSettlement,validSpecialSettlementSummary,type SellerSpecialSettlementSummary,type SellerSettlementReadiness,type DailyPayout,type DailyPayoutLine} from "../../../packages/seller-commerce/finance.ts";
 import {availabilityFromUpstream} from "../../../packages/seller-commerce/availability.ts";
 import {parsePurchaseInvoice} from "../../../packages/buyer-commerce/purchase-invoice.ts";
 import { commerceId,parseTicketThread } from "../../../packages/buyer-commerce/contracts.ts";
@@ -117,6 +117,7 @@ export type StaffSettlement = {
   fixedFeeRial: number;
   feeVersion: string;
   netRial: number;
+  hennaSpecialDifferenceRial?:number;
   state: "READY_FOR_BANK_TRANSFER" | "FINANCE_REVIEW_REQUIRED";
   createdAtUtc: string;
 };
@@ -142,7 +143,7 @@ export type StaffTicket = {
   reply: string | null;
 };
 
-export type StaffReport = {
+export type StaffReport = SellerSpecialSettlementSummary & {
   orders: number;
   paid: number;
   preparing: number;
@@ -263,7 +264,7 @@ const settlement = (value: unknown): StaffSettlement => {
   const data = row(value);
   if (!["READY_FOR_BANK_TRANSFER", "FINANCE_REVIEW_REQUIRED"]
       .includes(String(data.State))) throw Error();
-  return {
+  const result:StaffSettlement = {
     id: id(data.Id),
     orderId: id(data.OrderId),
     grossRial: integer(data.GrossRial),
@@ -272,18 +273,24 @@ const settlement = (value: unknown): StaffSettlement => {
     fixedFeeRial: integer(data.FixedFeeRial),
     feeVersion: text(data.FeeVersion, 120),
     netRial: signedInteger(data.NetRial),
+    ...(data.HennaSpecialDifferenceRial===undefined?{}:{hennaSpecialDifferenceRial:integer(data.HennaSpecialDifferenceRial)}),
     state: data.State as StaffSettlement["state"],
     createdAtUtc: time(data.CreatedAtUtc),
   };
+  if(!validSellerSettlement(result))throw Error();
+  return result;
 };
 
 export const payout = (value:unknown):DailyPayout=>{
   const x=row(value);
-  const amounts=(v:Row)=>({grossRial:integer(v.GrossRial),refundRial:integer(v.RefundRial),penaltyRial:integer(v.PenaltyRial),fixedFeeRial:integer(v.FixedFeeRial),netRial:integer(v.NetRial)});
+  const amounts=(v:Row)=>{
+    if(v.HennaSpecialDifferenceRial!==undefined&&v.HennaSpecialDifferenceRial!==0)throw Error();
+    return {grossRial:integer(v.GrossRial),refundRial:integer(v.RefundRial),penaltyRial:integer(v.PenaltyRial),fixedFeeRial:integer(v.FixedFeeRial),netRial:integer(v.NetRial)};
+  };
   const a=amounts(x);
   if(!validSettlementAmounts(a)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(String(x.State))||
     (x.State==="NO_BANK_TRANSFER_REQUIRED"?a.netRial!==0:a.netRial<=0))throw Error();
-  const lines=list(x.Lines,(entry):DailyPayoutLine=>{const l=row(entry),v=amounts(l);if(!validSettlementAmounts(v))throw Error();return {...v,settlementId:id(l.SettlementId),orderId:id(l.OrderId),feeVersion:text(l.FeeVersion,120)};},2000);
+  const lines=list(x.Lines,(entry):DailyPayoutLine=>{const l=row(entry),v=amounts(l);if(!validSettlementAmounts(v)||(l.State!==undefined&&l.State!=="READY_FOR_BANK_TRANSFER"))throw Error();return {...v,settlementId:id(l.SettlementId),orderId:id(l.OrderId),feeVersion:text(l.FeeVersion,120)};},2000);
   if(!lines.length||new Set(lines.map(l=>l.settlementId.toLowerCase())).size!==lines.length||new Set(lines.map(l=>l.orderId.toLowerCase())).size!==lines.length)throw Error();
   for(const key of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(lines.reduce((sum,l)=>sum+BigInt(l[key]),BigInt(0))!==BigInt(a[key]))throw Error();
   const date=text(x.BusinessDate,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error();
@@ -340,7 +347,14 @@ const report = (value: unknown): StaffReport => {
   const readiness = data.settlementReadiness===undefined?undefined:row(data.settlementReadiness);
   const settlementReadiness=readiness===undefined?undefined:Object.fromEntries(Object.keys(readinessLabels).map(k=>[k,integer(readiness[k])])) as SellerSettlementReadiness;
   if(settlementReadiness&&Object.values(settlementReadiness).reduce((a,b)=>a+b,0)>(data.collected as number))throw Error();
-  return {
+  const specialFields=["hennaSpecialReviewRequired","settlementHennaSpecialDifferenceRial","hennaSpecialHeldPositiveNetRial"] as const;
+  const hasSpecial= specialFields.some(k=>data[k]!==undefined);
+  const special=hasSpecial?{
+    hennaSpecialReviewRequired:integer(data.hennaSpecialReviewRequired),
+    settlementHennaSpecialDifferenceRial:integer(data.settlementHennaSpecialDifferenceRial),
+    hennaSpecialHeldPositiveNetRial:integer(data.hennaSpecialHeldPositiveNetRial),
+  }:{};
+  const result:StaffReport = {
     orders: data.orders as number,
     paid: data.paid as number,
     preparing: data.preparing as number,
@@ -358,7 +372,10 @@ const report = (value: unknown): StaffReport => {
     settlementNetRial: net,
     financeReviewRequired: data.financeReviewRequired as number,
     ...(settlementReadiness===undefined?{}:{settlementReadiness}),
+    ...special,
   };
+  if(!validSpecialSettlementSummary(result))throw Error();
+  return result;
 };
 
 const page = <T>(

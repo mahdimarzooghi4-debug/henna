@@ -419,7 +419,8 @@ S['SellerOperationalReport']=obj({
  'preparedSettlements':integer(),'settlementGrossRial':integer(),
  'settlementRefundRial':integer(),'settlementPenaltyRial':integer(),
  'settlementFeeRial':integer(),'settlementNetRial':{'type':'integer','format':'int64'},
- 'financeReviewRequired':integer(),
+ 'financeReviewRequired':integer(),'hennaSpecialReviewRequired':integer(),
+ 'settlementHennaSpecialDifferenceRial':integer(),'hennaSpecialHeldPositiveNetRial':integer(),
  'settlementReadiness':obj({k:integer() for k in ('awaitingIssueWindow','incidentHold','awaitingDailyCycle','feeUnconfigured','awaitingPreparation','deliveryEvidenceMissing','receiptEvidenceMissing')})
 }, optional=('settlementReadiness',))
 S['AuditPage']=obj({'items':arr(obj({'id':uuid,'actorId':uuid,'commandId':uuid,'resourceId':uuid,'event':text(64),'createdAtUtc':utc})),'page':integer(1)})

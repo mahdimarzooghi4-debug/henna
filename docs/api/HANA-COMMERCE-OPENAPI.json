@@ -34081,6 +34081,21 @@
             "format": "int64",
             "minimum": 0
           },
+          "hennaSpecialReviewRequired": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementHennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hennaSpecialHeldPositiveNetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
           "settlementReadiness": {
             "type": "object",
             "properties": {
@@ -34147,7 +34162,10 @@
           "settlementPenaltyRial",
           "settlementFeeRial",
           "settlementNetRial",
-          "financeReviewRequired"
+          "financeReviewRequired",
+          "hennaSpecialReviewRequired",
+          "settlementHennaSpecialDifferenceRial",
+          "hennaSpecialHeldPositiveNetRial"
         ]
       },
       "AuditPage": {

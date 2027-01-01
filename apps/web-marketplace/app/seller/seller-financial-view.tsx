@@ -12,6 +12,7 @@ export function SellerFinancialReport({report}:{report:StaffReport}){
     <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>فروش و سفارش‌ها</h4>
       <div className="seller-report-grid">{view.orderFields.map(f=><article key={f.label}><span>{f.label}</span><strong>{f.value}</strong></article>)}</div></div>
     <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>گزارش تسویه و کسورات</h4>{facts(view.settlementFields)}</div>
+    {view.specialFields&&<div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>مبالغ مسدود طرح ویژه حنا</h4>{facts(view.specialFields)}<p className="form-status">{view.specialNotice}</p></div>}
     <div><h4 style={{margin:"0 0 10px",color:"#1C3F3A"}}>وضعیت سفارش‌های در انتظار تسویه</h4>
       {view.readinessFields?facts(view.readinessFields):<p className="form-status">جزئیات آمادگی تسویه هنوز در دسترس نیست.</p>}
       <p className="form-status">{view.readinessNotice}</p></div>
@@ -25,7 +26,7 @@ export function SellerFinancialSettlementCard({item}:{item:StaffSettlement}){
     <div className="seller-commerce__card-head"><div><strong>فاکتور <bdi dir="ltr">{sellerDisplayDigits(item.orderId.slice(0,8))}</bdi></strong><p>{staffTime(item.createdAtUtc)}</p></div>
       <span className="seller-commerce__state">{view.status}</span></div>
     {facts(view.fields)}
-    <p className="form-status">{view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":"واریز این فاکتور هنوز تأیید نشده است."}</p>
+    <p className="form-status">{view.held?view.notice:view.negative?"خالص منفی است؛ تا بررسی مالی، این مبلغ آماده انتقال نیست.":"واریز این فاکتور هنوز تأیید نشده است."}</p>
     <Link className="commerce-button commerce-button--secondary" href={"/seller/orders/"+encodeURIComponent(item.orderId)+"/invoice"}>مشاهده فاکتور سفارش</Link>
   </article>;
 }

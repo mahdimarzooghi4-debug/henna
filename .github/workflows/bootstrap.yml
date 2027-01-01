@@ -748,8 +748,10 @@ jobs:
           node tests/web-preview-comparison-ranking.mjs
           node tests/review-checkout-local.mjs
           node tests/review-catalog-projection.mjs
+          node tests/published-catalog-presentation.mjs
           node tests/web-review-catalog-browser.mjs
           node tests/web-admin-henna-special-offer-contract.mjs
+          node tests/web-admin-henna-special-offer-finance-readback.mjs
           node tests/web-admin-henna-special-offer-browser.mjs
       - name: Retain owner-review homepage and cart visuals
         uses: actions/upload-artifact@v4
