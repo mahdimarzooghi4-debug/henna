@@ -115,7 +115,12 @@ async function main() {
   assert.equal(await page.locator('[aria-label="محصولات فروشگاه"]').count(),0);
   assert.equal(await page.locator(".buyer-product").count(), 0);
   assert.equal(await page.getByText("عنوان واقعی API در تست 1").count(), 0);
-  assert.equal(await page.getByRole("banner").getByRole("link", { name: "ورود یا ثبت‌نام" }).count(), 1);
+  // Session check intentionally starts unknown; wait for the confirmed anonymous state.
+  const anonymousLink=page.getByRole("banner").getByRole("link",{name:"ورود یا ثبت‌نام",exact:true});
+  await anonymousLink.waitFor();
+  assert.equal(await anonymousLink.count(),1);
+  assert.equal(await anonymousLink.getAttribute("data-account-state"),"anonymous");
+  assert.equal(await anonymousLink.getAttribute("href"),"/auth");
   assert.equal(await page.getByText("عنوان واقعی API در تست 1").count(), 0);
 
   mode = "rich";

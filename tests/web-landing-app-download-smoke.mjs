@@ -9,13 +9,13 @@ const page=readFileSync("apps/web-marketplace/app/download/page.tsx","utf8");
 const footer=readFileSync("apps/web-marketplace/components/landing-chrome.tsx","utf8");
 const downloadCss=readFileSync("apps/web-marketplace/app/download/download.module.css","utf8");
 const chromeCss=readFileSync("apps/web-marketplace/components/henna-homepage.module.css","utf8");
-const expectedBuyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-20270101-v2/hana-buyer-preview.apk";
-const expectedSeller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-20270101-v2/hana-seller-preview.apk";
+const expectedBuyer="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-20270101-v3/hana-buyer-preview.apk";
+const expectedSeller="https://github.com/mahdimarzooghi4-debug/henna/releases/download/hana-review-20270101-v3/hana-seller-preview.apk";
 test("landing footer routes phone visitors to /download, with separately pinned buyer and seller APKs",()=>{
  assert.match(footer,/<Link href="\/download">دریافت اپلیکیشن حنا<\/Link>/);
  assert.equal(buyerAndroidPreview.apk,expectedBuyer);
  assert.equal(sellerAndroidPreview.apk,expectedSeller);
- assert.equal(buyerAndroidPreview.releaseId,"hana-review-20270101-v2");
+ assert.equal(buyerAndroidPreview.releaseId,"hana-review-20270101-v3");
  assert.equal(buyerAndroidPreview.version,"0.1.1");
  assert.notEqual(buyerAndroidPreview.apk,sellerAndroidPreview.apk);
  assert.equal(sellerAndroidPreview.releaseId,buyerAndroidPreview.releaseId);

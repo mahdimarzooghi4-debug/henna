@@ -54,6 +54,11 @@ try {
       await page.getByRole("button",{name:"بارگیری کالاهای بسته‌بندی"}).click();
       await page.getByLabel("شناسه کالا از فهرست کالاهای منتشرشده").selectOption({label:"ماست همزده نمونه"});
       assert.ok(await page.getByRole("button",{name:"ذخیره مشخصات",exact:true}).isDisabled());
+      const packaging=page.locator('section[data-figma-node="886:2"]');
+      await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").waitFor({state:"visible"});
+      assert.ok(await packaging.getByLabel("تعداد کیسه برای هر واحد (الزامی)").isDisabled());
+      await packaging.getByLabel("رده بار (الزامی)").scrollIntoViewIfNeeded();
+      await page.screenshot({path:"artifacts/henna-seller-review/seller-packaging-fields-"+width+".png",animations:"disabled"});
     }
     if(anchor==="seller-inventory"){await page.getByRole("button",{name:"توقف موقت سفارش‌های جدید"}).waitFor();assert.ok(await page.getByRole("button",{name:"توقف موقت سفارش‌های جدید"}).isDisabled());}
     if(anchor==="seller-settlements"){await page.getByRole("heading",{name:"تسویه تجمیعی روزانه"}).waitFor();await page.getByRole("button",{name:"تأیید شرایط و نرخ قرارداد"}).waitFor();assert.ok(await page.getByRole("button",{name:"تأیید شرایط و نرخ قرارداد"}).isDisabled());}

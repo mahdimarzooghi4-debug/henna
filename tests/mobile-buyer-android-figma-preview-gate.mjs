@@ -46,12 +46,13 @@ test("all Figma checkout payment choices stay visible but isolated from real pay
     "هیچ پرداخت، افزایش اعتبار یا برداشت وجه انجام نمی‌شود.",
   ]) assert.ok(checkout.includes(text), "Missing offline Figma journey text: "+text);
   assert.match(checkout,/onSubmit:\(paymentMethod:PreviewPaymentMethod\)=>void/);
-  assert.match(checkout,/disabled=\{count===0\} onPress=\{\(\)=>onSubmit\(paymentMethod\)\}/);
-  assert.match(checkout,/disabled=\{legal\}/);
+  assert.match(checkout,/disabled=\{!payment\.canSubmit\|\|!sellerName\|\|\(legal&&!account\.company\)\} onPress=\{\(\)=>onSubmit\(paymentMethod\)\}/);
+  assert.match(checkout,/method="SUPPORT" selected=\{false\} disabled/);
+  assert.match(checkout,/method="PERSONAL" selected=\{false\} disabled/);
   assert.match(checkout,/accessibilityRole="radio"/);
   assert.match(checkout,/accessibilityRole="checkbox"/);
   assert.match(checkout,/value="پرداخت نشده؛ تمرین"/);
-  assert.match(browse,/onSubmit=\{\(paymentMethod\)=>\{if\(count===0\)return;/);
+  assert.match(browse,/onSubmit=\{\(paymentMethod\)=>\{if\(count===0\|\|paymentMethod!=="ONLINE"\|\|!selectedSeller\)return;/);
   assert.match(browse,/recipient:address\?\.recipient\?\?"کاربر نمونه \(بدون آدرس\)"/);
   assert.match(browse,/paymentMethod\};setPreviewOrders\(v=>\[\.\.\.v,next\]\)/);
   assert.doesNotMatch(checkout,/MobileCommerceClient|\.placeOrder\(|\.createOrder\(|\.startPayment\(|paymentGateway|wallet\.debit|fetch\(/i,

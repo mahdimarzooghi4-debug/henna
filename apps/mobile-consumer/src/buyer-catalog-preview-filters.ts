@@ -19,9 +19,9 @@ export function checkPreviewCatalogFilters(f:PreviewCatalogFilters):
 export function previewCatalogFilterCount(category:string|null,f:PreviewCatalogFilters):number{
  return Number(!!category)+Number(!!f.minPrice.trim())+Number(!!f.maxPrice.trim())+Number(f.discounted)+Number(f.credit);
 }
-export function passesPreviewCatalogFilters(item:{priceToman:number;badge:string},f:PreviewCatalogFilters):boolean {
+export function passesPreviewCatalogFilters(item:{priceToman:number;badge:string;discounted?:boolean},f:PreviewCatalogFilters):boolean {
  const b=checkPreviewCatalogFilters(f);
  if(!b.ok)return false;
  return !(b.min&&item.priceToman<b.min)&&!(b.max&&item.priceToman>b.max)
-   &&(!f.discounted||item.badge==="٪ تخفیف")&&(!f.credit||item.badge==="کالابرگ");
+   &&(!f.discounted||(item.discounted??item.badge==="٪ تخفیف"))&&(!f.credit||item.badge==="کالابرگ");
 }

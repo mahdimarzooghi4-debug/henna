@@ -28,7 +28,9 @@ export function NativeCoordinateMapPicker({
   disabled?:boolean;
 }){
   const [open,setOpen]=useState(false);
-  const [zoom,setZoom]=useState(6);
+  const [zoom,setZoom]=useState(validMapPoint(value)?15:6);
+  const [loaded,setLoaded]=useState<Record<string,boolean>>({});
+  const [notice,setNotice]=useState("");
   const [width,setWidth]=useState(320);
   const [center,setCenter]=useState<MapPoint>(
     validMapPoint(value)?value:IRAN_MAP_OVERVIEW,
@@ -50,6 +52,9 @@ export function NativeCoordinateMapPicker({
 
   const choose=(event:GestureResponderEvent)=>{
     if(disabled)return;
+    const {locationX:x,locationY:y}=event.nativeEvent;
+    if(!tiles.some(tile=>loaded[tile.key]&&x>=tile.left&&x<tile.left+MAP_TILE_SIZE&&y>=tile.top&&y<tile.top+MAP_TILE_SIZE)){setNotice("نقشه در این نقطه بارگیری نشده؛ پس از بارگیری دوباره انتخاب کنید.");return;}
+    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>width||y<0||y>height)return;
     const point=mapPointFromPixel(
       center,zoom,width,height,
       event.nativeEvent.locationX,event.nativeEvent.locationY,
@@ -58,14 +63,15 @@ export function NativeCoordinateMapPicker({
       latitude:Number(point.latitude.toFixed(6)),
       longitude:Number(point.longitude.toFixed(6)),
     };
-    setCenter(normalized);
+    if(!validMapPoint(normalized))return;
+    setNotice("");setCenter(normalized);
     onChange(normalized);
   };
 
   if(!open)return <View style={styles.closed}>
     <Pressable accessibilityRole="button" accessibilityLabel="باز کردن نقشه"
       accessibilityState={{disabled}} disabled={disabled}
-      onPress={()=>setOpen(true)} style={[styles.button,disabled&&styles.disabled]}>
+      onPress={()=>{setLoaded({});setNotice("");setOpen(true);}} style={[styles.button,disabled&&styles.disabled]}>
       <Text style={styles.buttonText}>باز کردن نقشه</Text>
     </Pressable>
     <Text style={styles.help}>
@@ -92,7 +98,7 @@ export function NativeCoordinateMapPicker({
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="بستن نقشه"
         accessibilityState={{disabled}} disabled={disabled}
-        onPress={()=>setOpen(false)}
+        onPress={()=>{setLoaded({});setOpen(false);}}
         style={[styles.toolButton,disabled&&styles.disabled]}>
         <Text style={styles.closeText}>بستن</Text>
       </Pressable>
@@ -105,7 +111,7 @@ export function NativeCoordinateMapPicker({
       onLayout={layout} onPress={choose}
       style={[styles.viewport,{height}]}>
       {tiles.map(tile=><Image key={tile.key}
-        source={{uri:osmTileUrl(tile)}} accessibilityElementsHidden
+        source={{uri:osmTileUrl(tile)}} onLoad={()=>setLoaded(v=>({...v,[tile.key]:true}))} onError={()=>{setLoaded(v=>({...v,[tile.key]:false}));setNotice("بخشی از نقشه بارگیری نشد؛ دوباره بزرگ‌نمایی یا باز کردن نقشه را امتحان کنید.");}} accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={{
           position:"absolute",width:MAP_TILE_SIZE,height:MAP_TILE_SIZE,
@@ -115,9 +121,10 @@ export function NativeCoordinateMapPicker({
         <Text style={styles.pinText}>⌖</Text>
       </View>
     </Pressable>
+    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.help}>{notice}</Text>}
     <Text style={styles.coordinates}>
       {validMapPoint(value)
-        ? `مختصات انتخاب‌شده: ${value.latitude.toFixed(6)}، ${value.longitude.toFixed(6)}`
+        ? `مختصات انتخاب‌شده: ${value.latitude.toFixed(6).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}، ${value.longitude.toFixed(6).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`
         : "برای ثبت مختصات روی نقشه لمس کنید."}
     </Text>
     <Text style={styles.attribution}>© OpenStreetMap contributors</Text>

@@ -55,6 +55,7 @@ export function sellerAcknowledges(command:SellerCommand,value:unknown):boolean{
  return false;
 }
 export class SellerCommerceClient{
+ readonly reviewOnly:boolean=false;
  private readonly base:string|null;
  private submitting=false;
  private readonly store:TokenStore; private readonly pending:PendingStore;private readonly fetchFn:typeof fetch;
