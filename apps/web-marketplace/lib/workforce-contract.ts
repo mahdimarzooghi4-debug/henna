@@ -3,7 +3,7 @@ export const permissions:Permission[]=["SUPPORT","OPERATIONS","FINANCE"];
 export const permissionLabels:Record<Permission,string>={SUPPORT:"پشتیبانی",OPERATIONS:"عملیات",FINANCE:"امور مالی"};
 export type LeadStatus="NEW"|"FOLLOW_UP"|"AGREED"|"REJECTED";
 export const leadLabels:Record<LeadStatus,string>={NEW:"جدید",FOLLOW_UP:"در حال پیگیری",AGREED:"توافق‌شده",REJECTED:"ردشده"};
-export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL",coveredPeople:number,representativeName:string,representativeMobile:string};
+export type LeadInput={organizationName:string,cooperationType:"SUPPORTIVE"|"COMMERCIAL"|"BOTH",coveredPeople:number,representativeName:string,representativeMobile:string};
 export type Lead=LeadInput&{id:string,status:LeadStatus,version:number,createdAtUtc:string,updatedAtUtc:string,organizationId:string|null,onboardingId:string|null,onboardingState:"DRAFT"|"SUBMITTED"|"CORRECTION"|"APPROVED"|"REJECTED"|null;agreementReference?:string|null;followUpNote?:string|null;history?:{status:LeadStatus;note:string|null;atUtc:string}[]};
 export type Capabilities={accountId:string,admin:boolean,support:boolean,operations:boolean,finance:boolean,displayName?:string|null,jobTitle?:string|null,operationsManager?:boolean};
 export type WorkforceProfile={firstName:string,lastName:string,jobTitle:string,operationsManager:boolean,version:number};
@@ -20,7 +20,7 @@ export const validPermissionList=(value:unknown):value is Permission[]=>Array.is
 export function parseLeadInput(input:unknown):LeadInput|null{
  const r=row(input); if(!r||!exact(r,["organizationName","cooperationType","coveredPeople","representativeName","representativeMobile"]))return null;
  const organizationName=clean(r.organizationName,200),representativeName=clean(r.representativeName,120),representativeMobile=mobile(r.representativeMobile);
- if(!organizationName||!representativeName||!representativeMobile||!(r.cooperationType==="SUPPORTIVE"||r.cooperationType==="COMMERCIAL")||typeof r.coveredPeople!=="number"||!Number.isSafeInteger(r.coveredPeople)||r.coveredPeople<1||r.coveredPeople>100000000)return null;
+ if(!organizationName||!representativeName||!representativeMobile||!(r.cooperationType==="SUPPORTIVE"||r.cooperationType==="COMMERCIAL"||r.cooperationType==="BOTH")||typeof r.coveredPeople!=="number"||!Number.isSafeInteger(r.coveredPeople)||r.coveredPeople<1||r.coveredPeople>100000000)return null;
  return {organizationName,representativeName,representativeMobile,cooperationType:r.cooperationType,coveredPeople:r.coveredPeople};
 }
 const date=(v:unknown):v is string=>typeof v==="string"&&v.length<51&&Number.isFinite(Date.parse(v));

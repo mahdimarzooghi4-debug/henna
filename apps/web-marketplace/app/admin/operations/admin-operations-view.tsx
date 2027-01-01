@@ -99,7 +99,7 @@ export function AdminOperationsPage({view="all"}:{view?:"all"|"organizations"|"c
   const [contentPublished,setContentPublished]=useState(true);
 
   const [organizationName,setOrganizationName]=useState("");
-  const [organizationType,setOrganizationType]=useState<"SUPPORTIVE"|"COMMERCIAL">("COMMERCIAL");
+  const [organizationType,setOrganizationType]=useState<"SUPPORTIVE"|"COMMERCIAL"|"BOTH">("COMMERCIAL");
   const [classificationOrganization,setClassificationOrganization]=useState("");
   const [memberGroup,setMemberGroup]=useState<"EMPLOYEE"|"SUPPORT_RECIPIENT">("EMPLOYEE");
   const [organizationReference,setOrganizationReference]=useState("");
@@ -557,7 +557,7 @@ export function AdminOperationsPage({view="all"}:{view?:"all"|"organizations"|"c
               value={organizationName} onChange={e=>setOrganizationName(e.target.value)}/>
             <input className="field__input" placeholder="مرجع ثبت/قرارداد"
               value={organizationReference} onChange={e=>setOrganizationReference(e.target.value)}/>
-            <label>نوع همکاری<select className="field__input" value={organizationType} onChange={e=>setOrganizationType(e.target.value as "SUPPORTIVE"|"COMMERCIAL")}><option value="COMMERCIAL">تجاری</option><option value="SUPPORTIVE">حمایتی</option></select></label>
+            <label>نوع همکاری<select className="field__input" value={organizationType} onChange={e=>setOrganizationType(e.target.value as "SUPPORTIVE"|"COMMERCIAL"|"BOTH")}><option value="COMMERCIAL">خرید سازمانی</option><option value="SUPPORTIVE">حمایتی</option><option value="BOTH">هر دو</option></select></label>
             <button className="primary-button" disabled={busy!==null||pendingIntent!==null}>ایجاد سازمان</button>
           </form>
           <div className="admin-ops__form"><input className="field__input" placeholder="شناسه سازمان قدیمی" value={classificationOrganization} onChange={e=>setClassificationOrganization(e.target.value)}/><button type="button" className="primary-button" disabled={busy!==null||pendingIntent!==null||!adminOperationId(classificationOrganization)} onClick={()=>void command("CLASSIFY_ORGANIZATION",{organizationId:classificationOrganization,cooperationType:organizationType},"نوع سازمان ثبت شد.")}>تعیین نوع سازمان قدیمی طبق انتخاب بالا</button></div>
@@ -581,7 +581,7 @@ export function AdminOperationsPage({view="all"}:{view?:"all"|"organizations"|"c
               disabled={busy!==null||pendingIntent!==null} onClick={revokeMembership}>لغو عضویت</button>
           </div>
           <Resource state={organizations} empty="سازمانی ثبت نشده است.">
-            {item=><p key={item.id}><b>{item.name}</b> · {item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"} — <bdi dir="ltr">{item.id}</bdi></p>}
+            {item=><p key={item.id}><b>{item.name}</b> · {item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"خرید سازمانی":item.cooperationType==="BOTH"?"هر دو":"تعیین‌نوع‌نشده"} — <bdi dir="ltr">{item.id}</bdi></p>}
           </Resource>
           <Resource state={memberships} empty="عضوی ثبت نشده است.">
             {item=><p key={item.id}>{item.role==="MANAGER"?"مدیر سازمان":item.memberGroup==="EMPLOYEE"?"کارمند":item.memberGroup==="SUPPORT_RECIPIENT"?"مددجو":"گروه نامشخص"} — <bdi dir="ltr">{item.accountId}</bdi></p>}

@@ -18,7 +18,7 @@ public sealed partial class CommerceService
  public async Task<object> OrganizationAdminDirectoryAsync(Guid actor,int page,string? search,string type,string managerState,CancellationToken ct)
  {
   await Admin(actor,ct);
-  if(page is <1 or >10000||type is not("ALL" or "COMMERCIAL" or "SUPPORTIVE" or "UNCLASSIFIED")||managerState is not("ALL" or "MANAGED" or "UNMANAGED"))throw new ArgumentException("Filters.");
+  if(page is <1 or >10000||type is not("ALL" or "COMMERCIAL" or "SUPPORTIVE" or "BOTH" or "UNCLASSIFIED")||managerState is not("ALL" or "MANAGED" or "UNMANAGED"))throw new ArgumentException("Filters.");
   await using var snapshot=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
   var term=AdminOrgSearch(search);var pattern="%"+term+"%";
   var rows=await db.Documents.FromSqlInterpolated($"""
@@ -53,11 +53,12 @@ public sealed partial class CommerceService
   var all=db.Documents.AsNoTracking().Where(d=>d.Kind=="ORGANIZATION");
   var supportive=await all.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"CooperationType\":\"SUPPORTIVE\"}"),ct);
   var commercial=await all.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"CooperationType\":\"COMMERCIAL\"}"),ct);
+  var both=await all.CountAsync(d=>EF.Functions.JsonContains(d.Body,"{\"CooperationType\":\"BOTH\"}"),ct);
   var unmanaged=await db.Documents.FromSqlRaw("""
    SELECT d.* FROM commerce.documents d WHERE d."Kind"='ORGANIZATION' AND NOT EXISTS(
     SELECT 1 FROM commerce.documents m WHERE m."Kind"='MEMBERSHIP' AND m."Body"->>'OrganizationId'=d."Id"::text AND m."Body"->>'Role'='MANAGER')
    """).AsNoTracking().CountAsync(ct);
-  await snapshot.CommitAsync(ct);await Admin(actor,ct);return new{items=result,page,pageSize=20,summary=new{supportive,commercial,unmanaged}};
+  await snapshot.CommitAsync(ct);await Admin(actor,ct);return new{items=result,page,pageSize=20,summary=new{supportive,commercial,both,unmanaged}};
  }
  public async Task<object> OrganizationAdminMembersAsync(Guid actor,Guid organizationId,int page,string group,string state,string? search,CancellationToken ct)
  {

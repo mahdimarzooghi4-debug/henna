@@ -183,7 +183,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
         </div>
       </header>
 
-      {data.organizations.filter(o=>o.cooperationType==="SUPPORTIVE").map(o=><OrganizationMonthlyReminder key={o.id} id={o.id} name={o.name}/>)}
+      {data.organizations.filter(o=>o.cooperationType==="SUPPORTIVE"||o.cooperationType==="BOTH").map(o=><OrganizationMonthlyReminder key={o.id} id={o.id} name={o.name}/>)}
       <section className="organization-portal__metrics"
         aria-label="خلاصه واقعی پرتال سازمانی">
         <article>
@@ -217,7 +217,7 @@ export function OrganizationDashboard({ programId, view = "home" }: { programId?
               <h3>{item.name}</h3>
               <dl className="seller-commerce__facts">
                 <div><dt>مدیر فعال</dt><dd>{fa.format(item.managerCount)}</dd></div>
-                <div><dt>اعضای سازمان</dt><dd>{fa.format(item.beneficiaryCount)}</dd></div><div><dt>نوع سازمان</dt><dd>{item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</dd></div>{item.employeeCount!==undefined&&<div><dt>کارکنان</dt><dd>{fa.format(item.employeeCount)}</dd></div>}{item.supportRecipientCount!==undefined&&<div><dt>مددجویان</dt><dd>{fa.format(item.supportRecipientCount)}</dd></div>}
+                <div><dt>اعضای سازمان</dt><dd>{fa.format(item.beneficiaryCount)}</dd></div><div><dt>نوع سازمان</dt><dd>{item.cooperationType==="SUPPORTIVE"?"حمایتی":item.cooperationType==="COMMERCIAL"?"خرید سازمانی":item.cooperationType==="BOTH"?"هر دو":"تعیین‌نوع‌نشده"}</dd></div>{item.employeeCount!==undefined&&<div><dt>کارکنان</dt><dd>{fa.format(item.employeeCount)}</dd></div>}{item.supportRecipientCount!==undefined&&<div><dt>مددجویان</dt><dd>{fa.format(item.supportRecipientCount)}</dd></div>}
                 <div><dt>طرح</dt><dd>{fa.format(item.programCount)}</dd></div>
               </dl>
             </article>
@@ -380,7 +380,7 @@ function OrganizationDirectory({ data, asOf, view, refresh }: {
               const owned = programs.filter(program => program.organizationId === org.id);
               const expired = owned.filter(program => organizationProgramExpiry(program, asOf) === "expired").length;
               return <article key={org.id} className="organization-portal__org-card">
-                <h2>{org.name}</h2><p>{org.cooperationType==="SUPPORTIVE"?"حمایتی":org.cooperationType==="COMMERCIAL"?"تجاری":"تعیین‌نوع‌نشده"}</p>
+                <h2>{org.name}</h2><p>{org.cooperationType==="SUPPORTIVE"?"حمایتی":org.cooperationType==="COMMERCIAL"?"خرید سازمانی":org.cooperationType==="BOTH"?"هر دو":"تعیین‌نوع‌نشده"}</p>
                 <dl className="seller-commerce__facts">
                   <div><dt>عضویت مدیریتی فعال</dt><dd>{fa.format(org.managerCount)}</dd></div>
                   <div><dt>عضویت مشمولان</dt><dd>{fa.format(org.beneficiaryCount)}</dd></div>
@@ -481,6 +481,6 @@ function OrganizationAuxiliary({data,view,refresh}:{data:OrganizationDashboardDa
  const fa=new Intl.NumberFormat("fa-IR");
  return <main className="organization-portal" dir="rtl"><header className="organization-portal__header"><div><h1>{title}</h1></div><button type="button" className="seller-commerce__refresh" onClick={refresh}>تازه‌سازی</button></header>
  {view==="finance"&&<section className="organization-portal__panel"><h2>اعتبار ثبت‌شده و مانده تخصیص</h2><p>این گزارش از برنامه‌های ثبت‌شده است؛ مانده تخصیص با مانده بانکی یا مصرف متفاوت است.</p><div className="organization-portal__org-grid">{data.programs.map(p=><article key={p.id} className="organization-portal__org-card"><h3><a href={"/organization/programs/"+encodeURIComponent(p.id)}>{p.name}</a></h3><p>{data.organizations.find(o=>o.id===p.organizationId)?.name}</p><dl className="seller-commerce__facts"><div><dt>منبع</dt><dd>{p.fundingOrigin==="HANA"?"حنا":p.fundingOrigin==="ORGANIZATION"?"سازمان":"قدیمی؛ تعیین نشده"}</dd></div><div><dt>منابع ثبت‌شده</dt><dd>{organizationRial(p.fundedRial)}</dd></div><div><dt>مانده تخصیص</dt><dd>{organizationRial(p.unallocatedRial)}</dd></div><div><dt>مصرف خالص</dt><dd>{p.usage?organizationRial(p.usage.consumedRial):"در دسترس نیست"}</dd></div><div><dt>مانده تخصیص‌یافته نزد افراد</dt><dd>{p.usage?organizationRial(p.usage.availableRial):"در دسترس نیست"}</dd></div><div><dt>برگشت اعتبار</dt><dd>{p.usage?organizationRial(p.usage.refundedRial):"در دسترس نیست"}</dd></div></dl></article>)}</div>{!data.programs.length&&<p>طرح اعتباری ثبت نشده است.</p>}</section>}
- {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"تجاری":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p><OrganizationSignOut/></section>}
+ {view==="account"&&<section className="organization-portal__panel"><h2>سازمان‌های تحت مدیریت</h2>{data.organizations.map(o=><article className="organization-portal__org-card" key={o.id}><h3>{o.name}</h3><p>نوع سازمان: {o.cooperationType==="SUPPORTIVE"?"حمایتی":o.cooperationType==="COMMERCIAL"?"خرید سازمانی":o.cooperationType==="BOTH"?"هر دو":"تعیین نشده"}</p><p>مدیران فعال: {fa.format(o.managerCount)}</p></article>)}<a className="auth-card__secondary" href="/organization/roster">افراد و عضویت‌ها</a><p>تغییر سطح دسترسی سازمان توسط حنا بررسی می‌شود.</p><OrganizationSignOut/></section>}
  </main>;
 }

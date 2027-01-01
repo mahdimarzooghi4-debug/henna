@@ -26,7 +26,7 @@ function utc(value: unknown): value is string {
 export type OrganizationSummaryItem = {
   id: string;
   name: string;
-  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|null;
+  cooperationType?: "SUPPORTIVE"|"COMMERCIAL"|"BOTH"|null;
   employeeCount?: number;
   supportRecipientCount?: number;
   enrollmentPendingCount?:number; enrollmentLinkedCount?:number; enrollmentRevokedCount?:number;
@@ -76,7 +76,7 @@ export function parseOrganizationDashboard(
     if (!item || !id(item.id) || !textValue(item.name, 200) ||
         !integer(item.managerCount) || !integer(item.beneficiaryCount) ||
         !integer(item.programCount)) return null;
-    if(item.cooperationType!=null&&item.cooperationType!=="SUPPORTIVE"&&item.cooperationType!=="COMMERCIAL")return null;
+    if(item.cooperationType!=null&&item.cooperationType!=="SUPPORTIVE"&&item.cooperationType!=="COMMERCIAL"&&item.cooperationType!=="BOTH")return null;
     if((item.employeeCount!==undefined||item.supportRecipientCount!==undefined)&&(!integer(item.employeeCount)||!integer(item.supportRecipientCount)||item.employeeCount+item.supportRecipientCount>item.beneficiaryCount))return null;
     if([item.enrollmentPendingCount,item.enrollmentLinkedCount,item.enrollmentRevokedCount].some(v=>v!==undefined)&&![item.enrollmentPendingCount,item.enrollmentLinkedCount,item.enrollmentRevokedCount].every(v=>integer(v)))return null;
     const organizationId = item.id.toLowerCase();
@@ -87,7 +87,7 @@ export function parseOrganizationDashboard(
     organizations.push({
       id: organizationId,
       name: item.name.trim(),
-      ...(item.cooperationType==="SUPPORTIVE"||item.cooperationType==="COMMERCIAL"?{cooperationType:item.cooperationType}:{}),
+      ...(item.cooperationType==="SUPPORTIVE"||item.cooperationType==="COMMERCIAL"||item.cooperationType==="BOTH"?{cooperationType:item.cooperationType}:{}),
       ...(integer(item.employeeCount)&&integer(item.supportRecipientCount)?{employeeCount:item.employeeCount,supportRecipientCount:item.supportRecipientCount}:{}),
       ...(integer(item.enrollmentPendingCount)&&integer(item.enrollmentLinkedCount)&&integer(item.enrollmentRevokedCount)?{enrollmentPendingCount:item.enrollmentPendingCount,enrollmentLinkedCount:item.enrollmentLinkedCount,enrollmentRevokedCount:item.enrollmentRevokedCount}:{}),
       managerCount: item.managerCount,
