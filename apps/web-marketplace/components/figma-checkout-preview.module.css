@@ -51,10 +51,9 @@
 .subheading{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between}
 .subheading h3{margin:0;font-size:14px}
 .subheading small{font-size:11px;color:#706963}
-.providerGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.providerGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:9px}
 .provider{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;flex-wrap:wrap;padding:9px;border:1px solid #eae6e1;border-radius:9px;background:#fff}
 .providerLabel{display:flex;gap:5px;align-items:center;min-width:0;font-size:13px}
-.providerLabel img{max-width:70px;width:70px;height:32px;object-fit:contain}
 .providerActivation,.helpLink{color:#b5523b;font-size:12px;font-weight:700;text-decoration:none}
 .providerActivation:hover,.helpLink:hover,.back:hover{text-decoration:underline}
 .codeForms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0;align-items:start}

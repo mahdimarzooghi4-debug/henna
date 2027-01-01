@@ -9,6 +9,7 @@ import { ReviewAddressPicker } from "./review-address-picker";
 import { readReviewAddresses, type ReviewAddress } from "../lib/review-buyer-session";
 import { readPreviewCompany, type PreviewCompany } from "../lib/preview-company";
 import { bnplProviderDirectory } from "../lib/bnpl-provider-directory";
+import { BnplProviderIdentity } from "./bnpl-provider-identity";
 import {
  LANDING_PREVIEW_CART_EVENT, LANDING_CART_PRODUCTS, landingPreviewAmount,
  readLandingPreviewCart, saveLandingPreviewCart, type LandingPreviewCartItem,
@@ -253,7 +254,7 @@ export function FigmaCheckoutPreview({ review = false }: { review?: boolean } = 
       <div className={styles.providerGrid}>
        {bnplProviderDirectory.map(provider=><div className={styles.provider} key={provider.id}>
         <label className={styles.providerLabel}><input type="checkbox" aria-label={"پرداخت با "+provider.name} aria-describedby="bnpl-selection-status" disabled/>
-         {provider.id==="snapppay"?<Image src="/landing/providers/snapppay.webp" alt={provider.name} width={70} height={32} unoptimized/>:<strong>{provider.name}</strong>}
+         <BnplProviderIdentity provider={provider}/>
         </label>
         <a className={styles.providerActivation} href={provider.website} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={"فعال‌سازی اعتبار در سایت "+provider.name}>فعال‌سازی</a>
        </div>)}
