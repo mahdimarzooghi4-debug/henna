@@ -5,13 +5,15 @@ import Link from "next/link";
 import {buyerGet,resolveBuyerAccount,type BuyerAddress} from "../lib/buyer-commerce";
 import {CatalogProductImage} from "./catalog-product-image";
 
-import {localCatalogQuery,localPriceRial,localPriceLabel,type LocalCatalogPage,type LocalCatalogQuery} from "../../../packages/buyer-commerce/local-catalog.ts";
+import {localCatalogQuery,localPriceRial,type LocalCatalogPage,type LocalCatalogQuery} from "../../../packages/buyer-commerce/local-catalog.ts";
 import styles from "./buyer-marketplace.module.css";
+import catalogStyles from "./review-catalog.module.css";
+import { publishedPriceLabel } from "../lib/published-catalog-presentation";
 
-export function BuyerLocalCatalog({categoryId,search,onClose}:{categoryId:string|null;search:string;onClose:()=>void}){
+export function BuyerLocalCatalog({categoryId,search,onClose,initialSort="name"}:{categoryId:string|null;search:string;onClose:()=>void;initialSort?:"name"|"cheapest"|"expensive"}){
  const [addresses,setAddresses]=useState<BuyerAddress[]|null>(null),[account,setAccount]=useState("");
  const [address,setAddress]=useState(""),[min,setMin]=useState(""),[max,setMax]=useState(""),[stock,setStock]=useState(true);
- const [sort,setSort]=useState<"name"|"cheapest"|"expensive">("name");
+ const [sort,setSort]=useState<"name"|"cheapest"|"expensive">(initialSort);
  const [applied,setApplied]=useState<LocalCatalogQuery|null>(null),[status,setStatus]=useState("در حال دریافت نشانی‌ها…");
  const [result,setResult]=useState<LocalCatalogPage|null>(null),[error,setError]=useState("");
  useEffect(()=>{let active=true;
@@ -42,7 +44,7 @@ export function BuyerLocalCatalog({categoryId,search,onClose}:{categoryId:string
   setError("");setApplied({addressId:address,categoryId,search,minRial,maxRial,inStock:stock,sort,page:1});
  }
  return <div dir="rtl" data-testid="buyer-local-catalog">
-  <div className="buyer-panel">
+  <div className={`buyer-panel ${styles.localForm}`}>
    <h3>کالاهای نزدیک شما</h3>
    <button type="button" onClick={onClose}>بازگشت به فهرست کالاها</button>
    {addresses===null||addresses.length===0?<p role="status">{status} <Link href="/account/addresses">نشانی‌های من</Link></p>:
@@ -55,10 +57,12 @@ export function BuyerLocalCatalog({categoryId,search,onClose}:{categoryId:string
    {error&&<p role="alert">{error}</p>}
    {addresses?.length!==0&&addresses!==null&&status&&<p role="status">{status}</p>}
   </div>
-  {result&&applied&&<><ul className="buyer-products" aria-label="کالاهای نزدیک">
-   {result.items.map(p=><li className="buyer-product" key={p.id}><div className={styles.productVisual}><CatalogProductImage imageUrl={p.imageUrl} name={p.name}/></div>
-    <h3><Link className="buyer-product__link" href={"/products/"+p.id}>{p.name}</Link></h3>
-    <p>{localPriceLabel(p.priceRial)} · {p.inStock?"موجود":"ناموجود"}</p>{p.inStock&&<Link href={"/products/"+p.id}>انتخاب کالا</Link>}</li>)}</ul>
+  {result&&applied&&<><ul className={`buyer-products ${catalogStyles.products}`} aria-label="کالاهای نزدیک">
+   {result.items.map(p=><li className={`buyer-product ${catalogStyles.productCard}`} data-testid="published-local-product" key={p.id}>
+    {p.imageUrl&&<div className={styles.publishedProductVisual}><CatalogProductImage imageUrl={p.imageUrl} name={p.name}/></div>}
+    <div className={catalogStyles.productInfo}><h3><Link className="buyer-product__link" href={"/products/"+p.id}>{p.name}</Link></h3>{p.description&&<p>{p.description}</p>}</div>
+    <div className={catalogStyles.price}><strong>{publishedPriceLabel(p.priceRial)}</strong></div>
+    <p className={styles.publishedAvailability}>{p.inStock?"موجود":"ناموجود"}</p>{p.inStock&&<Link className={styles.publishedDetailAction} href={"/products/"+p.id}>انتخاب کالا</Link>}</li>)}</ul>
     {!result.items.length&&<p className="buyer-panel">کالای مطابق این فیلتر در فروشگاه‌های نزدیک یافت نشد.</p>}
     <nav className="buyer-pagination" aria-label="صفحه‌بندی کالاهای نزدیک">
       <button disabled={result.page===1} onClick={()=>setApplied({...applied,page:result.page-1})}>صفحه قبل</button>

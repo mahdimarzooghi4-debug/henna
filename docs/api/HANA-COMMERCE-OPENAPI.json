@@ -794,6 +794,198 @@
         }
       }
     },
+    "/api/v1/commerce/commands/SAVE_HENNA_SPECIAL_OFFER": {
+      "post": {
+        "description": "FINANCE or ADMIN; exact negotiated seller/item commercial plan, separate from supportive credit and charity.; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HennaSpecialOfferPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SAVE_HENNA_SPECIAL_OFFERInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/APPROVE_HENNA_SPECIAL_OFFER": {
+      "post": {
+        "description": "FINANCE or ADMIN; immutable approval of exact offer versions; does not initiate external payment.; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HennaSpecialOfferPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APPROVE_HENNA_SPECIAL_OFFERInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/DISABLE_HENNA_SPECIAL_OFFER": {
+      "post": {
+        "description": "FINANCE or ADMIN; stop future reservations, retain existing obligations.; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HennaSpecialOfferPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DISABLE_HENNA_SPECIAL_OFFERInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commerce/commands/SAVE_OFFER": {
       "post": {
         "description": "Active SELLER; persisted idempotency, all monetary values in IRR.",
@@ -1123,6 +1315,11 @@
                           "$ref": "#/components/schemas/SubstituteProposal"
                         },
                         "maxItems": 300
+                      },
+                      "selectionFingerprint": {
+                        "type": "string",
+                        "pattern": "^[A-F0-9]{64}$",
+                        "description": "Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation."
                       }
                     },
                     "required": [
@@ -1134,9 +1331,11 @@
                       "distanceMeters",
                       "pickupAvailable",
                       "deliveryAvailable",
-                      "substitutes"
+                      "substitutes",
+                      "selectionFingerprint"
                     ]
-                  }
+                  },
+                  "maxItems": 3
                 }
               }
             }
@@ -1169,6 +1368,151 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/COMPARE_CARTInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commerce/commands/SELECT_COMPARISON_SELLER": {
+      "post": {
+        "description": "Authenticated buyer; explicit displayed partial-basket selection before quote, stale observation rejected, no payment or reservation; persisted idempotency, all monetary values in IRR.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cart": {
+                      "$ref": "#/components/schemas/Cart"
+                    },
+                    "comparison": {
+                      "type": "object",
+                      "properties": {
+                        "storeName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "sellerId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "available": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/QuoteItem"
+                          }
+                        },
+                        "unavailable": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/CartItem"
+                          }
+                        },
+                        "itemsTotalRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "distanceMeters": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 4999
+                        },
+                        "pickupAvailable": {
+                          "type": "boolean"
+                        },
+                        "deliveryAvailable": {
+                          "const": false
+                        },
+                        "substitutes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SubstituteProposal"
+                          },
+                          "maxItems": 300
+                        },
+                        "selectionFingerprint": {
+                          "type": "string",
+                          "pattern": "^[A-F0-9]{64}$",
+                          "description": "Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation."
+                        }
+                      },
+                      "required": [
+                        "storeName",
+                        "sellerId",
+                        "available",
+                        "unavailable",
+                        "itemsTotalRial",
+                        "distanceMeters",
+                        "pickupAvailable",
+                        "deliveryAvailable",
+                        "substitutes",
+                        "selectionFingerprint"
+                      ]
+                    },
+                    "acceptedFingerprint": {
+                      "type": "string",
+                      "pattern": "^[A-F0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "cart",
+                    "comparison",
+                    "acceptedFingerprint"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SELECT_COMPARISON_SELLERInput"
               }
             }
           }
@@ -7657,6 +8001,232 @@
         }
       }
     },
+    "/api/v1/carts/current/select-store": {
+      "post": {
+        "description": "Authenticated buyer; explicit displayed partial-basket selection before quote, stale observation rejected, no payment or reservation; alias of SELECT_COMPARISON_SELLER. A supplied body ID must match the route ID.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cart": {
+                      "$ref": "#/components/schemas/Cart"
+                    },
+                    "comparison": {
+                      "type": "object",
+                      "properties": {
+                        "storeName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "sellerId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "available": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/QuoteItem"
+                          }
+                        },
+                        "unavailable": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/CartItem"
+                          }
+                        },
+                        "itemsTotalRial": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "distanceMeters": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0,
+                          "maximum": 4999
+                        },
+                        "pickupAvailable": {
+                          "type": "boolean"
+                        },
+                        "deliveryAvailable": {
+                          "const": false
+                        },
+                        "substitutes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SubstituteProposal"
+                          },
+                          "maxItems": 300
+                        },
+                        "selectionFingerprint": {
+                          "type": "string",
+                          "pattern": "^[A-F0-9]{64}$",
+                          "description": "Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation."
+                        }
+                      },
+                      "required": [
+                        "storeName",
+                        "sellerId",
+                        "available",
+                        "unavailable",
+                        "itemsTotalRial",
+                        "distanceMeters",
+                        "pickupAvailable",
+                        "deliveryAvailable",
+                        "substitutes",
+                        "selectionFingerprint"
+                      ]
+                    },
+                    "acceptedFingerprint": {
+                      "type": "string",
+                      "pattern": "^[A-F0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "cart",
+                    "comparison",
+                    "acceptedFingerprint"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sellerId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "addressId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "cartId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  },
+                  "selectionFingerprint": {
+                    "type": "string",
+                    "pattern": "^[A-F0-9]{64}$"
+                  },
+                  "expectedMissing": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "productId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1,
+                          "maximum": 999
+                        }
+                      },
+                      "required": [
+                        "productId",
+                        "quantity"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 99
+                  },
+                  "expectedAvailable": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "productId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1,
+                          "maximum": 999
+                        }
+                      },
+                      "required": [
+                        "productId",
+                        "quantity"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 99
+                  }
+                },
+                "required": [
+                  "sellerId",
+                  "addressId",
+                  "cartId",
+                  "expectedVersion",
+                  "selectionFingerprint",
+                  "expectedMissing",
+                  "expectedAvailable"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/quotes": {
       "post": {
         "description": "Authenticated owner; alias of CREATE_QUOTE. A supplied body ID must match the route ID.",
@@ -13130,7 +13700,7 @@
     },
     "/api/v1/carts/current/comparison": {
       "get": {
-        "description": "Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.",
+        "description": "Top three eligible stores with actual requested stock, complete first, within physical distance strictly below 5km; not a reservation or Mono route prediction.",
         "security": [
           {
             "session": []
@@ -13143,6 +13713,20 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CHEAPEST",
+                "COMPLETE",
+                "NEAREST",
+                "FASTEST"
+              ],
+              "description": "FASTEST is unavailable until Mono ETA is verified; no ETA is inferred from physical distance."
             }
           }
         ],
@@ -13200,6 +13784,11 @@
                           "$ref": "#/components/schemas/SubstituteProposal"
                         },
                         "maxItems": 300
+                      },
+                      "selectionFingerprint": {
+                        "type": "string",
+                        "pattern": "^[A-F0-9]{64}$",
+                        "description": "Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation."
                       }
                     },
                     "required": [
@@ -13211,9 +13800,11 @@
                       "distanceMeters",
                       "pickupAvailable",
                       "deliveryAvailable",
-                      "substitutes"
+                      "substitutes",
+                      "selectionFingerprint"
                     ]
-                  }
+                  },
+                  "maxItems": 3
                 }
               }
             }
@@ -18714,6 +19305,174 @@
         }
       }
     },
+    "/api/v1/finance/henna-special-offer-plans": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Commercial special offers for all buyers, independent of charity.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HennaSpecialOfferPlan"
+                      },
+                      "maxItems": 20
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "pageSize": {
+                      "const": 20
+                    },
+                    "operationallyAvailable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "operationallyAvailable"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/henna-special-offer-candidates": {
+      "get": {
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Exact current seller offers.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HennaSpecialOfferCandidate"
+                      },
+                      "maxItems": 20
+                    },
+                    "page": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "pageSize": {
+                      "const": 20
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing UUID Idempotency-Key"
+          },
+          "401": {
+            "description": "Missing/invalid/expired session"
+          },
+          "403": {
+            "description": "Current role or ownership denied"
+          },
+          "404": {
+            "description": "Missing or concealed resource"
+          },
+          "409": {
+            "description": "State, balance, inventory, version or idempotency conflict"
+          },
+          "429": {
+            "description": "New command limit exceeded"
+          },
+          "503": {
+            "description": "Backend/integration unconfigured or temporarily unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/finance/overview": {
       "get": {
         "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Tehran reporting range; invoice gross, recorded fees, refunds and prepared/confirmed amounts use their own actual timestamps.",
@@ -18943,7 +19702,7 @@
     },
     "/api/v1/finance/unbatched-review": {
       "get": {
-        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Negative settlements remain separate and are never offset against another batch.",
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Negative and Hena commercial review settlements remain separate and are never offset against another batch.",
         "security": [
           {
             "session": []
@@ -20988,6 +21747,10 @@
           },
           "Published": {
             "type": "boolean"
+          },
+          "CommercialVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "required": [
@@ -20998,7 +21761,8 @@
           "PriceRial",
           "Stock",
           "Version",
-          "Published"
+          "Published",
+          "CommercialVersion"
         ]
       },
       "PublicOffer": {
@@ -21039,6 +21803,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "hennaSpecialOffer": {
+            "type": "boolean"
+          },
+          "regularPriceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
           }
         },
         "required": [
@@ -21050,7 +21822,9 @@
           "stock",
           "version",
           "published",
-          "storeName"
+          "storeName",
+          "hennaSpecialOffer",
+          "regularPriceRial"
         ]
       },
       "ServiceListing": {
@@ -21375,6 +22149,39 @@
           "CatalogRevision": {
             "type": "integer",
             "format": "int32"
+          },
+          "SpecialPlanVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SpecialFundingEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SpecialCommercialVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21382,7 +22189,10 @@
           "ProductId",
           "Quantity",
           "UnitPriceRial",
-          "OfferVersion"
+          "OfferVersion",
+          "SpecialPlanVersionId",
+          "SpecialFundingEvidenceId",
+          "SpecialCommercialVersion"
         ]
       },
       "PublicQuoteItem": {
@@ -21411,6 +22221,39 @@
           "catalogRevision": {
             "type": "integer",
             "format": "int32"
+          },
+          "specialPlanVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "specialFundingEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "specialCommercialVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21418,7 +22261,10 @@
           "productId",
           "quantity",
           "unitPriceRial",
-          "offerVersion"
+          "offerVersion",
+          "specialPlanVersionId",
+          "specialFundingEvidenceId",
+          "specialCommercialVersion"
         ]
       },
       "Quote": {
@@ -21878,6 +22724,27 @@
                 "type": "null"
               }
             ]
+          },
+          "TrackingCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "InvoiceNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21900,7 +22767,9 @@
           "HandoffAtUtc",
           "CancelledBy",
           "CancellationReason",
-          "DeliveryResolution"
+          "DeliveryResolution",
+          "TrackingCode",
+          "InvoiceNumber"
         ]
       },
       "PublicOrder": {
@@ -22038,6 +22907,27 @@
                 "type": "null"
               }
             ]
+          },
+          "trackingCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoiceNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22060,7 +22950,9 @@
           "handoffAtUtc",
           "cancelledBy",
           "cancellationReason",
-          "deliveryResolution"
+          "deliveryResolution",
+          "trackingCode",
+          "invoiceNumber"
         ]
       },
       "CashWallet": {
@@ -22796,6 +23688,10 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp with zero offset."
+          },
+          "HennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
@@ -22809,7 +23705,8 @@
           "FeeVersion",
           "NetRial",
           "State",
-          "CreatedAtUtc"
+          "CreatedAtUtc",
+          "HennaSpecialDifferenceRial"
         ]
       },
       "PublicSettlement": {
@@ -22857,6 +23754,10 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp with zero offset."
+          },
+          "hennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
@@ -22870,7 +23771,8 @@
           "feeVersion",
           "netRial",
           "state",
-          "createdAtUtc"
+          "createdAtUtc",
+          "hennaSpecialDifferenceRial"
         ]
       },
       "FeePolicy": {
@@ -25317,6 +26219,399 @@
           "expectedVersion"
         ]
       },
+      "HennaSpecialOfferPlan": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "DISABLED"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "startUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "endUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "budgetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "reservedRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "remainingRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "payableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bySeller": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sellerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sellerName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "reservedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "payableRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "sellerId",
+                "sellerName",
+                "reservedRial",
+                "payableRial"
+              ]
+            },
+            "maxItems": 100
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "offerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sellerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sellerName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "productId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "productName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "offerVersion": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "regularUnitPriceRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "buyerUnitPriceRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "quantityCap": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 1000000
+                }
+              },
+              "required": [
+                "offerId",
+                "sellerId",
+                "sellerName",
+                "productId",
+                "productName",
+                "offerVersion",
+                "regularUnitPriceRial",
+                "buyerUnitPriceRial",
+                "quantityCap"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "approvalReference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvedAtUtc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "UTC timestamp with zero offset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          }
+        },
+        "required": [
+          "planId",
+          "version",
+          "state",
+          "name",
+          "startUtc",
+          "endUtc",
+          "budgetRial",
+          "reservedRial",
+          "remainingRial",
+          "payableRial",
+          "bySeller",
+          "terms",
+          "approvalReference",
+          "approvedAtUtc",
+          "updatedAtUtc"
+        ]
+      },
+      "HennaSpecialOfferCandidate": {
+        "type": "object",
+        "properties": {
+          "offerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sellerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "regularUnitPriceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "offerVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "stock": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "offerId",
+          "sellerId",
+          "sellerName",
+          "productId",
+          "productName",
+          "regularUnitPriceRial",
+          "offerVersion",
+          "stock"
+        ]
+      },
+      "SAVE_HENNA_SPECIAL_OFFERInput": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "startUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "endUtc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp with zero offset."
+          },
+          "budgetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "offerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expectedOfferVersion": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "buyerUnitPriceRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "quantityCap": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 1000000
+                }
+              },
+              "required": [
+                "offerId",
+                "expectedOfferVersion",
+                "buyerUnitPriceRial",
+                "quantityCap"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "planId",
+          "expectedVersion",
+          "name",
+          "startUtc",
+          "endUtc",
+          "budgetRial",
+          "terms"
+        ]
+      },
+      "APPROVE_HENNA_SPECIAL_OFFERInput": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "approvalReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "planId",
+          "expectedVersion",
+          "approvalReference"
+        ]
+      },
+      "DISABLE_HENNA_SPECIAL_OFFERInput": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "planId",
+          "expectedVersion"
+        ]
+      },
       "SAVE_OFFERInput": {
         "type": "object",
         "properties": {
@@ -25541,9 +26836,103 @@
           "addressId": {
             "type": "string",
             "format": "uuid"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "CHEAPEST",
+              "COMPLETE",
+              "NEAREST",
+              "FASTEST"
+            ],
+            "description": "FASTEST is unavailable until Mono ETA is verified; no ETA is inferred from physical distance."
           }
         },
         "required": []
+      },
+      "SELECT_COMPARISON_SELLERInput": {
+        "type": "object",
+        "properties": {
+          "sellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "addressId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cartId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "selectionFingerprint": {
+            "type": "string",
+            "pattern": "^[A-F0-9]{64}$"
+          },
+          "expectedMissing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 999
+                }
+              },
+              "required": [
+                "productId",
+                "quantity"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 99
+          },
+          "expectedAvailable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 999
+                }
+              },
+              "required": [
+                "productId",
+                "quantity"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 99
+          }
+        },
+        "required": [
+          "sellerId",
+          "addressId",
+          "cartId",
+          "expectedVersion",
+          "selectionFingerprint",
+          "expectedMissing",
+          "expectedAvailable"
+        ]
       },
       "SAVE_SUBSTITUTION_GROUPInput": {
         "type": "object",
@@ -32692,6 +34081,21 @@
             "format": "int64",
             "minimum": 0
           },
+          "hennaSpecialReviewRequired": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "settlementHennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hennaSpecialHeldPositiveNetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
           "settlementReadiness": {
             "type": "object",
             "properties": {
@@ -32758,7 +34162,10 @@
           "settlementPenaltyRial",
           "settlementFeeRial",
           "settlementNetRial",
-          "financeReviewRequired"
+          "financeReviewRequired",
+          "hennaSpecialReviewRequired",
+          "settlementHennaSpecialDifferenceRial",
+          "hennaSpecialHeldPositiveNetRial"
         ]
       },
       "AuditPage": {
@@ -33918,6 +35325,16 @@
             "format": "int64",
             "minimum": -9007199254740991
           },
+          "hennaSpecialPayableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hennaSpecialReviewNetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991
+          },
           "refundRial": {
             "type": "integer",
             "format": "int64",
@@ -33969,6 +35386,8 @@
           "grossRial",
           "recordedFeeRial",
           "preparedSellerNetRial",
+          "hennaSpecialPayableRial",
+          "hennaSpecialReviewNetRial",
           "refundRial",
           "preparedAwaitingBankRial",
           "confirmedBankRial",
@@ -34201,10 +35620,22 @@
             "type": "integer",
             "format": "int64",
             "minimum": -9007199254740991,
-            "maximum": -1
+            "maximum": 9007199254740991
           },
           "state": {
             "const": "FINANCE_REVIEW_REQUIRED"
+          },
+          "hennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reviewReason": {
+            "type": "string",
+            "enum": [
+              "NEGATIVE_NET",
+              "HENNA_SPECIAL_COMMERCIAL_RECONCILIATION"
+            ]
           }
         },
         "required": [
@@ -34217,7 +35648,9 @@
           "penaltyRial",
           "fixedFeeRial",
           "netRial",
-          "state"
+          "state",
+          "hennaSpecialDifferenceRial",
+          "reviewReason"
         ]
       },
       "FinancePayoutDetail": {

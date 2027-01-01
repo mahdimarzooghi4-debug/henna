@@ -2,12 +2,12 @@ import { localCatalogQuery,localCatalogQueryFromParams,parseLocalCatalog,type Lo
 import { parseBuyerCreditsPage,type BuyerCredit as BuyerCreditCard } from "../../../packages/buyer-commerce/credit-cards.ts";
 import { safeApiBaseUrl } from "./api-base.ts";
 import type { TokenStore } from "./mobile-auth.ts";
-import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal, type BuyerWithdrawalDestinations,withdrawalResponseMatchesIntent } from "../../../packages/buyer-commerce/contracts.ts";
+import { BuyerCommerceError, commerceId, commerceMessages, parseCommerce, parseOffers,parseBuyerImpactReports, type BuyerCart, type BuyerOrder, type BuyerOffer, type BuyerIncident, type BuyerIncidentOrder, type BuyerNotification, type BuyerTicket, type BuyerWallet, type BuyerWithdrawal, type BuyerWithdrawalDestinations,withdrawalResponseMatchesIntent,buyerComparisonQuery,validBuyerStoreSelectionInput,buyerStoreSelectionMatchesIntent,type BuyerComparisonSort } from "../../../packages/buyer-commerce/contracts.ts";
 
 export type MobileCommerceIntent = Readonly<{ path: string; body: string; key: string }>;
 function utf8Size(value: string) { let bytes = 0; for (const c of value) { const n = c.codePointAt(0)!; bytes += n <= 0x7f ? 1 : n <= 0x7ff ? 2 : n <= 0xffff ? 3 : 4; } return bytes; }
 const reads: Record<string, string> = { profile:"/me/profile","company-invoices":"/me/company-invoices", cart: "/carts/current", comparison: "/carts/current/comparison", addresses: "/me/addresses", credits: "/me/credits", wallet: "/me/wallet", "withdrawal-destinations":"/me/withdrawal-destinations", withdrawals:"/me/withdrawals", orders: "/orders", incidents:"/me/incidents", notifications:"/me/notifications", tickets:"/me/tickets" };
-const writes: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/me/tickets", withdrawals:"/me/withdrawals" };
+const writes: Record<string, string> = { profile:"/me/profile",company:"/me/company", "cart-items": "/carts/current/items", substitution:"/carts/current/substitution","select-store":"/carts/current/select-store",addresses: "/me/addresses", "address-default":"/me/addresses/default","address-remove":"/me/addresses/remove", quotes: "/quotes", orders: "/orders", evidence:"/me/evidence", tickets:"/me/tickets", withdrawals:"/me/withdrawals" };
 function target(path: string, method: "GET" | "POST") {
   const allowed = method === "GET" ? reads : writes;
   if (Object.prototype.hasOwnProperty.call(allowed, path)) return allowed[path];
@@ -24,7 +24,7 @@ function target(path: string, method: "GET" | "POST") {
 /** Supply an OS-generated UUID once; retain this frozen object after an ambiguous response. */
 export function mobileCommerceIntent(path: string, input: object, key: string): MobileCommerceIntent {
   target(path, "POST");
-  if (!commerceId(key) || !input || Array.isArray(input)) throw new BuyerCommerceError(400);
+  if (!commerceId(key) || !input || Array.isArray(input)||path==="select-store"&&!validBuyerStoreSelectionInput(input)) throw new BuyerCommerceError(400);
   const body = JSON.stringify(input);
   if (utf8Size(body) > 65536) throw new BuyerCommerceError(400);
   return Object.freeze({ path, body, key });
@@ -97,6 +97,7 @@ export class MobileCommerceClient {
       if (result === null) throw new BuyerCommerceError(503);
       if(intent&&(path==="withdrawals"||path.startsWith("withdrawals/"))&&!withdrawalResponseMatchesIntent(result,path,intent.body))throw new BuyerCommerceError(503);
       const exactOrder=/^orders\/([^/]+)(?:\/(?:cancel|pickup-confirmation|shipping|tracking))?$/.exec(path);
+      if(method==="POST"&&path==="select-store"&&(!intent||!buyerStoreSelectionMatchesIntent(result,JSON.parse(intent.body))))throw new BuyerCommerceError(503);
       if(exactOrder&&(!result||typeof result!=="object"||!("id" in result)||!commerceId(result.id)||result.id.toLowerCase()!==exactOrder[1].toLowerCase()))throw new BuyerCommerceError(503);
       return result;
     } catch (e) { if (e instanceof BuyerCommerceError) throw e; throw new BuyerCommerceError(503); }
@@ -108,9 +109,9 @@ export class MobileCommerceClient {
     const checked=localCatalogQuery(query);if(checked===null)throw new BuyerCommerceError(400);
     return this.send("local-catalog","/me/local-catalog?"+checked,"GET") as Promise<LocalCatalogPage>;
   }
-  comparison(addressId:string):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
-    if(!commerceId(addressId))throw new BuyerCommerceError(400);
-    return this.send("comparison","/carts/current/comparison?addressId="+addressId,"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
+  comparison(addressId:string,sort:BuyerComparisonSort="CHEAPEST"):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]> {
+    if(sort==="FASTEST")throw new BuyerCommerceError(409,"DELIVERY_ETA_UNAVAILABLE");
+    return this.send("comparison","/carts/current/comparison?"+buyerComparisonQuery(addressId,sort),"GET") as Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerComparison[]>;
   }
   addresses(page=1):Promise<import("../../../packages/buyer-commerce/contracts.ts").BuyerAddress[]> {
     if(!Number.isInteger(page)||page<1||page>10000)throw new BuyerCommerceError(400);

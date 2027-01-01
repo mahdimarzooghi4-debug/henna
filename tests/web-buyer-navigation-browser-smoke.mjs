@@ -124,12 +124,16 @@ async function frontendReconciliation() {
         new Intl.NumberFormat("fa-IR").format(178000) + " تومان");
       assert.equal(await page.getByTestId("preview-tracking-total").textContent(),
         new Intl.NumberFormat("fa-IR").format(order.total) + " تومان");
-      assert.equal(await core.getByRole("link", { name: "بازگشت به سفارش‌ها", exact: true }).getAttribute("href"), "/buyer/orders?mode=preview");
+      // Owner-approved redesign moves both former header actions into the order summary.
+      assert.equal(await core.getByRole("link", { name: "بازگشت به سفارش‌ها", exact: true }).count(), 0);
+      assert.equal(await sidebar.getByRole("link", { name: "بازگشت به سفارش‌ها", exact: true }).getAttribute("href"), "/buyer/orders?mode=preview");
+      assert.match(await sidebar.getByRole("link", { name: "مشاهده فاکتور نمونه", exact: true }).getAttribute("href"), /^\/buyer\/invoice\?mode=preview/);
       assert.equal(await core.getByText(/پرداخت، آماده‌سازی و تحویل واقعی انجام نشده‌اند/).isVisible(), true);
       const c = await core.boundingBox(), s = await sidebar.boundingBox();
       assert.ok(c && s);
       if (width > 900) {
         assert.ok(s.x < c.x, "RTL desktop sidebar stays to the left");
+        assert.ok(Math.abs(s.y - c.y) <= 2, "first cards are aligned");
         if (width === 1440) {
           assert.ok(Math.abs(s.width - 400) <= 2, "desktop sidebar width");
           assert.ok(Math.abs(c.x - s.x - s.width - 32) <= 2, "desktop column gap");

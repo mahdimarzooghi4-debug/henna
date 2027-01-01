@@ -1,0 +1,6 @@
+.stepper{display:inline-flex;align-items:center;justify-content:space-between;gap:3px;width:92px;max-width:100%;min-height:33px;border:1px solid #b5523b;border-radius:999px;color:#b5523b;background:#fff;font-size:13px;font-weight:700;box-sizing:border-box;flex-shrink:0}
+.stepper button{padding:0;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:18px;width:28px;min-height:31px;line-height:1}
+.stepper button:disabled{opacity:.4;cursor:not-allowed}
+.stepper button:focus-visible{outline:2px solid #1c3f3a;outline-offset:1px;border-radius:999px}
+.stepper span{font-size:13px;line-height:1.2}
+@media(max-width:640px){.stepper{width:70px;min-height:31px;gap:0}.stepper button{width:22px;min-height:29px;font-size:16px}.stepper span{font-size:12px}}

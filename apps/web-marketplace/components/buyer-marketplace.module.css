@@ -94,3 +94,25 @@
 .featureLinks .checkOption{display:flex;text-align:right}
 .featureNotice{margin:3px 0 0;color:#8a827b;font-size:10px;line-height:1.8}
 .previewCategoryFilters .checkOption{font-size:12px}
+
+/* Published catalog follows the approved compact marketplace composition;
+ * real information is rendered as received, not filled with demo prices. */
+.publishedProductVisual{height:auto;aspect-ratio:5/3;display:grid;place-items:center;background:#f5f1eb;border-radius:10px;overflow:hidden}
+.publishedDetailAction{display:inline-flex;justify-content:center;align-items:center;min-height:36px;padding:8px 10px;border:1px solid #b44d33;border-radius:9px;font-size:12px;color:#b44d33;font-weight:700;text-decoration:none;margin-top:auto}
+.publishedDetailAction:hover{background:#f8eee8}
+.publishedAvailability{font-size:12px;color:#193e37;margin:0}
+.results :global(.buyer-product){display:flex;flex-direction:column;min-width:0}
+.results :global(.buyer-product h3){overflow-wrap:anywhere}
+.results :global(.buyer-product p){overflow-wrap:anywhere}
+.results :global(.buyer-product__link):hover{color:#b44d33}
+.filters,.results{min-width:0}
+.results .toolbar{overflow-wrap:anywhere;flex-wrap:wrap}
+.localForm{display:grid;gap:12px;padding:16px;margin-bottom:16px}
+.localForm label{display:grid;gap:5px;font-size:13px}
+.localForm select,.localForm input:not([type=checkbox]){width:100%;min-width:0;padding:9px;border:1px solid #e2d8cc;border-radius:8px;background:#fff;font:inherit}
+.localForm input[type=checkbox]{width:16px;height:16px}
+.localForm button{justify-self:start}
+.localForm .priceInputs input{flex:1}
+@media(max-width:600px){.results .toolbar{padding:8px;min-height:auto}.sortOptions{white-space:normal;flex-wrap:wrap}.publishedDetailAction{font-size:11px;padding:6px 8px}.localForm{padding:12px}}
+
+.specialEvidence{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.specialEvidence strong{background:#b44d33;color:white;border-radius:8px;padding:4px 10px;font-size:12px}.specialEvidence span{color:#706963;font-size:12px}

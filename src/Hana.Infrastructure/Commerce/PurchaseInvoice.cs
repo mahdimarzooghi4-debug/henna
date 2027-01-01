@@ -64,13 +64,9 @@ public sealed partial class CommerceService
   if(lines.Count==0||lines.Any(i=>string.IsNullOrWhiteSpace(i.ProductName)||i.Quantity<=0||i.UnitPriceRial<=0)||
      lines.Sum(i=>checked(i.UnitPriceRial*i.Quantity))!=order.TotalRial)
    throw new CommerceConflict("INVOICE_DATA_UNAVAILABLE");
-  // ExecuteAsync already holds the database-wide transaction advisory lock.
-  // An unsuccessful or replayed order does not consume another invoice number.
-  var sequence=await Owned<PurchaseInvoiceSequence>(Guid.Empty,"PURCHASE_INVOICE_SEQUENCE",ct);
-  var number=checked((sequence?.LastNumber??0)+1);
-  var sequenceId=sequence?.Id??Guid.NewGuid();
-  await Put(sequenceId,Guid.Empty,"PURCHASE_INVOICE_SEQUENCE",new PurchaseInvoiceSequence(sequenceId,number),ct);
-  // Preserve the actual sequence resource identifier in its payload, too.
+  // Allocated once alongside the order inside the existing global transaction.
+  if(!OrderTrackingReference.IsValid(order.TrackingCode)||order.InvoiceNumber is not long number||number<1000)
+   throw new CommerceConflict("INVOICE_DATA_UNAVAILABLE");
   var invoice=new PurchaseInvoice(Guid.NewGuid(),order.Id,order.BuyerId,order.SellerId,number,order.CreatedAtUtc,
     buyer.Name,sellerName.Trim(),order.PurchaseType,company,lines,order.TotalRial,order.CashPaidRial,order.CreditPaidRial,issuer,sellerParty,order.Address.Text,order.CreditFundKind);
   await Put(invoice.Id,order.BuyerId,PurchaseInvoiceKind,invoice,ct);
@@ -100,13 +96,14 @@ public sealed partial class CommerceService
   var invoice=JsonSerializer.Deserialize<PurchaseInvoice>(row.Body)??throw new CommerceMissing();
   if(invoice.Id!=row.Id||invoice.BuyerId!=order.BuyerId||invoice.OrderId!=orderId||
     invoice.SellerId!=order.SellerId||invoice.PurchaseType!=order.PurchaseType||invoice.TotalRial!=order.TotalRial||
+    (order.InvoiceNumber is not null&&invoice.Number!=order.InvoiceNumber)||
     invoice.CashPaidRial!=order.CashPaidRial||invoice.CreditPaidRial!=order.CreditPaidRial||CreditLedgerAccounts.Kind(invoice.CreditFundKind)!=CreditLedgerAccounts.Kind(order.CreditFundKind)||
     (invoice.PurchaseType=="LEGAL")!=(invoice.Company!=null)||(invoice.Company!=null&&invoice.Company.AccountId!=order.BuyerId))
    throw new CommerceMissing();
   if(invoice.Issuer is null||string.IsNullOrWhiteSpace(invoice.Issuer.LegalName)||invoice.Seller is null||string.IsNullOrWhiteSpace(invoice.BuyerAddress))throw new CommerceConflict("INVOICE_ISSUER_UNCONFIGURED");
   // Never claim tax registration took place: it is done outside Hana.
   // Original values stay immutable; cancelled/refunded status is current.
-  return new{orderId,invoiceId=invoice.Id,number=invoice.Number,issuedAtUtc=invoice.IssuedAtUtc,
+  return new{orderId,trackingCode=order.TrackingCode,invoiceId=invoice.Id,number=invoice.Number,issuedAtUtc=invoice.IssuedAtUtc,
    buyerName=invoice.BuyerName,sellerName=invoice.SellerName,purchaseType=invoice.PurchaseType,
    issuer=new{legalName=invoice.Issuer.LegalName,stampPngBase64=invoice.Issuer.StampPngBase64,nationalId=invoice.Issuer.NationalId,registrationNumber=invoice.Issuer.RegistrationNumber,address=invoice.Issuer.Address,economicCode=invoice.Issuer.EconomicCode,phone=invoice.Issuer.Phone},
    seller=new{applicantType=invoice.Seller.ApplicantType,name=invoice.Seller.Name,storeName=invoice.Seller.StoreName,

@@ -5,7 +5,7 @@
     "scheme": "hana",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "icon": "./assets/hana-buyer-icon-only.png",
     "newArchEnabled": true,
     "plugins": [
@@ -29,6 +29,7 @@
       "supportsTablet": false
     },
     "android": {
+      "versionCode": 2,
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/hana-buyer-adaptive-foreground.png",

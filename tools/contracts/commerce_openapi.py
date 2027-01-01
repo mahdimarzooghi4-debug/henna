@@ -60,6 +60,10 @@ for name in ('SellerDailyPayout','PublicSellerDailyPayout'):
 S['SellerDailyPayout']['properties']['SellerName']={'anyOf':[text(200),{'type':'null'}]}
 S['PublicOffer']['properties']['storeName']=text(200)
 S['PublicOffer']['required'].append('storeName')
+S['PublicOffer']['properties'].pop('commercialVersion',None)
+S['PublicOffer']['required'].remove('commercialVersion')
+S['PublicOffer']['properties'].update({'hennaSpecialOffer':boolean,'regularPriceRial':integer(1)})
+S['PublicOffer']['required'].extend(['hennaSpecialOffer','regularPriceRial'])
 S['PublicServiceListing']['properties']['storeName']=text(200)
 S['PublicServiceListing']['required'].append('storeName')
 S['SupportShippingRead']=obj({
@@ -84,7 +88,7 @@ S['MonoSellerProductPackagingProfile']=obj({
     'TemperatureClass':{'anyOf':[enum('AMBIENT','CHILLED','FROZEN'),{'type':'null'}]},
     'Version':{'type':'integer','format':'int32','minimum':1,'maximum':2147483647},'UpdatedAtUtc':utc
 })
-comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer(),'distanceMeters':integer(0,4999),'pickupAvailable':boolean,'deliveryAvailable':{'const':False},'substitutes':arr(ref('SubstituteProposal'),maxItems=300)})
+comparison=obj({'storeName':text(200),'sellerId':uuid,'available':arr(ref('QuoteItem')),'unavailable':arr(ref('CartItem')),'itemsTotalRial':integer(),'distanceMeters':integer(0,4999),'pickupAvailable':boolean,'deliveryAvailable':{'const':False},'substitutes':arr(ref('SubstituteProposal'),maxItems=300),'selectionFingerprint':{'type':'string','pattern':'^[A-F0-9]{64}$','description':'Bound observation of current buyer cart, selected address, seller, offer versions, available and missing quantities. Not a reservation.'}})
 commands={}
 def command(action,fields,response,optional=(),permission='Authenticated owner'):
     S[action+'Input']=obj(fields,optional)
@@ -104,6 +108,12 @@ command('PREVIEW_SPONSORED_BNPL_ALLOCATION',sponsored_plan,obj({'programId':uuid
 command('COMMIT_SPONSORED_BNPL_ALLOCATION',{**sponsored_plan,'digest':text(64)},obj({'reservedRial':integer(1),'items':arr(obj({'reservationId':uuid,'MembershipId':uuid,'MaximumRial':integer(1)}),maxItems=500),'providerOfferSubmitted':{'const':False}}),permission='ADMIN only; exact reviewed plan, verified provider and budget reservation; no live payment')
 command('SET_ALLOCATION_TRAINING_MODE',{'mode':enum('MANUAL','AUTOMATIC'),'expectedVersion':integer(0,2147483647)},obj({'mode':enum('MANUAL','AUTOMATIC'),'version':version}),permission='ADMIN; training mode only, never activates a model')
 command('SET_SELLER_AVAILABILITY',{'acceptingOrders':boolean,'expectedVersion':integer(0,2147483646)},ref('SellerAvailability'),permission='Own approved active seller only; pauses/resumes new orders, not existing orders or seller activation')
+special_plan_terms=obj({'offerId':uuid,'sellerId':uuid,'sellerName':text(500),'productId':uuid,'productName':text(500),'offerVersion':version,'regularUnitPriceRial':integer(1,9007199254740991),'buyerUnitPriceRial':integer(1,9007199254740991),'quantityCap':integer(1,1000000)})
+S['HennaSpecialOfferPlan']=obj({'planId':uuid,'version':version,'state':enum('DRAFT','APPROVED','DISABLED'),'name':text(120),'startUtc':utc,'endUtc':utc,'budgetRial':integer(1,9007199254740991),'reservedRial':integer(0,9007199254740991),'remainingRial':integer(0,9007199254740991),'payableRial':integer(0,9007199254740991),'bySeller':arr(obj({'sellerId':uuid,'sellerName':text(500),'reservedRial':integer(0,9007199254740991),'payableRial':integer(0,9007199254740991)}),maxItems=100),'terms':arr(special_plan_terms,minItems=1,maxItems=100),'approvalReference':{'anyOf':[text(240),{'type':'null'}]},'approvedAtUtc':{'anyOf':[utc,{'type':'null'}]},'updatedAtUtc':utc})
+S['HennaSpecialOfferCandidate']=obj({'offerId':uuid,'sellerId':uuid,'sellerName':text(500),'productId':uuid,'productName':text(500),'regularUnitPriceRial':integer(1,9007199254740991),'offerVersion':version,'stock':integer(0,1000000)})
+command('SAVE_HENNA_SPECIAL_OFFER',{'planId':uuid,'expectedVersion':integer(0,2147483646),'name':text(120),'startUtc':utc,'endUtc':utc,'budgetRial':integer(1,9007199254740991),'terms':arr(obj({'offerId':uuid,'expectedOfferVersion':version,'buyerUnitPriceRial':integer(1,9007199254740991),'quantityCap':integer(1,1000000)}),minItems=1,maxItems=100)},ref('HennaSpecialOfferPlan'),permission='FINANCE or ADMIN; exact negotiated seller/item commercial plan, separate from supportive credit and charity.')
+command('APPROVE_HENNA_SPECIAL_OFFER',{'planId':uuid,'expectedVersion':version,'approvalReference':text(240)},ref('HennaSpecialOfferPlan'),permission='FINANCE or ADMIN; immutable approval of exact offer versions; does not initiate external payment.')
+command('DISABLE_HENNA_SPECIAL_OFFER',{'planId':uuid,'expectedVersion':version},ref('HennaSpecialOfferPlan'),permission='FINANCE or ADMIN; stop future reservations, retain existing obligations.')
 command('SAVE_OFFER',{'offerId':uuid,'productId':uuid,'priceRial':integer(1),'stock':integer(0,1000000),'expectedVersion':integer(0,2147483647)},ref('Offer'),permission='Active SELLER')
 command('SAVE_SERVICE_LISTING',{'listingId':uuid,'productId':uuid,'priceRial':integer(1),'availabilityNote':text(500),'expectedVersion':integer(0,2147483647)},ref('ServiceListing'),permission='Active SERVICE/BOTH SELLER')
 command('SAVE_MONO_PACKAGING_PROFILE',{
@@ -121,7 +131,12 @@ command('SAVE_MONO_PACKAGING_PROFILE',{
 ('estimatedWeightKg','fragile','liquid','keepUpright','packageCount','estimatedVolumeM3','temperatureClass'),
 permission='Active seller with own published good offer')
 command('SET_CART_ITEM',{'productId':uuid,'quantity':integer(0,999),'expectedVersion':integer(0,2147483647)},ref('Cart'),('expectedVersion',))
-command('COMPARE_CART',{'addressId':uuid},arr(comparison),('addressId',))
+comparison_sort=enum('CHEAPEST','COMPLETE','NEAREST','FASTEST')
+comparison_sort['description']='FASTEST is unavailable until Mono ETA is verified; no ETA is inferred from physical distance.'
+command('COMPARE_CART',{'addressId':uuid,'sort':comparison_sort},arr(comparison,maxItems=3),('addressId','sort'))
+selection_item=obj({'productId':uuid,'quantity':integer(1,999)})
+selection_hash={'type':'string','pattern':'^[A-F0-9]{64}$'}
+command('SELECT_COMPARISON_SELLER',{'sellerId':uuid,'addressId':uuid,'cartId':uuid,'expectedVersion':integer(0,2147483646),'selectionFingerprint':selection_hash,'expectedMissing':arr(selection_item,minItems=1,maxItems=99),'expectedAvailable':arr(selection_item,minItems=1,maxItems=99)},obj({'cart':ref('Cart'),'comparison':comparison,'acceptedFingerprint':selection_hash}),permission='Authenticated buyer; explicit displayed partial-basket selection before quote, stale observation rejected, no payment or reservation')
 command('SAVE_SUBSTITUTION_GROUP',{'groupId':uuid,'productIds':arr(uuid,minItems=2,maxItems=50,uniqueItems=True),'packLabel':text(120),'reviewReference':text(),'expectedVersion':integer(0,2147483646),'active':boolean},ref('SubstitutionGroup'),permission='ADMIN; reviewed same product type and pack')
 command('REPLACE_CART_ITEM',{'sellerId':uuid,'addressId':uuid,'originalProductId':uuid,'offerId':uuid,'expectedVersion':integer(0,2147483646),'expectedPriceRial':integer(1),'expectedOfferVersion':version,'expectedPackLabel':text(120)},ref('Cart'))
 profile_saved=obj({'saved':{'const':True},'version':version})
@@ -293,7 +308,7 @@ paths['/api/v1/orders/{id}/tracking']={'get':operation('get',ref('BuyerCourierTr
 S['LocalCatalogItem']=obj({'id':uuid,'categoryId':uuid,'name':text(200),'kind':enum('GOOD'),'description':{'anyOf':[text(2000),{'type':'null'}]},'imageUrl':{'anyOf':[text(200),{'type':'null'}]},'priceRial':integer(1,9007199254740991),'inStock':boolean})
 S['LocalCatalogPage']=obj({'addressId':uuid,'page':integer(1,10000),'pageSize':{'const':20},'total':integer(0,20000),'discountAvailable':{'const':False},'items':arr(ref('LocalCatalogItem'),maxItems=20)})
 paths['/api/v1/me/local-catalog']={'get':operation('get',ref('LocalCatalogPage'),'Exact buyer-owned saved address. Only activated nearby stores and published goods; offer price and stock, no delivery promise or unverified discount.',parameters=[{'name':'addressId','in':'query','required':True,'schema':uuid},{'name':'categoryId','in':'query','schema':uuid},{'name':'search','in':'query','schema':text(80)},{'name':'minRial','in':'query','schema':integer(0,9007199254740991)},{'name':'maxRial','in':'query','schema':integer(0,9007199254740991)},{'name':'inStock','in':'query','schema':boolean},{'name':'sort','in':'query','schema':enum('name','cheapest','expensive')},page])}
-paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison),'Own selected address, active stores strictly within physical 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid}])}
+paths['/api/v1/carts/current/comparison']={'get':operation('get',arr(comparison,maxItems=3),'Top three eligible stores with actual requested stock, complete first, within physical distance strictly below 5km; not a reservation or Mono route prediction.',parameters=[{'name':'addressId','in':'query','schema':uuid},{'name':'sort','in':'query','schema':comparison_sort}])}
 paths['/api/v1/offers']={'get':operation('get',envelope('PublicOffer'),'Published offers belonging to currently activated sellers.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 paths['/api/v1/service-listings']={'get':operation('get',envelope('PublicServiceListing'),'Published service listings belonging to currently activated sellers. This is not a booking or logistics promise.',parameters=[{'name':'productId','in':'query','schema':uuid},page],public=True)}
 S['MonthlyImpactPublicRead']=copy.deepcopy(S['MonthlyImpactReport'])
@@ -404,7 +419,8 @@ S['SellerOperationalReport']=obj({
  'preparedSettlements':integer(),'settlementGrossRial':integer(),
  'settlementRefundRial':integer(),'settlementPenaltyRial':integer(),
  'settlementFeeRial':integer(),'settlementNetRial':{'type':'integer','format':'int64'},
- 'financeReviewRequired':integer(),
+ 'financeReviewRequired':integer(),'hennaSpecialReviewRequired':integer(),
+ 'settlementHennaSpecialDifferenceRial':integer(),'hennaSpecialHeldPositiveNetRial':integer(),
  'settlementReadiness':obj({k:integer() for k in ('awaitingIssueWindow','incidentHold','awaitingDailyCycle','feeUnconfigured','awaitingPreparation','deliveryEvidenceMissing','receiptEvidenceMissing')})
 }, optional=('settlementReadiness',))
 S['AuditPage']=obj({'items':arr(obj({'id':uuid,'actorId':uuid,'commandId':uuid,'resourceId':uuid,'event':text(64),'createdAtUtc':utc})),'page':integer(1)})
@@ -458,10 +474,10 @@ S['SponsoredBnplRow']=obj({'reservationId':uuid,'reference':text(8),'householdRe
 S['SponsoredBnplContractRow']=obj({'contractId':uuid,'providerName':text(240),'version':text(240),'available':{'type':'boolean'}})
 S['SponsoredBnplContracts']=obj({'providerAvailable':{'type':'boolean'},'items':arr(ref('SponsoredBnplContractRow'))})
 S['SponsoredBnplPage']=obj({'page':integer(1),'pageSize':{'const':20},'providerAvailable':{'type':'boolean'},'items':arr(ref('SponsoredBnplRow'))})
-S['FinanceOverview']=obj({'days':enum(1,7,30),'startUtc':utc,'endUtc':utc,'grossRial':integer(),'recordedFeeRial':integer(),'preparedSellerNetRial':integer(-9007199254740991),'refundRial':integer(),'preparedAwaitingBankRial':integer(),'confirmedBankRial':integer(),'bankTransferAvailable':{'const':False},'operatingFeeRial':integer(),'charityRecognizedRial':integer(),'charityCollectedRial':integer(),'charityReservedRial':integer(),'charityAvailableRial':integer()})
+S['FinanceOverview']=obj({'days':enum(1,7,30),'startUtc':utc,'endUtc':utc,'grossRial':integer(),'recordedFeeRial':integer(),'preparedSellerNetRial':integer(-9007199254740991),'hennaSpecialPayableRial':integer(),'hennaSpecialReviewNetRial':integer(-9007199254740991),'refundRial':integer(),'preparedAwaitingBankRial':integer(),'confirmedBankRial':integer(),'bankTransferAvailable':{'const':False},'operatingFeeRial':integer(),'charityRecognizedRial':integer(),'charityCollectedRial':integer(),'charityReservedRial':integer(),'charityAvailableRial':integer()})
 S['FinancePayoutItem']=obj({'payoutId':uuid,'sellerName':nullable(text(500)),'businessDate':{'type':'string','format':'date'},'preparedAtUtc':utc,**finance_amounts,'invoiceCount':integer(1),'bankStatus':finance_payout_states,'bankConfirmedAtUtc':nullable(utc)})
 S['FinancePayoutLine']=obj({'orderId':uuid,'orderReference':finance_reference,'invoiceNumber':nullable(integer(1)),**finance_amounts,'feeVersion':text(120)})
-S['FinanceUnbatchedReview']=obj({'orderId':uuid,'orderReference':finance_reference,'sellerName':nullable(text(500)),'invoiceNumber':nullable(integer(1)),**finance_amounts,'netRial':integer(-9007199254740991,-1),'state':{'const':'FINANCE_REVIEW_REQUIRED'}})
+S['FinanceUnbatchedReview']=obj({'orderId':uuid,'orderReference':finance_reference,'sellerName':nullable(text(500)),'invoiceNumber':nullable(integer(1)),**finance_amounts,'netRial':integer(-9007199254740991,9007199254740991),'state':{'const':'FINANCE_REVIEW_REQUIRED'},'hennaSpecialDifferenceRial':integer(),'reviewReason':enum('NEGATIVE_NET','HENNA_SPECIAL_COMMERCIAL_RECONCILIATION')})
 S['FinancePayoutDetail']=obj({'batch':ref('FinancePayoutItem'),**envelope('FinancePayoutLine')['properties']})
 S['FinanceCaseRow']=obj({'caseId':uuid,'caseReference':finance_reference,'kind':enum('REFUND','WITHDRAWAL'),'buyerName':nullable(text(500)),'amountRial':integer(1),'state':finance_case_states,'atUtc':utc})
 S['FinanceRefundDetail']=obj({'orderId':uuid,'caseReference':finance_reference,'orderReference':finance_reference,'buyerName':nullable(text(500)),'sellerName':nullable(text(500)),'reason':enum('SELLER_CANCELLED','BUYER_CANCELLED','DELIVERY_RESOLUTION','ITEM_REFUND'),'incidentTypes':arr(text(64),maxItems=20),'refundRial':integer(1),'cashRial':integer(),'supportRial':integer(),'welfareRial':integer(),'refundedAtUtc':utc,'couponState':enum('NONE','CONSUMED','RESTORATION_RECORDED'),'settlementState':enum('NOT_PREPARED','REFUND_RECORDED','REVIEW_REQUIRED'),'settlementRefundRial':nullable(integer()),'settlementOtherDeductionsRial':nullable(integer()),'invoiceNumber':nullable(integer(1))})
@@ -471,10 +487,12 @@ S['FinanceOrgDetail']=obj({'summary':ref('FinanceOrgRow'),'durationDays':nullabl
 S['FinancePolicy']=obj({'fee':nullable(obj({'version':text(120),'fixedInvoiceFeeRial':integer(),'approvalReference':text(240)})),'issuer':nullable(obj({'legalName':text(240),'stampConfigured':boolean}))})
 paths['/api/v1/finance/sponsored-bnpl-contracts']={'get':operation('get',ref('SponsoredBnplContracts'),'ADMIN; scoped verified contract readiness without agreement references or secrets.')}
 paths['/api/v1/finance/sponsored-bnpl']={'get':operation('get',ref('SponsoredBnplPage'),finance_access+' Hena charity sponsored BNPL reservations and verified obligations; no live provider.',parameters=[page])}
+paths['/api/v1/finance/henna-special-offer-plans']={'get':operation('get',obj({'items':arr(ref('HennaSpecialOfferPlan'),maxItems=20),'page':integer(1,10000),'pageSize':{'const':20},'operationallyAvailable':boolean}),finance_access+' Commercial special offers for all buyers, independent of charity.',parameters=[page]) ,**paths.get('/api/v1/finance/henna-special-offer-plans',{})}
+paths['/api/v1/finance/henna-special-offer-candidates']={'get':operation('get',obj({'items':arr(ref('HennaSpecialOfferCandidate'),maxItems=20),'page':integer(1,10000),'pageSize':{'const':20}}),finance_access+' Exact current seller offers.',parameters=[page,{'name':'search','in':'query','schema':{'type':'string','maxLength':80}}])}
 paths['/api/v1/finance/overview']={'get':operation('get',ref('FinanceOverview'),finance_access+' Tehran reporting range; invoice gross, recorded fees, refunds and prepared/confirmed amounts use their own actual timestamps.',parameters=[{'name':'days','in':'query','schema':enum(1,7,30)}])}
 paths['/api/v1/finance/payout-directory']={'get':operation('get',envelope('FinancePayoutItem'),finance_access,parameters=[page,{'name':'sellerSearch','in':'query','schema':{'type':'string','maxLength':200}},{'name':'businessDate','in':'query','schema':{'type':'string'}},{'name':'state','in':'query','schema':enum('ALL',*finance_payout_states['enum'])}])}
 paths['/api/v1/finance/payout-directory/{id}']={'get':operation('get',ref('FinancePayoutDetail'),finance_access+' Exact batch and original invoice line.',parameters=[finance_id,page])}
-paths['/api/v1/finance/unbatched-review']={'get':operation('get',envelope('FinanceUnbatchedReview'),finance_access+' Negative settlements remain separate and are never offset against another batch.',parameters=[page])}
+paths['/api/v1/finance/unbatched-review']={'get':operation('get',envelope('FinanceUnbatchedReview'),finance_access+' Negative and Hena commercial review settlements remain separate and are never offset against another batch.',parameters=[page])}
 paths['/api/v1/finance/cases']={'get':operation('get',envelope('FinanceCaseRow'),finance_access,parameters=[page,{'name':'search','in':'query','schema':{'type':'string','maxLength':36}},{'name':'kind','in':'query','schema':enum('ALL','REFUND','WITHDRAWAL')},{'name':'state','in':'query','schema':enum('ALL',*finance_case_states['enum'])}])}
 paths['/api/v1/finance/cases/{id}/refund']={'get':operation('get',ref('FinanceRefundDetail'),finance_access+' Exact recorded order-fund reversal, coupon receipt and settlement effect.',parameters=[finance_id])}
 paths['/api/v1/finance/cases/{id}/withdrawal']={'get':operation('get',ref('FinanceWithdrawalDetail'),finance_access+' No full bank account or unverified payout.',parameters=[finance_id])}

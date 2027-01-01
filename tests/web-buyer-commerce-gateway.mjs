@@ -50,6 +50,14 @@ async function main() {
     IbanLastFour:"0042",OwnershipVerifiedAtUtc:"2026-10-05T09:00:00Z",IbanVerificationRequestReference:"SECRET"
    }));
   }
+  if(req.url.startsWith("/api/v1/carts/current/comparison?")){
+   assert.equal(req.method,"GET");
+   return res.end(JSON.stringify([{sellerId:ID,storeName:"فروشگاه CI",distanceMeters:100,pickupAvailable:true,deliveryAvailable:false,available:[{OfferId:ID,ProductId:ID,Quantity:2,UnitPriceRial:1000,OfferVersion:1}],unavailable:[{ProductId:OTHER_ORDER_ID,Quantity:1}],substitutes:[],itemsTotalRial:2000,selectionFingerprint:"A".repeat(64),privateOwner:"SECRET"}]));
+  }
+  if(req.url==="/api/v1/carts/current/select-store"&&req.method==="POST"){
+   const input=JSON.parse(body);
+   return res.end(JSON.stringify({cart:{Id:ID,BuyerId:"SECRET",Version:2,Items:[{ProductId:ID,Quantity:2}]},comparison:{sellerId:mode==="wrong-selection"?OTHER_ORDER_ID:ID,storeName:"فروشگاه CI",distanceMeters:100,pickupAvailable:true,deliveryAvailable:false,available:[{OfferId:ID,ProductId:ID,Quantity:2,UnitPriceRial:1000,OfferVersion:1}],unavailable:[],substitutes:[],itemsTotalRial:2000,selectionFingerprint:"B".repeat(64)},acceptedFingerprint:input.selectionFingerprint}));
+  }
   const trackingRoute=req.url.match(/^\/api\/v1\/orders\/([^/]+)\/tracking$/);
   if(trackingRoute&&trackingRoute[1].toLowerCase()===ORDER_ID){
    assert.equal(req.method,"GET");assert.equal(req.headers["idempotency-key"],undefined);
@@ -114,6 +122,15 @@ async function main() {
  assert.equal((await post({"Idempotency-Key":"invalid"})).status,400);assert.equal(calls.length,0);
  for (const unknown of ["admin", "constructor", "toString", "__proto__"]) assert.equal((await get(unknown)).status,404,unknown);assert.equal((await get("cart?page=2")).status,400);assert.equal(calls.length,0);
  for (const query of ["page=0", "page=-1", "page=01", "page=1.5", "page=10001", "page=2&page=3", "page=2&actor=x"]) { const before=calls.length; assert.equal((await get("orders?"+query)).status,400); assert.equal(calls.length,before); }
+ const comparison=await get("comparison?addressId="+ID+"&sort=NEAREST");
+ assert.equal(comparison.status,200);assert.equal(calls.at(-1).url,"/api/v1/carts/current/comparison?addressId="+ID+"&sort=NEAREST");assert.equal((await comparison.json())[0].selectionFingerprint,"A".repeat(64));
+ let comparisonCalls=calls.length;
+ for(const query of ["addressId="+ID+"&sort=bogus","addressId="+ID+"&sort=NEAREST&sort=COMPLETE","addressId="+ID+"&sellerId="+OTHER_ORDER_ID])assert.equal((await get("comparison?"+query)).status,400);
+ assert.equal((await get("comparison?addressId="+ID+"&sort=FASTEST")).status,409);assert.equal(calls.length,comparisonCalls);
+ const selectInput={sellerId:ID,addressId:ID,cartId:ID,expectedVersion:1,selectionFingerprint:"A".repeat(64),expectedMissing:[{productId:OTHER_ORDER_ID,quantity:1}],expectedAvailable:[{productId:ID,quantity:2}]};
+ const select=()=>fetch(base+"/api/buyer/commerce/select-store",{method:"POST",headers:{...cookie,Origin:base,"Content-Type":"application/json","Idempotency-Key":ID,"X-Hana-Expected-Account":ID},body:JSON.stringify(selectInput)});
+ const selected=await select();assert.equal(selected.status,200);assert.deepEqual((await selected.json()).cart,{id:ID,version:2,items:[{productId:ID,quantity:2}]});
+ mode="wrong-selection";assert.equal((await select()).status,503);mode="ok";
  const secondPage=await get("orders?page=2");assert.equal(secondPage.status,200);assert.deepEqual(await secondPage.json(),[]);assert.equal(calls.at(-1).url,"/api/v1/orders?page=2");
  const publicOffers=await get("offers?productId="+ID);assert.equal(publicOffers.status,200);assert.equal(JSON.stringify(await publicOffers.json()).includes("SECRET"),false);
  assert.equal((await get("offers?productId="+ID+"&productId="+ID)).status,400);

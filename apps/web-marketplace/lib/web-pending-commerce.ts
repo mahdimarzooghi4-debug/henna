@@ -1,4 +1,4 @@
-import { withdrawalInput,commerceId } from "../../../packages/buyer-commerce/contracts.ts";
+import { withdrawalInput,commerceId,validBuyerStoreSelectionInput } from "../../../packages/buyer-commerce/contracts.ts";
 import type { CommerceIntent } from "./buyer-commerce";
 
 const key = "hana.buyer.pending-commerce.v1";
@@ -38,6 +38,7 @@ function validBody(scope: WebPendingScope, path: string, value: unknown, legacyC
       commerceId(x.productId) && int(x.quantity,0,999) &&
       int(x.expectedVersion,0,2147483647);
 
+  if(scope==="checkout"&&path==="select-store")return validBuyerStoreSelectionInput(x);
   if(scope==="checkout"&&path==="substitution")return exactKeys(x,["sellerId","addressId","originalProductId","offerId","expectedVersion","expectedPriceRial","expectedOfferVersion","expectedPackLabel"])&&
   commerceId(x.sellerId)&&commerceId(x.addressId)&&commerceId(x.originalProductId)&&commerceId(x.offerId)&&int(x.expectedVersion,0,2147483647)&&int(x.expectedPriceRial,1,Number.MAX_SAFE_INTEGER)&&int(x.expectedOfferVersion,1,2147483647)&&text(x.expectedPackLabel,120);
   if (scope === "checkout" && path === "addresses")

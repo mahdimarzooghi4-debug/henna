@@ -86,3 +86,23 @@ export function BuyerLiveTracking({orderId}:{orderId:string}){
   </div>
  </section>;
 }
+
+/** Visual-only counterpart of the approved tracking panel. No real location,
+ * provider requests, identity or phone is invented in the isolated preview. */
+export function PreviewCourierMap({address}:{address:string}){
+ return <article className={`${styles.card} ${styles.mapCard}`} data-testid="preview-courier-map" dir="rtl" aria-label="پیش‌نمایش رهگیری روی نقشه">
+  <div className={styles.heading}><h2>رهگیری سفارش روی نقشه</h2><span role="status">نقشه نمونه</span></div>
+  <figure className={styles.previewMap}><img src="/landing/optimized/checkout-map-07f2583ad5a0.webp" alt="نقشه نمونه، بدون موقعیت زنده پیک"/>
+   <figcaption>تصویر نمایشی است و موقعیت واقعی پیک را نشان نمی‌دهد.</figcaption>
+  </figure>
+  <div className={styles.eta}><strong>زمان تقریبی رسیدن</strong><span>هنوز اعلام نشده</span></div>
+  <div className={styles.destination}><strong>مقصد</strong><span>{address}</span></div>
+ </article>;
+}
+export function PreviewCourierContact(){
+ return <article className={styles.card} data-testid="preview-courier-contact" dir="rtl">
+  <h2>پیک سفارش شما</h2>
+  <div className={styles.driver}><div className={styles.avatar} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></div><div><strong>اطلاعات پیک در دسترس نیست</strong><p>پس از تعیین پیک و دریافت اطلاعات تأییدشده از مونو، تماس در دسترس خواهد بود.</p></div></div>
+  <button type="button" className={styles.callButton} disabled>تماس با پیک</button>
+ </article>;
+}

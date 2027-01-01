@@ -5,7 +5,7 @@
     "scheme": "hana-seller",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "icon": "./assets/hana-seller-icon-only.png",
     "newArchEnabled": true,
     "plugins": [
@@ -13,6 +13,7 @@
       ["expo-image-picker", {"photosPermission":"برای پیشنهاد عکس کالا به حنا، عکس موردنظر را انتخاب کنید.","cameraPermission":false,"microphonePermission":false}]
     ],
     "android": {
+      "versionCode": 2,
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/hana-seller-adaptive-foreground.png",

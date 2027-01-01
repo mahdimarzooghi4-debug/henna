@@ -94,6 +94,7 @@ public sealed class HanaCommerceDbContext(
             e.Property(x => x.DeliveryRequestId).HasMaxLength(64);
             e.Property(x => x.MissionId).HasMaxLength(64);
             e.Property(x => x.RequestFingerprint).HasMaxLength(64);
+            e.Property(x => x.ExternalReference).HasMaxLength(32);
             e.Property(x => x.PreparedAtUtc).IsRequired();
             e.Property(x => x.UpdatedAtUtc).IsRequired();
             e.Property(x => x.Revision).IsConcurrencyToken();
@@ -144,6 +145,16 @@ public sealed class HanaCommerceDbContext(
             (e.Entity.Kind is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind||
              e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is SellerSettlementCycleEvidence.CycleKind or SellerSettlementCycleEvidence.CheckpointKind or SellerDailyPayoutEngine.Kind or SellerPayoutAttemptPolicy.AttemptKind or SellerPayoutAttemptPolicy.ConfirmationKind)))
             throw new InvalidOperationException("Settlement cutoff evidence, cycle records, daily payouts, reservations and bank confirmation snapshots are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is BuyerExternalPaymentReceiptLedger.IntentKind or BuyerExternalPaymentReceiptLedger.ReceiptKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is BuyerExternalPaymentReceiptLedger.IntentKind or BuyerExternalPaymentReceiptLedger.ReceiptKind)))
+            throw new InvalidOperationException("External payment intent and confirmation evidence are append-only.");
+        if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
+            (e.State is EntityState.Modified or EntityState.Deleted)&&
+            (e.Entity.Kind is HennaSpecialOfferContract.PlanKind or HennaSpecialOfferContract.ReservationKind or HennaSpecialOfferContract.PayableKind||
+             e.OriginalValues.GetValue<string>(nameof(CommerceDocument.Kind)) is HennaSpecialOfferContract.PlanKind or HennaSpecialOfferContract.ReservationKind or HennaSpecialOfferContract.PayableKind)))
+            throw new InvalidOperationException("Hena special offer versions, reservations and payable evidence are append-only.");
         if(ChangeTracker.Entries<CommerceDocument>().Any(e=>
             (e.State is EntityState.Modified or EntityState.Deleted)&&
             (e.Entity.Kind is CouponConsumptionLedger.ApprovedQuoteKind or CouponConsumptionLedger.ConsumptionKind or CouponConsumptionLedger.RestorationKind||

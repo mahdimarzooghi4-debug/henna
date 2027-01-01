@@ -18,7 +18,8 @@ public static class MonoDeliveryRequestComposer
         Order? order,
         string? mappedBranchId,
         MonoBranchSummary? branch,
-        MonoOrderShipmentComposition? shipment)
+        MonoOrderShipmentComposition? shipment,
+        MonoDeliveryCorrelationSnapshot? correlation = null)
     {
         var blockers = new SortedSet<string>(StringComparer.Ordinal);
         if (order is null)
@@ -26,6 +27,11 @@ public static class MonoDeliveryRequestComposer
         else if (order.FulfillmentMode != "DELIVERY" ||
                  order.State is "CANCELLED" or "COLLECTED")
             blockers.Add("ORDER_NOT_DELIVERABLE");
+
+        if (order is not null && correlation is not null &&
+            (correlation.OrderId != order.Id || (correlation.ProviderReference != order.Id.ToString("N") &&
+                correlation.ProviderReference != OrderTrackingReference.ForProvider(order))))
+            blockers.Add("DELIVERY_CORRELATION_MISMATCH");
 
         if (mappedBranchId is null || !MonoIds.IsBranchId(mappedBranchId))
             blockers.Add("SELLER_BRANCH_MAPPING_MISSING");
@@ -57,7 +63,7 @@ public static class MonoDeliveryRequestComposer
         var dropoff = new MonoDeliveryLocation(
             address.Text, address.Latitude, address.Longitude);
         var request = new MonoDeliveryRequestInput(
-            order.Id.ToString("N"),
+            correlation?.ProviderReference ?? OrderTrackingReference.ForProvider(order),
             mappedBranchId!,
             pickup,
             dropoff,

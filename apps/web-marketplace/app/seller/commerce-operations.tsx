@@ -5,6 +5,7 @@ import Link from "next/link";
 import {SellerCourierNotice} from "./courier-notice";
 import {resolveBuyerAccount} from "../../lib/buyer-commerce";
 import {sellerMoney as staffRial} from "../../../../packages/seller-commerce/money";
+import {displayOrderTrackingCode,displayOrderInvoiceNumber} from "../../../../packages/buyer-commerce/order-identifiers.ts";
 import {
   StaffCommerceError,
   staffGet,
@@ -301,7 +302,8 @@ export function SellerCommerceOperations({actor,autoActivate=false}:{actor:strin
             <article className="seller-commerce__card" key={order.id}>
               <div className="seller-commerce__card-head">
                 <div>
-                  <strong>سفارش <bdi dir="ltr">{order.id.slice(0, 8)}</bdi></strong>
+                  <strong>کد رهگیری سفارش: <bdi dir="ltr">{displayOrderTrackingCode((order as StaffOrder & {trackingCode?:string}).trackingCode)}</bdi></strong>
+                  <p>شماره فاکتور: <bdi dir="ltr">{displayOrderInvoiceNumber((order as StaffOrder & {invoiceNumber?:number}).invoiceNumber)}</bdi></p>
                   <p>{staffTime(order.createdAtUtc)}</p>
                 </div>
                 <span className="seller-commerce__state">

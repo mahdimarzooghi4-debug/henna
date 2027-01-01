@@ -13,14 +13,19 @@ export const readinessLabels = {
   receiptEvidenceMissing:"در انتظار تأیید دریافت سفارش",
 } as const;
 export type SellerSettlementReadiness = Record<keyof typeof readinessLabels,number>;
-export type SellerFinancialReport = {
+export type SellerSpecialSettlementSummary = {
+  hennaSpecialReviewRequired?:number;
+  settlementHennaSpecialDifferenceRial?:number;
+  hennaSpecialHeldPositiveNetRial?:number;
+};
+export type SellerFinancialReport = SellerSpecialSettlementSummary & {
   orders:number; paid:number; preparing:number; readyForPickup:number;
   collected:number; cancelled:number; grossRial:number; openIncidents:number;
   incidentRefundRial:number; preparedSettlements:number; settlementGrossRial:number;
   settlementRefundRial:number; settlementPenaltyRial:number; settlementFeeRial:number;
   settlementNetRial:number; financeReviewRequired:number; settlementReadiness?:SellerSettlementReadiness;
 };
-export type SellerSettlementAmounts = SettlementAmounts & {state:"READY_FOR_BANK_TRANSFER"|"FINANCE_REVIEW_REQUIRED"};
+export type SellerSettlementAmounts = SettlementAmounts & {state:"READY_FOR_BANK_TRANSFER"|"FINANCE_REVIEW_REQUIRED";hennaSpecialDifferenceRial?:number};
 export type FinancialField = {label:string;value:string};
 export const sellerBankNotice =
   "این وضعیت داخلی حناست؛ «آماده انتقال» به معنی واریز بانکی نیست.";
@@ -39,13 +44,33 @@ export function validSettlementAmounts(a:SettlementAmounts):boolean {
     ||!Number.isSafeInteger(a.netRial)||a.refundRial>a.grossRial)return false;
   return BigInt(a.grossRial)-BigInt(a.refundRial)-BigInt(a.penaltyRial)-BigInt(a.fixedFeeRial)===BigInt(a.netRial);
 }
+export const sellerSpecialReviewNotice =
+  "مابه‌التفاوت طرح ویژه در فروش ناخالص لحاظ شده است؛ این تسویه تا بررسی مالی مسدود است و مبلغی از آن قابل برداشت یا آماده انتقال بانکی نیست.";
+export function validSellerSettlement(a:SellerSettlementAmounts):boolean{
+  const difference=a.hennaSpecialDifferenceRial===undefined?0:a.hennaSpecialDifferenceRial;
+  if(!validSettlementAmounts(a)||!integer(difference)||difference>a.grossRial)return false;
+  // A positive difference is a commercial obligation requiring financial
+  // review, never a daily payout, regardless of the sign of the net.
+  return a.state===(a.netRial<0||difference>0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER");
+}
 export function settlementFinancialView(a:SellerSettlementAmounts){
-  if(!validSettlementAmounts(a)
-    ||(a.state==="READY_FOR_BANK_TRANSFER"?a.netRial<0:a.state==="FINANCE_REVIEW_REQUIRED"?a.netRial>=0:true))return null;
-  return {status:a.state==="READY_FOR_BANK_TRANSFER"?"آماده انتقال بانکی":"نیازمند بررسی مالی",
-    fields:[money("فروش ناخالص",a.grossRial),money("بازپرداخت مشتری",a.refundRial),
-      money("جریمه ثبت‌شده",a.penaltyRial),money("کارمزد ثابت حنا",a.fixedFeeRial),money("خالص محاسبه‌شده",a.netRial)],
-    notice:sellerBankNotice,negative:a.netRial<0};
+  if(!validSellerSettlement(a))return null;
+  const difference=a.hennaSpecialDifferenceRial??0,held=difference>0;
+  return {status:a.state==="READY_FOR_BANK_TRANSFER"?"آماده انتقال بانکی":held?"طرح ویژه؛ در انتظار بررسی مالی":"نیازمند بررسی مالی",
+    fields:[money("فروش ناخالص",a.grossRial),...(held?[money("مابه‌التفاوت طرح ویژه حنا (در ناخالص)",difference)]:[]),
+      money("بازپرداخت مشتری",a.refundRial),money("جریمه ثبت‌شده",a.penaltyRial),
+      money("کارمزد ثابت حنا",a.fixedFeeRial),money(held?"خالص محاسبه‌شده (مسدود)":"خالص محاسبه‌شده",a.netRial)],
+    notice:held?sellerSpecialReviewNotice:sellerBankNotice,negative:a.netRial<0,held};
+}
+
+/** Optional only for older servers. The fields must arrive as one validated
+ * snapshot, never a partial/fabricated special offer subtotal. */
+export function validSpecialSettlementSummary(r:SellerSpecialSettlementSummary&{financeReviewRequired:number;settlementGrossRial:number}):boolean{
+  const c=r.hennaSpecialReviewRequired,d=r.settlementHennaSpecialDifferenceRial,h=r.hennaSpecialHeldPositiveNetRial;
+  if(c===undefined&&d===undefined&&h===undefined)return true;
+  if(c===undefined||d===undefined||h===undefined||![c,d,h].every(integer))return false;
+  return c<=r.financeReviewRequired&&d<=r.settlementGrossRial&&h<=r.settlementGrossRial&&
+    (c===0?d===0&&h===0:d>0);
 }
 /** Aggregate net contains rows requiring finance review too. It is not a payable/bank balance. */
 export function sellerFinancialView(r:SellerFinancialReport){
@@ -53,6 +78,7 @@ export function sellerFinancialView(r:SellerFinancialReport){
       r.openIncidents,r.incidentRefundRial,r.preparedSettlements,r.financeReviewRequired].every(integer)
     ||r.paid+r.preparing+r.readyForPickup+r.collected+r.cancelled!==r.orders
     ||r.financeReviewRequired>r.preparedSettlements
+    ||!validSpecialSettlementSummary(r)
     ||!validSettlementAmounts({grossRial:r.settlementGrossRial,refundRial:r.settlementRefundRial,
        penaltyRial:r.settlementPenaltyRial,fixedFeeRial:r.settlementFeeRial,netRial:r.settlementNetRial}))return null;
   const readiness=r.settlementReadiness;
@@ -70,15 +96,22 @@ export function sellerFinancialView(r:SellerFinancialReport){
       count("نیازمند بررسی مالی",r.financeReviewRequired),money("ناخالص تسویه‌ها",r.settlementGrossRial),
       money("بازپرداخت مشتری",r.settlementRefundRial),money("جریمه‌ها",r.settlementPenaltyRial),
       money("کارمزد ثابت حنا",r.settlementFeeRial),money("خالص کل محاسبه‌شده",r.settlementNetRial)],
+    specialFields:r.hennaSpecialReviewRequired===undefined?null:r.hennaSpecialReviewRequired===0?null:[
+      count("تسویه‌های طرح ویژه در بررسی",r.hennaSpecialReviewRequired),
+      money("مابه‌التفاوت طرح ویژه (در ناخالص)",r.settlementHennaSpecialDifferenceRial!),
+      money("خالص مثبت مسدود طرح ویژه",r.hennaSpecialHeldPositiveNetRial!)],
+    specialNotice:sellerSpecialReviewNotice,
     notice:sellerBankNotice,schedule:sellerSettlementSchedule,
   };
 }
 
-export type DailyPayoutLine=SettlementAmounts&{settlementId:string;orderId:string;feeVersion:string};
+// The payout DTO never contains a commercial hold. Optional legacy/future markers
+// may be absent or explicitly zero; anything else is refused rather than hidden.
+export type DailyPayoutLine=SettlementAmounts&{settlementId:string;orderId:string;feeVersion:string;hennaSpecialDifferenceRial?:number;state?:"READY_FOR_BANK_TRANSFER"};
 export type DailyPayoutBankStatus="AWAITING_VERIFIED_BANK_DESTINATION"|"AWAITING_BANK_RECONCILIATION"|"FINANCE_REVIEW_REQUIRED"|"CONFIRMED_RECONCILED"|"NO_BANK_TRANSFER_REQUIRED";
-export type DailyPayout=SettlementAmounts&{id:string;cycleId:string;sellerId:string;businessDate:string;cutoffUtc:string;preparedAtUtc:string;state:"AWAITING_VERIFIED_BANK_DESTINATION"|"NO_BANK_TRANSFER_REQUIRED";lines:DailyPayoutLine[];bankStatus?:DailyPayoutBankStatus;bankConfirmedAtUtc?:string|null};
+export type DailyPayout=SettlementAmounts&{hennaSpecialDifferenceRial?:number;id:string;cycleId:string;sellerId:string;businessDate:string;cutoffUtc:string;preparedAtUtc:string;state:"AWAITING_VERIFIED_BANK_DESTINATION"|"NO_BANK_TRANSFER_REQUIRED";lines:DailyPayoutLine[];bankStatus?:DailyPayoutBankStatus;bankConfirmedAtUtc?:string|null};
 export function dailyPayoutView(p:DailyPayout){
- if(!validSettlementAmounts(p)||!p.lines.length||p.lines.some(l=>!validSettlementAmounts(l)||l.netRial<0)||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(p.state)||(p.state==="NO_BANK_TRANSFER_REQUIRED"?p.netRial!==0:p.netRial<=0))return null;
+ if(!validSettlementAmounts(p)||(p.hennaSpecialDifferenceRial!==undefined&&p.hennaSpecialDifferenceRial!==0)||!p.lines.length||p.lines.some(l=>!validSettlementAmounts(l)||l.netRial<0||(l.hennaSpecialDifferenceRial!==undefined&&l.hennaSpecialDifferenceRial!==0)||(l.state!==undefined&&l.state!=="READY_FOR_BANK_TRANSFER"))||!["AWAITING_VERIFIED_BANK_DESTINATION","NO_BANK_TRANSFER_REQUIRED"].includes(p.state)||(p.state==="NO_BANK_TRANSFER_REQUIRED"?p.netRial!==0:p.netRial<=0))return null;
  if(new Set(p.lines.map(l=>l.settlementId)).size!==p.lines.length||new Set(p.lines.map(l=>l.orderId)).size!==p.lines.length)return null;
  for(const k of ["grossRial","refundRial","penaltyRial","fixedFeeRial","netRial"] as const)if(p.lines.reduce((a,l)=>a+BigInt(l[k]),BigInt(0))!==BigInt(p[k]))return null;
  const bankStatus=p.bankStatus??p.state;

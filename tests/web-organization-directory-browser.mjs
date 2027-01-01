@@ -192,7 +192,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   accessStatus = 403;
   await page.locator("header button.seller-commerce__refresh").filter({hasText:"تازه‌سازی"}).click();
-  await page.getByRole("alert").waitFor();
+  await page.getByRole("alert").filter({hasText:"عضویت مدیر سازمان برای این حساب فعال نیست."}).waitFor();
   assert.equal(await page.getByRole("heading",{name:"مصرف و وضعیت اعتبار"}).count(),0);
   assert.equal(await capabilities.count(),0);
   assert.equal(await page.getByRole("link",{name:"ورود به حساب سازمانی"}).count(),0);

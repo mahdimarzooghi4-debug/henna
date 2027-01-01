@@ -36,6 +36,20 @@ public sealed class MonoDeliveryRequestComposerTests
     }
 
     [Fact]
+    public void PreservesNumberedOrderCodeAndLegacyFrozenReference()
+    {
+        var order=DeliveryOrder() with { TrackingCode="100000123456" };
+        var branch=new MonoBranchSummary(BranchId,"Branch","تهران",35.7m,51.4m,"tehran","ACTIVE");
+        var request=MonoDeliveryRequestComposer.Compose(order,BranchId,branch,ReadyShipment());
+        Assert.Equal(order.TrackingCode,request.Request!.ExternalReference);
+        var correlation=new MonoDeliveryCorrelationSnapshot(order.Id,"legacy",MonoDeliveryCorrelationStates.Prepared,null,null,null,DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,1);
+        Assert.Equal(order.Id.ToString("N"),MonoDeliveryRequestComposer.Compose(order,BranchId,branch,ReadyShipment(),correlation).Request!.ExternalReference);
+        var numeric=correlation with {ExternalReference=order.TrackingCode};
+        Assert.Equal(order.TrackingCode,MonoDeliveryRequestComposer.Compose(order,BranchId,branch,ReadyShipment(),numeric).Request!.ExternalReference);
+        Assert.Contains("DELIVERY_CORRELATION_MISMATCH",MonoDeliveryRequestComposer.Compose(order,BranchId,branch,ReadyShipment(),numeric with {ExternalReference="200000123456"}).BlockingReasons);
+    }
+
+    [Fact]
     public void BlocksInactiveOrDifferentMappedBranch()
     {
         var shipment = ReadyShipment();
