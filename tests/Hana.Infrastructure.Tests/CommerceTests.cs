@@ -2410,11 +2410,11 @@ public sealed class CommerceTests
  await service.RunSettlementCyclesAsync(admin);
  clock.UtcNow=cycleCutoff.AddDays(1).AddMinutes(1);
  await Command(admin,"SET_FEE_POLICY",new{version="ci-cutoff-change",fixedInvoiceFeeRial=99,approvalReference="ci approval"});
- var changed=Assert.Single(await service.RunSettlementCyclesAsync(admin));
- Assert.Equal("FINANCE_REVIEW_REQUIRED",changed.State);Assert.Equal("CUTOFF_EVIDENCE_CHANGED_OR_INVALID",changed.Reason);
- Assert.Empty(changed.SettlementIds);Assert.Empty(await service.RunSettlementCyclesAsync(admin));
+ var changedCycle=Assert.Single(await service.RunSettlementCyclesAsync(admin));
+ Assert.Equal("FINANCE_REVIEW_REQUIRED",changedCycle.State);Assert.Equal("CUTOFF_EVIDENCE_CHANGED_OR_INVALID",changedCycle.Reason);
+ Assert.Empty(changedCycle.SettlementIds);Assert.Empty(await service.RunSettlementCyclesAsync(admin));
  db.ChangeTracker.Clear();
- var persisted=await db.Documents.SingleAsync(d=>d.Id==changed.Id);persisted.Body="{}";
+ var persisted=await db.Documents.SingleAsync(d=>d.Id==changedCycle.Id);persisted.Body="{}";
  await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
  db.ChangeTracker.Clear();
  // Quality replacement-first workflow: use a freshly funded real pickup purchase

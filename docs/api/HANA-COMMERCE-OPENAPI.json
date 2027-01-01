@@ -19702,7 +19702,7 @@
     },
     "/api/v1/finance/unbatched-review": {
       "get": {
-        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Negative settlements remain separate and are never offset against another batch.",
+        "description": "FINANCE or ADMIN; read-only actual persisted financial evidence; no external transfer. Negative and Hena commercial review settlements remain separate and are never offset against another batch.",
         "security": [
           {
             "session": []
@@ -21747,6 +21747,10 @@
           },
           "Published": {
             "type": "boolean"
+          },
+          "CommercialVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "required": [
@@ -21757,7 +21761,8 @@
           "PriceRial",
           "Stock",
           "Version",
-          "Published"
+          "Published",
+          "CommercialVersion"
         ]
       },
       "PublicOffer": {
@@ -21798,6 +21803,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "hennaSpecialOffer": {
+            "type": "boolean"
+          },
+          "regularPriceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
           }
         },
         "required": [
@@ -21809,7 +21822,9 @@
           "stock",
           "version",
           "published",
-          "storeName"
+          "storeName",
+          "hennaSpecialOffer",
+          "regularPriceRial"
         ]
       },
       "ServiceListing": {
@@ -22134,6 +22149,39 @@
           "CatalogRevision": {
             "type": "integer",
             "format": "int32"
+          },
+          "SpecialPlanVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SpecialFundingEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SpecialCommercialVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22141,7 +22189,10 @@
           "ProductId",
           "Quantity",
           "UnitPriceRial",
-          "OfferVersion"
+          "OfferVersion",
+          "SpecialPlanVersionId",
+          "SpecialFundingEvidenceId",
+          "SpecialCommercialVersion"
         ]
       },
       "PublicQuoteItem": {
@@ -22170,6 +22221,39 @@
           "catalogRevision": {
             "type": "integer",
             "format": "int32"
+          },
+          "specialPlanVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "specialFundingEvidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "specialCommercialVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22177,7 +22261,10 @@
           "productId",
           "quantity",
           "unitPriceRial",
-          "offerVersion"
+          "offerVersion",
+          "specialPlanVersionId",
+          "specialFundingEvidenceId",
+          "specialCommercialVersion"
         ]
       },
       "Quote": {
@@ -23601,6 +23688,10 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp with zero offset."
+          },
+          "HennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
@@ -23614,7 +23705,8 @@
           "FeeVersion",
           "NetRial",
           "State",
-          "CreatedAtUtc"
+          "CreatedAtUtc",
+          "HennaSpecialDifferenceRial"
         ]
       },
       "PublicSettlement": {
@@ -23662,6 +23754,10 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp with zero offset."
+          },
+          "hennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
@@ -23675,7 +23771,8 @@
           "feeVersion",
           "netRial",
           "state",
-          "createdAtUtc"
+          "createdAtUtc",
+          "hennaSpecialDifferenceRial"
         ]
       },
       "FeePolicy": {
@@ -26176,6 +26273,48 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "payableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bySeller": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sellerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sellerName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "reservedRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "payableRial": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "sellerId",
+                "sellerName",
+                "reservedRial",
+                "payableRial"
+              ]
+            },
+            "maxItems": 100
+          },
           "terms": {
             "type": "array",
             "items": {
@@ -26283,6 +26422,8 @@
           "budgetRial",
           "reservedRial",
           "remainingRial",
+          "payableRial",
+          "bySeller",
           "terms",
           "approvalReference",
           "approvedAtUtc",
@@ -35166,6 +35307,16 @@
             "format": "int64",
             "minimum": -9007199254740991
           },
+          "hennaSpecialPayableRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hennaSpecialReviewNetRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991
+          },
           "refundRial": {
             "type": "integer",
             "format": "int64",
@@ -35217,6 +35368,8 @@
           "grossRial",
           "recordedFeeRial",
           "preparedSellerNetRial",
+          "hennaSpecialPayableRial",
+          "hennaSpecialReviewNetRial",
           "refundRial",
           "preparedAwaitingBankRial",
           "confirmedBankRial",
@@ -35449,10 +35602,22 @@
             "type": "integer",
             "format": "int64",
             "minimum": -9007199254740991,
-            "maximum": -1
+            "maximum": 9007199254740991
           },
           "state": {
             "const": "FINANCE_REVIEW_REQUIRED"
+          },
+          "hennaSpecialDifferenceRial": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reviewReason": {
+            "type": "string",
+            "enum": [
+              "NEGATIVE_NET",
+              "HENNA_SPECIAL_COMMERCIAL_RECONCILIATION"
+            ]
           }
         },
         "required": [
@@ -35465,7 +35630,9 @@
           "penaltyRial",
           "fixedFeeRial",
           "netRial",
-          "state"
+          "state",
+          "hennaSpecialDifferenceRial",
+          "reviewReason"
         ]
       },
       "FinancePayoutDetail": {

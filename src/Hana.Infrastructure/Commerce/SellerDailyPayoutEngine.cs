@@ -19,9 +19,9 @@ public static class SellerDailyPayoutEngine
   if(cycleId!=SellerSettlementCycleEvidence.Id(SellerSettlementCycleEvidence.CycleKind,SellerSettlementCycleEvidence.DateKey(date))
     ||cutoff!=SellerSettlementCycleEvidence.Cutoff(date)||preparedAt<cutoff)
     throw new ArgumentException("Verified settlement cycle required.");
-  if(settlements.Any(s=>s.Id==Guid.Empty||s.OrderId==Guid.Empty||s.SellerId==Guid.Empty||s.GrossRial<0||s.RefundRial<0||s.PenaltyRial<0||s.FixedFeeRial<0||
+  if(settlements.Any(s=>s.Id==Guid.Empty||s.OrderId==Guid.Empty||s.SellerId==Guid.Empty||s.GrossRial<0||s.RefundRial<0||s.PenaltyRial<0||s.FixedFeeRial<0||s.HennaSpecialDifferenceRial<0||s.HennaSpecialDifferenceRial>s.GrossRial||
     checked(s.GrossRial-s.RefundRial-s.PenaltyRial-s.FixedFeeRial)!=s.NetRial||string.IsNullOrWhiteSpace(s.FeeVersion)||
-    (s.NetRial<0?s.State!="FINANCE_REVIEW_REQUIRED":s.State!="READY_FOR_BANK_TRANSFER")))
+    (s.NetRial<0||s.HennaSpecialDifferenceRial>0?s.State!="FINANCE_REVIEW_REQUIRED":s.State!="READY_FOR_BANK_TRANSFER")))
     throw new InvalidOperationException("Invalid immutable settlement evidence.");
   if(settlements.Select(s=>s.Id).Distinct().Count()!=settlements.Count||
     settlements.Select(s=>s.OrderId).Distinct().Count()!=settlements.Count||
@@ -30,7 +30,7 @@ public static class SellerDailyPayoutEngine
   var result=new List<SellerDailyPayout>();
   // Negative rows remain in finance review; they never reduce another valid
   // invoice or disappear from the original per-invoice settlement report.
-  foreach(var g in settlements.Where(s=>s.State=="READY_FOR_BANK_TRANSFER").GroupBy(s=>s.SellerId).OrderBy(g=>g.Key))
+  foreach(var g in settlements.Where(s=>s.State=="READY_FOR_BANK_TRANSFER"&&s.HennaSpecialDifferenceRial==0).GroupBy(s=>s.SellerId).OrderBy(g=>g.Key))
   {
    var lines=g.OrderBy(s=>s.Id).Select(s=>new SellerDailyPayoutLine(s.Id,s.OrderId,s.GrossRial,s.RefundRial,s.PenaltyRial,s.FixedFeeRial,s.NetRial,s.FeeVersion)).ToList();
    long gross=lines.Sum(s=>s.GrossRial),refund=lines.Sum(s=>s.RefundRial),penalty=lines.Sum(s=>s.PenaltyRial),fee=lines.Sum(s=>s.FixedFeeRial),net=lines.Sum(s=>s.NetRial);

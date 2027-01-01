@@ -325,7 +325,7 @@ try{
   throw Error("Unexpected finance route "+kind+"/"+id+"/"+sub);
  });
  await page.setViewportSize({width:1440,height:1000});await page.goto(base+"/admin/finance");
- await page.getByRole("heading",{name:"خلاصه مالی",exact:true}).waitFor();await page.getByText("۱۲٬۵۰۰٬۰۰۰ تومان",{exact:true}).waitFor();assert.equal(await page.getByRole("navigation",{name:"بخش‌های امور مالی"}).getByRole("link").count(),5);
+ await page.getByRole("heading",{name:"خلاصه مالی",exact:true}).waitFor();await page.getByText("۱۲٬۵۰۰٬۰۰۰ تومان",{exact:true}).waitFor();assert.equal(await page.getByRole("navigation",{name:"بخش‌های امور مالی"}).getByRole("link").count(),6);await page.getByRole("navigation",{name:"بخش‌های امور مالی"}).getByRole("link",{name:"طرح ویژه حنا",exact:true}).waitFor();
  await page.getByRole("heading",{name:"سهم نیکوکاری از کارمزد فاکتور (۵۰٪)"}).waitFor();await page.getByText("مانده قابل تخصیص",{exact:true}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-overview-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"حمایت اقساطی",exact:true}).click();await page.getByRole("row").filter({hasText:"تأمین‌کننده نمونه"}).waitFor();await page.getByText("نمایش اقساط",{exact:true}).click();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-sponsored-bnpl-desktop.png",fullPage:true});
  await page.getByRole("link",{name:"تسویه فروشندگان",exact:true}).click();await page.getByRole("row").filter({hasText:"فروشگاه بهار"}).waitFor();await page.screenshot({path:"artifacts/henna-workforce/admin-finance-payouts-desktop.png",fullPage:true});

@@ -31,9 +31,18 @@ public sealed partial class CommerceService
   return new{payoutId=b.Id,sellerName,b.BusinessDate,b.PreparedAtUtc,b.GrossRial,b.RefundRial,b.PenaltyRial,b.FixedFeeRial,b.NetRial,invoiceCount=b.Lines.Count,b.BankStatus,b.BankConfirmedAtUtc};
  }
  private static void ValidateFinanceSettlement(CommerceDocument row,Settlement s){
-  if(s.Id!=row.Id||s.SellerId!=row.OwnerId||s.GrossRial<0||s.RefundRial<0||s.RefundRial>s.GrossRial||s.PenaltyRial<0||s.FixedFeeRial<0||
+  if(s.Id!=row.Id||s.SellerId!=row.OwnerId||s.GrossRial<0||s.RefundRial<0||s.RefundRial>s.GrossRial||s.PenaltyRial<0||s.FixedFeeRial<0||s.HennaSpecialDifferenceRial<0||s.HennaSpecialDifferenceRial>s.GrossRial||
      checked(s.GrossRial-s.RefundRial-s.PenaltyRial-s.FixedFeeRial)!=s.NetRial||
-     s.State!=(s.NetRial<0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER"))throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
+     s.State!=(s.NetRial<0||s.HennaSpecialDifferenceRial>0?"FINANCE_REVIEW_REQUIRED":"READY_FOR_BANK_TRANSFER"))throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
+ }
+ private async Task RequireSpecialSettlementEvidence(Settlement settlement,CancellationToken ct)
+ {
+  var reservations=await SpecialReservationsForOrder(settlement.OrderId,ct);
+  var payables=await VerifiedSpecialPayables(reservations,ct);
+  if(reservations.Length==0||payables.Length!=reservations.Length||
+     payables.Any(p=>p.SellerId!=settlement.SellerId||p.PreparedAtUtc>settlement.CreatedAtUtc)||
+     payables.Sum(p=>p.AmountRial)!=settlement.HennaSpecialDifferenceRial)
+   throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
  }
  private sealed record FinanceRefundAmounts(long Cash,long Support,long Welfare,DateTimeOffset LastAtUtc){public long Total=>checked(Cash+Support+Welfare);}
  // Read the actual append-only credit/cash refund postings, never infer the
@@ -82,8 +91,9 @@ public sealed partial class CommerceService
     SELECT * FROM commerce.documents WHERE "Kind"='SETTLEMENT' AND ("Body"->>'CreatedAtUtc')::timestamptz >= {start} AND ("Body"->>'CreatedAtUtc')::timestamptz < {end}
     LIMIT {FinanceReportLimit+1}
     """).AsNoTracking().ToListAsync(ct);FinanceLimit(settlements.Count);
-  long fee=0,sellerNet=0;var settledOrders=new HashSet<Guid>();
-  foreach(var row in settlements){var v=FinanceDocument<Settlement>(row);ValidateFinanceSettlement(row,v);if(!settledOrders.Add(v.OrderId))throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");fee=checked(fee+v.FixedFeeRial);sellerNet=checked(sellerNet+v.NetRial);}
+  long fee=0,sellerNet=0,hennaSpecialPayable=0,specialReviewNet=0;var settledOrders=new HashSet<Guid>();
+  foreach(var row in settlements){var v=FinanceDocument<Settlement>(row);ValidateFinanceSettlement(row,v);if(!settledOrders.Add(v.OrderId))throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");fee=checked(fee+v.FixedFeeRial);sellerNet=checked(sellerNet+v.NetRial);
+   if(v.HennaSpecialDifferenceRial>0){await RequireSpecialSettlementEvidence(v,ct);hennaSpecialPayable=checked(hennaSpecialPayable+v.HennaSpecialDifferenceRial);specialReviewNet=checked(specialReviewNet+v.NetRial);}}
   var journal=await FinanceRefundQuery(null,start,end).Take(FinanceReportLimit+1).ToListAsync(ct);FinanceLimit(journal.Count);
   long refunds=0;foreach(var group in journal.GroupBy(x=>x.ResourceId)){var order=await AdminOrder(group.Key,ct);refunds=checked(refunds+FinanceRefunds(order,group.ToArray()).Total);}
   // Prepared amounts are outstanding internally prepared batches during the
@@ -102,7 +112,7 @@ public sealed partial class CommerceService
   var (recognized,collected,reserved)=await HanaFeeRecords(ct);var charity=HanaFeeAllocation.Balance(recognized,collected,reserved);
   var eligible=recognized.Where(x=>settlements.Any(row=>row.Id==x.SettlementId)).ToArray();
   await tx.CommitAsync(ct);await Permission(actor,"FINANCE",ct);
-  return new{days,startUtc=start,endUtc=now,grossRial=gross,recordedFeeRial=fee,preparedSellerNetRial=sellerNet,refundRial=refunds,preparedAwaitingBankRial=pending,confirmedBankRial=confirmed,bankTransferAvailable=false,operatingFeeRial=eligible.Sum(x=>x.OperatingRial),charityRecognizedRial=eligible.Sum(x=>x.CharityRial),charityCollectedRial=charity.CollectedRial,charityReservedRial=charity.ReservedRial,charityAvailableRial=charity.AvailableRial};
+  return new{days,startUtc=start,endUtc=now,grossRial=gross,recordedFeeRial=fee,preparedSellerNetRial=sellerNet,hennaSpecialPayableRial=hennaSpecialPayable,hennaSpecialReviewNetRial=specialReviewNet,refundRial=refunds,preparedAwaitingBankRial=pending,confirmedBankRial=confirmed,bankTransferAvailable=false,operatingFeeRial=eligible.Sum(x=>x.OperatingRial),charityRecognizedRial=eligible.Sum(x=>x.CharityRial),charityCollectedRial=charity.CollectedRial,charityReservedRial=charity.ReservedRial,charityAvailableRial=charity.AvailableRial};
  }
  public async Task<object> FinancePayoutsAsync(Guid actor,int page,string? sellerSearch,string? businessDate,string state,CancellationToken ct)
  {
@@ -128,7 +138,8 @@ public sealed partial class CommerceService
    ORDER BY ("Body"->>'CreatedAtUtc')::timestamptz DESC,"Id" LIMIT 20 OFFSET {(page-1)*20}
    """).AsNoTracking().ToListAsync(ct);
   var items=new List<object>();foreach(var row in rows){var s=FinanceDocument<Settlement>(row);ValidateFinanceSettlement(row,s);var order=await AdminOrder(s.OrderId,ct);if(order.SellerId!=s.SellerId)throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");var invoice=await AdminOrderInvoiceSnapshot(order,ct);
-   items.Add(new{orderId=s.OrderId,orderReference=FinanceReference(s.OrderId),sellerName=invoice?.Seller?.StoreName??invoice?.SellerName??await FinanceSellerName(s.SellerId,ct),invoiceNumber=invoice?.Number,s.GrossRial,s.RefundRial,s.PenaltyRial,s.FixedFeeRial,s.NetRial,s.State});}
+   if(s.HennaSpecialDifferenceRial>0)await RequireSpecialSettlementEvidence(s,ct);
+   items.Add(new{orderId=s.OrderId,orderReference=FinanceReference(s.OrderId),sellerName=invoice?.Seller?.StoreName??invoice?.SellerName??await FinanceSellerName(s.SellerId,ct),invoiceNumber=invoice?.Number,s.GrossRial,s.RefundRial,s.PenaltyRial,s.FixedFeeRial,s.NetRial,s.State,s.HennaSpecialDifferenceRial,reviewReason=s.HennaSpecialDifferenceRial>0?"HENNA_SPECIAL_COMMERCIAL_RECONCILIATION":"NEGATIVE_NET"});}
   await tx.CommitAsync(ct);await Permission(actor,"FINANCE",ct);return new{items,page,pageSize=20};
  }
  public async Task<object> FinancePayoutDetailAsync(Guid actor,Guid id,int page,CancellationToken ct)
@@ -139,7 +150,7 @@ public sealed partial class CommerceService
   foreach(var l in b.Lines.Skip((page-1)*20).Take(20)){
    var sr=await db.Documents.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==l.SettlementId&&d.Kind=="SETTLEMENT",ct)??throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
    var s=FinanceDocument<Settlement>(sr);ValidateFinanceSettlement(sr,s);
-   if(s.OrderId!=l.OrderId||s.SellerId!=b.SellerId||s.GrossRial!=l.GrossRial||s.RefundRial!=l.RefundRial||s.PenaltyRial!=l.PenaltyRial||s.FixedFeeRial!=l.FixedFeeRial||s.NetRial!=l.NetRial||s.FeeVersion!=l.FeeVersion)throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
+   if(s.HennaSpecialDifferenceRial!=0||s.State!="READY_FOR_BANK_TRANSFER"||s.OrderId!=l.OrderId||s.SellerId!=b.SellerId||s.GrossRial!=l.GrossRial||s.RefundRial!=l.RefundRial||s.PenaltyRial!=l.PenaltyRial||s.FixedFeeRial!=l.FixedFeeRial||s.NetRial!=l.NetRial||s.FeeVersion!=l.FeeVersion)throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
    var order=await AdminOrder(l.OrderId,ct);if(order.SellerId!=b.SellerId)throw new CommerceConflict("FINANCE_SETTLEMENT_INCONSISTENT");
    var invoice=await AdminOrderInvoiceSnapshot(order,ct);
    lines.Add(new{l.OrderId,orderReference=FinanceReference(l.OrderId),invoiceNumber=invoice?.Number,l.GrossRial,l.RefundRial,l.PenaltyRial,l.FixedFeeRial,l.NetRial,l.FeeVersion});

@@ -24,12 +24,47 @@ public sealed class HennaSpecialOfferContractTests
     }
 
     [Fact]
+    public void ApprovedSpecialPriceRequiresIndependentFundingAndExactCommercialRevision()
+    {
+        var now=DateTimeOffset.UtcNow;
+        var plan=Approved(now);
+        var term=plan.Terms.Single();
+        var offer=new Offer(term.OfferId,term.SellerId,term.ProductId,Guid.NewGuid(),term.RegularUnitPriceRial,5,3,true,term.OfferVersion);
+        var evidence=new VerifiedHennaCommercialFunding(Guid.NewGuid(),plan.PlanId,plan.Id,plan.BudgetRial,now.AddMinutes(-1),now.AddMinutes(1));
+        Assert.True(HennaSpecialPricing.ValidFunding(plan,evidence,now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,null,now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,evidence with{PlanVersionId=Guid.NewGuid()},now));
+        Assert.False(HennaSpecialPricing.ValidFunding(plan,evidence with{ExclusivelyAllocatedRial=plan.BudgetRial-1},now));
+        var priced=HennaSpecialPricing.Price(offer,2,7,plan,evidence,[],now);
+        Assert.Equal(700_000,priced.UnitPriceRial);
+        Assert.Equal(plan.Id,priced.SpecialPlanVersionId);
+        Assert.Equal(evidence.EvidenceId,priced.SpecialFundingEvidenceId);
+        Assert.Equal(offer.Version,priced.OfferVersion);
+        Assert.Equal(term.OfferVersion,priced.SpecialCommercialVersion);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer,3,7,plan,evidence,[],now).UnitPriceRial);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer with{CommercialVersion=3},1,7,plan,evidence,[],now).UnitPriceRial);
+        Assert.Equal(term.RegularUnitPriceRial,HennaSpecialPricing.Price(offer,1,7,plan,evidence with{ExpiresAtUtc=now},[],now).UnitPriceRial);
+    }
+
+    [Fact]
+    public void SpecialSellerSettlementIsNotAnAutomaticBankPayout()
+    {
+        var day=new DateOnly(2027,1,1);
+        var cutoff=SellerSettlementCycleEvidence.Cutoff(day);
+        var cycle=SellerSettlementCycleEvidence.Id(SellerSettlementCycleEvidence.CycleKind,SellerSettlementCycleEvidence.DateKey(day));
+        var settlement=new Settlement(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),1_000_000,0,0,
+            5_000,"v1",995_000,"FINANCE_REVIEW_REQUIRED",cutoff,300_000);
+        Assert.Empty(SellerDailyPayoutEngine.Prepare(day,cycle,cutoff,cutoff,[settlement],[]));
+        Assert.Throws<InvalidOperationException>(()=>SellerDailyPayoutEngine.Prepare(day,cycle,cutoff,cutoff,
+            [settlement with{State="READY_FOR_BANK_TRANSFER"}],[]));
+    }
+
+    [Fact]
     public void CommercialPriceDifferenceIsIndependentOfCustomerCreditAndRejectsOverlappingApprovedOffers()
     {
         var now=DateTimeOffset.UtcNow;
         var plan=Approved(now);
         HennaSpecialOfferContract.Validate(plan);
-        Assert.False(HennaSpecialOfferContract.OperationallyAvailable);
         Assert.Equal(300_000L,plan.Terms[0].UnitDifferenceRial);
         var overlapping=plan with{Id=Guid.NewGuid(),PlanId=Guid.NewGuid()};
         Assert.Throws<CommerceConflict>(()=>HennaSpecialOfferContract.EnsureNoOverlap(overlapping,[plan]));
@@ -176,8 +211,15 @@ public sealed class HennaSpecialOfferContractTests
         public DateTimeOffset UtcNow { get; set; }
     }
 
+    private sealed class TestCommercialFunding(VerifiedHennaCommercialFunding evidence):IHennaCommercialFundingVerifier
+    {
+        public bool IsAvailable=>true;
+        public Task<VerifiedHennaCommercialFunding?> VerifyExclusiveAllocationAsync(Guid planId,Guid versionId,CancellationToken ct)
+            =>Task.FromResult<VerifiedHennaCommercialFunding?>(evidence.PlanId==planId&&evidence.PlanVersionId==versionId?evidence:null);
+    }
+
     [Fact]
-    public async Task FinanceDraftApprovalAndDisableUseExactOfferAndNeverPublishOrAllocateCharity()
+    public async Task FinanceDraftApprovalThenFundedBuyerCheckoutAndSellerSettlementRemainIndependentOfCharity()
     {
         var connection=await DatabaseAsync();if(connection is null)return;
         await using var db=new HanaCommerceDbContext(new DbContextOptionsBuilder<HanaCommerceDbContext>().UseNpgsql(connection).Options);
@@ -246,10 +288,85 @@ public sealed class HennaSpecialOfferContractTests
         Assert.False(list.GetProperty("operationallyAvailable").GetBoolean());
         Assert.Equal(600_000L,list.GetProperty("items")[0].GetProperty("remainingRial").GetInt64());
         Assert.Equal(0,list.GetProperty("items")[0].GetProperty("reservedRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("payableRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("bySeller")[0].GetProperty("payableRial").GetInt64());
+        Assert.Equal(0,list.GetProperty("items")[0].GetProperty("bySeller")[0].GetProperty("reservedRial").GetInt64());
         Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="PROGRAM"||d.Kind=="CREDIT"||d.Kind==HennaSpecialOfferContract.ReservationKind));
         Assert.False(await db.Journal.AnyAsync(j=>j.Event=="MONEY_TRANSFER"||j.Event==HanaFeeAllocation.Reservation));
         var ordinary=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
         Assert.Equal(1_000_000L,ordinary.PriceRial);Assert.Equal(1,ordinary.Version);
+        // Test-only trusted adapter attests an independent allocation. The production
+        // composition root remains disabled and the admin agreement alone did not fund it.
+        var planRows=await HennaSpecialOfferLedger.VersionsAsync(db,default);
+        var activePlan=planRows.Single(p=>p.PlanId==id&&p.State=="APPROVED");
+        var funding=new TestCommercialFunding(new(Guid.NewGuid(),id,activePlan.Id,600_000,now.AddMinutes(-1),now.AddDays(2)));
+        service=new CommerceService(db,catalog,sellers,geo,identity,
+            new RoleAuthorizationService(identity,new AuthSessionService(identity,clock)),clock,new BaselineAllocationRuntimeProfileProvider(),
+            invoiceIssuer:new InvoiceIssuerOptions("CI Hana legal issuer"),hennaCommercialFunding:funding);
+        db.Documents.Add(new(){Id=Guid.NewGuid(),OwnerId=buyer,Kind="WALLET",Revision=1,
+            Body=JsonSerializer.Serialize(new CashWallet(buyer,2_500_000))});
+        await db.SaveChangesAsync();
+        await Command(buyer,"SAVE_BUYER_NAME",new{name="CI Customer",expectedVersion=0});
+        var addressId=Guid.NewGuid();
+        await Command(buyer,"SAVE_ADDRESS",new{addressId,cityId=city,text="CI only",latitude=35m,longitude=51m});
+        var catalogOffer=Assert.Single(JsonSerializer.SerializeToElement(await service.PublicOffers(product,1,default)).GetProperty("items").EnumerateArray());
+        Assert.True(catalogOffer.GetProperty("HennaSpecialOffer").GetBoolean());
+        Assert.Equal(700_000L,catalogOffer.GetProperty("PriceRial").GetInt64());
+        Assert.Equal(1_000_000L,catalogOffer.GetProperty("RegularPriceRial").GetInt64());
+        async Task<Order> Purchase()
+        {
+            await Command(buyer,"SET_CART_ITEM",new{productId=product,quantity=1});
+            var comparison=Assert.Single(JsonSerializer.SerializeToElement(await service.ComparisonAsync(buyer,addressId)).EnumerateArray());
+            Assert.Equal(700_000L,comparison.GetProperty("itemsTotalRial").GetInt64());
+            var q=await Command(buyer,"CREATE_QUOTE",new{sellerId=seller,addressId,purchaseType="PERSONAL",fulfillmentMode="PICKUP"});
+            Assert.Equal(700_000L,q.GetProperty("ItemsTotalRial").GetInt64());
+            Assert.Equal(activePlan.Id,q.GetProperty("Items")[0].GetProperty("SpecialPlanVersionId").GetGuid());
+            var input=new{quoteId=q.GetProperty("Id").GetGuid(),unavailableDisposition="KEEP"};
+            var cmd=Guid.NewGuid();var result=await Command(buyer,"PLACE_ORDER",input,cmd);
+            Assert.True(JsonElement.DeepEquals(result,await Command(buyer,"PLACE_ORDER",input,cmd)));
+            var placed=result.Deserialize<Order>()!;
+            Assert.Equal(700_000L,placed.TotalRial);Assert.Equal(700_000L,placed.CashPaidRial);Assert.Equal(0,placed.CreditPaidRial);
+            return placed;
+        }
+        var firstOrder=await Purchase();
+        var afterFirst=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+        Assert.Equal(2,afterFirst.Version);Assert.Equal(1,HennaSpecialPricing.CommercialVersion(afterFirst));
+        var secondOrder=await Purchase();
+        var ledger=await HennaSpecialOfferLedger.ReservationsAsync(db,id,default);
+        Assert.Equal(2,ledger.Length);
+        Assert.Equal(600_000L,ledger.Sum(r=>r.AmountRial));
+        Assert.Contains(ledger,r=>r.OrderId==firstOrder.Id&&r.FundingEvidenceId.HasValue);
+        Assert.Contains(ledger,r=>r.OrderId==secondOrder.Id&&r.FundingEvidenceId.HasValue);
+        await Command(buyer,"CANCEL_ORDER",new{orderId=secondOrder.Id,expectedVersion=1,confirmCancellation=true,cashRefundRial=700_000,creditRefundRial=0});
+        // Cancellation restores stock, but conservative commercial capacity remains
+        // held for reconciliation until a separately approved reversal policy exists.
+        Assert.Equal(2,(await HennaSpecialOfferLedger.ReservationsAsync(db,id,default)).Length);
+        var afterCancel=JsonSerializer.Deserialize<Offer>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==offerId)).Body)!;
+        Assert.Equal(1,HennaSpecialPricing.CommercialVersion(afterCancel));Assert.Equal(4,afterCancel.Stock);
+        catalogOffer=Assert.Single(JsonSerializer.SerializeToElement(await service.PublicOffers(product,1,default)).GetProperty("items").EnumerateArray());
+        Assert.False(catalogOffer.GetProperty("HennaSpecialOffer").GetBoolean());Assert.Equal(1_000_000L,catalogOffer.GetProperty("PriceRial").GetInt64());
+        await Command(seller,"SELLER_ORDER_STATE",new{orderId=firstOrder.Id,expectedVersion=1,state="PREPARING"});
+        clock.UtcNow=now.AddMinutes(1);
+        await Command(seller,"SELLER_ORDER_STATE",new{orderId=firstOrder.Id,expectedVersion=2,state="READY_FOR_PICKUP"});
+        clock.UtcNow=now.AddMinutes(2);
+        await Command(buyer,"CONFIRM_PICKUP",new{orderId=firstOrder.Id,expectedVersion=3});
+        await Command(admin,"SET_FEE_POLICY",new{version="ci-special-v1",fixedInvoiceFeeRial=5_000,approvalReference="CI fee"});
+        Assert.Empty((await Command(admin,"BUILD_SETTLEMENTS",new{})).EnumerateArray());
+        clock.UtcNow=now.AddDays(2);
+        var settlement=Assert.Single((await Command(admin,"BUILD_SETTLEMENTS",new{})).EnumerateArray()).Deserialize<Settlement>()!;
+        Assert.Equal(firstOrder.Id,settlement.OrderId);Assert.Equal(1_000_000L,settlement.GrossRial);
+        Assert.Equal(300_000L,settlement.HennaSpecialDifferenceRial);Assert.Equal(995_000L,settlement.NetRial);
+        Assert.Equal("FINANCE_REVIEW_REQUIRED",settlement.State);
+        Assert.Empty((await Command(admin,"BUILD_SETTLEMENTS",new{})).EnumerateArray());
+        var review=JsonSerializer.SerializeToElement(await service.FinanceUnbatchedReviewAsync(admin,1,default));
+        Assert.Equal(300_000L,Assert.Single(review.GetProperty("items").EnumerateArray()).GetProperty("HennaSpecialDifferenceRial").GetInt64());
+        var fundedList=JsonSerializer.SerializeToElement(await service.FinanceHennaSpecialOffersAsync(admin,1,default));
+        var projection=fundedList.GetProperty("items")[0];
+        Assert.Equal(600_000L,projection.GetProperty("reservedRial").GetInt64());
+        Assert.Equal(300_000L,projection.GetProperty("payableRial").GetInt64());
+        Assert.Equal(300_000L,projection.GetProperty("bySeller")[0].GetProperty("payableRial").GetInt64());
+        Assert.False(await db.Documents.AnyAsync(d=>d.Kind=="PROGRAM"||d.Kind=="CREDIT"||d.Kind==SellerDailyPayoutEngine.Kind));
+        Assert.False(await db.Journal.AnyAsync(j=>j.Event==HanaFeeAllocation.Reservation));
         var disabled=await Command(admin,"DISABLE_HENNA_SPECIAL_OFFER",new{planId=id,expectedVersion=2});
         Assert.Equal("DISABLED",disabled.GetProperty("state").GetString());
         Assert.Equal(3,await db.Documents.CountAsync(d=>d.Kind==HennaSpecialOfferContract.PlanKind));

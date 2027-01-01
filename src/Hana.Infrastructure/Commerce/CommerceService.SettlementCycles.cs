@@ -69,7 +69,7 @@ public sealed partial class CommerceService
    .DefaultIfEmpty(completedDate).Min();
   var results=new List<SellerSettlementCycle>();
   async Task<string> CurrentFingerprint() => SellerSettlementCycleEvidence.Fingerprint(
-   await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER"||d.Kind=="INCIDENT"||d.Kind=="FEE"||d.Kind=="SETTLEMENT").ToListAsync(ct));
+   await db.Documents.AsNoTracking().Where(d=>d.Kind=="ORDER"||d.Kind=="INCIDENT"||d.Kind=="FEE"||d.Kind=="SETTLEMENT"||d.Kind==HennaSpecialOfferContract.PlanKind||d.Kind==HennaSpecialOfferContract.ReservationKind||d.Kind==HennaSpecialOfferContract.PayableKind).ToListAsync(ct));
 
   // Bound catch-up work. Outstanding dates remain visible and are retried on
   // subsequent ticks. Before the first checkpoint, earlier history is unknown.
