@@ -576,3 +576,26 @@
 
 /* Quantity is now an inline control; wrap the price/action row instead of causing overflow. */
 .productAction{flex-wrap:wrap;min-width:0;gap:8px}
+
+/* Keep the account action on the same baseline as the basket. The full
+ * customer's name remains in the accessible text; only its visual label may ellipsize. */
+.chrome .login{min-width:0;max-width:220px;flex:0 1 auto;overflow:hidden;white-space:nowrap}
+.chrome .login [data-account-label]{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrome .login [data-account-label]:has([data-account-name]){display:inline-flex;align-items:center}
+.chrome .login [data-account-name]{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrome .login [data-account-suffix]{flex:none;white-space:pre}
+@media(min-width:1200px){
+ .chrome .actions{width:510px;flex:0 0 510px}
+ .chrome .search{flex:0 1 420px;min-width:170px}
+ .chrome .login{min-width:142px}
+}
+@media(min-width:641px) and (max-width:1199px){
+ .chrome .login{min-width:122px}
+}
+@media(max-width:640px){
+ .chrome .login{min-width:0;max-width:100%;white-space:nowrap}
+}
+@media(max-width:420px){
+ .chrome .cart,.chrome .login{height:42px;min-height:42px;white-space:nowrap}
+ .chrome .login{flex:1 1 0}
+}

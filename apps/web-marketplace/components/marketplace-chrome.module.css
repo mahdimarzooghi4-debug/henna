@@ -335,9 +335,15 @@
 .headerTop::after{width:100%}
 .headerTop{min-width:0}
 .actions{min-width:0}
-.actions .login{min-width:0;max-width:100%;white-space:normal;text-align:center;overflow-wrap:anywhere;box-sizing:border-box}
+.actions .login{width:auto;min-width:135px;max-width:218px;min-height:41px;height:41px;flex:0 1 auto;white-space:nowrap;text-align:center;box-sizing:border-box;overflow:hidden}
+.actions .login [data-account-label]{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.actions .login [data-account-label]:has([data-account-name]){display:inline-flex;align-items:center}
+.actions .login [data-account-name]{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.actions .login [data-account-suffix]{flex:none;white-space:pre}
+.actions .login > svg{display:block;flex:0 0 16px;width:16px;height:16px}
+.actions .divider{flex:0 0 1px}
 .actions .cart{box-sizing:border-box;flex-shrink:0}
 .actions .seller{white-space:normal;min-width:0;text-align:center}
-@media(min-width:1101px){.headerTop{grid-template-columns:minmax(0,435px) minmax(0,420px) 145px;gap:12px}.search{width:100%}.actions{gap:10px}.actions .seller{font-size:13px}}
-@media(max-width:640px){.actions .cart,.actions .login{flex:0 1 auto;padding-inline:5px}.actions .cart strong,.actions .login span{min-width:0;overflow-wrap:anywhere}.actions .cart{flex-shrink:1}}
-@media(max-width:360px){.headerTop{grid-template-columns:minmax(0,1fr) 88px;gap:8px}.brand{width:88px}.actions .cart,.actions .login{flex:1 1 0;min-width:0;gap:3px;font-size:9px}.actions .cart span{flex-basis:16px;width:16px;height:16px}.actions .cart i,.actions .login i{width:13px;height:13px}}
+@media(min-width:1101px){.headerTop,.basketHeader .headerTop{grid-template-columns:510px minmax(0,420px) 145px;gap:12px}.search{width:100%}.actions{gap:10px}.actions .seller{font-size:13px}}
+@media(max-width:640px){.actions .cart,.actions .login{flex:0 1 auto;padding-inline:5px}.actions .login{min-width:0;min-height:36px;height:36px}.actions .login > svg{flex-basis:14px;width:14px;height:14px}.actions .cart strong{min-width:0}.actions .cart{flex-shrink:1}}
+@media(max-width:360px){.headerTop{grid-template-columns:minmax(0,1fr) 88px;gap:8px}.brand{width:88px}.actions .cart,.actions .login{flex:1 1 0;min-width:0;gap:3px;font-size:9px}.actions .cart span{flex-basis:16px;width:16px;height:16px}.actions .cart i,.actions .login i{width:13px;height:13px}.actions .login > svg{flex-basis:13px;width:13px;height:13px}}
