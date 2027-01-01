@@ -64,7 +64,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   if(action is "SAVE_MONTHLY_SUPPORT" or "CONFIRM_MONTHLY_SUPPORT" or "OPEN_ORGANIZATION_TICKET" or "FOLLOWUP_ORGANIZATION_TICKET" or "READ_ORGANIZATION_NOTIFICATION" or "SAVE_ORGANIZATION_PLAN" or "SUBMIT_ORGANIZATION_PLAN" or "WITHDRAW_ORGANIZATION_PLAN" or "PREVIEW_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_MODEL_ALLOCATION" or "SUBMIT_ORGANIZATION_ALLOCATION" or "WITHDRAW_ORGANIZATION_ALLOCATION")await RequireOrganizationRosterManager(actor,Id(input,"organizationId"),ct);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action+Canonical(input))));
   var prior=await db.Receipts.SingleOrDefaultAsync(x=>x.ActorId==actor && x.CommandId==command,ct);
-  if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return JsonSerializer.Deserialize<JsonElement>(prior.ResultJson); }
+  if(prior!=null) { if(prior.Fingerprint!=fingerprint) throw new CommerceConflict("IDEMPOTENCY_PAYLOAD_CHANGED"); return await ReplayOrderIdentityAsync(action,prior.ResultJson,ct); }
   if(await db.Receipts.CountAsync(r=>r.ActorId==actor&&r.CreatedAtUtc>clock.UtcNow.AddMinutes(-1),ct)>=120)
    throw new CommerceConflict("COMMAND_RATE_LIMITED");
   if(action is "CREATE_QUOTE" or "PLACE_ORDER")await RequireBuyerPurchasesAllowed(actor,ct);
@@ -523,7 +523,7 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   // External sources are provider-gated; the caller cannot certify funds or a discount.
   // Nonzero requests fail before any mutation until real adapters and ledger reconciliation exist.
   if(OptionalText(x,"discountCode",120) is {Length:>0}||x.TryGetProperty("discountRial",out _))throw new CommerceConflict("DISCOUNT_UNAVAILABLE");
-  if(x.TryGetProperty("kalabargAmountRial",out _)&&Money(x,"kalabargAmountRial",true)>0)throw new CommerceConflict("KALABARG_UNAVAILABLE");
+  if(OptionalText(x,"kalabargCode",120) is {Length:>0}||x.TryGetProperty("kalabargAmountRial",out _)&&Money(x,"kalabargAmountRial",true)>0)throw new CommerceConflict("KALABARG_UNAVAILABLE");
   if(x.TryGetProperty("bnplAmountRial",out _)&&Money(x,"bnplAmountRial",true)>0)throw new CommerceConflict("BNPL_UNAVAILABLE");
   CreditGrant? grant=null;long credit=0;
   if(x.TryGetProperty("creditGrantId",out var creditId)&&creditId.ValueKind!=JsonValueKind.Null){
@@ -545,7 +545,8 @@ public sealed partial class CommerceService(HanaCommerceDbContext db,HanaCatalog
   await SetWallet(actor,wallet.Wallet.BalanceRial-cash,ct);if(grant!=null)await Put(grant.Id,actor,"CREDIT",grant with{AvailableRial=grant.AvailableRial-credit},ct);
   var items=new List<OrderItem>();long remaining=credit;foreach(var(a,o)in actual){var value=checked(a.UnitPriceRial*a.Quantity);var part=grant?.CategoryIds.Contains(o.CategoryId)==true?Math.Min(remaining,value):0;remaining-=part;items.Add(new(Guid.NewGuid(),o.Id,o.ProductId,a.Quantity,a.UnitPriceRial,value-part,part,0,productNames[a.ProductId]));await Put(o.Id,o.SellerId,"OFFER",o with{Stock=o.Stock-a.Quantity,Version=checked(o.Version+1)},ct);}
   if(remaining!=0)throw new CommerceConflict("PAYMENT_SPLIT_INVALID");
-  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null);
+  var order=new Order(Guid.NewGuid(),actor,q.SellerId,q.PurchaseType,q.FulfillmentMode,address,items,q.ItemsTotalRial,cash,credit,grant?.Id,"PAID","NONE",1,clock.UtcNow,null,null,CreditFundKind:grant?.FundKind=="WELFARE"?"WELFARE":null,
+    TrackingCode:await AllocateOrderTrackingCodeAsync(ct),InvoiceNumber:await AllocatePurchaseInvoiceNumberAsync(ct));
   Transfer(order.Id,"BUYER_CASH:"+actor,"ORDER_CASH:"+order.Id,cash,"CASH");Transfer(order.Id,CreditLedgerAccounts.Grant(grant?.Id,order.CreditFundKind),CreditLedgerAccounts.Order(order.Id,order.CreditFundKind),credit,CreditLedgerAccounts.Kind(order.CreditFundKind));
   await Put(order.Id,actor,"ORDER",order,ct);await IssuePurchaseInvoice(order,buyerName,company,store,issuer,ct);if(company!=null)await SaveInvoiceRequest(order,company,ct);await Put(q.Id,actor,"QUOTE",q with{Used=true},ct);
   var cart=await Owned<Cart>(actor,"CART",ct);if(cart!=null){foreach(var item in q.Items){var current=cart.Items.Find(i=>i.ProductId==item.ProductId);if(current!=null){cart.Items.Remove(current);if(current.Quantity>item.Quantity)cart.Items.Add(current with{Quantity=current.Quantity-item.Quantity});}}if(disposition=="REMOVE")cart.Items.RemoveAll(i=>q.Unavailable.Any(u=>u.ProductId==i.ProductId));await Put(cart.Id,actor,"CART",cart with{Version=checked(cart.Version+1)},ct);}return order;

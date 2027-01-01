@@ -94,6 +94,7 @@ public sealed class HanaCommerceDbContext(
             e.Property(x => x.DeliveryRequestId).HasMaxLength(64);
             e.Property(x => x.MissionId).HasMaxLength(64);
             e.Property(x => x.RequestFingerprint).HasMaxLength(64);
+            e.Property(x => x.ExternalReference).HasMaxLength(32);
             e.Property(x => x.PreparedAtUtc).IsRequired();
             e.Property(x => x.UpdatedAtUtc).IsRequired();
             e.Property(x => x.Revision).IsConcurrencyToken();

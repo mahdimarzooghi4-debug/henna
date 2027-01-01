@@ -678,6 +678,7 @@ public sealed class CommerceTests
  var creditBefore=JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial;
  var quoteBefore=q.GetProperty("Id").GetGuid();
  Assert.Equal("KALABARG_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",kalabargAmountRial=100}))).Message);
+ Assert.Equal("KALABARG_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",kalabargCode="test-code"}))).Message);
  Assert.Equal("BNPL_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",bnplAmountRial=100}))).Message);
  Assert.Equal("DISCOUNT_UNAVAILABLE",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",discountCode="UNVERIFIED"}))).Message);
  Assert.Equal("PAYMENT_REQUIRED_PROVIDER_UNCONFIGURED",(await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=quoteBefore,creditGrantId=creditId,unavailableDisposition="KEEP",creditAmountRial=100,walletAmountRial=0}))).Message);
@@ -712,6 +713,7 @@ public sealed class CommerceTests
  Assert.Equal(creditBefore,JsonSerializer.Deserialize<CreditGrant>((await db.Documents.AsNoTracking().SingleAsync(d=>d.Id==creditId)).Body)!.AvailableRial);
  Assert.Empty(await db.Documents.AsNoTracking().Where(d=>d.OwnerId==buyer&&d.Kind=="PURCHASE_INVOICE").ToListAsync());
  var order=await Command(buyer,"PLACE_ORDER",input,key);var retry=await Command(buyer,"PLACE_ORDER",input,key);Assert.Equal(order.GetProperty("Id").GetGuid(),retry.GetProperty("Id").GetGuid());
+ Assert.Matches("^[1-9][0-9]{11}$",order.GetProperty("TrackingCode").GetString()!);Assert.Equal(1000L,order.GetProperty("InvoiceNumber").GetInt64());Assert.True(JsonElement.DeepEquals(order,retry));
  await Assert.ThrowsAsync<CommerceConflict>(()=>Command(buyer,"PLACE_ORDER",new{quoteId=input.quoteId,creditGrantId=creditId,unavailableDisposition="REMOVE"},key));
  Assert.Equal("CI product",order.GetProperty("Items")[0].GetProperty("ProductName").GetString());
  // A later address edit must leave the order's historical address unchanged.
@@ -723,6 +725,7 @@ public sealed class CommerceTests
  var smsOrderId=order.GetProperty("Id").GetGuid();
  var receiptPersonal=JsonSerializer.SerializeToElement(await service.PurchaseInvoiceAsync(buyer,smsOrderId,CancellationToken.None));
  Assert.Equal("ISSUED",receiptPersonal.GetProperty("state").GetString());
+ Assert.Equal(order.GetProperty("TrackingCode").GetString(),receiptPersonal.GetProperty("trackingCode").GetString());Assert.Equal(1000L,receiptPersonal.GetProperty("number").GetInt64());
  Assert.Equal("PERSONAL",receiptPersonal.GetProperty("purchaseType").GetString());
  Assert.Equal("NOT_RECORDED",receiptPersonal.GetProperty("taxRegistrationState").GetString());
  Assert.Equal("CI Hana legal issuer",receiptPersonal.GetProperty("issuer").GetProperty("legalName").GetString());
@@ -1239,7 +1242,8 @@ public sealed class CommerceTests
  Assert.Equal(HttpStatusCode.Forbidden,(await customer.GetAsync(opsOrderListPath)).StatusCode);Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderListPath)).StatusCode);
  var adminOrderListResponse=await operatorClient.GetAsync(opsOrderListPath);Assert.Equal(HttpStatusCode.OK,adminOrderListResponse.StatusCode);
  var adminOrderListBody=await adminOrderListResponse.Content.ReadFromJsonAsync<JsonElement>();
- var adminOrderRow=Assert.Single(adminOrderListBody.GetProperty("items").EnumerateArray());Assert.Equal(sellerCancelId,adminOrderRow.GetProperty("orderId").GetGuid());Assert.Equal("CANCELLED",adminOrderRow.GetProperty("orderState").GetString());Assert.Equal(sellerCancelId.ToString("N")[..8].ToUpperInvariant(),adminOrderRow.GetProperty("orderReference").GetString());
+ var adminOrderRow=Assert.Single(adminOrderListBody.GetProperty("items").EnumerateArray());Assert.Equal(sellerCancelId,adminOrderRow.GetProperty("orderId").GetGuid());Assert.Equal("CANCELLED",adminOrderRow.GetProperty("orderState").GetString());Assert.Equal(sellerCancelId.ToString("N")[..8].ToUpperInvariant(),adminOrderRow.GetProperty("orderReference").GetString());Assert.Equal(sellerCancelOrder.GetProperty("TrackingCode").GetString(),adminOrderRow.GetProperty("trackingCode").GetString());
+ var numericSearch=await operatorClient.GetAsync("/api/v1/workforce/order-directory?search="+sellerCancelOrder.GetProperty("TrackingCode").GetString());Assert.Equal(HttpStatusCode.OK,numericSearch.StatusCode);Assert.Equal(sellerCancelId,Assert.Single((await numericSearch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()).GetProperty("orderId").GetGuid());
  Assert.Equal(sellerCancelOrder.GetProperty("TotalRial").GetInt64(),adminOrderRow.GetProperty("totalRial").GetInt64());Assert.DoesNotContain("buyerAddress",adminOrderRow.GetRawText());
  var opsOrderDetailPath="/api/v1/workforce/order-directory/"+sellerCancelId;
  Assert.Equal(HttpStatusCode.Forbidden,(await other.GetAsync(opsOrderDetailPath)).StatusCode);
@@ -2246,6 +2250,7 @@ public sealed class CommerceTests
  var adminLegalInvoice=await operatorClient.GetAsync("/api/v1/workforce/order-directory/"+legalOrder.GetProperty("Id").GetGuid()+"/invoice");Assert.Equal(HttpStatusCode.OK,adminLegalInvoice.StatusCode);Assert.True(JsonElement.DeepEquals(actualInvoice,await adminLegalInvoice.Content.ReadFromJsonAsync<JsonElement>()));
  Assert.Equal(legalOrder.GetProperty("TotalRial").GetInt64(),actualInvoice.GetProperty("totalRial").GetInt64());
  Assert.True(actualInvoice.GetProperty("number").GetInt64()>receiptPersonal.GetProperty("number").GetInt64());
+ Assert.Equal(legalOrder.GetProperty("InvoiceNumber").GetInt64(),actualInvoice.GetProperty("number").GetInt64());Assert.Equal(legalOrder.GetProperty("TrackingCode").GetString(),actualInvoice.GetProperty("trackingCode").GetString());Assert.NotEqual(order.GetProperty("TrackingCode").GetString(),legalOrder.GetProperty("TrackingCode").GetString());
  Assert.True(JsonElement.DeepEquals(actualInvoice,await (await customer.GetAsync(invoicePath)).Content.ReadFromJsonAsync<JsonElement>()));
 
  Assert.Empty((await (await other.GetAsync("/api/v1/me/company-invoices")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());

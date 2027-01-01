@@ -55,6 +55,7 @@ public sealed class HanaCommerceDbContextModelSnapshot : ModelSnapshot
             e.Property<string>("IdempotencyKey").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
             e.Property<string>("MissionId").HasMaxLength(64).HasColumnType("character varying(64)");
             e.Property<string>("RequestFingerprint").HasMaxLength(64).HasColumnType("character varying(64)");
+            e.Property<string>("ExternalReference").HasMaxLength(32).HasColumnType("character varying(32)");
             e.Property<DateTimeOffset>("PreparedAtUtc").HasColumnType("timestamp with time zone");
             e.Property<int>("Revision").IsConcurrencyToken().HasColumnType("integer");
             e.Property<string>("State").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
