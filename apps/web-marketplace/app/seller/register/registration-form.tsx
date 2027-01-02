@@ -1262,7 +1262,7 @@ export function RegistrationForm() {
     : 0;
 
   if (access === "signedOut" && !hasAnyUnsavedChanges) {
-    return <section className="surface-card seller-card" aria-labelledby="seller-entry-heading">
+    return <section className="surface-card seller-card seller-registration-entry" aria-labelledby="seller-entry-heading">
       <h2 id="seller-entry-heading">ورود برای ثبت‌نام فروشگاه</h2>
       <p>ابتدا با شماره موبایل خود وارد حساب حنا شوید. پس از تأیید شماره به همین فرم برمی‌گردید.</p>
       <Link className="primary-button" href={sellerLoginHref + "&mode=live"}>ورود و ادامه ثبت‌نام</Link>
